@@ -30,11 +30,19 @@ const opts = { capture: true, passive: true } as const;
 let making = 0;
 /** When a key, a finger or the wheel last went down, on any screen. */
 let lastPress = -Infinity;
+/** The fingers (or the mouse's button) down now: nothing behind the screen is
+ *  begun while one is, whatever the work is for.  Forgotten after a while, for
+ *  one whose lifting was never told. */
+const down = new Map<number, number>();
+const HELD = 3000;
+const held = () => { for (const [id, at] of down) if (at <= performance.now() && performance.now() - at < HELD) return true; else down.delete(id); return false; };
 let listening = false;
 function listen() {
   if (listening || typeof addEventListener !== "function") return;
   listening = true;
   for (const k of KINDS) addEventListener(k, () => { lastPress = performance.now(); }, opts);
+  addEventListener("pointerdown", (e) => { down.set((e as PointerEvent).pointerId ?? 0, performance.now()); }, opts);
+  for (const k of ["pointerup", "pointercancel"] as const) addEventListener(k, (e) => { down.delete((e as PointerEvent).pointerId ?? 0); }, opts);
 }
 
 /** A picture of a page is being made: work run here waits for it.  Call
@@ -52,13 +60,14 @@ export function picturesMaking(): number { return making; }
  *  pointer or wheel has gone down for `quiet` ms and no picture of a page is
  *  being made; the function returned cancels it. */
 export function whenQuiet(work: () => void, after: number, quiet: number): () => void {
+  listen();
   let last = -Infinity, timer: ReturnType<typeof setTimeout> | undefined;
   const touched = () => { last = performance.now(); };
   const stop = () => { clearTimeout(timer); for (const k of KINDS) removeEventListener(k, touched, opts); };
   const check = () => {
     const still = performance.now() - last;
     if (still < quiet) timer = setTimeout(check, quiet - still + 10);
-    else if (making > 0) timer = setTimeout(check, 50);
+    else if (making > 0 || held()) timer = setTimeout(check, 50);
     else { stop(); work(); }
   };
   for (const k of KINDS) addEventListener(k, touched, opts);
@@ -82,8 +91,11 @@ export type Slices = {
  * is being made.  A press therefore waits for one group at most, and the
  * stand's pictures go first.  A step that changes Svelte state should
  * `flushSync()` itself, so that what it costs is counted in the budget.
+ * (`quiet` a function: asked before each group, for work that is wanted
+ * sooner once its page is turned to.  Below 0 it is on the page in sight:
+ * it waits for no press and for no picture of another page either.)
  */
-export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: { quiet?: number; budget?: number } = {}): Slices {
+export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: { quiet?: number | (() => number); budget?: number } = {}): Slices {
   listen();
   let over = false, timer: ReturnType<typeof setTimeout> | undefined, frame = 0, settle: (ran: boolean) => void = () => {};
   const done = new Promise<boolean>((resolve) => { settle = resolve; });
@@ -103,8 +115,10 @@ export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: 
   const group = () => {
     if (over) return;
     const still = performance.now() - lastPress;
-    if (still >= 0 && still < quiet) { timer = setTimeout(group, quiet - still + 10); return; }
-    if (making > 0) { timer = setTimeout(group, 50); return; }
+    if (held()) { timer = setTimeout(group, 30); return; }
+    const rest = typeof quiet === "number" ? quiet : quiet();
+    if (still >= 0 && still < rest) { timer = setTimeout(group, typeof quiet === "number" ? rest - still + 10 : Math.min(100, rest - still + 10)); return; }
+    if (making > 0 && rest >= 0) { timer = setTimeout(group, 50); return; }
     const began = performance.now();
     while (step() && performance.now() - began < budget) { /* another step fits */ }
     if (!over) afterFrame();

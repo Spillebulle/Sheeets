@@ -25,6 +25,9 @@
     transition: background var(--t-hover) var(--ease); }
   .pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(var(--h-toggle) - 4px); height: calc(var(--h-toggle) - 4px); border-radius: 50%;
     background: var(--knob); box-shadow: var(--shadow-knob); transition: left var(--t-hover) var(--ease); }
+  /* Held down: the pill itself, not the room round it (app.css has the look). */
+  .toggle:global(.pressed) { box-shadow: none; }
+  .toggle:global(.pressed) .pill { box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 18%, transparent); }
   .toggle[aria-checked="true"] .pill { background: var(--accent); }
   .toggle[aria-checked="true"] .pill::after { left: calc(var(--w-toggle) - var(--h-toggle) + 2px); }
 </style>

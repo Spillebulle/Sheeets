@@ -460,4 +460,50 @@ describe("presses taken ahead of the desk", () => {
     await settle(); await settle();
     expect([through, s.unsettled]).toEqual([true, false]);
   });
+
+  describe("while this device's editor is not up yet", () => {
+    type Trip = { ops: Op[]; answer: (got: Preview) => void; refuse: (e: Error) => void };
+    async function early() {
+      const s = await entered(), trips: Trip[] = [];
+      desk.isReady = false;
+      (desk as { quick: unknown }).quick = async () => null;
+      desk.post = (_v, _w, body) => new Promise((answer, no) => { trips.push({ ops: body.ops as Op[], answer, refuse: no }); });
+      return { s, trips };
+    }
+
+    it("go on from what was worked out here, and the server's page is taken only for the last", async () => {
+      const { s, trips } = await early();
+      press(s, [c.op]);
+      const one = s.told(undefined, false);
+      await settle();
+      press(s, [{ ...c.op }]);
+      const two = s.told(undefined, false), shown = s.preview;
+      trips[0].answer({ ...pageOf(1), svg: "<svg>old</svg>", bars: [c.bar] });
+      await settle(); await settle();
+      expect(s.preview).toBe(shown);                 // a page without the last press is not shown
+      expect(trips.map((t) => t.ops.length)).toEqual([1, 2]);
+      trips[1].answer({ ...pageOf(1), svg: "<svg>new</svg>", bars: [c.after] });
+      expect(await Promise.all([one, two])).toEqual([true, true]);
+      expect(s.preview?.svg).toBe("<svg>new</svg>");
+    });
+
+    it("one the server refuses is out, and the page is to be put back", async () => {
+      const { s, trips } = await early();
+      press(s, [c.op]);
+      const told = s.told(undefined, false);
+      await settle();
+      trips[0].refuse(refuse);
+      expect(await told).toBe(false);
+      expect([s.history.done, s.note]).toEqual([[], "There is no note there."]);
+    });
+
+    it("have their page drawn here once it is", async () => {
+      const { s, trips } = await early();
+      press(s, [c.op]);
+      desk.isReady = true;
+      (desk as { quick: unknown }).quick = async () => ({ bars: [], said: [], select: [], flags: [], measures: 30 });
+      expect(await s.told(undefined, false)).toBe(true);
+      expect(trips).toHaveLength(1);
+    });
+  });
 });

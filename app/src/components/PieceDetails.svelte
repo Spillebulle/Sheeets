@@ -5,6 +5,7 @@
   import { X } from "@lucide/svelte";
   import { api } from "../lib/client.svelte";
   import { FIELDS, changes, draftOf, movementName, offers, type Draft } from "../lib/details";
+  import { over } from "../lib/over";
   import type { Piece } from "../lib/types";
 
   let { piece, onclose, onsaved }: {
@@ -14,12 +15,10 @@
   let draft = $state<Draft>(draftOf(untrack(() => piece)));
   let error = $state("");
   let busy = $state(false);
-  let box: HTMLDialogElement | undefined = $state();
 
   const offered = $derived(offers({ ...piece, ...draft }));
   const changed = $derived(Object.keys(changes(piece, draft)).length > 0);
 
-  $effect(() => { box?.showModal(); });
 
   async function save(event: Event) {
     event.preventDefault();
@@ -34,7 +33,8 @@
   }
 </script>
 
-<dialog bind:this={box} onclose={onclose} aria-labelledby="details-title">
+<div class="over-all" data-closes use:over={onclose}>
+<dialog open aria-labelledby="details-title">
   <form onsubmit={save}>
     <header>
       <h2 id="details-title">Details</h2>
@@ -69,11 +69,11 @@
     </footer>
   </form>
 </dialog>
+</div>
 
 <style>
   dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: var(--r-card);
     background: var(--chrome); color: var(--text); }
-  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   form { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); }
   header { display: flex; align-items: center; justify-content: space-between; }
   h2 { margin: 0; font-size: var(--text-title, 18px); color: var(--text-strong); }

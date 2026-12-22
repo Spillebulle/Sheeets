@@ -10,6 +10,7 @@
   // tab is remembered on the device, and a tab holding something set at this
   // level carries the same dot as a row set here.  The level's own line and
   // the tabs stay at the top while the rows scroll.
+  import { following } from "../../lib/after.svelte";
   import Tabs from "../Tabs.svelte";
   import Slider from "../Slider.svelte";
   import Toggle from "../Toggle.svelte";
@@ -162,7 +163,9 @@
   function pickTab(id: PrefTab) { tab = id; saveTab(PREF_TAB_KEY, id); }
   const tabs = PREF_TABS.map((t) => ({ id: t.id, name: t.name, keys: TAB_KEYS[t.id].join(" ") }));
   const marked = $derived(tabsSetHere(rows));
-  const inTab = $derived(groups.filter((g) => PREF_TABS.find((t) => t.id === tab)!.groups.includes(g.name)));
+  /** The groups shown: a frame behind their tab, which is marked at once. */
+  const page = following(() => tab);
+  const inTab = $derived(groups.filter((g) => PREF_TABS.find((t) => t.id === page.now)!.groups.includes(g.name)));
   const markSays = $derived(scope.level === "common" ? "Something in this tab is chosen here."
     : `Something in this tab is set for ${scope.level === "piece" ? "this piece" : "this set list"}.`);
   // Each group's rows are the settings `lib/tabs.ts` puts in it.

@@ -7,6 +7,7 @@
   // chosen), going to a page or a bar, the set list, the layers, the history
   // of the markings, and the markings with no bar.  Moved from the 0.6.2
   // viewer, bodies kept; and the screen kept awake, which the settings say.
+  import { following } from "../../lib/after.svelte";
   import { Eraser, Eye, EyeOff, Hand, Highlighter, Layers, Palette, PenLine, Scaling, Spline, Stamp as StampIcon, TextCursorInput, Trash2, Type, X } from "@lucide/svelte";
   import { api, shell } from "../../lib/client.svelte";
   import { setFull } from "../../lib/fullscreen";
@@ -193,6 +194,7 @@
     if (!e) return;
     e.marks.older((before) => api.get(`/api/pieces/${e.pieceId}/history?before=${before}`)).catch((err) => { entries.notice = (err as Error).message; });
   }
+  const filled = following(() => panel === "view");
   // The newest row is at the bottom, and that is where the list opens.
   $effect(() => { if (panel === "history" && historyList) { void rows.length; historyList.scrollTop = historyList.scrollHeight; } });
   const ICONS: Record<ActionKind, typeof PenLine> = {
@@ -216,7 +218,8 @@
       <p class="hint">{level === "common" ? "For every piece, on every device, unless a set list or a piece has its own."
         : level === "setlist" ? `Only while ${entries.setlist?.name ?? "this set list"} is played. A piece's own settings still win.`
         : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
-      {#if scopeNow}
+      <!-- (the panel in the first frame, its 100 ms of rows at x6 in the next) -->
+      {#if scopeNow && filled.now}
         <ViewerPrefs all={coming ?? entries.prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
           onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} />
       {/if}

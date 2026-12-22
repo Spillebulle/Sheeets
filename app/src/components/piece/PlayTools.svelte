@@ -15,6 +15,7 @@
   import type { Hint } from "../../lib/history";
   import { spanDef, stampDef } from "../../lib/stamps";
   import { HIGHLIGHTS, INKS, WIDTHS, type Settings } from "../../lib/viewer";
+  import { keepOut } from "../../lib/piece/pastlayer";
   import StampArt from "../viewer/StampArt.svelte";
   import StampPicker from "../viewer/StampPicker.svelte";
   import type { Panel } from "./PlayPanels.svelte";
@@ -35,8 +36,13 @@
     onzoom: (times: number) => void; onwhole: () => void; onstep: (by: 1 | -1) => void;
   } = $props();
 
-  const colours = $derived(tool === "highlighter" ? HIGHLIGHTS : INKS);
-  const colourNow = $derived(tool === "highlighter" ? settings.highlight : settings.colour);
+  /** The tool the tray is made for: the one in hand, or while the tray rests
+   *  the last one held, so that taking a tool up again changes little. */
+  let last: Tool = "pen";
+  const held = $derived.by<Tool>(() => (tool === "none" ? last : (last = tool)));
+  const resting = $derived(tool === "none");
+  const colours = $derived(held === "highlighter" ? HIGHLIGHTS : INKS);
+  const colourNow = $derived(held === "highlighter" ? settings.highlight : settings.colour);
 
   export function removeSelected() {
     if (!picked) return;
@@ -68,8 +74,9 @@
   const take = (t: Tool) => { tool = t; onselect(null); panel = null; };
 </script>
 
-<div class="tray" class:over>
-  {#if panel === "stamps"}
+<!-- (kept aside while nothing is drawn: made at the press that takes up the pen it was 120 ms of that frame at x6) -->
+<div class="tray" class:over class:resting aria-hidden={resting} onfocusin={(e) => { if (resting) keepOut(e, e.currentTarget); }}>
+  {#if panel === "stamps" && !resting}
     <div class="stamps"><StampPicker current={settings.stamp} recent={settings.recent} onpick={pickStamp} /></div>
   {/if}
   <div class="options">
@@ -81,27 +88,27 @@
       <button class="vbtn" onclick={removeSelected} title="Remove it (Delete)" aria-label="Remove the selected marking"><Trash2 size={22} strokeWidth={1.75} /></button>
       <span class="sep"></span>
     {/if}
-    {#if tool !== "eraser"}
+    {#if held !== "eraser"}
       {#each Object.entries(colours) as [name, c] (name)}
         <button class="swatch" class:on={colourNow === name} style:--c={night ? c.night : c.day} onclick={() => pickColour(name)}
-          title={c.label} aria-label={`${c.label} ${tool === "highlighter" ? "highlighter" : "ink"}`} aria-pressed={colourNow === name}></button>
+          title={c.label} aria-label={`${c.label} ${held === "highlighter" ? "highlighter" : "ink"}`} aria-pressed={colourNow === name}></button>
       {/each}
     {/if}
-    {#if tool === "pen"}
+    {#if held === "pen"}
       <span class="sep"></span>
       {#each WIDTHS as w}
         <button class="vbtn" class:on={settings.width === w} onclick={() => (settings.width = w)} title={`Pen width ${w}`} aria-label={`Pen width ${w}`} aria-pressed={settings.width === w}>
           <span class="nib" style:width={`${4 + w * 3.5}px`} style:height={`${4 + w * 3.5}px`}></span></button>
       {/each}
-    {:else if tool === "stamp" || tool === "text"}
+    {:else if held === "stamp" || held === "text"}
       <span class="sep"></span>
       <button class="vbtn" onclick={() => (settings.stampSize = clampSize(settings.stampSize / 1.2))} title="New ones smaller" aria-label="New stamps smaller"><Minus size={20} strokeWidth={1.75} /></button>
       <span class="lbl figure">{Math.round(settings.stampSize * 100)}%</span>
       <button class="vbtn" onclick={() => (settings.stampSize = clampSize(settings.stampSize * 1.2))} title="New ones larger" aria-label="New stamps larger"><Plus size={20} strokeWidth={1.75} /></button>
-    {:else if tool === "eraser"}
+    {:else if held === "eraser"}
       <span class="lbl">Rub over a marking to remove it. Undo brings it back.</span>
     {/if}
-    {#if tool === "stamp"}
+    {#if held === "stamp"}
       <span class="sep"></span>
       {#each settings.recent.slice(0, 8) as id (id)}
         {@const def = stampDef(id)}
@@ -146,6 +153,7 @@
   .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;
     padding-bottom: env(safe-area-inset-bottom); z-index: 11; max-height: 70%; }
   .tray.over { position: absolute; left: 0; right: 0; bottom: 0; }
+  .tray.resting { position: absolute; left: 0; right: 0; bottom: 0; translate: 0 -300vh; }
   .stamps { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); max-height: 44vh; display: flex; min-height: 0; }
   .stamps :global(.picker) { flex: 1; }
   .options, .tools { display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; }

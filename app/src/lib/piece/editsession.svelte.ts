@@ -332,15 +332,23 @@ export class EditSession {
 
   /** The desk's own answer for the presses taken ahead, one question at a
    *  time and always for the last press.  False where one of them cannot be
-   *  made: it is out of the history, and the page has to be put back. */
-  told(after?: Promise<unknown>): Promise<boolean> {
+   *  made: it is out of the history, and the page has to be put back.
+   *  `drawing`: the page is being drawn behind too; where this device's
+   *  editor is not up yet it is not, and the server's page is the answer. */
+  told(after?: Promise<unknown>, drawing = true): Promise<boolean> {
     const work = async (): Promise<boolean> => {
       for (let gate = after; this.untold; gate = undefined) {
         const now = this.history, got = await this.quickly(gate);
         if (got === false) { this.sure(); return false; }
         if (now !== this.history) continue;
+        // (up by now: the page is still to be drawn)
+        if (got && !drawing && !this.redrawing) this.drawSoon();
         // (no answer: the page drawn behind tells the bars)
-        if (!got && !this.redrawing) await this.refresh({ page: this.preview?.page ?? 1 }, true);
+        if (!got && !this.redrawing) {
+          const refused = this.refusals;
+          await this.refresh({ page: this.preview?.page ?? 1 }, true, true);
+          if (refused !== this.refusals) { this.sure(); return false; }
+        }
         if (got || !this.redrawing) { if (now === this.history) this.sure(); } else await new Promise((done) => setTimeout(done, 20));
       }
       return true;
@@ -368,20 +376,24 @@ export class EditSession {
     return snap.preview;
   }
 
-  /** The version with the edits so far, drawn. */
-  async refresh(where: Where | null, changed = false): Promise<Preview | null> {
+  /** Steps taken out of the history because they cannot be made. */
+  private refusals = 0;
+  /** The version with the edits so far, drawn.  `behind`: what the screen shows
+   *  is ahead of it, and a page from before the last press is not shown. */
+  async refresh(where: Where | null, changed = false, behind = false): Promise<Preview | null> {
     this.busy = true; this.error = "";
     this.asked += 1;
     let skipped = 0;                               // operations in the version drawn from, not posted
-    const moves = this.moves;
+    const moves = this.moves, of = this.history;
     try {
       this.lastView = JSON.stringify(this.view);
-      const of = this.history, how = this.lastView, { version, ops, from } = this.target();
+      const how = this.lastView, { version, ops, from } = this.target();
       skipped = from;
       const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view, ...(where ?? {}) });
       // the base moved meanwhile: a page of the old one is neither shown nor kept
       if (moves !== this.moves) return null;
       this.keepSnap(of, got, how);
+      if (behind && of !== this.history) return null;
       this.known = new Map([...(changed ? [] : this.known), ...got.bars.map((b) => [b.id, b] as const)]);
       this.whole(got);
       if (of === this.history) this.toDrawing(of, got);
@@ -389,7 +401,10 @@ export class EditSession {
     } catch (e) {
       if (moves !== this.moves) return null;       // refused or failed on the old base: nothing of it holds
       const refused = this.refusedOp(e);
+      // (pressed on meanwhile: the question is put again with those)
+      if (behind && of !== this.history) return null;
       if (refused !== null) {
+        this.refusals += 1;
         // It cannot be done: the list goes on without that step.
         this.setHistory(dropFrom(this.history, skipped + refused));
         this.note = (e as Error).message;

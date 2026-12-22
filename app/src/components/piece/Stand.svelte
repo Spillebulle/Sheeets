@@ -11,6 +11,7 @@
   // its bars are is measured off each drawn page (`Page.staffBoxes`) instead
   // of read from the server's index of pictures it drew.  A bar the edits not
   // sent yet put in has no stored number and carries no marking.
+  import { AFTER_PRESS, whenQuiet } from "../../lib/quiet";
   import type { Snippet } from "svelte";
   import { flushSync, tick, untrack } from "svelte";
   import { wheelTimes } from "../../lib/pc";
@@ -40,6 +41,7 @@
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import { keepOut } from "../../lib/piece/pastlayer";
+  import { feels, type Felt } from "../../lib/piece/felt";
   import Listen from "../edit/Listen.svelte";
   import type PageStack from "./PageStack.svelte";
   import type { PageExtras } from "./PageStack.svelte";
@@ -67,7 +69,7 @@
     /** What Check puts on every page of the reading: its colours and its taps. */
     checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number, extend?: boolean) => void } | null;
     /** The piece's bar, given what Play puts in it and the line under the title. */
-    bar: Snippet<[{ tools: Snippet; sub: string }]>;
+    bar: Snippet<[{ tools: Snippet; sub: string; away: boolean }]>;
     /** What stands at the foot of the screen, given whether the bar is shown
      *  (it comes and goes with the same tap): the older version's strip. */
     foot?: Snippet<[boolean]>;
@@ -173,7 +175,8 @@
     const e = pieces[l.entry], p = e?.drawing?.now(l.page);
     if (!p || places.has(p) || !needsPlaces(e)) return;
     const got = stack?.sheet(i)?.staffBoxes();
-    if (got) places.keep(p, got);
+    // (kept in a task of its own: it places every marking of the piece again)
+    if (got) later(() => { if (!gone && !places.has(p)) places.keep(p, got); });
   }
   const later = (work: () => void) => requestAnimationFrame(() => setTimeout(work, 0));
   // Something now needs the places of the pages already drawn (a tool taken up, listening begun).
@@ -187,6 +190,24 @@
     const e = pieces[l.entry];
     return e ? layoutOf(e).pages.get(l.page) ?? [] : [];
   }
+  // Play's bar, kept once it has been made and moved aside while it is not seen.
+  const barShown = $derived(chrome && tool === "none");
+  const barAway = $derived(!barShown || !active);
+  let barMade = $state(false);
+  $effect(() => {
+    if (barMade || entries.loading) return;
+    if (barShown) { barMade = true; return; }
+    return whenQuiet(() => { barMade = true; }, 1500, AFTER_PRESS);
+  });
+  // The tools for drawing too, after the bar.
+  let trayMade = $state(false);
+  $effect(() => {
+    if (trayMade || !barMade || still) return;
+    return whenQuiet(() => { trayMade = true; }, 500, AFTER_PRESS);
+  });
+  // (what it says of the place is left alone while it is aside: a turn writes nothing in it)
+  let barSaid = "";
+  const barSub = $derived.by(() => (barAway ? barSaid : (barSaid = where)));
   const unplaced = $derived(entry ? layoutOf(entry).unplaced : []);
 
   const screen_ = window.screen;
@@ -271,8 +292,8 @@
     const items = off["no-markings"] ? NONE : itemsOf(l);
     const mine = workLeaf === i;
     const marks: PageMarks = same(`m${i}`, { items, hide: mine ? hide : null, ghost: mine ? ghost : NONE, live: mine ? live : null,
-      picked: shown.includes(i) ? pickedOn(i) : null, still: tool === "none" && !mine },
-      (a, b) => a.items === b.items && a.hide === b.hide && a.ghost === b.ghost && a.live === b.live && a.still === b.still
+      picked: shown.includes(i) ? pickedOn(i) : null },
+      (a, b) => a.items === b.items && a.hide === b.hide && a.ghost === b.ghost && a.live === b.live
       && JSON.stringify(a.picked) === JSON.stringify(b.picked));
     const doubts = same(`d${i}`, doubtsOf(l), rectsEqual);
     const heardNow = heardOn(l);
@@ -1080,6 +1101,27 @@
     };
   });
 
+  // Where a finger lands is shown in the next frame, before it is known what
+  // the touch is (`felt.ts`): in Play the side that will answer a tap, asked as
+  // `onpointerup` does; in Edit and Check, and on a bar to listen from, the place itself.
+  let feltBox: HTMLDivElement | undefined = $state();
+  function feltAt(e: PointerEvent): Felt | null {
+    if (!active) return e.pointerType === "mouse" ? null : "ring";
+    if (writing || pinch) return null;
+    // (a pen and a finger that draw show their own line)
+    if (penPicksUp(e.pointerType, tool, canDraw) || (tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger))) return null;
+    if (listening) return "ring";
+    if (!stage) return null;
+    const box = stage.getBoundingClientRect();
+    const zone = cur.turnBy === "drag" || zoom.z > 1 ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
+    if (zone === "middle") return tool === "none" || panel ? "top" : null;
+    return zone === "previous" ? "left" : cur.zones === "bottom" ? "bottom" : "right";
+  }
+  $effect(() => {
+    const box = stack?.scrollBox(), over = feltBox;
+    return box && over ? untrack(() => feels(box, over, feltAt)) : undefined;
+  });
+
   // Text is typed into a box laid over the page where it was tapped.
   const TEXT_SIZE = 0.8;
   function beginText(loc: Loc, x: number, y: number, replaces: Text | null) {
@@ -1192,6 +1234,8 @@
       {#if foldShown}<div class="fold" class:trying={!half} aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
     {/if}
 
+    <div class="felt" bind:this={feltBox} aria-hidden="true"></div>
+
     {#if writing}
       <textarea class="typing" bind:this={typingBox} rows="1" style:left={`${writing.left}px`} style:top={`${writing.top}px`}
         style:font-size={`${writing.px}px`} style:color={inkColour(settings.colour, night)} bind:value={writing.value}
@@ -1215,8 +1259,9 @@
 
   <!-- Kept while another mode shows, moved aside, so that coming back to Play makes nothing: made
        again at every return it was 24 ms of the 34 ms of script in Edit -> Play at x6 on the PC (Task 21). -->
-  {#if chrome && tool === "none" && !entries.loading}
-    <div class="top" class:away={!active} aria-hidden={!active} onfocusin={(e) => { if (!active) keepOut(e, e.currentTarget); }}>{@render bar({ tools, sub: where })}</div>
+  <!-- Made ahead too, once nothing is pressed (`barMade`): the first tap on the page's middle made it, 170 ms at x6. -->
+  {#if (barMade || barShown) && !entries.loading}
+    <div class="top" class:away={barAway} aria-hidden={barAway} onfocusin={(e) => { if (barAway) keepOut(e, e.currentTarget); }}>{@render bar({ tools, sub: barSub, away: barAway })}</div>
   {/if}
   {#if foot && active && tool === "none"}{@render foot(chrome)}{/if}
 
@@ -1242,7 +1287,7 @@
   {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
   </div>
 
-  {#if tool !== "none"}
+  {#if tool !== "none" || trayMade}
     <PlayTools bind:this={tray} bind:tool bind:panel bind:settings {night} {picked} entryOf={(i) => all[i].entry} {waiting} zoom={zoom.z}
       canUndo={panels?.canUndo() ?? false} canRedo={panels?.canRedo() ?? false} onundo={() => panels?.undo()} onredo={() => panels?.redo()}
       ondone={stopAnnotating} onact={act} onselect={(id) => (selected = id)} onedittext={editSelectedText} over={overTools}
@@ -1254,7 +1299,8 @@
   .viewer { position: absolute; inset: 0; background: var(--backdrop); display: flex; flex-direction: column;
     user-select: none; -webkit-user-select: none; }
   .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
-  .stage.drawing { cursor: crosshair; }
+  /* (a mouse's: the cursor is handed down, and changing it restyled all 2,600 elements under it, for a finger too) */
+  :global(:where(html:not(.tablet))) .stage.drawing { cursor: crosshair; }
   .keys { flex: none; display: flex; flex-direction: column; }
   .keys.hidden { display: none; }
   .lift { display: contents; }
@@ -1270,6 +1316,23 @@
   .pill.back { border-color: var(--line-popover); background: var(--popover); color: var(--text); min-height: 44px; }
   .pill.quiet { bottom: auto; top: 72px; cursor: default; }
   .annotating .pill.quiet { top: 10px; }
+
+  /* What a finger is felt by (`felt.ts`): bars at the edges, over the paper's
+     margin, and a ring.  Always there, each a layer of its own, shown by
+     opacity alone.  The fill is the pressed controls' (currentColor over what
+     is under it, app.css), stronger for its few pixels, in one grey that is
+     seen on white, warm and night paper alike: the paper is not the theme's. */
+  .felt { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; contain: strict; color: #808080; }
+  .felt :global(i) { position: absolute; display: block; opacity: 0; will-change: opacity; border-radius: 3px; background: currentColor;
+    transition: opacity var(--t-hover) var(--ease); }
+  .felt :global(i.on) { opacity: .75; transition: none; }
+  .felt :global([data-felt="left"]), .felt :global([data-felt="right"]) { top: calc(50% - 60px); width: 5px; height: 120px; }
+  .felt :global([data-felt="left"]) { left: 3px; }
+  .felt :global([data-felt="right"]) { right: 3px; }
+  .felt :global([data-felt="top"]), .felt :global([data-felt="bottom"]) { left: calc(50% - 60px); width: 120px; height: 5px; }
+  .felt :global([data-felt="top"]) { top: 3px; }
+  .felt :global([data-felt="bottom"]) { bottom: 3px; }
+  .felt :global([data-felt="ring"]) { left: -32px; top: -32px; width: 64px; height: 64px; border-radius: 50%; background: none; border: 2px solid currentColor; }
 
   .typing { position: absolute; z-index: 8; min-width: 160px; max-width: 70%; padding: 2px 6px; margin: -3px 0 0 -7px; border: 1px dashed var(--accent);
     border-radius: 4px; background: rgba(255, 255, 255, .92); font-family: var(--font-ui); font-weight: 600; line-height: 1.25; resize: none;

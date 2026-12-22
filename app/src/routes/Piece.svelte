@@ -15,9 +15,10 @@
   // original and the sidebar kept, until "Done" says the bar matches the
   // original (the owner, 2026-12-10, who also had the "Correct" switch in the
   // bar taken away: correcting begins at "Reading is wrong").
+  import { afterFrame } from "../lib/after.svelte";
   import { tick, untrack } from "svelte";
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
-  import { api, before, go, replaceRoute } from "../lib/client.svelte";
+  import { api, before, desk as engine, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
   import { step as timed } from "../lib/timing";
   import { relative } from "../lib/time";
@@ -404,6 +405,10 @@
   // The desk's page: Edit's own while it edits (in Edit, or in Check with
   // editing on), the drawing's otherwise.
   const editNow = $derived(mode === "edit" || editingInCheck);
+  // The device's editor is started now where Edit is wanted, and otherwise in
+  // a long quiet moment (`Desk.openSoon`).
+  $effect.pre(() => { engine.forEdit(editNow); });
+  $effect(() => () => engine.forEdit(false));
   // On a computer, Ctrl and the wheel or Ctrl and plus, minus and nought make
   // the piece larger and smaller, never the whole app (the owner, 2026-12-07).
   // The wheel over a page is the stand's (Play), the page stack's (Edit) or
@@ -688,8 +693,14 @@
     const key = b ? `${b.part}.${b.measure}.${b.upTo}` : "";
     if (!inCheck || key === followed) { followed = key; return; }
     followed = key;
-    untrack(() => showBar(b));
+    // (a frame after the sidebar says what is selected: the two together were one frame of 300 ms at x6)
+    followNext?.();
+    // (correcting begun in that frame has gone to the bar itself)
+    const editing = untrack(() => checkEditing);
+    followNext = afterFrame(() => { followNext = null; if (mode === "check" && checkEditing === editing) showBar(checking?.bar ?? null); });
   });
+  let followNext: (() => void) | null = null;
+  $effect(() => () => followNext?.());
   $effect(() => {
     const look = checking?.look, inCheck = mode === "check";
     if (!look || !inCheck || look.index !== checking?.selected) return;
@@ -707,7 +718,8 @@
     }
     const page = entries.pageOfStored(entry, b.measure), p = stand?.place();
     if (page !== null && p && page !== p.page) stand?.goToBar(at, b.measure);
-    void tick().then(() => tick()).then(() => barInSight(b.measure));
+    // (as the frame begins, when all that changed for the press is in: asked before, the page was laid out twice)
+    requestAnimationFrame(() => barInSight(b.measure));
   }
   /** Bring a bar of the stand's page shown into sight in Check's room. */
   function barInSight(stored: number) {
@@ -781,9 +793,9 @@
 {/snippet}
 {#snippet more(close: () => void)}{@render menu(close, entry?.version ?? null)}{/snippet}
 
-{#snippet bar(play: { tools: import("svelte").Snippet; sub: string } | null)}
+{#snippet bar(play: { tools: import("svelte").Snippet; sub: string; away: boolean } | null)}
   <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? (readingLine || play.sub) : `${play.sub} · ${line}`) : said || readingLine} {mode} {modes} {onmode} {onback}
-    tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
+    tools={play?.tools} more={piece ? more : undefined} overlay={!!play} away={play?.away ?? false} />
 {/snippet}
 {#snippet editBar(edit: { tools: import("svelte").Snippet; sub: string })}
   {#if editingInCheck}

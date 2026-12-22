@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
-import { Desk, printAddress, type Bench, type Lane } from "./desk";
+import { Desk, EDIT_SHOWN, ENGINE_STILL, printAddress, type Bench, type Lane } from "./desk";
 import { way } from "./way";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
@@ -272,5 +272,72 @@ describe("code that holds several versions", () => {
     const ask = (page: number, later = false) => desk.post("v", "preview", { ops: [], page, view: {} }, { later });
     await Promise.all([ask(1), ask(8, true), ask(9, true), ask(2), ask(3)]);
     expect(order).toEqual([1, 2, 3, 8, 9]);
+  });
+});
+
+describe("when the editor on this device is started", () => {
+  // Opened to play, a piece needs none of it: its two workers took the processor in the seconds
+  // the first pages and turns wanted it (the owner's tablet, battery saver on, 2026-12-21).
+  afterEach(() => vi.useRealTimers());
+  const settle = async () => { for (let k = 0; k < 40; k++) await Promise.resolve(); };
+
+  it("is not when a piece is opened to play, and is once the player has long been still", async () => {
+    vi.useFakeTimers();
+    const { desk, asked } = made();
+    desk.openSoon("v", {});
+    await vi.advanceTimersByTimeAsync(ENGINE_STILL - 100);
+    dispatchEvent(new Event("pointerdown"));
+    await vi.advanceTimersByTimeAsync(ENGINE_STILL - 100);
+    expect(asked).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(desk.ready("v", {})).toBe(true);
+  });
+  it("is once Edit is on the screen, and at once for a piece opened while it is", async () => {
+    const { desk, asked } = made();
+    desk.openSoon("v", {});
+    await settle();
+    expect(asked).toEqual([]);
+    desk.forEdit(true);
+    await settle();
+    expect(asked).toEqual([]);
+    await vi.waitFor(() => expect(desk.ready("v", {})).toBe(true), 3000);
+    desk.openSoon("w", {});
+    await vi.waitFor(() => expect(desk.ready("w", {})).toBe(true));
+  });
+  it("is not for a piece left before then", async () => {
+    vi.useFakeTimers();
+    const { desk, asked } = made();
+    desk.openSoon("v", {})();
+    await vi.advanceTimersByTimeAsync(ENGINE_STILL * 3);
+    desk.forEdit(true);
+    await vi.advanceTimersByTimeAsync(EDIT_SHOWN * 2);
+    expect(asked).toEqual([]);
+  });
+  it("is not for an Edit left again at once", async () => {
+    vi.useFakeTimers();
+    const { desk, asked } = made();
+    desk.openSoon("v", {});
+    desk.forEdit(true);
+    await vi.advanceTimersByTimeAsync(EDIT_SHOWN - 50);
+    desk.forEdit(false);
+    await vi.advanceTimersByTimeAsync(EDIT_SHOWN * 2);
+    expect(asked).toEqual([]);
+  });
+  it("is where a page is not kept and no server answers, and draws it", async () => {
+    const { desk } = made({}, () => { throw new TypeError("offline"); });
+    desk.openSoon("v", {});
+    expect(await desk.post("v", "preview", { ops: [], page: 3, view: {} })).toEqual({ by: "here" });
+  });
+  it("says how it draws once it is up, and is not started to say it", async () => {
+    const { desk, asked } = made({ drawn_by: () => "code 7" });
+    let said = "";
+    void desk.drawnByOnceUp().then((by) => { said = by ?? "nothing"; });
+    await settle();
+    expect([asked, said]).toEqual([[], ""]);
+    desk.forEdit(true);
+    desk.openSoon("v", {});
+    await vi.waitFor(() => expect(said).toBe("code 7"), 3000);
   });
 });

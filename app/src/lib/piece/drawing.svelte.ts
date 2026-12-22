@@ -31,7 +31,7 @@ const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
-export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead" | "line" | "warm">>;
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead" | "openSoon" | "line" | "warm">>;
 
 /** How long nothing has been pressed before another page of the open piece is
  *  asked for, to be kept.  Longer once edits have made a version here: each
@@ -102,17 +102,21 @@ export class Drawing {
     this.open();
   }
 
-  /** The device's editor laid out for this version and print; nothing waits for it. */
+  /** The device's editor laid out for this version and print, when it is
+   *  wanted (`Desk.openSoon`); nothing waits for it. */
   private open(): void {
-    if (this.mine) Promise.resolve(this.desk.open(this.version, this.viewNow)).catch(() => {});
+    if (!this.mine) return;
+    if (this.desk.openSoon) this.notOpen = this.desk.openSoon(this.version, this.viewNow);
+    else Promise.resolve(this.desk.open(this.version, this.viewNow)).catch(() => {});
   }
+  private notOpen: () => void = () => {};
 
   /** This piece is the one played now, or no longer: the one played has the
    *  device's editor, and its ready pages that could not be drawn are asked again. */
   focus(on: boolean): void {
     if (this.mine === on) return;
     this.mine = on;
-    if (!on) return;
+    if (!on) { this.notOpen(); return; }
     this.open();
     void this.enqueue(this.ready.map((page) => ({ page, kept: true })));
   }
@@ -122,6 +126,7 @@ export class Drawing {
     live.delete(this);
     this.over = true;
     this.stopWaiting();
+    this.notOpen();
     this.ready = []; this.queue = []; this.order = []; this.used.clear();
     this.shown = new Map();
   }

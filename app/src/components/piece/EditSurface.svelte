@@ -34,7 +34,8 @@
     add, after, barsRange, cmp, frac, joined, lengthOf, num, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
     ZERO, type Frac, type Range, type Row,
   } from "../../lib/select";
-  import { tabFor, type Asking, type Command } from "../../lib/tools";
+  import { afterFrame } from "../../lib/after.svelte";
+  import { TABS, tabFor, type Asking, type Command } from "../../lib/tools";
   import type { Sound } from "../../lib/player";
   import { modeKey } from "../../lib/piece/modes";
   import type { Mode } from "../../lib/piece/route";
@@ -96,11 +97,18 @@
   // 170 ms task on the tablet (EditSurface 152, the palette 73, the bar 57),
   // 1.7 s after a piece opened, and a turn could wait behind it (2026-12-11).
   // Entered before they are made, they are made at once.
-  let stage = $state(untrack(() => (active ? 2 : 0)));
+  // The palette itself is made a group of tools at a time (its drawings were
+  // 78 ms of the tablet's main thread in one task, 2026-12-21).
+  const ALL = 2 + Math.max(...TABS.map((t) => t.groups.length));
+  // Opened straight into Edit there is nothing of it yet: its bar in the first
+  // frame, its tools in the next.
+  let opening = $state(untrack(() => active));
+  let stage = $state(0);
   $effect(() => {
-    if (active) { stage = 2; return; }   // (and kept when it rests again)
-    if (untrack(() => stage) >= 2) return;
-    const steps = (function* () { while (stage < 2) { stage += 1; flushSync(); yield; } })();
+    if (opening) return afterFrame(() => { opening = false; });
+    if (active) { stage = ALL; return; }   // (and kept when it rests again)
+    if (untrack(() => stage) >= ALL) return;
+    const steps = (function* () { while (stage < ALL) { stage += 1; flushSync(); yield; } })();
     const run = inSlices(steps, { quiet: AFTER_PRESS });
     return () => run.stop();
   });
@@ -303,9 +311,10 @@
     const ready = desk.ready(target().version);
     if (ready) session.drawSoon(shown);
     // Worked out here: the editor goes on with it, and the desk's answer is
-    // checked against it behind.
-    const quick = ahead && ready ? session.ahead(ahead) : await quickly(shown);
-    if (ahead && ready) check(shown);
+    // checked against it behind.  Not up yet (it is started once Edit is
+    // entered), it is the server's page that is waited for, behind too.
+    const quick = ahead ? session.ahead(ahead) : await quickly(shown);
+    if (ahead) check(shown, ready);
     timed(quick ? "edit: answered quickly" : "edit: no quick answer");
     const got = quick === false ? null : quick ?? await refresh(null, true);
     timed("edit: answer taken");
@@ -320,7 +329,7 @@
     return true;
   }
   /** What was worked out here held against the desk's own answer, behind. */
-  function check(shown?: Promise<unknown>) { void session.told(shown).then((made) => { if (!made) void session.queue(putBack); }); }
+  function check(shown?: Promise<unknown>, drawing = true) { void session.told(shown, drawing).then((made) => { if (!made) void session.queue(putBack); }); }
   /** A press drawn ahead that cannot be made after all: the page as the history has it. */
   async function putBack() {
     sheet()?.takeBack();
@@ -334,7 +343,7 @@
     note = "";
     const at = barAt;
     timed("undo: asked");
-    const off = desk.ready(target().version) && !!sheet()?.takeBack(history.done[history.done.length - 1]);
+    const off = !!sheet()?.takeBack(history.done[history.done.length - 1]);
     await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null, off);
     if (off) check();
     mend();
@@ -1600,7 +1609,7 @@
     {/if}
     {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
     {#if recordOpen && active}<RecordStrip bind:this={strip} place={takePlace} sound={soundNow} ontake={took} onclose={() => (recordOpen = false)} bind:recording {kept} />{/if}
-    {#if active || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} />{/if}
+    {#if (active && !opening) || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} groups={active ? ALL : stage - 2} />{/if}
   </div>
 </div>
 

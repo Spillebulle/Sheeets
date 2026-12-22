@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CRASHED, DRAWING, flatPicture, resetPictures, SILENCE_MS } from "./flatpic";
+import { CRASHED, DEATHS, DRAWING, flatPicture, resetPictures, SILENCE_MS } from "./flatpic";
 
 // A worker that answers only when the test says so.
 class FakeWorker {
@@ -99,20 +99,61 @@ describe("a tab that died while the worker drew", () => {
     expect(stored.has(DRAWING)).toBe(false);
   });
 
-  it("makes every page the old way once a tab is found to have died drawing, in that browser", () => {
-    stored.set(DRAWING, "1");                                    // left by the tab that died
-    expect(flatPicture("<svg/>", 10, 10)).toBeNull();
-    expect(stored.get(CRASHED)).toBe("Edg/160");
-    expect(stored.has(DRAWING)).toBe(false);
-    resetPictures();
-    expect(flatPicture("<svg/>", 10, 10)).toBeNull();            // and on the next opening too
+  // One death used to turn the worker off for good, whatever had ended the app.  On the owner's
+  // tablet it was found off (2026-12-21): the app had been stopped while a page was being drawn,
+  // and from then on every page was 290-890 ms of the main thread.
+  it("goes on using the worker after one death: an app stopped or updated while it drew is no fault of it", () => {
+    stored.set(DRAWING, "1");
+    expect(flatPicture("<svg/>", 10, 10)).not.toBeNull();
   });
 
-  it("tries the worker again once the browser is another version", () => {
+  it("forgets the one death an app up to 0.8.1 turned the worker off for", () => {
     stored.set(CRASHED, "Edg/160");
-    browser("Edg/161");
     expect(flatPicture("<svg/>", 10, 10)).not.toBeNull();
     expect(stored.has(CRASHED)).toBe(false);
+  });
+
+  /** The tab dies with these pages out; the app is started again. */
+  function dieWith(...pages: string[]) {
+    for (const p of pages) void flatPicture(p, 10, 10);
+    resetPictures({ died: true });
+  }
+
+  it("draws a page the old way once the tab has died twice with it out, and the others in the worker", () => {
+    dieWith("<svg>bad</svg>");
+    dieWith("<svg>bad</svg>");
+    expect(flatPicture("<svg>bad</svg>", 10, 10)).toBeNull();
+    expect(flatPicture("<svg>good</svg>", 10, 10)).not.toBeNull();
+  });
+
+  it("holds nothing against a page the worker has drawn since", async () => {
+    dieWith("<svg>one</svg>");
+    const again = flatPicture("<svg>one</svg>", 10, 10)!;
+    FakeWorker.last.answer({ id: FakeWorker.last.asked[0].id, bitmap: {}, ms: 1 });
+    await again;
+    dieWith("<svg>one</svg>");
+    expect(flatPicture("<svg>one</svg>", 10, 10)).not.toBeNull();
+  });
+
+  it("stops using the worker after three deaths with nothing drawn between them, until the browser is another version", () => {
+    dieWith("<svg>1</svg>"); dieWith("<svg>2</svg>"); dieWith("<svg>3</svg>");
+    expect(flatPicture("<svg>4</svg>", 10, 10)).toBeNull();
+    resetPictures();
+    expect(flatPicture("<svg>4</svg>", 10, 10)).toBeNull();
+    resetPictures();
+    browser("Edg/161");
+    expect(flatPicture("<svg>4</svg>", 10, 10)).not.toBeNull();
+    expect(stored.has(DEATHS)).toBe(false);
+  });
+
+  it("does not take an app put away with pictures still out for a death: the system may end it there", () => {
+    flatPicture("<svg/>", 10, 10);
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    for (const f of heard.visibilitychange ?? []) f();
+    expect(stored.has(DRAWING)).toBe(false);
+    vi.stubGlobal("document", { visibilityState: "visible" });
+    for (const f of heard.visibilitychange ?? []) f();
+    expect(stored.has(DRAWING)).toBe(true);
   });
 
   it("does not take leaving the page with pictures still out for a death", () => {

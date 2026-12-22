@@ -8,6 +8,8 @@ type Answer = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number 
 let worker: Worker | null | undefined;
 let asked = 0;
 const waiting = new Map<number, (bitmap: ImageBitmap | null) => void>();
+/** The pages out with the worker, by name (`nameOf`). */
+const out = new Map<number, string>();
 
 /** `localStorage["sheeets.pictures"] = "here"` makes pictures the old way, on
  *  the main thread: to hold the two against each other in one build
@@ -19,42 +21,90 @@ function madeHere(): boolean {
 // A worker's fault can take the whole tab with it, not only the worker: Edge
 // 160 dies for a FontFace made from a data: url in a worker, which no answer,
 // error or timer here can see (NOTES.md, "A tab killed by a font in the
-// worker").  So a mark is left while the worker holds pages, and taken away
-// when it has none and when the page is left.  A tab that finds it on
-// starting died drawing: this browser's pages are made the old way from then
-// on, until it is another version (its user agent).  (Two of the app's tabs
-// drawing at once could leave a mark the other finds; that costs speed only.)
+// worker").  So a mark is left while the worker holds pages, naming them, and
+// taken away when it has none and when the page is left or put away.  A tab
+// that finds the mark on starting died while something was being drawn.
+//
+// That alone says little: an app updated, stopped or killed in that moment
+// leaves the same mark.  One such death used to turn the worker off until the
+// browser was another version, and on the owner's tablet it had: every page
+// was then 290-890 ms of the main thread (trace of 2026-12-21).  So a page the
+// tab died with twice is drawn the old way, and the worker is given up on only
+// after three deaths with not one page drawn between them.  (Two of the app's
+// tabs drawing at once could leave a mark the other finds; that costs little.)
 export const DRAWING = "sheeets.pictures.drawing";
+export const DEATHS = "sheeets.pictures.deaths";
+/** What an app up to 0.8.1 kept after one death: no longer believed. */
 export const CRASHED = "sheeets.pictures.crashed";
+const PAGE_DEATHS = 2, ALL_DEATHS = 3, PAGES_KEPT = 24;
+
+/** `run`: deaths since a page was last drawn; `pages`: how often the tab died with each out. */
+type Deaths = { browser: string; run: number; pages: Record<string, number> };
+let deaths: Deaths | null = null;
 
 function storage(): Storage | null {
   try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
 }
 
-/** The worker was drawing when this browser last died, and it is the same browser. */
-function diedDrawing(): boolean {
-  const s = storage();
-  if (!s) return false;
-  try {
-    const browser = typeof navigator === "undefined" ? "" : navigator.userAgent;
-    if (s.getItem(DRAWING) !== null) { s.removeItem(DRAWING); s.setItem(CRASHED, browser); }
-    const died = s.getItem(CRASHED);
-    if (died === null) return false;
-    if (died === browser) return true;
-    s.removeItem(CRASHED);
-  } catch { /* nothing kept: the worker is tried */ }
-  return false;
+/** A short name for a drawing: a few dozen of its letters, not all 400,000. */
+function nameOf(svg: string): string {
+  let h = svg.length | 0;
+  for (let k = 0, by = Math.max(1, Math.floor(svg.length / 97)); k < svg.length; k += by) h = (Math.imul(h, 31) + svg.charCodeAt(k)) | 0;
+  return `${svg.length.toString(36)}.${(h >>> 0).toString(36)}`;
 }
 
-/** The mark set when the first page goes to the worker, and taken away when the last comes back. */
+function keepDeaths(): void {
+  try {
+    const s = storage();
+    if (deaths && (deaths.run || Object.keys(deaths.pages).length)) s?.setItem(DEATHS, JSON.stringify(deaths));
+    else s?.removeItem(DEATHS);
+  } catch { /* nothing kept: the worker is tried */ }
+}
+
+/** Read once as the worker is first wanted: what earlier tabs died of. */
+function countDeaths(): Deaths {
+  const browser = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const none: Deaths = { browser, run: 0, pages: {} };
+  deaths = none;
+  const s = storage();
+  if (!s) return none;
+  try {
+    s.removeItem(CRASHED);
+    let had: Partial<Deaths> | null = null;
+    try { had = JSON.parse(s.getItem(DEATHS) ?? "null"); } catch { /* not ours */ }
+    if (had?.browser === browser && typeof had.run === "number" && had.pages) deaths = { browser, run: had.run, pages: { ...had.pages } };
+    const mark = s.getItem(DRAWING);
+    if (mark !== null) {
+      s.removeItem(DRAWING);
+      deaths.run += 1;
+      let out: unknown = null;
+      try { out = JSON.parse(mark); } catch { /* an older app's */ }
+      if (Array.isArray(out)) for (const page of out) deaths.pages[String(page)] = (deaths.pages[String(page)] ?? 0) + 1;
+      const names = Object.keys(deaths.pages);
+      for (const old of names.slice(0, Math.max(0, names.length - PAGES_KEPT))) delete deaths.pages[old];
+    }
+    if (mark !== null || had) keepDeaths();
+  } catch { /* nothing kept: the worker is tried */ }
+  return deaths;
+}
+
+/** A page came back: the worker draws in this browser, this page among them. */
+function drewIt(name: string): void {
+  if (!deaths || (!deaths.run && !(name in deaths.pages))) return;
+  deaths.run = 0;
+  delete deaths.pages[name];
+  keepDeaths();
+}
+
+/** The mark set as a page goes to the worker, and taken away when the last comes back. */
 function mark(on: boolean): void {
-  try { const s = storage(); if (on) s?.setItem(DRAWING, String(Date.now())); else s?.removeItem(DRAWING); } catch { /* see diedDrawing */ }
+  try { const s = storage(); if (on) s?.setItem(DRAWING, JSON.stringify([...out.values()])); else s?.removeItem(DRAWING); } catch { /* see countDeaths */ }
 }
 
 function bench(): Worker | null {
   if (worker !== undefined) return worker;
   if (madeHere() || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof ImageBitmap === "undefined") return (worker = null);
-  if (diedDrawing()) {
+  if (countDeaths().run >= ALL_DEATHS) {
     try { performance.measure?.("pictures made here: the tab died drawing aside", { start: performance.now() }); } catch { /* never worth a page */ }
     return (worker = null);
   }
@@ -70,8 +120,11 @@ function bench(): Worker | null {
     // a TypeError; the throw came before the answer, and every refused page
     // stayed blank in Play for good.)
     const done = waiting.get(id);
+    const name = out.get(id);
     waiting.delete(id);
+    out.delete(id);
     if (!waiting.size) mark(false);
+    if (name) drewIt(name);
     heard();
     done?.(bitmap ?? null);
     try {
@@ -86,6 +139,14 @@ function bench(): Worker | null {
   if (typeof addEventListener === "function") {
     addEventListener("pagehide", () => mark(false));
     addEventListener("pageshow", () => { if (waiting.size) mark(true); });
+    // (put away: the system may end the app there, and its timers stand still.
+    // Brought back, the worker's silence is counted from now)
+    addEventListener("visibilitychange", () => {
+      const away = document.visibilityState === "hidden";
+      if (!waiting.size) return;
+      mark(!away);
+      if (away) { clearTimeout(watch); watch = undefined; } else heard();
+    });
   }
   return worker;
 }
@@ -99,6 +160,7 @@ function giveUp(): void {
   worker = null;
   const all = [...waiting.values()];
   waiting.clear();
+  out.clear();
   mark(false);
   for (const done of all) done(null);
 }
@@ -124,21 +186,27 @@ export function warmPictures(): void {
 export function flatPicture(svg: string, width: number, height: number): Promise<ImageBitmap | null> | null {
   const w = bench();
   if (!w) return null;
+  const name = nameOf(svg);
+  if ((deaths?.pages[name] ?? 0) >= PAGE_DEATHS) return null;
   const id = ++asked;
   return new Promise((done) => {
-    if (!waiting.size) mark(true);
     waiting.set(id, done);
+    out.set(id, name);
+    mark(true);
     if (watch === undefined) heard();
     try { w.postMessage({ id, svg, width, height }); } catch { giveUp(); }
   });
 }
 
-/** For tests: forget the worker so the next page starts a new one. */
-export function resetPictures(): void {
+/** For tests: forget the worker so the next page starts a new one, as in the
+ *  next tab; `died`: this one ended with its pages still out. */
+export function resetPictures(how: { died?: boolean } = {}): void {
   clearTimeout(watch);
   watch = undefined;
   worker?.terminate();
   worker = undefined;
   waiting.clear();
-  mark(false);
+  out.clear();
+  deaths = null;
+  if (!how.died) mark(false);
 }

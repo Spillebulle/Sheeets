@@ -90,6 +90,8 @@ export class Markings {
     for (const op of this.pending) this.fold(op);
   }
 
+  /** What the keeper holds of what was seen is what is here. */
+  private seenIs = false;
   private recalling: Promise<void> | null = null;
   /** What this device saw the last time is on the page, and only what is new
    *  since then is asked for.  Before the first `sync`. */
@@ -99,6 +101,7 @@ export class Markings {
       if (!seen || this.cursor || this.past) return;
       for (const m of seen.live) if (!this.live.has(m.id)) this.live.set(m.id, m);
       for (const m of seen.gone) if (!this.live.has(m.id)) this.gone.set(m.id, m);
+      this.seenIs = !this.pending.length;
       const mine = this.actions.filter((a) => !seen.actions.some((s) => s.id === a.id));
       this.actions = ordered([...seen.actions, ...mine]);
       Object.assign(this, { more: seen.more, cursor: seen.cursor, past: seen.past, maps: seen.maps });
@@ -127,6 +130,7 @@ export class Markings {
   }
 
   private queue(ops: Op[]): void {
+    if (ops.length) this.seenIs = false;
     for (const op of ops) { this.fold(op); this.pending.push(op); }
     this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
     this.onChange();
@@ -195,6 +199,13 @@ export class Markings {
   /** Take in what the server says has happened.  What is still waiting to
    *  be sent from here stays as this device has it. */
   merge(pulled: Pulled): void {
+    // Nothing new since it was last kept: not written again.  Every opening
+    // of a piece wrote all its markings (84 ms of the tablet's main thread
+    // for 5,039 of them, 2026-12-21) to say what was already there.
+    const h = pulled.history;
+    const nothing = this.seenIs && !pulled.added.length && !pulled.removed.length && pulled.cursor <= this.cursor
+      && (!h || (!h.actions.length && !Object.keys(h.held).length && h.cursor <= this.past && (h.more === undefined || h.more === this.more)))
+      && (!pulled.maps || JSON.stringify(pulled.maps) === JSON.stringify(this.maps));
     for (const m of pulled.added) { this.live.set(m.id, m); this.gone.delete(m.id); }
     for (const id of pulled.removed) {
       const body = this.live.get(id);
@@ -210,10 +221,11 @@ export class Markings {
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
     if (pulled.maps) this.maps = pulled.maps;
-    this.keeper.keep?.(this.piece, {
-      live: [...this.live.values()], gone: [...this.gone.values()], actions: this.actions, more: this.more,
+    if (!nothing) this.keeper.keep?.(this.piece, {
+      live: [...this.live.values()], gone: [...this.gone.values()], actions: [...this.actions], more: this.more,
       cursor: this.cursor, past: this.past, maps: this.maps,
     });
+    this.seenIs = !!this.keeper.keep && !this.pending.length;
     this.onChange();
   }
 
@@ -225,6 +237,7 @@ export class Markings {
     this.actions = taken(this.actions, found.actions);
     for (const [id, body] of Object.entries(found.held)) if (!this.live.has(id)) this.gone.set(id, body);
     this.more = found.more;
+    this.seenIs = false;
     this.onChange();
   }
 
@@ -250,6 +263,7 @@ export class Markings {
         this.pending = this.pending.slice(lot.length);
         this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
         this.keeper.keep?.(this.piece, null);       // it has what was refused in it
+        this.seenIs = false;
         this.trouble = `${lot.length} change${lot.length === 1 ? " was" : "s were"} refused by the server and kept on this device: ${error?.message ?? ""}`;
       } else {
         this.trouble = this.pending.length

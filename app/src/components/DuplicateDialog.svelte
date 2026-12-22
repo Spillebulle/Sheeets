@@ -2,6 +2,7 @@
   // Asked when a piece being duplicated has markings on it: whether the copy
   // starts with them.  Closing it (the cross, Escape, the backdrop) makes no copy.
   import { X } from "@lucide/svelte";
+  import { over } from "../lib/over";
   import { markingsLine } from "../lib/duplicate";
 
   let { title, count, onchoose }: {
@@ -10,17 +11,13 @@
     onchoose: (markings: boolean | null) => void;
   } = $props();
 
-  let box: HTMLDialogElement | undefined = $state();
-  let chosen: boolean | null = null;
-  $effect(() => { box?.showModal(); });
-
-  function choose(markings: boolean | null) { chosen = markings; box?.close(); }
+  let said = false;
+  /** Answered once: the dialog is taken away a moment after. */
+  function choose(markings: boolean | null) { if (said) return; said = true; onchoose(markings); }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<!-- (keys stay in the dialog: the editor behind it writes a note for a letter) -->
-<dialog bind:this={box} onclose={() => onchoose(chosen)} onclick={(e) => { if (e.target === box) choose(null); }} onkeydown={(e) => e.stopPropagation()}
-  aria-labelledby="duplicate-title" aria-describedby="duplicate-line" data-duplicate-dialog>
+<div class="over-all" data-closes use:over={() => choose(null)}>
+<dialog open aria-labelledby="duplicate-title" aria-describedby="duplicate-line" data-duplicate-dialog>
   <div class="hd">
     <div>
       <h2 id="duplicate-title">Copy the markings too?</h2>
@@ -35,11 +32,11 @@
     <button type="button" class="btn primary" onclick={() => choose(true)} autofocus>Copy with markings</button>
   </div>
 </dialog>
+</div>
 
 <style>
   dialog { width: min(430px, 92vw); padding: 0; border: 1px solid var(--line-popover); border-radius: var(--r-modal);
     background: var(--chrome); color: var(--text); box-shadow: var(--shadow-modal); }
-  dialog::backdrop { background: color-mix(in oklab, var(--backdrop) 60%, transparent); }
   .hd { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); padding: 20px var(--s5) var(--s3); }
   h2 { margin: 0; font-size: var(--text-page); font-weight: 600; color: var(--text-strong); }
   .hd p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--text-body); }

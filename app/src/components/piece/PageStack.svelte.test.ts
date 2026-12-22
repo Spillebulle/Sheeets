@@ -10,6 +10,7 @@ import type { Preview } from "../../lib/editor";
 import { off } from "../../lib/measure.svelte";
 import type { Drawing } from "../../lib/piece/drawing.svelte";
 import type { Arrangement } from "../../lib/piece/stack";
+import { forgetPictures, keepBitmap } from "../../lib/piece/pictures";
 import { leaves, screens, WHOLE } from "../../lib/viewer";
 import PageStack, { type DeskPage, type PageExtras } from "./PageStack.svelte";
 
@@ -18,6 +19,8 @@ beforeAll(() => {
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
   URL.createObjectURL ??= () => "blob:page";
   URL.revokeObjectURL ??= () => {};
+  globalThis.CSS ??= { escape: (s: string) => s.replace(/([^\w-])/g, "\\$1") } as unknown as typeof CSS;
+  CSS.escape ??= (s: string) => s;
   HTMLImageElement.prototype.decode = never;
 });
 const never = () => new Promise<void>(() => {});
@@ -169,6 +172,51 @@ describe("the page stack", () => {
     s.props.arrangement = "stand";
     flushSync();
     expect(inks().every((ink, k) => Number(ink) === Number(first[k]) + 1)).toBe(true);
+  });
+
+  it("another page on the desk goes in a system at a time, shown by its picture until it is whole", async () => {
+    // Put in in one go, a page turned in Edit was a frame of 280 ms at x6 on the PC (2026-12-22).
+    const many = (id: string, from = 0) => vpage(id, [0, 1, 2, 3, 4].map((k) => [vbar(`m-0-${from + k}`, k * 10)]));
+    const pages = new Map([[5, many("aaaaaa")], [6, many("bbbbbb", 5)]].map(([n, svg]) => [n as number, { ...preview(n as number), svg: svg as string }]));
+    const drawing = new (class { now = (page: number) => pages.get(page) ?? preview(page); keepReady = () => {}; })() as unknown as Drawing;
+    const edit = { selection: ["m-0-6"], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as never);
+    keepBitmap(pages.get(6)!.svg, 700, 990, { width: 700, height: 990, close: () => {} } as unknown as ImageBitmap);
+    const s = stack({ arrangement: "desk", desk: 5, drawing, deskExtras: { ...plain(), edit } });
+    await new Promise((done) => setTimeout(done, 400));
+    s.props.desk = { ...s.props.desk!, page: 6 };
+    flushSync();
+    const layer = [...s.deskEl()!.querySelectorAll<HTMLElement>("div.ink")].at(-1)!;
+    expect(layer.querySelectorAll("g.system").length).toBe(1);             // the first frame's: one system and the picture
+    expect(layer.classList.contains("under")).toBe(true);
+    expect(s.deskEl()!.querySelector("canvas.ink")).not.toBeNull();
+    await new Promise((done) => setTimeout(done, 400));
+    expect([...layer.querySelectorAll("g.measure")].map((m) => m.id)).toEqual(["m-0-5", "m-0-6", "m-0-7", "m-0-8", "m-0-9"]);
+    expect(layer.classList.contains("under")).toBe(false);
+    expect(s.deskEl()!.querySelector("canvas.ink")).toBeNull();
+    expect(layer.querySelector("#m-0-6")!.classList.contains("sel")).toBe(true);   // the selection marked on the whole page
+    // and whole at once for anything that has to know where things are
+    pages.set(7, { ...preview(7), svg: many("cccccc", 10) });
+    s.props.desk = { ...s.props.desk!, page: 7 };
+    flushSync();
+    expect((made as unknown as { deskSheetOf: () => { geometry: () => unknown } }).deskSheetOf().geometry()).not.toBeNull();
+    expect([...s.deskEl()!.querySelectorAll<HTMLElement>("div.ink")].at(-1)!.querySelectorAll("g.system").length).toBe(5);
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockRestore();
+    forgetPictures();
+  });
+
+  it("under Play the desk's page follows a turn only once nothing is pressed, and at once when Edit is entered", async () => {
+    const s = stack({ desk: 5 });
+    const of = () => s.deskEl()!.querySelector(".ink:not(.off) .music")?.getAttribute("data-of");
+    expect(of()).toBe("5");
+    s.props.desk = { ...s.props.desk!, page: 6 };
+    flushSync();
+    expect(of()).toBe("5");                                  // nothing of it in the turn's own frame
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    s.props.arrangement = "desk";
+    s.props.desk = { ...s.props.desk!, extras: { ...plain(), edit } };
+    flushSync();
+    expect(of()).toBe("6");
   });
 
   it("a new drawing of the desk's page is measured after its frame, and at once by anything that reads it first", async () => {

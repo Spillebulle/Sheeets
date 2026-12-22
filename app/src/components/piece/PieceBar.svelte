@@ -7,11 +7,14 @@
   import type { Mode } from "../../lib/piece/route";
   import ModeBar from "./ModeBar.svelte";
 
-  let { title, sub = "", mode, modes, onmode, onback, tools, more, overlay = false }: {
+  let { title, sub = "", mode, modes, onmode, onback, tools, more, overlay = false, away = false }: {
     title: string; sub?: string; mode: Mode; modes: Mode[]; onmode: (to: Mode) => void; onback: () => void;
     tools?: Snippet; more?: Snippet<[() => void]>; overlay?: boolean;
+    /** Moved aside, not seen: what was open in it is closed. */
+    away?: boolean;
   } = $props();
   let open = $state(false);
+  $effect.pre(() => { if (away) open = false; });
 </script>
 
 <svelte:window onkeydown={(e) => { if (e.key === "Escape") open = false; }} />

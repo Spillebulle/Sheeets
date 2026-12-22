@@ -20382,6 +20382,9 @@ build has not been measured on the tablet.**
 - **Presses stack** (`EditSession.ahead`, `told`): each is worked out from the bar the one before it made. One that
   names a note by its number waits only while a press before it moved the numbers. One the desk refuses is taken out
   and the page put back. What is sent and saved is what it was.
+- **The device's editor starts only after Edit is entered** (the section after this one): until it is up a press is
+  drawn just the same and the next one goes on from it, and the server's page is taken behind, only when it holds the
+  last press. The first press on a page still being put in finishes that first, in its own frame.
 - **Undo and redo** put back the nodes the patch took out (`putIn` returns the way back), where the page was laid in
   whole before: script 15 -> 3 ms, all of the main thread 38 -> 10 to 19 (thread ticks, one sample each).
 - **Not drawn in the frame** (faded or as before, until the line is engraved): a note that runs over the barline, a new
@@ -20394,3 +20397,111 @@ build has not been measured on the tablet.**
 - **Measuring**: `app/tools/edit-instant.mjs`. With DevTools' `Performance.enable` in thread ticks and the throttling
   set to 1 the tab died after 7 to 20 presses, in Edge and Chrome and in the old build too (not the picture worker, not memory: 390 MB throughout); without them 30 presses
   and eight idle minutes went through.
+
+## Opening, turning and every press in one frame (2026-12-22)
+
+The owner: "I want every action to show some kind of reaction within 15ms, or 2 90hz frames", then "if it runs at 45hz
+on battery saver, it should all be withing 1 frame. Redrawing after an edit etc." One frame there is 22 ms. **Every
+figure in the tables is from the PC** (Edge, processor slowed 6x, other work running on it), before (912b116) and after
+interleaved. x6 here is about 1.5 times the tablet in battery saver, so its frame is about 33 ms in these figures.
+The redrawing of an edited page is not in this section.
+
+**What held the thread while a piece opened, and what became of it**
+
+- **The picture worker was off on the tablet, for good.** `flatpic.ts` gave it up after the app had once been stopped
+  while it drew, and kept that. Every page picture was then made on the main thread: the tasks of 293 to 889 ms found
+  on the tablet. Now a page the tab
+  died with twice is drawn the old way, and the worker is given up only after three deaths with no page drawn between.
+  On the PC, which never had it off, the fault does not show:
+  `start-walk.mjs --worker-off` imitates it. Look for "picture made {aside:true}" before believing any turn figure.
+- **The editor's two workers started with every piece.** They now start `EDIT_SHOWN` (600 ms) after Edit is entered,
+  or once nothing has been pressed for `ENGINE_STILL` (10 s), or at once where there is no server and a page is not
+  kept. The price: entering Edit within those 10 s, the server answers until the device's own is up (page seen after
+  150 ms, worker up in about 8 s, 13 s at x6). A turn made while they start can still be slow (one of 187 ms seen
+  among 55 ms ones at x6).
+- **A page put into the document whole** (Edit, Check, a sharp page) is built a system at a time behind its picture.
+  A page being edited still goes in whole at once.
+- **Markings** are painted on a canvas, a few at a time, and only what changed; while drawing too. The kept copy of
+  them is not written again when the server had nothing new.
+- **Measuring where the bars are**, Play's bar, the drawing tools and Edit's palette are made after the page, in quiet
+  slices, and kept aside. `inSlices` and `whenQuiet` begin nothing while a finger is down.
+
+| opening just after an app start, then four turns (medians of 4, ms) | before | after |
+|---|---|---|
+| picture worker off: first page | 1,812 | 909 |
+| longest task, opening / turning | 820 / 664 | 270 / 100 |
+| time past 50 ms, opening / turning | 2,897 / 2,901 | 794 / 146 |
+| picture worker on: first page | 1,021 | 688 |
+| longest task, opening / turning | 223 / 128 | 186 / 83 |
+| time past 50 ms, opening / turning | 871 / 240 | 332 / 70 |
+| longest frame while turning, worker on | 146 | **254** |
+
+The last row is worse. In those frames this thread is idle (blocking time 0, 6 ms of script): the frame waits for the
+browser's compositor, which in headless Edge draws in software. Not explained further; measure it on the tablet.
+
+**How a press answers in its first frame**
+
+- The look of a control held down (`pressed.ts`) is put on in the `pointerdown` handler, now also for fields, lists,
+  sliders, toggles, labels with a tick box and what closes when pressed beside.
+- A page: `felt.ts` shows a small grey bar at the edge that will answer (left, right, bottom, or top for the bar), a
+  ring at the finger in Edit and Check. Opacity on layers that are always there, so nothing is restyled. Not for a
+  mouse, a second finger, a palm (contact of 60 px or more), or a pen or finger that draws. It goes when the finger
+  moves. The turn itself still waits for the finger to lift: begun at landing it would break swipe, pinch and scroll.
+- What a press selects is marked in that frame and what it opens is built in the next (`after.svelte.ts`).
+- **Dialogs do not use `showModal()`** (`over.ts`): it makes the rest inert, and that restyled everything behind it
+  (231 ms). Changing `cursor`, `visibility` or a custom property on an ancestor of the pages does the same.
+- The library's rows out of sight have `content-visibility: auto` and are made as they are reached.
+
+| press (medians of 3 at x6, ms of this thread before its frame) | finger lands, before / after | anything shown then, before / after | finger lifts, before / after |
+|---|---|---|---|
+| search field | 18 / 52 | no / yes | 158 / 150 |
+| sort newest first | 94 / 31 | yes / yes | 1303 / 141 |
+| sort by title | 120 / 61 | yes / yes | 1412 / 99 |
+| unfold a row | 123 / 61 | yes / yes | 468 / 205 |
+| fold a row | 159 / 57 | yes / yes | 379 / 89 |
+| details of a piece | 142 / 34 | yes / yes | 891 / 218 |
+| close the details | 92 / 25 | yes / yes | 786 / 91 |
+| settings tab | 22 / 25 | yes / yes | 217 / 63 |
+| settings segment | 8 / 15 | yes / yes | 64 / 48 |
+| settings toggle | 15 / 9 | yes / yes | 90 / 110 |
+| settings select | 3 / 23 | no / yes | 161 / 192 |
+| turn by touch | 24 / 42 | no / yes | 123 / 109 |
+| turn back by touch | 11 / 32 | no / yes | 259 / 68 |
+| turn by pedal | 42 / 112 | yes / yes | - |
+| Play's bar in | 7 / 47 | no / yes | 400 / 67 |
+| View panel | 29 / 33 | yes / yes | 263 / 125 |
+| View panel closed | 45 / 31 | yes / yes | 90 / 74 |
+| More | 27 / 31 | yes / yes | 131 / 142 |
+| tools for drawing | 30 / 27 | yes / yes | 1384 / 295 |
+| pen | 43 / 26 | yes / yes | 98 / 97 |
+| Done drawing | 29 / 20 | yes / yes | 910 / 272 |
+| into Edit | 39 / 40 | yes / yes | 268 / 226 |
+| Edit tab | 32 / 25 | yes / yes | 205 / 73 |
+| select a note | 58 / 73 | no / yes | 218 / 178 |
+| another note | 26 / 52 | no / yes | 120 / 118 |
+| Edit page on | 45 / 43 | yes / yes | 577 / 203 |
+| into Check | 56 / 48 | yes / yes | 595 / 341 |
+| a doubt's row | 36 / 42 | yes / yes | 472 / 112 |
+| another doubt's row | 19 / 25 | yes / yes | 734 / 128 |
+| Check page on | 20 / 9 | yes / yes | 117 / 132 |
+| Check's More | 31 / 30 | yes / yes | 90 / 143 |
+| into Play | 22 / 27 | yes / yes | 345 / 154 |
+
+(The figures include about 10 ms of the tool's own at x6.  The pedal's turn: over all rounds of turns alone it was 74
+before and 64 after, and traced the same, but as the first key after touches in this walk it came out slower both
+times it was run, 42 to 112 here.  Not explained; watch it on the tablet.)
+
+**Presses that do not fit in one frame.** By this table no result fits 33 ms as the finger lifts, the slider's apart: the
+lightest are 48 to 75 ms (a segment, a settings or Edit tab, Play's bar), with other work loading the PC. What fits, or nearly, is the
+answer as it lands, 9 to 60 ms here. **None of it has been measured on the tablet.** What the heavy ones spend it on: Entering Edit, Check and Play: the browser styles, lays out and paints
+a screen of notation it has not shown; it would take all three kept painted, about three times the memory. Tapping a
+note in Edit: finding what lies under the finger lays the page out once, longest on the first tap. Drawing tools and
+Done: every page is painted again on another layer. The browser's own list (a `select`) is not ours. Sorting: the rows
+move in the first frame or two; those below follow. One system of notation (about 430 elements) is 40 to 50 ms of
+style and layout and cannot be cut without dividing a system.
+
+Opening Check straight from the library did not get better on the PC (longest frame 272 before, 358 after; page seen
+746 and 780). Opening Edit did: 914 to 537, page seen 1,205 to 817.
+
+Tools: `app/tools/press-cost.mjs` (every press), `start-walk.mjs` (opening and turning), `press-walk.mjs` (the library,
+opening Edit and Check).

@@ -51,6 +51,10 @@ h1 { font-size: var(--text-page); font-weight: 600; color: var(--text-strong); m
 /* Held down (`lib/pressed.ts`): drawn over whatever ground the control has,
    and nothing but a repaint of it.  Not left to a transition. */
 .pressed { box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 18%, transparent); transition: none; }
+/* (a wash that closes goes fainter with what lies on it, which is what comes next) */
+[data-closes].pressed { box-shadow: none; opacity: .7; }
+/* (a field has the pressed look before its focus ring, and both while it is held) */
+.field.pressed:focus { box-shadow: 0 0 0 2px var(--accent-ring), inset 0 0 0 999px color-mix(in srgb, currentColor 18%, transparent); }
 /* On a touch screen a button and a field are a nav row tall, the least a
    finger aims at comfortably (house style 6.4, 7.9); the segmented control
    below grows the same way.  A component that sets its own height keeps it. */
@@ -91,6 +95,9 @@ label.stack { display: flex; flex-direction: column; gap: 6px; font-size: var(--
 .dot.good { background: var(--good); }
 .dot.critical { background: var(--critical); }
 
+/* What a dialog lies on, over the whole screen (`lib/over.ts`). */
+.over-all { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: color-mix(in oklab, var(--backdrop) 60%, transparent); }
+.over-all > dialog { position: static; margin: 0; max-height: calc(100dvh - 32px); overflow: auto; outline: none; }
 .card { background: var(--chrome); border: 1px solid var(--line); border-radius: var(--r-card); }
 .error { color: var(--critical); font-size: var(--text-control); margin: 0; }
 

@@ -6,7 +6,7 @@
 // stays for a page being marked, where elements are moved one by one.
 import { GLYPHS } from "./glyphs";
 import { storedStroke } from "./ink";
-import type { Placed } from "./marks";
+import { bounds, type Placed, type Rect } from "./marks";
 import { spanPath, stampDef, UNKNOWN, type Part } from "./stamps";
 import { inkColour, type Paper } from "./viewer";
 
@@ -16,6 +16,34 @@ export type Paint2D = Pick<CanvasRenderingContext2D,
   | "fillStyle" | "strokeStyle" | "lineWidth" | "lineCap" | "lineJoin" | "globalAlpha" | "font" | "textAlign" | "textBaseline">;
 
 export type Fonts = { ui: string };
+
+/** What to paint where some markings of a page came, went or moved. */
+export type Change = {
+  /** The place to wipe first (fractions of the page's width), or null: only painted on top. */
+  over: Rect | null;
+  /** What to paint, in the page's order. */
+  items: Placed[];
+};
+
+/** A marking's box with room round it: its lines' width, and words wider than
+ *  counted (`bounds` counts characters). */
+function roomy(p: Placed): Rect {
+  const b = bounds(p), size = "size" in p.m ? p.m.size : p.m.width, pad = (0.3 + 0.3 * size) * p.unit;
+  return { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad + (p.m.kind === "text" ? b.x1 - b.x0 : 0), y1: b.y1 + pad };
+}
+const meet = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** What has to be painted for a canvas that holds `was` to hold `now` (the
+ *  same object is the same marking in the same place: `places.kept`). */
+export function changed(was: Placed[], now: Placed[]): Change {
+  const had = new Set(was), have = new Set(now);
+  const gone = was.filter((p) => !have.has(p)), come = now.filter((p) => !had.has(p));
+  // New ones on top of all that was there: nothing to wipe.
+  if (!gone.length && come.every((p, k) => now[was.length + k] === p)) return { over: null, items: come };
+  const over = [...gone, ...come].map(roomy).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }),
+    { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  return { over, items: now.filter((p) => meet(roomy(p), over)) };
+}
 
 /** Which markings a pass paints: the highlighter's strokes go on a canvas of
  *  their own, blended with the page under it as `MarkArt`'s are. */
@@ -73,8 +101,16 @@ function part(ctx: Paint2D, pt: Part, colour: string, fonts: Fonts, path: (d: st
  * canvas being `sx` device pixels to a unit across and `sy` down.  `pass`
  * picks the highlighter's strokes or everything else; `hide` leaves some out.
  */
-export function paintMarks(ctx: Paint2D, items: Placed[], o: { K: number; sx: number; sy: number; night: boolean; pass: Pass;
-  paper?: Paper; hide?: Set<string> | null; fonts: Fonts; path?: (d: string) => Path2D }) {
+export function paintMarks(ctx: Paint2D, items: Placed[], o: PaintOptions): void {
+  for (const _ of markSteps(ctx, items, o)) { /* all of them, now */ }
+}
+
+export type PaintOptions = { K: number; sx: number; sy: number; night: boolean; pass: Pass;
+  paper?: Paper; hide?: Set<string> | null; fonts: Fonts; path?: (d: string) => Path2D };
+
+/** The same painting, a marking a step: 239 markings are 60-75 ms of the
+ *  tablet's main thread at once (2026-12-21), and a press waits for all of it. */
+export function* markSteps(ctx: Paint2D, items: Placed[], o: PaintOptions): Generator<void> {
   const { K, night, fonts } = o, path = o.path ?? ((d: string) => new Path2D(d));
   const ink = (colour: string, highlighter = false) => inkColour(colour, night, highlighter, o.paper);
   for (const p of items) {
@@ -114,6 +150,7 @@ export function paintMarks(ctx: Paint2D, items: Placed[], o: { K: number; sx: nu
       m.text.split("\n").forEach((line, i) =>
         text(ctx, line, p.x * K, (p.y + (i * 1.25 + 0.95) * m.size * p.unit) * K, size, (px) => `600 ${px}px ${fonts.ui}`));
     }
+    yield;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;

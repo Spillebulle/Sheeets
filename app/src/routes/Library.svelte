@@ -24,6 +24,8 @@
   import { playPaper, printPiece } from "../lib/printpdf";
   import { loadPrefs } from "../lib/prefstore";
   import type { AllPrefs } from "../lib/prefs";
+  import { following } from "../lib/after.svelte";
+  import { inSlices } from "../lib/quiet";
   import type { Piece } from "../lib/types";
 
   const kept = last && last.token === session.token ? last.pieces : null;
@@ -49,30 +51,46 @@
   let setlists = $state<Setlist[]>([]);
   let details = $state<Piece | null>(null);     // the piece whose details are open
 
-  const shown = $derived(arrange(pieces, query, order));
+  // The order pressed is marked at once and the list follows a frame later:
+  // the rows that come into sight are 200 ms at x6 on the PC, whatever is done.
+  const ordered = following(() => order);
+  const shown = $derived(arrange(pieces, query, ordered.now));
+  /** The row unfolded, as its arrow says at once; what is in it comes a frame later. */
+  const unfolded = following(() => open);
   // Rows are drawn a screenful first: all 171 at once (nine icons a row) held
   // the owner's tablet 1.1-1.4 s before the library showed (2026-12-09).  A
   // row is at least 64 px tall, so this many fill the window (20 on the
-  // tablet upright, where 14 are seen).  The rest follow after each frame, as
-  // many as fit in BUDGET ms of script a task, so a pedal or a scroll waits
-  // for one such task at most.  Not in idle time: the tablet's WebView ran an
-  // idle callback only on its timeout, 230-390 ms apart, while it was idle
-  // 2.3 s of the 4 s the list took (2026-12-11).
-  const FIRST = Math.max(8, Math.ceil((typeof innerHeight === "number" ? innerHeight : 1280) / 64)), STEP = 4, BUDGET = 70;
+  // tablet upright, where 14 are seen).  The rest follow a row at a time
+  // after each frame (`inSlices`), never while a finger is down: a press
+  // waits for one row at most (it was 70 ms of rows until 2026-12-22).  A
+  // scroll that comes near the last row drawn draws a screenful more at once.
+  // Not in idle time: the tablet's WebView ran an idle callback only on its
+  // timeout, 230-390 ms apart, while it was idle (2026-12-11).
+  const FIRST = Math.max(8, Math.ceil((typeof innerHeight === "number" ? innerHeight : 1280) / 64));
   let limit = $state(FIRST);
   const drawn = $derived(shown.slice(0, limit));
   $effect(() => {
-    if (limit >= shown.length) return;
-    let task: ReturnType<typeof setTimeout> | undefined;
-    if (typeof requestAnimationFrame !== "function") { task = setTimeout(grow, 16); return () => clearTimeout(task); }
-    const frame = requestAnimationFrame(() => { task = setTimeout(grow, 0); });
-    return () => { cancelAnimationFrame(frame); clearTimeout(task); };
+    const all = shown.length;
+    if (untrack(() => limit) >= all) return;
+    const run = inSlices((function* () { while (limit < all) { limit += 1; flushSync(); yield; } })(), { quiet: -1 });
+    return () => run.stop();
   });
-  function grow() {
-    const start = performance.now();
-    do { limit = Math.min(shown.length, limit + STEP); flushSync(); }
-    while (limit < shown.length && performance.now() - start < BUDGET);
+  /** The last row drawn is near what is in sight: a screenful more. */
+  function reach(scroller: HTMLElement) {
+    if (limit < shown.length && scroller.scrollTop + 2 * scroller.clientHeight > scroller.scrollHeight) limit = Math.min(shown.length, limit + FIRST);
   }
+
+  // Every row laid out once: from here on those out of sight are neither styled,
+  // laid out nor painted (`content-visibility`), each keeping the height it had.
+  // Sorting 150 rows did all of it for all of them in the frame that answers the
+  // press: 222 ms on the tablet (2026-12-21).  Not before: a row never laid out
+  // has a height guessed for it, and the place scrolled to would be another row's.
+  let settled = $state(false);
+  $effect(() => {
+    if (settled || !shown.length || limit < shown.length) return;
+    const t = setTimeout(() => { settled = true; }, 300);
+    return () => clearTimeout(t);
+  });
 
   /** What was asked as the app started (`lib/early.ts`), the first time; else asked now. */
   function ask<T>(path: string): Promise<T> {
@@ -122,7 +140,7 @@
   $effect(() => {
     const scroller = list?.closest("main");
     if (!scroller) return;
-    const keep = () => { scrolled = scroller.scrollTop; savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled }); };
+    const keep = () => { reach(scroller); scrolled = scroller.scrollTop; savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled }); };
     scroller.addEventListener("scroll", keep, { passive: true });
     return () => scroller.removeEventListener("scroll", keep);
   });
@@ -316,7 +334,7 @@
 {#if note}<p class="note" role="status">{note}</p>{/if}
 
 {#if shown.length}
-  <div class="card list" bind:this={list}>
+  <div class="card list" class:settled bind:this={list}>
     {#each drawn as piece (piece.id)}
       {@const state = piece.job?.state}
       {@const who = byline(piece)}
@@ -368,7 +386,7 @@
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
         </div>
-        {#if open === piece.id}
+        {#if unfolded.now === piece.id && open === piece.id}
           {@const known = latest[piece.id]}
           <div class="versions">
             {#if known?.current}
@@ -435,7 +453,8 @@
   .search .field { padding-left: 34px; }
   .note { margin: var(--s2) 0 0; font-size: var(--text-control); color: var(--text-muted); }
   .list { margin-top: var(--s3); max-width: 1100px; overflow: hidden; }
-  .piece { border-bottom: 1px solid var(--line-soft); }
+  .piece { border-bottom: 1px solid var(--line-soft); contain-intrinsic-height: auto 90px; }
+  .settled > .piece:not(.open) { content-visibility: auto; }
   .piece:last-child { border-bottom: 0; }
   .piece.open { background: var(--dock); }
   .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }

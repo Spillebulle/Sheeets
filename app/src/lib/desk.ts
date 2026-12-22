@@ -13,6 +13,7 @@
 import { ApiError, type Api } from "./api";
 import { way } from "./way";
 import { indexPath } from "./pages";
+import { whenQuiet } from "./quiet";
 
 type Work = "preview" | "sound" | "copy";
 type Body = Record<string, unknown> & { ops: unknown[] };
@@ -25,6 +26,13 @@ export type Lane = "edit" | "draw";
 const LANES: Record<Work, Lane> = { preview: "draw", sound: "edit", copy: "edit" };
 const CALLS: Record<Work, string> = { preview: "preview", sound: "sound", copy: "copied" };
 const pyodide = "desk/pyodide-314.0.8/";
+
+/** How long the player leaves everything alone before the editor is started,
+ *  or given another piece, while nobody asks for it (`openSoon`). */
+export const ENGINE_STILL = 10_000;
+/** How long after Edit is pressed the editor is started: its screen and its
+ *  tools are drawn first, which two workers starting beside them held back. */
+export const EDIT_SHOWN = 600;
 
 const TRIED = 3;
 /** Versions held in the workers at once: the one edited and those it was saved
@@ -130,6 +138,7 @@ export class Desk {
         const runtime = new URL(pyodide, document.baseURI).href;
         const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false), this.ask("draw", "start", runtime, code, true)]);
         this.can = new Set(can ? JSON.parse(can) as string[] : []);
+        this.isUp();
         return true;
       } catch (error) {
         console.warn("The editor runs on the server:", error);
@@ -144,6 +153,54 @@ export class Desk {
   async drawnBy(): Promise<string | null> {
     if (this.broken || !(await this.start())) return null;
     return this.ask<string>("draw", "drawn_by").catch(() => null);
+  }
+
+  private isUp: () => void = () => {};
+  private up = new Promise<void>((done) => { this.isUp = done; });
+  /** As `drawnBy`, said once the editor has been started for something else:
+   *  asking this way starts nothing. */
+  async drawnByOnceUp(): Promise<string | null> {
+    await this.up;
+    return this.drawnBy();
+  }
+
+  // When the editor is started.  Its two workers are seconds of processor
+  // each (Python started, the part read, its lines laid out), and they were
+  // begun with every piece opened, in the seconds its pages and the first
+  // turns wanted the processor (the owner's tablet with battery saver on,
+  // 2026-12-21).  The pages come from the device's store or the server, so a
+  // piece opened to play does not need it: it is started when Edit is wanted,
+  // and otherwise once everything has been left alone for `ENGINE_STILL`, so
+  // that it is mostly ready by the time Edit is.  Until it is, the server
+  // answers, as it always did; with no server a page not kept starts it (`post`).
+  private near = false;
+  private resting: { version: string; view: Record<string, string>; stop: () => void } | null = null;
+
+  /** Whether Edit is on the screen, or on its way there. */
+  forEdit(on: boolean): void {
+    if (this.near === on) return;
+    this.near = on;
+    clearTimeout(this.entering);
+    this.entering = on ? setTimeout(() => { this.entering = undefined; this.wake(); }, EDIT_SHOWN) : undefined;
+  }
+  /** Edit's own frames come first (`EDIT_SHOWN`): until then a version waits. */
+  private entering: ReturnType<typeof setTimeout> | undefined;
+  private wake(): void {
+    const rest = this.resting;
+    this.resting = null;
+    if (!rest) return;
+    rest.stop();
+    void this.open(rest.version, rest.view);
+  }
+  /** `open` when it is wanted, or in a long quiet moment.  One version waits
+   *  at a time, the last one asked for; what is returned calls it off. */
+  openSoon(version: string, view: Record<string, string>): () => void {
+    this.resting?.stop();
+    this.resting = null;
+    if (this.near && this.entering === undefined) { void this.open(version, view); return () => {}; }
+    const mine = { version, view, stop: whenQuiet(() => { if (this.resting === mine) this.wake(); }, ENGINE_STILL, ENGINE_STILL) };
+    this.resting = mine;
+    return () => { if (this.resting === mine) { mine.stop(); this.resting = null; } };
   }
 
   /** Lay a version out, drawn like this.  Takes a while the first time, and
@@ -225,7 +282,8 @@ export class Desk {
    *  node Pyodide), and an engraver for the worker that answers presses, which
    *  draws the line pressed (`line`).  Nothing waits for it. */
   async warm(version: string, ops: unknown[] = []): Promise<void> {
-    if (!(await this.start().catch(() => false))) return;
+    // (once it is up, and never the reason it is started: `openSoon`)
+    await this.up;
     await Promise.all([...this.opens].filter(([key]) => key.startsWith(`${version} `)).map(([, done]) => done));
     if (!this.holds.includes(version)) return;
     if (this.can.has("line")) this.lines ??= this.ask("edit", "engraver").then(() => (this.linesReady = true), () => false);
@@ -329,7 +387,11 @@ export class Desk {
       try { return await this.api.post<T>(`/api/versions/${version}/edit/${work}`, body); }
       catch (error) {
         // No server (offline): a page is drawn here once this device has
-        // laid the version out, which an open on its way is doing.
+        // laid the version out, which an open on its way is doing, or one
+        // waiting for a quiet moment begins now.
+        const rest = this.resting;
+        if (!opts.server && view && error instanceof ApiError && error.status === 0
+          && rest?.version === version && JSON.stringify(rest.view) === JSON.stringify(view)) this.wake();
         const opening = view ? this.opens.get(`${version} ${JSON.stringify(view)}`) : undefined;
         if (opts.server || !(error instanceof ApiError) || error.status !== 0 || !opening) throw error;
         await opening;
