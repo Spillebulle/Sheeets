@@ -69,7 +69,8 @@ export class Nearby {
   private over = false;
   private aspect = 1.414;
   private failed = new Set<string>();        // pages the worker would not draw
-  private asked = new Set<string>();         // small ones asked for: the device has them or has not
+  private asking = new Set<string>();        // small ones being asked for
+  private absent = new Set<string>();        // and those the device had not: asked again once their picture was made
   constructor(private hands: Hands) {}
 
   stop(): void { this.over = true; this.turn++; }
@@ -126,11 +127,13 @@ export class Nearby {
     const pages = new Map<string, Near>();
     for (const of of [...plan.near.map((n) => n.of), ...plan.far]) {
       const id = of.drawing.pictureId(of.page);
-      if (id && !this.asked.has(id) && !this.hands.hasSmall(id)) { this.asked.add(id); pages.set(id, of); }
+      if (id && !this.asking.has(id) && !this.absent.has(id) && !this.hands.hasSmall(id)) { this.asking.add(id); pages.set(id, of); }
     }
     const ids = [...pages.keys()];
     for (let k = 0; k < ids.length; k += TOGETHER) {
-      for (const g of await this.hands.glances(ids.slice(k, k + TOGETHER)).catch(() => [])) {
+      const some = ids.slice(k, k + TOGETHER), got = await this.hands.glances(some).catch(() => []);
+      for (const id of some) { this.asking.delete(id); if (!got.some((g) => g.page === id)) this.absent.add(id); }
+      for (const g of got) {
         const of = pages.get(g.page)!;
         of.drawing.spanIs(of.page, g.page, g.span);
         this.aspect = g.aspect;
@@ -149,7 +152,7 @@ export class Nearby {
     const got = await this.hands.whole(id, width, height);
     if (!got) return false;
     of.drawing.spanIs(of.page, id, got.span);
-    if (this.hands.has(nameOf(id, ""), width, height)) return true;              // (another look asked too: one picture for both)
+    if (this.hands.has(nameOf(id, ""), width, height)) { this.hands.drop(got.bitmap); return true; }   // (another look asked too: `drop` leaves the one held)
     if (this.over || of.drawing.pictureId(of.page) !== id) { this.hands.drop(got.bitmap); return false; }
     this.hands.hold(nameOf(id, ""), width, height, got.bitmap);
     return true;
@@ -163,6 +166,7 @@ export class Nearby {
     if (width < 2 || this.hands.has(name, width, height)) return;
     const bitmap = await this.hands.make(svg, width, height);
     if (!bitmap) return;
+    this.absent.delete(of.drawing.pictureId(of.page) ?? "");
     if (this.over) this.hands.drop(bitmap); else this.hands.hold(name, width, height, bitmap);
   }
 

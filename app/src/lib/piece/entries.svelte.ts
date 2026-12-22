@@ -469,8 +469,11 @@ export class Entries {
       const first = Math.max(0, Math.min(start, this.list.length - 1));
       this.playing = first;
       // The piece opened on, alone: the others behind it, the nearest first, once its page is on the stand.
+      // (the next beside it: a turn made the moment the first page shows comes to it)
+      const next = this.list[first + 1] ? this.load(first + 1, false, true) : null;
+      if (next) this.beside = next;
       await this.load(first, true);
-      rest = this.list.map((_, i) => i).filter((i) => i !== first).sort((a, b) => Math.abs(a - first) - Math.abs(b - first) || b - a);
+      rest = this.list.map((_, i) => i).filter((i) => i !== first && i !== first + 1).sort((a, b) => Math.abs(a - first) - Math.abs(b - first) || b - a);
       const e = this.list[first];
       let page = 1;
       if (!this.setlistId && !this.older && e?.piece) {
@@ -491,13 +494,15 @@ export class Entries {
 
   /** The set list's other pieces: how many pages each has, its row, its
    *  markings.  Four at a time, so that the next is here for the first turn. */
+  private beside: Promise<unknown> = Promise.resolve();
   private async others(rest: number[]): Promise<void> {
-    const left = [...rest], next = this.playing + 1;       // (the next piece as soon as it is here)
-    const one = async () => { for (let i = left.shift(); i !== undefined && !this.closed; i = left.shift()) await this.load(i, false, i !== next); };
-    await Promise.all([one(), one(), one(), one()]);
+    const left = [...rest];
+    const one = async () => { for (let i = left.shift(); i !== undefined && !this.closed; i = left.shift()) await this.load(i, false, true); };
+    // (the next piece as soon as it is here)
+    await Promise.all([one(), one(), one(), this.beside.then(() => this.settle())]);
     this.settle();
     // (a drawing is next to nothing until a page of it is asked for)
-    if (!this.closed && rest.length) this.reach(this.playing, rest);
+    if (!this.closed && this.list.length > 1) this.reach(this.playing, this.list.map((_, i) => i));
   }
 
   /** Where the bars of the version are among the drawing's (they differ by

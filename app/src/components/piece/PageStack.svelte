@@ -190,7 +190,7 @@
   // once the flicking stops.  Built for each page on the way, they took longer
   // than the turns did, and the next page was there without its music (the
   // owner, 2026-12-22: "I can still page turn faster than it loads").
-  const FLICK = 220;
+  const FLICK = 320;
   let quick = $state(false), turnedAt = NaN, slow: ReturnType<typeof setTimeout> | undefined;
   $effect.pre(() => {
     void screen;
@@ -395,17 +395,24 @@
     isReady: smallOf, holdSmall: (id, sizes, small) => { keepSmall(id, sizes, small); pictured += 1; }, still: sincePress, now: () => performance.now(),
     rest: (names) => { keepOnly(names); renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
-  $effect(() => () => nearby.stop());
+  let lookSoon: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => { clearTimeout(lookSoon); nearby.stop(); });
   let way: 1 | -1 = 1, lastScreen = -1;
   const farDrawings = $derived(drawingAt ? [...new Set(leaves.map((l, i) => (l.kind === "page" ? drawingAt(i) : null)))].map((d) => (d ? `${idOf(d)}/${d.state}/${d.printed}` : "")).join() : "");
   const seenWide = $derived(placed.find((p) => p.visible)?.width ?? 0);
   $effect(() => {
     void readyKey; void farDrawings; void seenWide; void stock.n;
-    const s = screen, d = density.now, room = standW;
-    if (!drawingAt || desk || !room || off["no-neighbours"] || off["laid-out"]) return;
-    if (lastScreen >= 0 && s !== lastScreen) way = s > lastScreen ? 1 : -1;
-    lastScreen = s;
-    const t = setTimeout(() => untrack(() => {
+    const shown = screen;
+    void density.now;
+    if (!drawingAt || desk || !standW || off["no-neighbours"] || off["laid-out"]) return;
+    if (lastScreen >= 0 && shown !== lastScreen) way = shown > lastScreen ? 1 : -1;
+    lastScreen = shown;
+    // (one look is on its way: it sees what is there when it comes.  Put off by each change instead, it did not
+    // come for 0.85 s while a set list's pieces came in and pages were turned)
+    lookSoon ??= setTimeout(() => untrack(() => {
+      lookSoon = undefined;
+      if (desk || !drawingAt) return;
+      const s = screen, d = density.now;
       const size = extras.values().next().value?.size;
       if (!size) return;
       // (those a turn reaches first, so that no page further on is drawn before them)
@@ -418,7 +425,6 @@
       const first = ready.flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
       void nearby.look({ shown: first.length, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
     }), 30);
-    return () => clearTimeout(t);
   });
   /** A page small, until its own picture is here. */
   const smallAt = (r: Ready): ImageBitmap | null => { const d = r.kind === "page" ? untrack(() => drawingOf(r.leaf)) : null; const id = d ? untrack(() => d.pictureId?.(r.page!)) : null; return id ? smallPicture(id) : null; };

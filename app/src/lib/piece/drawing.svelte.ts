@@ -316,11 +316,18 @@ export class Drawing {
     this.fillQuiet = Math.max(this.fillQuiet, FILL_QUIET_EDITING);
     const unstored = [...this.shown].filter(([p]) => !this.stored.has(p) && !this.stale.has(p));
     const all = [...this.shown.keys()];
+    const before = [...this.shown];
     this.writes = this.writes.then(async () => {
       try {
         if (from !== to) await this.kept.rename(`${from}|`, `${to}|`);
-        for (const [p, page] of unstored) await this.kept.put(pageKey(to, print, p), page);
+        // (a page no edit touched keeps the drawing it had, and with it its pictures: put down anew it was another
+        // drawing, and all of them had to be made again)
+        for (const [p, page] of unstored) if (this.state !== to || !(await this.carry(p, to, print))) await this.kept.put(pageKey(to, print, p), page);
         await this.carryAll(to, print);
+        if (this.state === to && this.print === print) for (const [p, page] of before) {
+          const id = this.shown.get(p) === page && !this.stale.has(p) ? this.kept.idOf(pageKey(to, print, p)) : null;
+          if (id) this.ids.set(p, id);
+        }
         if (this.state === to && this.print === print) this.stored = new Set(all.filter((p) => this.shown.has(p)));
       } catch (error) { console.warn("The drawing was not kept for next time:", error); }
     });

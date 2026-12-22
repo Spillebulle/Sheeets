@@ -461,6 +461,17 @@ describe("pages an edit did not touch", () => {
     expect((await kept.get(pageKey("v2", "page", 20)))?.svg).toBe(pageOf(20).svg);
     expect(kept.idOf(pageKey("v2", "page", 20))).toBe(kept.idOf(pageKey("v1", "page", 20)));      // and so its pictures
   });
+  it("one held as it is saved keeps its drawing's name too, and the page edited has its own at once", async () => {
+    // (page 7 is held beside the page edited: put down anew it was another drawing, and its picture made again)
+    const { kept, d } = await edited(LOCAL, [52]);
+    unsent = [];
+    expect(d.now(7)).toBeTruthy();
+    await d.saved("v2");
+    expect(kept.idOf(pageKey("v2", "page", 7))).toBe(kept.idOf(pageKey("v1", "page", 7)));
+    expect(d.pictureId(7)).toBe(kept.idOf(pageKey("v1", "page", 7)));
+    expect(d.pictureId(6)).toBe(kept.idOf(pageKey("v2", "page", 6)));
+    expect(d.pictureId(6)).not.toBe(kept.idOf(pageKey("v1", "page", 6)));
+  });
   it("the page before or after a bar changed at its edge is not among them", async () => {
     const { kept, d } = await edited({ ...LOCAL, measure: 50 } as Op, [50]);
     unsent = [];

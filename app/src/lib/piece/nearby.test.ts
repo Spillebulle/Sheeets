@@ -68,6 +68,23 @@ function world(pages: number, on: { still?: number; missing?: number[]; pictured
 const plan1 = (w: ReturnType<typeof world>, near: Plan["near"], far = w.far) => ({ near, far, density: 1, shown: 1 });
 
 describe("getting them ready", () => {
+  it("a picture two looks asked for is held once and the other let go at once, not when garbage is collected", async () => {
+    // (two turns quickly: 9 MB each on the graphics chip, and as much again beside it, for as long as nothing collected them)
+    const w = world(1, { pictured: [1] }), plan = plan1(w, w.nears(1), []);
+    await Promise.all([w.near.look(plan), w.near.look(plan)]);
+    expect(w.log.filter((l) => l === "whole v1.1")).toHaveLength(2);
+    expect(w.held).toEqual(new Set(["#v1.1"]));
+    expect(w.closed).toHaveLength(1);
+  });
+  it("asks for a small picture again once its page's picture was made, and not before", async () => {
+    const w = world(2), asked = () => w.log.filter((l) => /^glances/.test(l)).length;
+    await w.near.look(plan1(w, [{ of: w.of(1), picture: false }], []));
+    await w.near.look(plan1(w, [{ of: w.of(1), picture: false }], []));
+    expect(asked()).toBe(1);
+    await w.near.look(plan1(w, w.nears(1), []));
+    await w.near.look(plan1(w, w.nears(1), []));
+    expect(asked()).toBe(2);
+  });
   it("finishes the near pictures and then every page once, and does nothing more when asked again", async () => {
     const w = world(4), plan = plan1(w, [...w.nears(2), { of: w.of(3), picture: false }]);
     await w.near.look(plan);
