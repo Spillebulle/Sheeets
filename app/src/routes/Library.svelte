@@ -81,9 +81,9 @@
   // opened (75 ms at x6 on the PC, 2026-12-22) and moved as the list was sorted.
   const FIRST = Math.max(6, Math.ceil(((typeof innerHeight === "number" ? innerHeight : 1280) - 180) / 74));
   // None is made while a flick goes past it, where its picture is seen instead: making and painting them held
-  // the page and the graphics for all of the flick.
+  // the page and the graphics for all of the flick.  And none before the pictures are there, which are sooner drawn.
   const pace = new Pace();
-  const rows = new InSight<string>({ ahead: 2, budget: 12, quiet: () => (beneath?.dataset.whole !== undefined && pace.fast() ? Infinity : -1) });
+  const rows = new InSight<string>({ ahead: 2, budget: 12, quiet: () => ((pictures && !pictures.ready) || (pace.fast() && beneath?.dataset.whole !== undefined) ? Infinity : pace.moving() ? -Infinity : -1) });
   $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
   // Under the list lie small pictures of its rows (`lib/rowpics.ts`): a flick
   // outruns what the browser paints, and rows are then seen that are not there yet.
@@ -104,7 +104,7 @@
     mine.begin();
     return () => { sizes?.disconnect(); theme.disconnect(); dark.removeEventListener("change", again); mine.stop(); pictures = null; };
   });
-  $effect(() => { void shown; pictures?.refresh(150); });
+  $effect(() => { void shown; pictures?.refresh(true); });
 
   /** The buttons a piece's row has, in their order. */
   function actsOf(piece: Piece): string[] {
@@ -123,10 +123,11 @@
     if (piece.job?.mode === "front" && !piece.current_version_id) return { text: "Titles read", title: "Its title, names and movements were read from the original; its music can be read when you like." };
     return !state && !piece.current_version_id ? { text: "Original only" } : null;
   }
+  const OTHER_TITLE = "Another title printed";
   function faceOf(piece: Piece): Face {
-    const printed = offeredTitle(piece), from = source(piece);
-    return { id: piece.id, title: piece.title, sub: piece.subtitle ?? "", who: byline(piece) || "", offer: printed ? `The original prints “${printed}”` : "",
-      line: relative(piece.created) + (from ? ` · ${from}` : ""), tag: tagOf(piece)?.text ?? "", acts: actsOf(piece) };
+    const from = source(piece), tags = [tagOf(piece)?.text, offeredTitle(piece) ? OTHER_TITLE : ""].filter(Boolean);
+    return { id: piece.id, title: piece.title, sub: piece.subtitle ?? "", who: byline(piece) || "",
+      line: relative(piece.created) + (from ? ` · ${from}` : ""), tag: tags.join("   "), acts: actsOf(piece) };
   }
   /** What was asked as the app started (`lib/early.ts`), the first time; else asked now. */
   function ask<T>(path: string): Promise<T> {
@@ -468,7 +469,15 @@
 
 {#snippet below(piece: Piece)}
   {@const known = latest[piece.id]}
+  {@const printed = offeredTitle(piece)}
   <div class="versions">
+    {#if printed}
+      <div class="version" data-offer>
+        <span class="meta grow offer">The original prints <q>{printed}</q></span>
+        <button class="btn outline" onclick={() => rename(piece, printed)} title="Call this piece what its original prints.">Use as title</button>
+        <button class="btn outline" onclick={() => keepTitle(piece)} title={`Keep “${piece.title}” as the title. This is not suggested again.`}>Keep current title</button>
+      </div>
+    {/if}
     {#if known?.current}
       {@const row = known.current}
       <div class="version" data-latest>
@@ -507,9 +516,7 @@
     {#if PICTURED}<div class="pictures" bind:this={beneath} aria-hidden="true"></div>{/if}<div class="card list" bind:this={list}>
     {#each shown as piece (piece.id)}
       {@const made = rows.has(piece.id)}
-      {@const who = byline(piece)}
-      {@const printed = offeredTitle(piece)}
-      <div class="piece" class:open={opened.has(piece.id) && unfolded.now === piece.id} data-piece={piece.id} class:unmade={!made} class:named={!!who} class:offered={!!printed} {@attach rows.place(piece.id)}>
+      <div class="piece" class:open={opened.has(piece.id) && unfolded.now === piece.id} data-piece={piece.id} class:unmade={!made} {@attach rows.place(piece.id)}>
         {#if made}
         {@const tag = tagOf(piece)}
         {@const acts = actsOf(piece)}
@@ -527,15 +534,12 @@
             {:else}
               <div class="title">{piece.title}{#if piece.subtitle}<span class="sub"> · {piece.subtitle}</span>{/if}</div>
             {/if}
-            {#if who}<div class="who">{who}</div>{/if}
-            {#if printed}
-              <div class="meta offer">The original prints <q>{printed}</q>
-                <span class="choices"><button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its original prints.">Use as title</button>
-                <button class="btn ghost use" onclick={() => keepTitle(piece)} title={`Keep “${piece.title}” as the title. This is not suggested again.`}>Keep current title</button></span></div>
-            {/if}
+            <!-- (there where a piece has none too: every row is as tall as any other) -->
+            <div class="who">{byline(piece)}</div>
             <div class="meta">
               <span title={full(piece.created)}>{relative(piece.created)}</span>{#if source(piece)} · {source(piece)}{/if}
               {#if tag}<span class={["badge", tag.kind]} title={tag.title}>{tag.text}</span>{/if}
+              {#if offeredTitle(piece)}<span class="badge" title={`The original prints “${offeredTitle(piece)}”. Unfold the row to take it or leave it.`}>{OTHER_TITLE}</span>{/if}
             </div>
           </div>
           <div class="acts">
@@ -587,15 +591,13 @@
   /* A row out of sight is neither styled, laid out nor painted, and keeps the
      height it had: sorting 150 rows did all of it for all of them in the frame
      that answers the press, 222 ms on the tablet (2026-12-21). */
-  .piece { border-bottom: 1px solid var(--line-soft); contain-intrinsic-height: auto var(--row-about); }
-  .list { --row-about: 74px; }                 /* about how tall a row is before it is made or laid out (measured) */
-  /* (nearer still by what it says, so that a row being made moves none after it, nor its picture) */
-  @media (min-width: 701px) {
-    .piece { --row-about: 58px; }
-    .piece.named { --row-about: 73.3px; }
-    .piece.offered { --row-about: 111.3px; }
-  }
-  @media (min-width: 701px) and (max-width: 1000px) { .piece.offered { --row-about: 134.2px; } }
+  .piece { border-bottom: 1px solid var(--line-soft); box-sizing: border-box; }
+  /* Every row folded is as tall as any other, whatever it says: a title, who wrote it, a line about it, each on one line
+     and its place kept where there is nothing to say.  So nothing under a row moves when it is made, and where a row
+     is, is known without asking (the owner's, 2026-12-23).  Even px: the tablet has one and a half dots to a px. */
+  .list { --lines: calc((var(--text-body) + var(--text-control) + var(--text-small)) * var(--lh)); --act: var(--h-button); --row: round(up, calc(var(--lines) + 21px), 2px); }
+  :global(html.tablet) .list { --act: var(--h-nav); }
+  .piece:not(.open) { height: var(--row); content-visibility: auto; }
   /* The pictures (`lib/rowpics.ts`) lie exactly under the list, on its ground: the list has none, each row's
      contents their own.  The filter changes nothing that is seen and has the browser keep all of them: without
      it, those more than 4000 px away were not there in the flick they are for.  (Not clipped to its corners: a clip
@@ -604,14 +606,12 @@
   .pictured .list:not(:global(.ahead)) { position: relative; background: transparent; }
   .pictured .piece:not(.open) > .row { background: var(--chrome); }
   .pictures:global([data-whole]) + .list .bare { color: transparent; }
-  .unmade { min-height: var(--row-about); }
   .bare { padding: 12px var(--s3) 0 56px; }        /* (where the row's own title will be) */
-  .piece:not(.open) { content-visibility: auto; }
   .room { position: relative; }                /* (what a sheet of rows is laid over, `lib/sheet.ts`) */
   .list:global(.ahead) .piece { content-visibility: visible; }
   .piece:last-child { border-bottom: 0; }
   .piece.open { background: var(--dock); }
-  .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }
+  .row { display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; height: calc(var(--row) - 1px); padding: 0 var(--s3) 0 6px; }
   .fold, .icon { padding: 0 8px; }
   /* (both arrows are there and one is seen: a drawing put in or turned has the browser work out all its layers again) */
   .fold :global(svg + svg) { position: absolute; }
@@ -620,9 +620,12 @@
   .sub { color: var(--text-muted); }
   .who { color: var(--text-muted); font-size: var(--text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .offer q { color: var(--text); }
-  .use { min-height: 0; padding: 0 6px; color: var(--accent); font-size: var(--text-small); }
-  .choices { display: inline-flex; gap: 2px; }
   .meta { color: var(--text-dim); font-size: var(--text-small); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .row .title, .row .who, .row .meta { height: calc(1em * var(--lh)); line-height: var(--lh); }
+  .row .meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .badge { margin-left: 4px; padding-block: 0; line-height: 1.3; }
+  /* (into the room above the title) */
+  .row .field { height: 30px; margin-top: calc(var(--text-body) * var(--lh) - 30px); }
   .acts { display: flex; align-items: center; gap: 4px; flex: none; }
   .versions { padding: 0 var(--s3) var(--s2) 44px; }
   .version { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
@@ -630,16 +633,17 @@
   .version > :global(.other) { width: 190px; }
   .empty { color: var(--text-dim); margin: var(--s3) 0; }
   @media (max-width: 700px) {
-    .row { flex-wrap: wrap; }
-    .acts { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+    .row { flex-wrap: wrap; align-content: center; gap: 4px var(--s2); }
+    .acts { width: 100%; justify-content: flex-end; }
     .versions { padding-left: var(--s3); }
-    .list { --row-about: 120px; }
+    .list { --row: round(up, calc(var(--lines) + var(--act) + 25px), 2px); }
   }
   /* On a phone the row's buttons do not fit one line: the named ones on the
      first, the icons together on the second, rather than off the left edge. */
-  @media (max-width: 480px) {
+  @media (max-width: 560px) {
+    .acts { flex-wrap: wrap; }
     .acts::before { content: ""; order: 1; flex-basis: 100%; height: 0; }
     .acts .icon { order: 2; }
-    .list { --row-about: 160px; }
+    .list { --row: round(up, calc(var(--lines) + 2 * var(--act) + 29px), 2px); }
   }
 </style>

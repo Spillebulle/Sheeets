@@ -107,7 +107,8 @@ export type Slices = {
  * `flushSync()` itself, so that what it costs is counted in the budget.
  * (`quiet` a function: asked before each group, for work that is wanted
  * sooner once its page is turned to.  Below 0 it is on the page in sight:
- * it waits for no press and for no picture of another page either.)
+ * it waits for no press and for no picture of another page either; at
+ * -Infinity not even for a finger that is down: one that drags what is made.)
  */
 export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: { quiet?: number | (() => number); budget?: number } = {}): Slices {
   listen();
@@ -129,8 +130,8 @@ export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: 
   const group = () => {
     if (over) return;
     const still = performance.now() - lastPress;
-    if (held()) { timer = setTimeout(group, 30); return; }
     const rest = typeof quiet === "number" ? quiet : quiet();
+    if (rest !== -Infinity && held()) { timer = setTimeout(group, 30); return; }
     if (still >= 0 && still < rest) { timer = setTimeout(group, typeof quiet === "number" ? rest - still + 10 : Math.min(100, rest - still + 10)); return; }
     if (making > 0 && rest >= 0) { timer = setTimeout(group, 50); return; }
     const began = performance.now();

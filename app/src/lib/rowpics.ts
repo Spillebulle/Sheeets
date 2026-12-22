@@ -17,12 +17,12 @@
 import { inSlices, whenQuiet, type Slices } from "./quiet";
 
 /** What a row says, as its picture shows it. */
-export type Face = { id: string; title: string; sub: string; who: string; offer: string; line: string; tag: string; acts: string[] };
+export type Face = { id: string; title: string; sub: string; who: string; line: string; tag: string; acts: string[] };
 
 type Style = { font: string; color: string };
 type Line = Style & { height: number };
 type Act = { left: number; width: number; height: number; ground: string; edge: string; round: number; label: string; at: number; style: Style; icon: { drawn: CanvasImageSource; x: number; size: number } | null };
-export type Look = { ground: string; rule: string; width: number; text: number; end: number; gap: number; between: number; lines: { title: Line; who: Line | null; offer: Line | null; line: Line }; sub: string; acts: Map<string, Act> };
+export type Look = { ground: string; rule: string; width: number; height: number; text: number; end: number; gap: number; between: number; lines: { title: Line; who: Line; line: Line }; sub: string; acts: Map<string, Act> };
 
 const PER = 14;            // rows to a picture: about a screen of the tablet, 1.2 MB
 const MOST = 30;           // pictures at a time, those nearest what is seen: 420 rows
@@ -56,10 +56,10 @@ function iconOf(svg: Element, color: string): Promise<CanvasImageSource | null> 
 
 /** How a row looks, off the rows of `list` that are made; null where none is.  `acts`: the buttons wanted. */
 export async function learn(list: HTMLElement, acts: Iterable<string>): Promise<Look | null> {
-  const row = list.querySelector<HTMLElement>("[data-piece]:not(.open) > .row"), title = row?.querySelector(".title"), end = row?.querySelector(".acts"), line = row?.querySelector(".grow > .meta:last-child");
-  if (!row || !title || !end || !line) return null;
+  const row = list.querySelector<HTMLElement>("[data-piece]:not(.open) > .row"), title = row?.querySelector(".title"), end = row?.querySelector(".acts"), line = row?.querySelector(".grow > .meta:last-child"), who = row?.querySelector(".who");
+  if (!row || !title || !end || !line || !who) return null;
   const box = row.getBoundingClientRect(), at = end.getBoundingClientRect(), text = title.getBoundingClientRect();
-  const lineOf = (el: Element | null | undefined): Line | null => (el ? { ...styleOf(el), height: el.getBoundingClientRect().height } : null);
+  const lineOf = (el: Element): Line => ({ ...styleOf(el), height: el.getBoundingClientRect().height });
   const sub = list.querySelector(".sub");
   const icons: Promise<void>[] = [], found = new Map<string, Act>();
   for (const kind of new Set(["fold", ...acts])) {
@@ -77,9 +77,9 @@ export async function learn(list: HTMLElement, acts: Iterable<string>): Promise<
     }
   }
   const look: Look = {
-    ground: getComputedStyle(row).backgroundColor, rule: getComputedStyle(row.parentElement!).borderBottomColor, width: box.width,
+    ground: getComputedStyle(row).backgroundColor, rule: getComputedStyle(row.parentElement!).borderBottomColor, width: box.width, height: row.parentElement!.getBoundingClientRect().height,
     text: text.left - box.left, end: box.right - at.right, gap: parseFloat(getComputedStyle(row).columnGap) || 0, between: parseFloat(getComputedStyle(end).columnGap) || 0,
-    lines: { title: lineOf(title)!, who: lineOf(list.querySelector(".who")), offer: lineOf(list.querySelector(".offer")), line: lineOf(line)! },
+    lines: { title: lineOf(title), who: lineOf(who), line: lineOf(line) },
     sub: sub ? getComputedStyle(sub).color : getComputedStyle(line).color, acts: found,
   };
   await Promise.all(icons);
@@ -96,9 +96,9 @@ export function fitting(g: Pick<CanvasRenderingContext2D, "measureText" | "font"
   return least ? text.slice(0, least).trimEnd() + "…" : "";
 }
 
-/** One row, `height` tall with the line under it, its top at `y`. */
-export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: number, height: number): void {
-  const inner = height - 1, middle = y + inner / 2;
+/** One row with the line under it, its top at `y`. */
+export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: number): void {
+  const inner = look.height - 1, middle = y + inner / 2;
   g.fillStyle = look.rule;
   g.fillRect(0, y + inner, look.width, 1);
   const button = (act: Act, x: number) => {
@@ -117,11 +117,8 @@ export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: 
   if (fold) button(fold, fold.left);
   let x = look.width - look.end;
   for (const kind of [...face.acts].reverse()) { const act = look.acts.get(kind); if (!act) continue; x -= act.width; button(act, x); x -= look.between; }
-  const room = x + look.between - look.gap - look.text, { title, who, offer, line } = look.lines;
-  const said: { text: string; as: Line }[] = [{ text: face.title, as: title }];
-  if (face.who) said.push({ text: face.who, as: who ?? line });
-  if (face.offer) said.push({ text: face.offer, as: offer ?? line });
-  said.push({ text: face.tag ? `${face.line}   ${face.tag}` : face.line, as: line });
+  const room = x + look.between - look.gap - look.text, { title, who, line } = look.lines;
+  const said: { text: string; as: Line }[] = [{ text: face.title, as: title }, { text: face.who, as: who }, { text: face.tag ? `${face.line}   ${face.tag}` : face.line, as: line }];
   let top = middle - said.reduce((sum, s) => sum + s.as.height, 0) / 2;
   for (const { text, as } of said) {
     g.font = as.font;
@@ -137,8 +134,8 @@ export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: 
   }
 }
 
-type Row = { face: Face; top: number; height: number };
-type Picture = { said: string; rows: Row[]; canvas: HTMLCanvasElement; top: number };
+/** Some rows one under the other: what each says, and where they lie. */
+type Picture = { rows: string[]; look: string; canvas: HTMLCanvasElement; top: number };
 
 /** The pictures under one list, in `host`: a box that lies exactly under it. */
 export class RowPictures {
@@ -148,7 +145,9 @@ export class RowPictures {
   private due = 0;
   /** Being drawn; what is asked meanwhile is drawn after it, not begun again. */
   private busy = false;
-  private stale = false;
+  /** Drawn a first time, or found not to be needed: what waited for that may go on. */
+  ready = false;
+  private stale: "" | "later" | "now" = "";
   private over = false;
 
   constructor(private list: HTMLElement, private host: HTMLElement, private faces: () => Face[]) {}
@@ -160,20 +159,22 @@ export class RowPictures {
     this.far?.addEventListener("scroll", this.moving, { passive: true });
     // (after the rows themselves are on the screen)
     this.busy = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!this.over) void this.draw(-1); }, 0)));
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!this.over) void this.draw(-Infinity); }, 0)));
   }
 
-  /** Drawn again where something changed, once nothing has been pressed for a while. */
-  refresh(after = 300): void {
+  /** Drawn again where something changed, once nothing has been pressed or scrolled for a while; `now`, where they
+   *  are other rows than before (another order, a search): the old ones would be wrong under a flick. */
+  refresh(now = false): void {
     if (this.over) return;
-    if (this.busy) { this.stale = true; return; }
+    if (this.busy) { this.stale = now ? "now" : this.stale || "later"; return; }
+    const after = now ? 0 : REST;
     if (this.wait && this.due <= performance.now() + after) return;
     this.wait?.();
     this.due = performance.now() + after;
+    if (now) { const t = setTimeout(() => { this.wait = null; void this.draw(-Infinity); }, 0); this.wait = () => clearTimeout(t); return; }
     this.wait = whenQuiet(() => {
       this.wait = null;
-      // (not in the flick the pictures are for)
-      if (performance.now() - this.scrolled < REST) this.refresh(REST); else void this.draw(200);
+      if (performance.now() - this.scrolled < REST) this.refresh(); else void this.draw(200);
     }, after, 200);
   }
 
@@ -181,65 +182,94 @@ export class RowPictures {
   private scrolled = -Infinity;
   private moving = () => { this.scrolled = performance.now(); };
   private far: Element | null = null;
-  private moved = () => { if (this.list.childElementCount > PER * MOST) this.refresh(100); };
+  private moved = () => { if (this.list.childElementCount > PER * MOST) this.refresh(); };
 
-  stop(): void { this.over = true; this.far?.removeEventListener("scrollend", this.moved); this.far?.removeEventListener("scroll", this.moving); this.wait?.(); this.wait = null; this.run?.stop(); this.clear(); }
+  stop(): void {
+    this.over = true;
+    this.far?.removeEventListener("scrollend", this.moved);
+    this.far?.removeEventListener("scroll", this.moving);
+    this.wait?.();
+    this.wait = null;
+    this.run?.stop();
+    this.clear();
+  }
 
-  private clear(): void { for (const k of [...this.pictures.keys()]) this.drop(k); delete this.host.dataset.whole; }
-  private drop(k: number): void { const p = this.pictures.get(k); if (!p) return; this.pictures.delete(k); p.canvas.remove(); p.canvas.width = 0; }
+  private clear(): void { for (const p of this.pictures.values()) gone(p); this.pictures.clear(); delete this.host.dataset.whole; }
 
   private async draw(quiet: number): Promise<void> {
     this.busy = true;
-    this.stale = false;
+    this.stale = "";
     const faces = this.faces();
     if (!faces.length || innerWidth <= NARROW) this.clear();
     else {
       const look = await learn(this.list, faces.flatMap((f) => f.acts)).catch(() => null);
       if (look && !this.over) {
-        this.run = inSlices(this.steps(faces, look), { quiet, budget: 6 });
+        this.run = inSlices(this.steps(faces, look), { quiet, budget: quiet < 0 ? 12 : 6 });
         if (await this.run.done) this.host.dataset.whole = "";
         this.run = null;
       }
     }
     this.busy = false;
-    if (this.stale) this.refresh();
+    this.ready = true;
+    if (this.stale) this.refresh(this.stale === "now");
   }
 
   private *steps(faces: Face[], look: Look): Generator<void> {
-    const list = this.list.getBoundingClientRect(), from = list.top + this.list.clientTop, middle = innerHeight / 2;
-    // (each row where it is: one folded open, or not laid out yet, has a height of its own)
-    const box = new Map([...this.list.children].map((el) => { const r = el.getBoundingClientRect(); return [(el as HTMLElement).dataset.piece, { top: r.top - from, height: r.height }] as const; }));
-    const parts: { k: number; rows: Row[]; far: number }[] = [];
-    for (let k = 0; k * PER < faces.length; k++) {
-      const rows = faces.slice(k * PER, (k + 1) * PER).flatMap((face) => { const b = box.get(face.id); return b ? [{ face, ...b }] : []; });
-      if (rows.length) parts.push({ k, rows, far: Math.abs(from + rows[rows.length >> 1].top - middle) });
+    // Every row is as tall as any other; the one folded open is the only one with more under it.
+    const list = this.list.getBoundingClientRect(), middle = innerHeight / 2 - list.top, open = this.list.querySelector<HTMLElement>(":scope > .open");
+    const at = open ? faces.findIndex((f) => f.id === open.dataset.piece) : -1, more = open && at >= 0 ? open.getBoundingClientRect().height - look.height : 0;
+    const topOf = (row: number) => row * look.height + (at >= 0 && row > at ? more : 0);
+    const said = JSON.stringify({ ...look, acts: [...look.acts].map(([k, a]) => [k, { ...a, icon: !!a.icon }]) });
+    const parts: { k: number; rows: Face[]; far: number }[] = [];
+    // (a picture ends under the row that is open: what is below it lies further down)
+    for (let from = 0; from < faces.length;) {
+      const to = Math.min(faces.length, from + PER, at >= from ? at + 1 : Infinity);
+      parts.push({ k: from, rows: faces.slice(from, to), far: Math.abs(topOf(from) + (to - from) * look.height / 2 - middle) });
+      from = to;
     }
     parts.sort((a, b) => a.far - b.far).splice(MOST);
-    for (const k of [...this.pictures.keys()]) if (!parts.some((p) => p.k === k)) this.drop(k);
-    const plain = JSON.stringify({ ...look, acts: [...look.acts].map(([k, a]) => [k, { ...a, icon: !!a.icon }]) });
-    const size = devicePixelRatio / 2;
+    // A row drawn before is put where it is now, not drawn again: a new order is a few ms.
+    const size = devicePixelRatio / 2, dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
+    for (const p of this.pictures.values()) if (p.look === said) p.rows.forEach((row, i) => drawn.set(row, { canvas: p.canvas, y: i * dots }));
+    const first = !this.pictures.size, next = new Map<number, Picture>(), round = getComputedStyle(this.host).borderTopLeftRadius;
     yield;
     for (const { k, rows } of parts) {
-      const top = rows[0].top, last = rows[rows.length - 1], tall = last.top + last.height - top;
-      const said = plain + ((k + 1) * PER >= faces.length) + JSON.stringify(rows.map((r) => r.face)), was = this.pictures.get(k);
-      // (a row laid out is a hundredth of a px off what it was thought to be)
-      if (was?.said === said && rows.every((r, i) => Math.abs(r.top - top - (was.rows[i].top - was.rows[0].top)) < 1.5 && Math.abs(r.height - was.rows[i].height) < 1.5)) { if (Math.abs(was.top - top) > .3) { was.top = top; was.canvas.style.top = `${top}px`; } continue; }
-      const canvas = document.createElement("canvas"), g = canvas.getContext("2d", { alpha: false });
-      if (!g) return;
-      canvas.width = Math.ceil(look.width * size);
-      canvas.height = Math.ceil(tall * size);
-      canvas.style.cssText = `position:absolute;left:0;top:${top}px;width:${look.width}px;height:${tall}px`;
-      const round = getComputedStyle(this.host).borderTopLeftRadius;
-      if (k === 0) canvas.style.borderTopLeftRadius = canvas.style.borderTopRightRadius = round;
-      if ((k + 1) * PER >= faces.length) canvas.style.borderBottomLeftRadius = canvas.style.borderBottomRightRadius = round;
-      g.scale(size, size);
-      g.fillStyle = look.ground;
-      g.fillRect(0, 0, look.width, tall);
-      for (const r of rows) { drawRow(g, r.face, look, r.top - top, r.height); yield; }
-      this.drop(k);
-      this.host.append(canvas);
-      this.pictures.set(k, { said, rows, canvas, top });
+      const says = rows.map((f) => JSON.stringify(f)), top = topOf(k), was = this.pictures.get(k), last = k + rows.length >= faces.length;
+      let canvas = was && was.look === said && was.rows.length === says.length && was.rows.every((one, i) => one === says[i]) ? was.canvas : null;
+      if (!canvas) {
+        canvas = document.createElement("canvas");
+        const g = canvas.getContext("2d", { alpha: false });
+        if (!g) return;
+        canvas.width = Math.ceil(look.width * size);
+        canvas.height = rows.length * dots;
+        canvas.style.cssText = `position:absolute;left:0;width:${look.width}px;height:${rows.length * look.height}px`;
+        g.fillStyle = look.ground;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        for (let i = 0; i < rows.length; i++) {
+          const before = drawn.get(says[i]);
+          if (before) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(before.canvas, 0, before.y, canvas.width, dots, 0, i * dots, canvas.width, dots); continue; }
+          g.setTransform(size, 0, 0, dots / look.height, 0, 0);
+          drawRow(g, rows[i], look, i * look.height);
+          yield;
+        }
+      }
+      const picture: Picture = { rows: says, look: said, canvas, top };
+      next.set(k, picture);
+      if (first) { place(picture, k === 0, last, round); this.host.append(canvas); this.pictures.set(k, picture); }
       yield;
     }
+    if (first) return;
+    // All at once: half of one order and half of another is no list.
+    for (const [k, p] of next) { place(p, k === 0, k + p.rows.length >= faces.length, round); if (!p.canvas.isConnected) this.host.append(p.canvas); }
+    const kept = new Set([...next.values()].map((p) => p.canvas));
+    for (const p of this.pictures.values()) if (!kept.has(p.canvas)) gone(p);
+    this.pictures = next;
   }
 }
+
+function place({ canvas, top }: Picture, first: boolean, last: boolean, round: string): void {
+  const s = canvas.style, corners = `${first ? `${round} ${round}` : "0px 0px"} ${last ? `${round} ${round}` : "0px 0px"}`;
+  if (s.top !== `${top}px`) s.top = `${top}px`;
+  if (s.borderRadius !== corners) s.borderRadius = corners;
+}
+function gone({ canvas }: Picture): void { canvas.remove(); canvas.width = 0; }

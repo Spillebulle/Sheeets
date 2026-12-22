@@ -18,5 +18,8 @@ export class Pace {
     this.when = now;
   }
 
+  /** Scrolled a moment ago: a finger that is down is dragging, not pressing. */
+  moving(now = performance.now()): boolean { return now - this.when < 500; }
+
   fast(now = performance.now()): boolean { return now - this.when < GONE && this.speed > FAST; }
 }
