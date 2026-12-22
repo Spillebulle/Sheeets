@@ -4,37 +4,16 @@ line for line and unit for unit; where it cannot be certain it says so."""
 
 import json
 import random
-import re
 from xml.etree import ElementTree as ET
 
 import pytest
 
 from sheeets import edits
-from sheeets.server import desk, one_page, standing, viewer
+from sheeets.server import desk
 from test_desk_line import DRUMS, ONE, VIEW, Shelf, a_piece, alike, as_drawn, bars_of
 from test_desk_quick import a_press
-
-
-def by_line(svg: str) -> list[tuple[int, int, str]]:
-    """A page's lines: the bar each begins with, how far down it stands and what is on it."""
-    starts, name = standing.tops(svg), re.search(r'<svg[^>]*\sid="([^"]+)"', svg).group(1)
-    held: dict[int, list[str]] = {bar: [] for bar, _y in starts}
-    for text in bars_of(svg):
-        bar = int(one_page._BAR.search(text).group(1))
-        held[max(b for b in held if b <= bar)].append(text)
-    return [(bar, y, as_drawn(held[bar], name)) for bar, y in starts]
-
-
-def differs(a: str, b: str) -> str:
-    a, b = (text.replace('<g class="keySig" /> ', "") for text in (a, b))
-    at = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
-    return f"...{a[max(0, at - 80):at + 80]} | {b[max(0, at - 80):at + 80]}"
-
-
-def apart(svg: str, first: int) -> list[int]:
-    """How far below its first staff each staff of a line stands."""
-    down = standing.staves(svg, first)
-    return [y - down[0] for y in down]
+from session_walk import Works, walk as session
+from walked import apart, by_line, differs
 
 
 class App:
@@ -89,7 +68,7 @@ class App:
         return got
 
 
-def walk(shelf, seed: int, count: int, framed: bool = True, save: float = 0.0, press_of=a_press) -> dict:
+def walk(shelf, seed: int, count: int, framed: bool = True, press_of=a_press) -> dict:
     """Presses at random on a page, each held against the page drawn whole."""
     rng = random.Random(seed)
     work, whole = desk.Desk(keep=12), desk.Desk(keep=12)
@@ -129,12 +108,12 @@ def walk(shelf, seed: int, count: int, framed: bool = True, save: float = 0.0, p
 
 @pytest.mark.parametrize("instruments,view,seed,least,framed", [
     (ONE, VIEW, 11, 12, True), (ONE, VIEW, 12, 12, True), (DRUMS, VIEW, 13, 0, True), (ONE, {"profile": "page"}, 14, 12, True),
-    (ONE, VIEW, 15, 12, False)])
+    (ONE, VIEW, 15, 0, False)])
 def test_a_page_settled_is_the_page_drawn_whole(instruments, view, seed, least, framed):
     shelf = Shelf(a_piece(instruments, 60), view)
     count = walk(shelf, seed, 60, framed)
     print(count)
-    assert count["settled"] >= least
+    assert count["settled"] >= least and (framed or not count["settled"])
 
 
 @pytest.mark.parametrize("alter, loose", [("", False), ("<alter>-1</alter>", True)])
@@ -147,3 +126,50 @@ def test_a_tie_to_a_note_made_flat_is_a_loose_one(alter, loose):
         "<score-partwise><part id='P1'>" + "".join(f"<measure>{bar}</measure>" for bar in (
             note.format("", "start"), note.format(alter, "stop"), "", "")) + "</part></score-partwise>"))
     assert desk._loose_tie(tree, 0, 4) is loose
+
+
+def a_sparse_piece(bars: int = 60) -> ET.ElementTree:
+    """Mostly bars of rest: its lines keep their bars when every bar is drawn wider."""
+    def note(step: str, kind: str, length: int) -> str:
+        return (f"<note><pitch><step>{step}</step><octave>3</octave></pitch><duration>{length}</duration><voice>1</voice>"
+                f"<type>{kind}</type></note>")
+    head = ("<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>"
+            "<clef><sign>F</sign><line>4</line></clef></attributes>")
+    rest = '<note><rest measure="yes"/><duration>16</duration><voice>1</voice></note>'
+    held = [note("C", "half", 8) + note("G", "half", 8) if m % 5 == 1 else "".join(note(step, "eighth", 2) for step in "CGCGCGCG")
+            if m % 7 == 3 else rest for m in range(bars)]
+    return ET.ElementTree(ET.fromstring(
+        '<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Timpani</part-name></score-part></part-list><part id="P1">'
+        + "".join(f'<measure number="{m + 1}">{"" if m else head}{bar}</measure>' for m, bar in enumerate(held)) + "</part></score-partwise>"))
+
+
+def test_a_page_that_does_not_say_how_it_was_laid_out_is_not_told_from():
+    """A page drawn by a server that does not say how (0.8.1), with a bar worked on that does not add up: every bar
+    of it is drawn wider.  Saved, no bar is marked as worked on, and the page's layout was worked out from that: the
+    next page was told with the bars of five lines as wide as they had been, where a drawing has them narrower (on a real
+    part 4,537 for 4,991, 2026-12-22)."""
+    shelf = Shelf(a_sparse_piece())
+    here, there = Works(shelf), Works(shelf, own=False)
+    worked = [{"op": "duration", "part": "P1", "measure": 0, "notes": [0], "type": "eighth"}]
+    press = [{"op": "fermata", "part": "P1", "measure": 8, "notes": [0], "on": True}]
+    shown = there.draws(shelf.id, worked, 0)
+    here.saved(shelf.id, worked, "saved")
+    was, now = by_line(shown["svg"]), by_line(here.would_draw("saved", press, 0)["svg"])
+    assert [x[:2] for x in was] == [x[:2] for x in now] and not alike(was[0][2], now[0][2])    # (the same lines, other widths)
+    lines = [bar for bar, _y, _t in was]
+    at = max(k for k, bar in enumerate(lines) if bar <= 8)
+    where = {"first": lines[at], "end": lines[at + 1], "from": 0, "through": shown["through"], "was": 0, "frame": None,
+             "lines": lines, "tops": [y for _bar, y, _t in was]}
+    lies = here.lies["saved"]
+    here.desk.quick(lies, press)
+    here.desk.line(lies, press, shelf.how, where)
+    assert here.desk.settle(lies, press, shelf.how, where) == {"need": "page"}
+    # (said how, it is known to be drawn otherwise now)
+    assert here.desk.settle(lies, press, shelf.how, {**where, "frame": shown["frame"]}) == {"need": "page"}
+
+
+@pytest.mark.parametrize("piece, seed, least", [(lambda: a_piece(ONE, 60), 1, 8), (a_sparse_piece, 3, 8)], ids=["one", "sparse"])
+def test_pages_told_in_a_session_with_saves_undos_and_a_server_are_the_pages_drawn(piece, seed, least):
+    count, wrong = session(Shelf(piece()), seed, 40, a_press)
+    print(count)
+    assert not wrong and count["told"] >= least and count["told, counted from a version saved"]

@@ -780,7 +780,12 @@ class Desk:
 
         `where` says what is on the screen: as `line`'s, and "was", "lines" the bars its
         lines begin with, "tops" how far down they stand and "frame", what came with the page."""
-        page, was = {"need": "page"}, where.get("was")
+        page, was, frame = {"need": "page"}, where.get("was"), where.get("frame")
+        if frame is None:
+            # A page that does not say how it was laid out (a 0.8.1 server's) is not told from.  Worked out from the same
+            # edits it was right until one was drawn before a save and told from after it: every bar as wide as before
+            # (2026-12-22, `test_a_page_that_does_not_say_how_it_was_laid_out_is_not_told_from`).
+            return page
         keys = self.keys(shelf.id, ops)
         now = self.get(keys[-1])
         old = self.get(keys[was]) if was is not None and 0 <= was <= len(ops) else None
@@ -803,11 +808,6 @@ class Desk:
             return page
         tree, bars = now["tree"], len(counted(now))
         lead = tree.getroot().find("part").findall("measure")
-        frame = where.get("frame")
-        if frame is None:
-            frame = self._frame_from_elsewhere(shelf, old, how, shown, first, through)
-        if frame is None:
-            return page
         short = any(first <= f["measure"] < through and f["edited"] for f in flagged(now))
         if short != frame["short"]:
             return page
@@ -958,29 +958,6 @@ class Desk:
         short = any(where["from"] <= f["measure"] < where["through"] and f["edited"] for f in flagged(state))
         return how.plain(state["tree"], shelf.title(), starts, starts.index(where["from"]), view["lines"],
                          {"measureMinWidth": 30} if short else None, where["lines"], where["through"])
-
-    def _frame_from_elsewhere(self, shelf, state: dict, how: viewer.Print, shown: list[int], first: int, through: int) -> dict | None:
-        """`_frame` of a page the server drew, which tells none (0.8.1): the
-        device's page comes after it, or not before the next press (all 27
-        presses of a run on the owner's tablet, 2026-12-22).  Worked out from the
-        same edits; None where the page may have been laid out from something else."""
-        if how in state.get("views", {}) or (how in getattr(shelf, "indexes", ()) and not state.get("fresh")
-                                             and len(shelf.index(how)["numbers"]) == len(counted(state, "origin"))):
-            self.laid_out(shelf, state, how)
-            frame = self._frame(state, how, shown, first, through)
-            until = frame["until"]
-            if [b for b in shown if until is None or b <= until] != [b for b in frame["lines"] if until is None or b <= until]:
-                return None
-            # (it may have been drawn as a longer page: `drawn`)
-            starts = [*state["views"][how]["starts"], len(counted(state))]
-            if first not in starts or starts[starts.index(first) + 1] != through:
-                return None
-            return frame
-        # Not known here how the piece is laid out: as its version lies, if none of the page's bars was worked on.
-        if any(m.get(edits.EDITED) is not None for part in state["tree"].getroot().findall("part")
-               for m in part.findall("measure")[first:through]):
-            return None
-        return {"lines": shown, "loose": [], "short": False, "until": None}
 
     def _frame(self, state: dict, how: viewer.Print, shown: list[int], first: int, through: int) -> dict:
         """What `settle` has to know of how a page was laid out whose lines begin with the bars `shown`."""
