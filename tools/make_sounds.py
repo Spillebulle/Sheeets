@@ -67,6 +67,8 @@ SOURCES = {
     "X": ("sfzinstruments/karoryfer.bear-sax", "7abb3c652525a15dfac80e1b5dfbba9964ee568f"),
     "W": ("sfzinstruments/karoryfer.weresax", "a4d756b21d2a573aca0d840cce7e71ba5effd4c6"),
     "L": ("sfzinstruments/karoryfer-bigcat.cello", "6fd75fbfc1dbb3109bf26220ba1adea46188a18b"),
+    # ---- brass (2026-12-22)
+    "Wt": ("sfzinstruments/karoryfer.war-tuba", "5b62dd6ef6b00281bb734769e44a63f5e013018a"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -89,6 +91,10 @@ TERMS = {
     "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
     "wind machine": ("Wind machine", "YleArkisto (Yleisradio), on Freesound; shortened and evened out here", "https://freesound.org/people/YleArkisto/sounds/455592/", "CC BY 4.0"),
+    # ---- brass (2026-12-22)
+    "TinySOL": ("TinySOL (IRCAM Studio On Line)", "Carmine Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz; recorded at IRCAM", "https://zenodo.org/records/3685367", "CC BY 4.0"),
+    "Wt": ("War Tuba", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.war-tuba", "CC0 1.0"),
+    "Fo": ("good-sounds", "Music Technology Group, Universitat Pompeu Fabra (Oriol Romani Picas and others); on Freesound; cut, evened out and cleaned of hiss here", "https://freesound.org/people/MTG/packs/20232/", "CC BY 3.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -133,6 +139,12 @@ def kit(piece: str, stroke: str, levels, close: str | None = None, **more) -> Is
 def rusty(piece: str, stroke: str, levels, **more) -> Is:
     """The other kit, made for louder music: over it and close to it, added."""
     return Is(*[f"R:Samples/{piece}/cl/{stroke}_vl{k}_rr[12].* + R:Samples/{piece}/oh/{stroke}_vl{k}_rr[12].*" for k in levels], **more)
+
+
+def tinysol(folder: str, short: str, level: str) -> str:
+    """One strength of one of IRCAM's instruments (TinySOL): a file to a note, as played or retuned
+    by IRCAM ("T23u", 23 cents up); not those it made from the next note alone ("N-R100u")."""
+    return f"TinySOL:Brass/{folder}/ordinario/{short}-ord-*-{level}-N-[NT]*.wav"
 
 
 VI, VM = "V:Idiophones/Struck Idiophones", "V:Membranophones/Struck Membranophones"
@@ -355,10 +367,12 @@ SOUNDS: dict[str, Is] = {
                 each=1, long=4.5, release=0.15, loud=0.85, thin=32000, pitch="note"),
     # f: the one strength every note has (mf, mp and p took turns across the keys)
     "harp": Is("V:Chordophones/Composite Chordophones/Concert Harp/KSHarp_*_f?.*", each=1, long=3.5, release=0.4, loud=0.75, ring=2, thin=32000, pitch="note"),
-    "trumpet": Is(rolls=[f"O:Brass/Trumpet/sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.8, pitch="note"),
-    "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
-    "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
-    "tuba": Is(rolls=[f"O:Brass/Tuba/sus/*_v{k}_rr1_Mid.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.9, thin=24000, pitch="note"),
+    # IRCAM's (TinySOL): every half tone at pp, mf and ff, one studio (2026-12-22, NOTES.md "Brass").  Until then
+    # VSCO's, recorded every three to seven half tones, the horn's and the tuba's layers at different notes.
+    "trumpet": Is(rolls=[tinysol("Trumpet_C", "TpC", k) for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.1, loud=0.8, pitch="note"),
+    "horn": Is(rolls=[tinysol("Horn", "Hn", k) for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.14, loud=0.8, pitch="note"),
+    "trombone": Is(rolls=[tinysol("Trombone", "Tbn", k) for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.12, loud=0.8, pitch="note"),
+    "tuba": Is(rolls=[tinysol("Bass_Tuba", "BTb", k) for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.14, loud=0.9, pitch="note"),
     "flute": Is(rolls=[f"O:Woodwinds/Flute/susNV/*_v{k}_1.*" for k in (1,)], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "oboe": Is(rolls=["O:Woodwinds/Oboe/Sus/*_v3_Main.*"], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "clarinet": Is(rolls=["O:Woodwinds/Clarinet/susLong/*_v2_rr1_sum.*"], held=2.6, release=0.1, loud=0.7, pitch="note"),
@@ -409,9 +423,27 @@ SOUNDS: dict[str, Is] = {
                           rolls=["I:Xylophone.rosewood.roll.ff.*.stereo.aif"],
                           each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
     "hornsecond": Is(rolls=["I:Horn.ff.*.stereo.aif"], each=1, held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
-    "trombonesecond": Is(rolls=["I:TenorTrombone.ff.*.stereo.aif"], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
+    # the same takes, at pp and mf as well: cut out of Iowa's older files (`IowaScales`)
+    "trombonesecond": Is(rolls=[f"IS:TenorTrombone.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.12, loud=0.8, pitch="note"),
     "bassoonsecond": Is(rolls=["I:Bassoon.ff.*.stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
     "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
+    # ---- brass (2026-12-22, NOTES.md "Brass").  One instrument, one way of playing and one room to a sound.
+    # Iowa's, cut out of its older files at pp, mf and ff (`IowaScales`): an anechoic room, 16-bit mono
+    "trumpetsecond": Is(rolls=[f"IS:Trumpet.novib.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.1, loud=0.8, pitch="note"),
+    "trumpetvibrato": Is(rolls=[f"IS:Trumpet.vib.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.1, loud=0.8, pitch="note"),
+    "trombonebass": Is(rolls=[f"IS:BassTrombone.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.12, loud=0.85, pitch="note"),
+    "tubasecond": Is(rolls=[f"IS:Tuba.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.0, release=0.14, loud=0.9, pitch="note"),
+    # VSCO's harmon mute (named an octave low, as all its brass), and its old trombone: five strengths of which three,
+    # each at the 15 notes all five have, its takes chosen at random; its falls and its buzz, each a sound
+    "trumpetharmon": Is(rolls=[f"O:Brass/Trumpet/harmonM-sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.75, pitch="note"),
+    "tromboneold": Is(rolls=[f"O:Brass/OldTrombone/Sustain/Trombone_Sustain_[A-F]*_v{k}_* | O:Brass/OldTrombone/Sustain/Trombone_Sustain_G[12]_v{k}_*" for k in (1, 3, 5)],
+                      each=3, held=3.0, release=0.12, loud=0.8, pitch="note"),
+    "trombonefall": Is("O:Brass/OldTrombone/Fall/*", each=3, long=3.0, release=0.2, loud=0.8, pitch="named", up=12),
+    "trombonebuzz": Is(rolls=["O:Brass/OldTrombone/Buzz/*_v2_*"], each=1, held=3.0, release=0.12, loud=0.8, pitch="note", octaves=12),
+    # Karoryfer's War Tuba: a street tuba's held notes, one microphone (`cnd`); named an octave low
+    # good-sounds' trumpet (MTG, Barcelona): p, mf and f, 48 kHz 24-bit, a studio
+    "trumpetthird": Is(rolls=[f"Fo:goodsounds-trumpet_{k}_*" for k in ("p", "mf", "f")], each=1, held=3.0, release=0.1, loud=0.8, pitch="note"),
+    "tubastreet": Is(rolls=["Wt:Samples/*_sus_cnd.wav"], each=1, held=3.0, release=0.14, loud=0.9, pitch="note"),
 }
 
 # A sound that is another at a different pitch.
@@ -498,6 +530,145 @@ class Freesound(Pages):
         return f"https://cdn.freesound.org/previews/{int(path.split('_')[0]) // 1000}/{path}-hq.ogg"
 
 
+class Archive(Pages):
+    """The files of one archive on a web server (`ARCHIVES`), unpacked once:
+    the archive is held to the checksum its host states, and each file to
+    the sum written down the first time it is read (`Pages.get`)."""
+
+    def __init__(self, key: str, cache: Path):
+        super().__init__(key, cache)
+        url, md5 = ARCHIVES[key]
+        self.root = self.cache / "files"
+        if not (self.cache / "done").exists():
+            import tarfile
+            got = hashlib.md5()
+
+            class Reading:              # the archive as it streams by, summed
+                def __init__(self, raw):
+                    self.raw = raw
+
+                def read(self, n=-1):
+                    data = self.raw.read(n)
+                    got.update(data)
+                    return data
+
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "python"}), timeout=600) as raw:
+                with tarfile.open(fileobj=Reading(raw), mode="r|gz") as tar:
+                    tar.extractall(self.root, filter="data")
+                while raw.read(1 << 20):
+                    pass
+            if got.hexdigest() != md5:
+                raise SystemExit(f"{url} is not the archive its host lists")
+            (self.cache / "done").write_text(md5, encoding="utf8")
+        self.files = [p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.suffix.lower() in (".wav", ".flac", ".aif", ".aiff")]
+
+    def listed(self):
+        return self.files
+
+    def get(self, path: str) -> Path:
+        here = self.root / path
+        got = hashlib.sha256(here.read_bytes()).hexdigest()
+        if self.sums.setdefault(f"{self.key}:{path}", got) != got:
+            raise SystemExit(f"{path} is not the file it was")
+        return here
+
+
+# Archives on a web server, by their keys in a sound's patterns: where, and the md5 the host gives.
+ARCHIVES = {
+    "TinySOL": ("https://zenodo.org/records/3685367/files/TinySOL.tar.gz?download=1", "36030a7fe389da86c3419e5ee48e3b7f"),
+}
+
+
+class IowaScales(Pages):
+    """Notes cut out of Iowa's older brass recordings (1997-2003, 16-bit
+    mono): a file to a strength and an octave, played up a half tone at a
+    time with digital silence between the notes ("BassTrombone.mf.C2B2.aiff").
+    Its "2012" brass files are the same takes at ff only, so these are the
+    ones with pp and mf.  `tools/sound_scales.py` finds and measures every
+    note (`tools/sounds.scales.json`): "Tuba.pp.C2B2.aiff@1.234-5.678=36.12"
+    is that file from 1.234 s to 5.678 s, at the pitch measured there."""
+
+    HOME = "https://theremin.music.uiowa.edu/"
+    # (its horn is left out: pp and mf were not recorded from C2 or C3 to B3, and its scales do not begin where named)
+    PAGES = ("MISBbtrumpet", "MIStenortrombone", "MISbasstrombone", "MIStuba")
+    CUTS = HERE / "sounds.scales.json"
+
+    def __init__(self, key: str, cache: Path):
+        super().__init__(key, cache)
+        listed = self.cache / "pages.json"
+        if not listed.exists():
+            at = {}
+            for page in self.PAGES:
+                base = self.HOME + page + ".html"
+                for link in re.findall(r'href="([^"]+\.aiff?)"', _get(base).decode("utf8", "replace"), re.IGNORECASE):
+                    url = urllib.parse.urljoin(base, urllib.parse.quote(urllib.parse.unquote(html.unescape(link))))
+                    at.setdefault(urllib.parse.unquote(url.rsplit("/", 1)[1]), url)
+            listed.write_text(json.dumps(at, indent=1), encoding="utf8")
+        self.at = json.loads(listed.read_text(encoding="utf8"))
+        cuts = json.loads(self.CUTS.read_text(encoding="utf8")) if self.CUTS.exists() else {}
+        # at most a fifth of a half tone off its note: the bass trombone's pp F1 and F#1 were measured 29.25 and 29.70,
+        # and a player then took them for takes of one note
+        self.notes = [f"{file}@{a:.3f}-{b:.3f}={round(pitch) + min(max(pitch - round(pitch), -0.2), 0.2):.2f}" for file, notes in cuts.items() for a, b, pitch in notes]
+
+    def listed(self):
+        return self.notes
+
+    def url(self, path: str) -> str:
+        return self.at[path]
+
+
+class FreesoundOriginals(Pages):
+    """Files as their makers put them on freesound.org (lossless), which only a
+    logged-in account may fetch: the owner's, by OAuth2 (`~/.secrets/freesound.env`
+    and `freesound.token.json`, the freesound-api skill).  Named here
+    "<set>_<strength>_<note>_<id>.wav" (`ORIGINALS`); each file is held to its
+    sum like any page."""
+
+    def listed(self):
+        return ORIGINALS
+
+    def get(self, path: str) -> Path:
+        here = self.cache / (hashlib.sha256(path.encode()).hexdigest()[:20] + Path(path).suffix)
+        if not here.exists():
+            here.write_bytes(self._original(int(path.rsplit("_", 1)[1].split(".")[0])))
+        got = hashlib.sha256(here.read_bytes()).hexdigest()
+        if self.sums.setdefault(f"{self.key}:{path}", got) != got:
+            raise SystemExit(f"{path} is not the file it was")
+        return here
+
+    @staticmethod
+    def _original(sound: int) -> bytes:
+        import time
+        secrets = Path.home() / ".secrets"
+        kept = json.loads((secrets / "freesound.token.json").read_text(encoding="utf8"))
+        if time.time() > kept.get("obtained", 0) + kept.get("expires_in", 0) - 300:
+            env = dict(line.split("=", 1) for line in (secrets / "freesound.env").read_text(encoding="utf8").split() if "=" in line)
+            form = urllib.parse.urlencode({"client_id": env["FREESOUND_CLIENT_ID"], "client_secret": env["FREESOUND_CLIENT_SECRET"],
+                                           "grant_type": "refresh_token", "refresh_token": kept["refresh_token"]}).encode()
+            with urllib.request.urlopen(urllib.request.Request("https://freesound.org/apiv2/oauth2/access_token/", data=form), timeout=60) as got:
+                kept = {**json.loads(got.read()), "obtained": time.time()}
+            (secrets / "freesound.token.json").write_text(json.dumps(kept), encoding="utf8")
+        asked = urllib.request.Request(f"https://freesound.org/apiv2/sounds/{sound}/download/",
+                                       headers={"Authorization": f"Bearer {kept['access_token']}", "User-Agent": "python"})
+        for wait in (2, 15, 60, 120, 300):     # Freesound answers fast requests with 429
+            time.sleep(wait)
+            try:
+                with urllib.request.urlopen(asked, timeout=300) as got:
+                    return got.read()
+            except urllib.error.HTTPError as why:
+                if why.code != 429:
+                    raise
+        raise SystemExit(f"freesound.org would not give sound {sound}")
+
+
+_LETTERS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+# Originals from freesound.org, by `FreesoundOriginals`' names.  good-sounds (Music Technology Group, Universitat
+# Pompeu Fabra; CC BY 3.0 on each sound): its trumpet's reference notes, Neumann microphone, tuned to A = 440 (its
+# `sounds.json`), mf, p and f of F#3 to A#5, numbered from 247056 down the notes, a strength at a time.
+ORIGINALS = [f"goodsounds-trumpet_{level}_{_LETTERS[pitch % 12]}{pitch // 12 - 1}_{247056 + 29 * k + 82 - pitch}.wav"
+             for k, level in enumerate(("mf", "p", "f")) for pitch in range(54, 83)]
+
+
 class Library:
     def __init__(self, key: str, cache: Path):
         self.repo, self.commit = SOURCES[key]
@@ -575,15 +746,22 @@ def hz(pitch: float) -> float:
 
 def labelled(path: str) -> int | None:
     """The pitch in a file's name; its octave may be counted from anywhere."""
-    told = re.search(r"@[\d.]+=(\d+)$", path)
+    told = re.search(r"@[\d.]+(?:-[\d.]+)?=([\d.]+)$", path)
     if told:
-        return int(told[1])
+        return float(told[1]) if "." in told[1] else int(told[1])     # a pitch measured where the note was cut out
     told = re.match(r"(\d{2,3})_[A-G]s?\d\.", path.rsplit("/", 1)[-1])     # "070_As4.wav": its MIDI number
     if told:
         return int(told[1])
     told = re.match(r"([a-g])(b|#)?(\d)_", path.rsplit("/", 1)[-1])     # "ab2_looped_p.wav", in small letters
     if told:
         return 12 * (int(told[3]) + 1) + STEPS[told[1].upper()] + {"#": 1, "b": -1, None: 0}[told[2]]
+    told = re.match(r"(\d{3})-[A-G]#?\d-|.* LEVEL\d \w+ (\d{2,3})\.", path.rsplit("/", 1)[-1])     # "027-D#1-F.flac", "... LEVEL3 CLOSE 60.flac": MIDI
+    if told:
+        return int(told[1] or told[2])
+    told = re.match(r"([A-G])(#?)(\d)v\w+\.|\w+-\w+-([A-G])(#?)(\d)-", path.rsplit("/", 1)[-1])     # "D#1v8.flac", "Acc-ord-C#4-mf-N-N.wav"
+    if told:
+        letter, sharp, number = (told[1], told[2], told[3]) if told[1] else (told[4], told[5], told[6])
+        return 12 * (int(number) + 1) + STEPS[letter] + (1 if sharp else 0)
     found = re.search(r"[_. ]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
     return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + {"#": 1, "b": -1, "": 0}[found[2]]
 
@@ -804,6 +982,28 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
     return out
 
 
+# Sounds whose notes are played back at the pitch measured in each (`tuning`), not the one named: good-sounds'
+# trumpet lies -42 to +27 cents off its names, note by note (IRCAM's 13 at most, retuned by IRCAM).
+TUNED = {"trumpetthird"}
+
+
+def tuning(clip: np.ndarray, near: float) -> float:
+    """How high a held note is, in half tones: where its strong partials lie
+    (the middle of the first eight within 30 dB of the strongest), measured
+    from 0.3 s to 1.3 s, past the attack."""
+    seg = clip.mean(axis=1)[int(0.3 * RATE):int(1.3 * RATE)]
+    seg = seg * np.hanning(len(seg))
+    size = 1 << 19
+    f, m = np.fft.rfftfreq(size, 1 / RATE), np.abs(np.fft.rfft(seg, size))
+    base, found = hz(near), []
+    for n in range(1, 9):
+        close = np.abs(f - base * n) < base * n * 0.03
+        if base * n < 12000 and close.any():
+            found.append((m[close].max(), midi(f[close][np.argmax(m[close])] / n)))
+    top = max(v for v, _ in found)
+    return float(np.median([p for v, p in found if v > top * 10 ** (-30 / 20)]))
+
+
 # What in a file's name says which note, how hard and which take: taken out,
 # what is left says which recording session (instrument, mallet, way of
 # playing, microphones) it is.  Digits joined to a word stay ("Cowbell1",
@@ -823,6 +1023,9 @@ TAKES = {
     "shakersmall": r"(down|up)",       # the same
     "bassrub": r"rub\d+",              # VCSL numbers its three rubs; used as three strengths
     "flexatone": r"flexatone\d",       # two takes
+    # brass (2026-12-22): IRCAM's retuning ("T23u", "N" for none); Iowa's octave to a file ("C4B4")
+    **{name: r" (n|t\d+[ud])( r\d+[ud])?$" for name in ("trumpet", "horn", "trombone", "tuba")},
+    **{name: r" (?:[a-g]b?\d){1,2}$" for name in ("trumpetsecond", "trumpetvibrato", "trombonesecond", "trombonebass", "tubasecond")},
 }
 
 
@@ -848,7 +1051,8 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
         raw = heard(libraries[library].get(path.split("@")[0]))
         if "@" in path:
-            raw = raw[int(float(path.split("@")[1].split("=")[0]) * RATE):]
+            begin, _, end = path.split("@")[1].split("=")[0].partition("-")
+            raw = raw[int(float(begin) * RATE):int(float(end) * RATE) if end else None]
         for key_, room in rooms:
             over = heard(libraries[key_].get(room))
             raw = raw[:min(len(raw), len(over))] * 0.7 + over[:min(len(raw), len(over))] * 0.7
@@ -859,6 +1063,8 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             pitch = (labelled(path) + sound.up, 0)
         elif sound.pitch:
             octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
+            if name in TUNED:
+                pitch = tuning(raw[begins(raw, 0.05):], labelled(path) + 12 * octaves)
             off.append((f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}", octaves))
             pitch = (labelled(path), pitch)
         hiss = hiss_of(raw)
@@ -888,7 +1094,7 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             label, there = c[4]
             fine = there - (label + whole[layer])
             # a name is believed but for its octave; a bar is as high as it is
-            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
+            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if (sound.pitch == "bar" or name in TUNED) and abs(fine) < 0.6 else 0)
         wrong = sum(o * 12 != whole[k] for k, o in off)
         said = ", ".join(f"{folder.rsplit('/', 1)[-1]} {w:+d}" for folder, w in sorted(whole.items()))
         print(f"    {name}: named {said} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
@@ -1089,7 +1295,7 @@ def main() -> None:
     ask.add_argument("--list", action="store_true", help="say every recording")
     ask.add_argument("--even", action="store_true", help="only even out the loudness across the keys of what is made (`--only`, or all)")
     asked = ask.parse_args()
-    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
+    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache), **{key: Archive(key, asked.cache) for key in ARCHIVES}, "IS": IowaScales("IS", asked.cache), "Fo": FreesoundOriginals("Fo", asked.cache)}
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
         if (not asked.only or name in asked.only.split(",")) and (not asked.even or name in made):
