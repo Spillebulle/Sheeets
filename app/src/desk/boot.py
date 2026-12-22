@@ -118,8 +118,9 @@ _shelves: dict = {}
 def can() -> str:
     """What this code does that an older one did not, for an app newer than
     its server: "versions", a call says which version it counts from;
-    "line" (`line`); "warm" (`warm`)."""
-    return json.dumps(["versions", "line", "warm"])
+    "line" (`line`); "warm" (`warm`); "settle" (`settle`, `plain`, and the
+    page with a line)."""
+    return json.dumps(["versions", "line", "warm", "settle"])
 
 
 def _from(body: dict):
@@ -182,6 +183,30 @@ def line(asked: str) -> str:
         return "null"           # said by `quick`
 
 
+def settle(asked: str) -> str:
+    """{"ops", "view", "where", "plain"?}: how the page stands with the line
+    pressed on it (`desk.Desk.settle`), or what is needed to say so."""
+    body = json.loads(asked)
+    try:
+        how = viewer.Print.of(**{"profile": "page", **(body.get("view") or {})})
+        shelf = _from(body)
+        _desk.replay(shelf, body["ops"])
+        return json.dumps(_desk.settle(shelf, body["ops"], how, body["where"], body.get("plain")))
+    except desk.Stopped:
+        return '{"need": "page"}'
+
+
+def plain(asked: str) -> str:
+    """{"ops", "view", "where"}: the page shown, drawn to be measured
+    (`desk.Desk.plain`), which `settle` asks for once a page."""
+    body = json.loads(asked)
+    try:
+        how = viewer.Print.of(**{"profile": "page", **(body.get("view") or {})})
+        return json.dumps(_desk.plain(_from(body), body["ops"], how, body["where"]))
+    except desk.Stopped:
+        return "null"
+
+
 def copied(asked: str) -> str:
     """A range of the version with its edits, to be pasted (`passages.copied`)."""
     body = json.loads(asked)
@@ -201,6 +226,11 @@ def saved(asked: str) -> bool:
         state = _desk.replay(before, body["ops"])
     except desk.Stopped:
         return False
+    # (where its pages begin goes over too, also in the worker that draws none:
+    # the index is the version's before, and its bars may be others now)
+    if not state.get("fresh"):
+        for how in before.indexes:
+            _desk.laid_out(before, state, how)
     # The state's own file becomes the new version's, and is written out
     # only if it is asked for (`Shelf.source`): a save copied the stress part
     # twice and wrote it out, 185 ms a worker in node Pyodide and 1.0-1.6 s
@@ -218,6 +248,10 @@ def ready_for(asked: str) -> None:
     body = json.loads(asked)
     state = _desk.kept(_from(body).id, body["ops"])
     if state is not None:
+        for other in _desk.held.values():       # one copy made ahead, not one for each state undone to
+            if other is not state:
+                other.pop("spare", None)
+        desk.shared(state, _desk.get(state.get("parent", "")))
         desk.copy_ahead(state)
     # What is kept now (a dozen copies of the file, 70,000 elements each on
     # the stress part) is left out of every later collection: Python went

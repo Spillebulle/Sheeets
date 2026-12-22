@@ -314,6 +314,10 @@ def apart_from(starts: set[int], spans: list[tuple[int, int]], bars: int) -> set
     return out
 
 
+_MEASURE_TAG = re.compile(r"<measure(?=[\s>])[^>]*>")
+_ID = re.compile(r'\sid="([^"]*)"')
+
+
 def signs_whole(music: str, pages: list[str], signs: list[list[str]]) -> str | None:
     """The file with its lines given so that no sign repeating several bars
     is cut by the end of a line, to be laid out with `breaks: "line"`; None
@@ -324,6 +328,16 @@ def signs_whole(music: str, pages: list[str], signs: list[list[str]]) -> str | N
     lines (the owner, 2026-12-13, "Having repeats like this cross to a new
     line should not be allowed").  Past the pages drawn the file's own
     breaks are held to the same."""
+    # No sign cut, which is nearly every page: known from the text, without
+    # the file being read (22-52 ms a page in node's Pyodide, 2026-12-22).
+    first_part = music[:end] if (end := music.find("</part>")) >= 0 else music
+    where = {found.group(1): k for k, tag in enumerate(_MEASURE_TAG.findall(first_part))
+             if (found := _ID.search(tag))}
+    spans = [(min(found), max(found)) for names in signs
+             if len(found := [where[n] for n in names if n in where]) > 1]
+    if not spans or not any(first < s <= last for s in _drawn_starts(pages, where)[0]
+                            for first, last in spans):
+        return None
     root = ET.fromstring(music)
     parts = root.findall("part")
     lead = parts[0].findall("measure") if parts else []

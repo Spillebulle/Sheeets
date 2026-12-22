@@ -134,6 +134,11 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
     return out
 
 
+def stated(measures: list[ET.Element], first: int) -> dict:
+    """What is in force at a bar, to be compared."""
+    return {key: ET.tostring(child) for key, child in in_force(measures, first).items()}
+
+
 def excerpt(tree: ET.ElementTree, first: int, end: int, opens: bool = False) -> ET.ElementTree:
     """Bars `first` to `end` (not included) of every part as a file of their
     own to make an edit in: opening with what is in force there (`opens`: as

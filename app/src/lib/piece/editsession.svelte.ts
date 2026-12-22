@@ -21,7 +21,9 @@ import type { Version } from "../types";
 import type { DeskLike, Drawing } from "./drawing.svelte";
 import { foresee, foreseeOver, refusal, type Foreseen } from "./foresee";
 import { stateKey } from "./kept";
-import { lineOf, withLine, type Line } from "./line";
+import { barsIn, lineOf, linesOf, settledPage, withLine, type Line, type LineWhere, type Standing } from "./line";
+import { compared, drawingId, patchOf, splitBars } from "./patch";
+import { whenQuiet } from "../quiet";
 
 /** A bar a press changes, worked out here (`foresee.ts`): as it was, as it is
  *  now, the same bar in the parts beside it and the part's bars round it. */
@@ -59,6 +61,20 @@ function alike(a: unknown, b: unknown): boolean {
   const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>], keys = Object.keys(x);
   return keys.length === Object.keys(y).length && keys.every((k) => alike(x[k], y[k]));
 }
+
+/** How long nothing has been pressed before a page put together here is drawn
+ *  whole once and held against it (`EditSession.checkSoon`). */
+export const CHECK_QUIET = 1500;                   // (before the save, which comes 3 s after the last press)
+/** Pages put together one from the other before that is done: it is a page drawn that nobody waits for. */
+const CHECK_AFTER = 4;
+/** And after a save, which comes in a pause of its own (`autosave.QUIET_MS`): the page as the version saved is laid out
+ *  is what the next press is told from, and one made before it is there has its page drawn (all 19 of a run on the owner's
+ *  tablet with a save after each press, 2026-12-22). */
+const SAVED_QUIET = 250;
+/** And before a page drawn is measured for the presses to come. */
+const MEASURE_QUIET = 700;
+/** Presses in a row whose page had to be drawn after all, before it is no longer waited to hear. */
+const MISSES = 2;
 
 /** Operations whose line can be drawn before their page (`desk.LINED`). */
 const LINED = new Set(["pitch", "move", "duration", "rest", "note", "head", "cue", "tie", "tuplet", "tremolo", "accidental", "insert",
@@ -129,6 +145,17 @@ export class EditSession {
   private asking: Promise<unknown> | null = null;
   private lining = false;
   private linedAgain = false;
+  private lineWork: Promise<void> = Promise.resolve();
+  // The last page that is as it is drawn whole, and what it is of: what the
+  // device tells the page after the next press from (`desk.settle`).
+  private exact: { preview: Preview; ops: Op[]; state: Op[]; moves: number; view: string; stands?: ReturnType<typeof linesOf> } | null = null;
+  private misses = 0;
+  /** Pages put together since one was drawn whole. */
+  private unproven = 0;
+  /** A press made a line higher or lower, and the page shown was not measured (`measureSoon`). */
+  private unmeasured = false;
+  private notMeasured: () => void = () => {};
+  private unchecked: () => void = () => {};
   /** The version the last batch made, or the base: what the piece is on the server now. */
   get savedId(): string { return this.previous; }
 
@@ -216,9 +243,23 @@ export class EditSession {
    *  onto it, the drawing named by what is still unsent (Task 7's carried
    *  minor: not by every operation).  Where the history no longer begins with
    *  what was posted, pages are drawn from the batch before or the base, and so is the drawing. */
-  async saved(versionId: string, posted: Op[]): Promise<void> {
+  //
+  // One batch after the other: the device takes one in once the version before
+  // it lies there, and until then pages are drawn from that one with every
+  // edit since, which the server too has laid out and a version a moment old not.
+  saved(versionId: string, posted: Op[]): Promise<void> {
+    const moves = this.moves, before = this.saving;
+    return this.saving = (async () => {
+      await before?.catch(() => {});
+      if (moves === this.moves) await this.taken(versionId, posted, moves);
+    })();
+  }
+  private saving: Promise<void> | null = null;
+  private async taken(versionId: string, posted: Op[], moves: number): Promise<void> {
     const on = this.batchUnder(posted);
     await this.desk.saved(on.version, posted.slice(on.ops.length), versionId);
+    if (moves !== this.moves) return;
+    if (this.desk.settles && this.stood) this.checkSoon(true);
     // (by code that knows of one version only, an undo past this save is counted from the base: its pages are laid
     // out already, and those of a version made a moment ago took the server 10 s, 2026-12-22)
     if (this.sentOps.length && this.desk.versions !== false) this.batches = [...this.batches, { version: this.previous, ops: this.sentOps }].slice(-2);
@@ -526,7 +567,109 @@ export class EditSession {
     this.preview = got;
     this.stands(of);
     this.unshown = new Set();
+    this.exact = { preview: got, ops: flat(of), state: this.stateOf(of), moves: this.moves, view: this.lastView };
     this.sure();
+  }
+  /** The page shown is the one drawn whole, of the history as it is now. */
+  private get stood(): boolean {
+    const e = this.exact;
+    return !!e && e.state === this.stateOf(this.history) && e.moves === this.moves && e.view === JSON.stringify(this.view) && e.preview.svg === this.preview?.svg;
+  }
+  /** What the device needs to tell the page from the last one drawn: that
+   *  one's edits, of those counted `from` a version, and how it stands.  Null
+   *  where the edits since are no longer only added to it. */
+  private since(from: number): { was: number; lines: number[]; tops: number[]; frame: unknown } | null {
+    const e = this.exact, all = flat(this.history);
+    if (!this.desk.settles || !e || e.moves !== this.moves || e.view !== JSON.stringify(this.view) || e.ops.length < from
+      || e.ops.length > all.length || !e.ops.every((o, k) => all[k] === o)) return null;
+    e.stands ??= linesOf(e.preview.svg);
+    return e.stands && { was: e.ops.length - from, ...e.stands, frame: e.preview.frame ?? null };
+  }
+
+  /** The page put together from the last one drawn, the line pressed and
+   *  where its lines stand, taken as the page: it is the one a drawing of
+   *  the whole would give (`desk.Desk.settle`), and none is made.  False
+   *  where that cannot be done and the page has to be drawn. */
+  private async takeSettled(got: Line<Bar>, page: Standing<Bar>, where: LineWhere, still: () => boolean): Promise<boolean> {
+    const e = this.exact, of = this.history;
+    if (!page.tops || !e?.stands) return false;
+    const svg = settledPage(e.preview.svg, got, where, e.stands.tops, page.tops);
+    if (!svg) return false;
+    // (its flags, what is selected and said are `quick`'s to tell, which was asked before the line)
+    if (!page.told && this.untold && this.asking) await Promise.race([this.asking, new Promise((done) => setTimeout(done, 500))]);
+    if (!still() || !this.preview || (!page.told && this.untold)) return false;
+    const now = this.preview, bars = new Map(now.bars.map((b) => [b.id, b] as const)), drawn = page.told ? barsIn(svg) : null;
+    if (drawn) for (const [id, b] of bars) if (!drawn.has(b.measure)) bars.delete(id);
+    for (const b of page.told ? page.told.bars.filter((b) => drawn!.has(b.measure)) : got.bars) if (drawn || bars.has(b.id)) bars.set(b.id, b);
+    const next: Preview = { ...now, ...page.told, svg, lined: undefined, frame: page.frame,
+      bars: drawn ? [...bars.values()].sort((a, b) => a.p - b.p || a.measure - b.measure) : [...bars.values()] };
+    this.known = new Map([...this.known, ...next.bars.map((b) => [b.id, b] as const)]);
+    this.whole(next);
+    this.exact!.stands = { lines: e.stands.lines, tops: page.tops };
+    this.keepSnap(of, next, this.lastView);
+    this.toDrawing(of, next);
+    this.misses = 0;
+    this.unproven += 1;
+    performance.mark?.("page exact settled");
+    this.unchecked();
+    if (this.unproven >= CHECK_AFTER) this.checkSoon();
+    return true;
+  }
+
+  /** The page drawn measured in a pause, where the last presses showed that it is needed: the next ones can then say
+   *  where its lines stand.  As much work as a page drawn, once for the page and not for every press on it. */
+  private measureSoon(): void {
+    this.notMeasured();
+    if (!this.unmeasured || !this.desk.ruler) return;
+    this.notMeasured = whenQuiet(() => {
+      const e = this.exact, { version, ops, from } = this.target(), since = this.since(from);
+      if (!e || !since || !this.stood || !e.preview.frame) return;
+      const where = { from: since.lines[0], through: e.preview.through, first: since.lines[0], end: since.lines[1] ?? e.preview.through, ...since };
+      void this.desk.ruler!(version, ops, this.view, where).then((plain) => {
+        // (as long as no other page was drawn meanwhile: the ones put together from it since say so themselves)
+        if (this.exact === e && plain) { e.preview.frame = { ...(e.preview.frame as object), plain }; this.unmeasured = false; }
+      });
+    }, MEASURE_QUIET, MEASURE_QUIET);
+  }
+
+  /** Pages put together here are held against one drawn whole, once a pause:
+   *  the worker that draws then has the edits too, and were one ever not
+   *  what a drawing gives, it is put right.  `saved`: the version was, which
+   *  its pages are laid out by from then on; how this one is then is asked
+   *  for the next press to be told by, and a page that would be laid out
+   *  otherwise stays as it is until then. */
+  private checkSoon(saved = false): void {
+    this.unchecked();
+    this.unchecked = whenQuiet(() => {
+      const e = this.exact, now = this.history;
+      if (!e || !this.stood) return;
+      const { version, ops } = this.target();
+      void this.desk.post<Preview>(version, "preview", { ops, view: this.view, page: e.preview.page }, { device: true, later: true }).then((got) => {
+        if (this.exact !== e || this.past(now) || !this.stood) return;
+        const p = patchOf(e.preview.svg, got.svg);
+        this.unproven = 0;
+        const same = () => { e.preview.frame = got.frame; if (!saved) performance.mark?.("page settled right"); };
+        if (p && !p.bars.length && !p.systems?.length && !p.moved?.length) { same(); return; }
+        // (a slur's bend a tenth of a pixel otherwise: it goes by how far down the page it was drawn)
+        const plain = (text: string) => text.replace(/ d="M[^"]*C[^"]*"/g, ""), mine = splitBars(e.preview.svg)?.bars ?? [], theirs = splitBars(got.svg)?.bars ?? [];
+        const a = drawingId(e.preview.svg) ?? "", b = drawingId(got.svg) ?? "";
+        const bends = mine.length === theirs.length && mine.every((bar, k) => plain(compared(bar.text, a)) === plain(compared(theirs[k].text, b)));
+        if (bends) { same(); return; }
+        if (saved) {
+          // The version saved is spaced otherwise (its bars are no longer marked as worked on).  The page shown stays
+          // until the next press, which is told from the one now drawn, where the same bars are on the same lines.
+          const was = linesOf(e.preview.svg), is = linesOf(got.svg);
+          if (was && is && got.through === e.preview.through && got.page === e.preview.page && alike(was.lines, is.lines)) this.exact = { ...e, preview: got, stands: is };
+          return;
+        }
+        performance.mark?.("page settled wrong");
+        console.warn("A page put together on this device was not the one drawn: put right.");
+        this.keepSnap(now, got, e.view);
+        this.known = new Map([...this.known, ...got.bars.map((b) => [b.id, b] as const)]);
+        this.whole(got);
+        this.toDrawing(now, got);
+      }).catch(() => {});
+    }, saved ? SAVED_QUIET : CHECK_QUIET, saved ? SAVED_QUIET : CHECK_QUIET);
   }
 
   /** The line pressed drawn again and put into the page shown, before the
@@ -538,22 +681,34 @@ export class EditSession {
     if (!this.desk.line) return;
     if (this.lining) { this.linedAgain = true; return; }
     this.lining = true;
-    void (async () => {
+    this.lineWork = (async () => {
       try {
         do {
           this.linedAgain = false;
           const on = this.preview, bars = this.unshown, now = this.history, at = this.asked, moves = this.moves;
           const where = on && bars?.size ? lineOf(on.svg, bars, on.through) : null;
           if (!on || !where) continue;
-          const { version, ops } = this.target(), drawn = [...bars!];
-          const got = await this.desk.line!<Line<Bar>>(version, ops, this.view, where).finally(() => after);
-          if (!got || this.past(now) || at !== this.asked || moves !== this.moves || this.preview?.svg !== on.svg) continue;
+          const { version, ops, from } = this.target(), drawn = [...bars!], since = this.since(from), asked = { ...where, ...since };
+          const still = () => !this.past(now) && at === this.asked && moves === this.moves;
+          const got = await this.desk.line!<Line<Bar>>(version, ops, this.view, asked).finally(() => after);
+          if (!got && still()) { this.misses += 1; performance.mark?.("page not settled: no line"); }
+          if (!got || !still() || this.preview?.svg !== on.svg) continue;
+          if (since && got.page?.tops && await this.takeSettled(got, got.page, where, still)) continue;
+          if (!still() || this.preview?.svg !== on.svg) continue;
           const svg = withLine(on.svg, got, where);
           if (!svg) continue;
           const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
           this.known = new Map([...this.known, ...fresh]);
           this.preview = { ...this.preview, svg, lined: true, bars: this.preview.bars.map((b) => fresh.get(b.id) ?? b) };
           for (const m of drawn) this.unshown?.delete(m);
+          const need = got.page?.need;
+          if (need === "was") {
+            const page = await this.desk.settle!<Standing<Bar>>(version, ops, this.view, asked);
+            if (!still() || (page && await this.takeSettled(got, page, where, still))) continue;
+            this.unmeasured ||= page?.need === "plain";
+          } else this.unmeasured ||= need === "plain";
+          this.misses += 1;
+          performance.mark?.(`page not settled: ${since ? need ?? "no page" : "nothing to tell it from"}`);
         } while (this.linedAgain);
       } finally { this.lining = false; }
     })();
@@ -571,15 +726,23 @@ export class EditSession {
       try {
         let first: Promise<unknown> | undefined = after;
         do {
+          // The page may be told without being drawn (`takeSettled`): that is a tenth of the work.  Where the last few
+          // were not, it is drawn meanwhile.
+          while (this.lining && this.desk.settles && this.misses < MISSES) await this.lineWork;
           this.pressedAgain = false;
+          if (this.stood) continue;
           const now = this.history, at = this.asked, moves = this.moves, how = JSON.stringify(this.view), { version, ops } = this.target();
           const gate = first; first = undefined;
           const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view }, gate ? { after: gate } : undefined).finally(() => gate);
+          if (this.stood) continue;                // (told by its line meanwhile)
           if (moves === this.moves) this.keepSnap(now, got, how);
           // Pressed again meanwhile, or another page asked for: not this one.
           if (this.pressedAgain || this.past(now) || at !== this.asked || moves !== this.moves) continue;
           this.known = new Map([...this.known, ...got.bars.map((b) => [b.id, b] as const)]);
           this.whole(got);
+          this.unproven = 0;
+          performance.mark?.("page exact drawn");
+          this.measureSoon();
           this.toDrawing(now, got);
         } while (this.pressedAgain);
       } catch (e) { if (!(e instanceof ApiError && e.status === 409)) this.error = (e as Error).message; }

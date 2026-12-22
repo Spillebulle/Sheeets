@@ -51,6 +51,39 @@ const SLOW_MS = 300;
 const SERVER_LATE_MS = 800;
 const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
 
+/** How long a version saved waits for the one before it to be laid out here. */
+const LIES_MS = 30_000;
+/** How long the next question waits for an answer to the one before it. */
+const LOST_MS = 8000;
+
+/** One question at a time to whoever answers slowly, and of those waiting only
+ *  the last: a page a press was drawn for is of no use to anybody once
+ *  another press is made, and three of them were worked on at once on the
+ *  server, each slowing the next, 5 to 9 s (2026-12-22). */
+export class Turns {
+  private on = false;
+  private next: { go: () => void; off: () => void } | null = null;
+  /** `off`: nobody needs it any more; begun, it is let finish. */
+  run<T>(work: () => Promise<T>): { answer: Promise<T>; off: () => void } {
+    let off = () => {};
+    const answer = new Promise<T>((done, failed) => {
+      const go = () => {
+        this.on = true;
+        let over = false;
+        const free = () => { if (over) return; over = true; clearTimeout(lost); this.on = false; const next = this.next; this.next = null; next?.go(); };
+        const lost = setTimeout(free, LOST_MS);          // (an answer that never comes holds up nobody for good)
+        void work().then(done, failed).finally(free);
+      };
+      const mine = { go,
+        off: () => { if (this.next === mine) this.next = null; failed(new Error("Another page is asked for.")); } };
+      off = () => { if (this.next === mine) mine.off(); };
+      if (!this.on) mine.go();
+      else { this.next?.off(); this.next = mine; }
+    });
+    return { answer, off };
+  }
+}
+
 /** How `view` (what the editor is drawn as) is asked for in an address. */
 export function printAddress(view: Record<string, string>): string {
   const { profile = "page", ...rest } = view;
@@ -233,7 +266,7 @@ export class Desk {
     if (this.near || this.broken || !lanes) return;
     // (with no server a piece's pages are drawn here in Play too)
     const asked = Math.max(lanes.edit.asked, lanes.draw.asked);
-    if (lanes.edit.busy || lanes.draw.busy || this.moving || this.putting || performance.now() - asked < LET_GO - 100) { this.letGoLater(); return; }
+    if (lanes.edit.busy || lanes.draw.busy || this.moving || this.putting || this.pending.size || performance.now() - asked < LET_GO - 100) { this.letGoLater(); return; }
     this.lanes = null; this.starting = null; this.holds = []; this.laid.clear(); this.laying.clear(); this.opens.clear();
     this.lines = null; this.linesReady = false; this.gone = null; this.took = { here: [], there: [] };
     this.up = new Promise<void>((done) => { this.isUp = done; });
@@ -276,11 +309,15 @@ export class Desk {
   /** The last open of each version and print, for a drawing that could not
    *  reach the server to wait for. */
   private opens = new Map<string, Promise<void>>();
+  /** Those of them still on their way. */
+  private pending = new Set<Promise<void>>();
 
   open(version: string, view: Record<string, string>): Promise<void> {
     this.last = { version, view };
-    const done = this.opening(version, view);
-    this.opens.set(`${version} ${JSON.stringify(view)}`, done);
+    const done = this.opening(version, view), key = `${version} ${JSON.stringify(view)}`;
+    this.opens.set(key, done);
+    this.pending.add(done);
+    void done.finally(() => this.pending.delete(done)).catch(() => {});
     return done;
   }
 
@@ -320,7 +357,9 @@ export class Desk {
           laying = (async () => {
             const index = await this.indexOf(indexPath(version, printAddress(view).replaceAll("%2C", ",")));
             if (!this.holds.includes(version)) return;
-            await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
+            // (the worker that answers presses tells the page after one from it: `boot.settle`)
+            if (this.can.has("settle")) await this.both("laid", how, index, version);
+            else await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
             if (this.holds.includes(version)) { this.laid.add(key); performance.mark?.("desk laid"); }
           })().finally(() => this.laying.delete(key));
           this.laying.set(key, laying);
@@ -369,6 +408,29 @@ export class Desk {
     } catch { return null; }
   }
 
+  /** Whether this device can say how the page stands with a line pressed on it, without its being drawn. */
+  get settles(): boolean { return this.linesReady && this.can.has("settle"); }
+
+  /** The page with the line pressed on it (`boot.settle`), where `line` could not
+   *  say so yet: the line as it was has to be drawn too. */
+  async settle<T>(version: string, ops: unknown[], view: Record<string, string>, where: unknown): Promise<T | null> {
+    if (!this.settles || !this.ready(version)) return null;
+    const began = performance.now();
+    try {
+      const got = JSON.parse(await this.ask<string>("edit", "settle", JSON.stringify({ ops, view, where, version }))) as T;
+      performance.measure?.("desk settle", { start: began });
+      return got;
+    } catch { return null; }
+  }
+
+  /** The page shown measured (`boot.plain`), which `settle` needs to say how
+   *  its lines stand once one of them is higher or lower.  It takes as long
+   *  as drawing the page: for a pause. */
+  async ruler(version: string, ops: unknown[], view: Record<string, string>, where: unknown): Promise<unknown> {
+    if (!this.settles || !this.ready(version)) return null;
+    return JSON.parse(await this.lanes!.draw.askLater<string>("plain", JSON.stringify({ ops, view, where, version })).catch(() => "null"));
+  }
+
   /** What is asked of a worker, naming the version it counts from where the worker knows of several. */
   private counted(version: string, body: Record<string, unknown>): string {
     return JSON.stringify(this.can.has("versions") ? { ...body, version } : body);
@@ -399,9 +461,11 @@ export class Desk {
   private took = { here: [] as number[], there: [] as number[] };
 
   /** Which way is asked: both, until each has answered a few times, and then
-   *  the quicker.  A tablet's processor may be slower than the server and the
-   *  way to it together, and the server may be reading a piece. */
-  private way(): "both" | "here" | "there" {
+   *  this device alone where it is the quicker.  Never the server alone: it
+   *  answered in 0.6 s mostly and in 2 to 3 now and then, and the device, asked
+   *  0.8 s later, made 1.7 s of a page both would have had in 0.9 (the owner's
+   *  tablet, 19 presses each, 2026-12-22). */
+  private way(): "both" | "here" {
     // Editor code of an older server cannot draw the line first, so the page is
     // all a press waits for: both are asked every time.  Chosen by the last
     // few answers, a device of 1.5 s was asked alone while the server took
@@ -409,8 +473,10 @@ export class Desk {
     if (!this.versions) return "both";
     const { here, there } = this.took;
     if (here.length < TRIED || there.length < TRIED) return "both";
-    return typical(here) <= typical(there) ? "here" : "there";
+    return typical(here) <= typical(there) ? "here" : "both";
   }
+
+  private turns = { here: new Turns(), there: new Turns() };
 
   private async timed<T>(where: "here" | "there", work: () => Promise<T>): Promise<T> {
     const began = performance.now();
@@ -450,8 +516,8 @@ export class Desk {
    *  asked, the server is asked only once that has come (a press's frame:
    *  the request is work on this thread, and the device's worker is asked
    *  at once).  `later`: nobody is waiting for it, and this device draws it
-   *  once it has nothing else to do. */
-  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean } = {}): Promise<T> {
+   *  once it has nothing else to do.  `device`: this device alone. */
+  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean; device?: boolean } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
     const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
     if (opts.server || !this.ready(version, view)) {
@@ -471,15 +537,18 @@ export class Desk {
       }
     }
     const here = () => this.timed("here", () => this.here<T>(version, work, body, opts.later));
+    if (opts.device) return here();
     // Only an edit says which is quicker: a page turned is drawn already.
     const way = work === "preview" && body.ops.length && body.page === undefined ? this.way() : typical(this.took.here) <= typical(this.took.there) ? "here" : "there";
     const refused = (error: unknown) => error instanceof ApiError && error.status === 409;
     if (way === "both") {
-      const asked = [here(), opts.after ? opts.after.then(there) : there()];
+      // (each works on one page at a time, and the last press is the next: `Turns`)
+      const mine = this.turns.here.run(here), theirs = this.turns.there.run(() => (opts.after ?? Promise.resolve()).then(there));
+      const asked = [mine.answer, theirs.answer];
       return Promise.any(asked.map((one) => one.catch((error) => {
         if (refused(error)) return { error };       // an answer too, and the same from both
         throw error;
-      }))).then((got) => {
+      }))).finally(() => { mine.off(); theirs.off(); }).then((got) => {
         if (got && typeof got === "object" && "error" in got) throw got.error;
         return got as T;
       }, (all: AggregateError) => { throw all.errors[1]; });
@@ -546,7 +615,23 @@ export class Desk {
   /** Whether an undo past a save can be counted from the version before it here. */
   get versions(): boolean { return this.can.has("versions"); }
 
+  /** Done with laying a version out here, or never going to: what is saved
+   *  from it is it with its edits, as it lies here.  Saved before it was, the
+   *  new version was never laid out on the device, nor any saved after it: the
+   *  server alone drew every page from then on, 9 to 13 s each for a version
+   *  a moment old (the owner's tablet, 2026-12-22). */
+  private async lies(version: string): Promise<void> {
+    const end = performance.now() + LIES_MS;
+    while (!this.broken && performance.now() < end) {
+      const opens = [...this.opens].filter(([key]) => key.startsWith(`${version} `)).map(([, done]) => done);
+      if (opens.length) { await Promise.race([Promise.all(opens), new Promise((done) => setTimeout(done, LIES_MS))]); return; }
+      if (this.holds.includes(version) || !this.near) return;
+      await new Promise((done) => setTimeout(done, 100));         // (Edit was just entered: it is opened soon)
+    }
+  }
+
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
+    if (!this.holds.includes(from) || [...this.opens].some(([key, done]) => key.startsWith(`${from} `) && this.pending.has(done))) await this.lies(from);
     if (this.moving) await this.moving;
     // (saved after an undo past the save before: with code that holds one version, what lies here is that save,
     // and none of it may be taken for this one.  It was: the app drew and answered from bars the file did not

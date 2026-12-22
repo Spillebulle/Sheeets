@@ -20839,3 +20839,75 @@ Linux app is WebKit) and holds no field to find a choice in, which a list of ove
 - On a touch screen the field is not given the focus, or the keyboard would come up over the list.
 - `tools/dropdown-look.mjs` opened 106 lists over three sizes and two themes: all whole on the screen, 4 px from their
   box, in line with it, no choice cut off. In Edge with made-up touch; not yet looked at on the tablet.
+
+## The page after a press told, not drawn (redraw-lean, 2026-12-22)
+
+After a press the bar is on the page in its own frame; the page as the engraver makes it of the whole file came 0.7-2 s later on the
+owner's tablet, at times 3-13. What it takes, and what was cut. "Live zip" is the editor code (Python) of the live 0.8.1 server in
+the new app, "branch zip" this branch's.
+
+**The 9-13 s were one fault.** A version saved before the one it was saved from had been laid out on the device was never laid out there,
+nor any version after it: from then on the server alone drew each page, of a version a moment old, 9 to 13 s each. `Desk.lies` has the
+save wait for it, and saves are taken in one after the other.
+
+**A page told by its line (`desk.Desk.settle`, `standing.py`).** `Desk.line` draws the pressed line alone, 0.25-0.4 s on the tablet. Every other
+line of the page is as it was but for how far down it stands, and Verovio's own rules say how far: so the page is put together from
+the last exact one, the new line and the lines' places, the patch known beforehand (`patch.tell`), and no page is drawn. It is said
+only where it is certain; otherwise the page is drawn as before (`{"need": "page"}`). What had to be found out, each from a page that came out other than drawn:
+- Verovio's cast-off (which bars go on a line) counts the width of the line's head, and that is 0 until the first attributes in the middle of the page other than a
+  clef (divisions alone do it); 622-901 from then on. A server's layout may be made with another than the page's own (`standing.heads`, `headed_before`).
+- A bar that does not add up and is worked on widens *every* bar (`measureMinWidth`), so the lines before it are not as they were.
+- An edited bar is marked wider even where it is written as it was; a clef can be drawn or not by notes far on; a tie to nothing; an edit
+  that spills into the first bar of the next line; staves of a system standing otherwise to one another. Each is "page".
+- How far a line reaches is told by where the bars after it begin. By how far everything drawn reaches, it came out a tenth of a pixel wrong.
+- A tie whose other end was made flat goes to a note far on. A page that came out shorter than it was thought to is not what the same edits drawn again give.
+- A page the server drew says nothing of how it was laid out; that is worked out from the same edits (`_frame_from_elsewhere`), for the server's page mostly comes first.
+  Not known there: whether the server had drawn it as a longer or shorter page before. No walk covers that.
+- After a save the marks are gone and the page is spaced otherwise. The page of the version saved is drawn in that pause (`checkSoon(true)`) and the
+  next press told from it.
+
+**Proof.** `tests/test_desk_settle.py` walks at random and holds each page told against the page drawn whole, line by line. The same walk on five real parts (not
+in the repository), the stress part, a piano piece and a score, 33 walks in the end, 1,547 pages told and 2,473 drawn: none other. Four faults were found by such walks after the tests were green, so walk again after any change here, on real parts. In the app, every page taken as exact held against
+Python's whole drawing of the same edits (`edit-check.mjs`): 118 pages, 111 the same; the other 7 all of one page, after edits on other pages: by their place in the code they were drawn and not told (a page's beginning goes by which pages were drawn before it), but that was read off, not recorded. Told of all presses: 63 % on the five real parts (17-89 by walk), 35 % on a made-up one-staff piece, 12 % on the stress part, 13 % on piano, none on a score.
+
+**Work made less where the page is drawn** (node's Pyodide, a busy PC, medians of 6 presses, stress part):
+
+| | bar 4 | bar 1203 |
+|---|---|---|
+| `preview` before | 611 | 1,522 |
+| after | 553 | 892 |
+| of it `_prepared` | 113 -> 93 | 388 -> 144 |
+| `with_repeat_signs` | - | 326 (busier) -> 29 |
+
+- An edit far into a part is not dearer for where it is but for what is there: signs that repeat several bars. Such a page was read and written three times over
+  before Verovio had it (`_prepared_apart`), read once more to look for a cut sign (`signs_whole`) and once to have the signs put in. Now one tree, and text.
+  `quick` is the same in both places (75 ms).
+- The bar after the page (`_following`) 17 -> 1 ms.
+- **States kept for undo share their bars.** Twelve files of 6 MB a worker, and a wasm memory never shrinks. A state now holds the bars its edits
+  changed, and the very bars of the state before for the rest (`desk.shared`, made in the pause); a save copies only the bars whose marks change (`_kept_as`). 14 presses: 130 -> 62 MB a worker;
+  24 more and six saves: 75. Undo of 1 to 8 steps 10-14 ms as before; of 12, past what is kept, 1,197 -> 178 (the version itself is never let go of now).
+  It holds only as long as a state's file is never changed once made: change a copy (`copied`), never the file. Five states and no sharing was tried: 90 MB, and an undo of 5 took 280-880 ms.
+- Only one page is asked for at a time on each way and only the last press waits (`Turns`); the server was at work on three at once.
+- **Never the server alone.** `way()` chose the quicker of the last few. The live server answers in 0.6 s mostly and in 2-3 now and then, and the device was asked only 0.8 s later:
+  1,697 ms median against 908 with the live zip, where both are always asked. Now this device alone where it is the quicker, else both.
+
+**On the tablet** (made-up part of 15 pages, battery saver, on the charger, live server; ms from the press to the last change of the page, median (worst)):
+
+| made-up piece | app and editor code | last change | exact page told | exact page drawn |
+|---|---|---|---|---|
+| stress part | beta.21, branch zip, before `lies` | 9,783 (13,022), 18 edits | 1 press | 19 presses, 9,718 |
+| stress part | beta.24, live zip | 908 (1,682), 17 edits | - | 19, 896 |
+| stress part | beta.24, branch zip, the server asked alone | 1,697 (3,244), 18 | 0 | 19, 1,677 |
+| stress part | beta.29, live zip | 735 (1,872), 24 | - | 26, 870 |
+| stress part | beta.29, branch zip | 740 (1,674), 26 | 1, 559 | 25, 849 |
+| small piece | beta.29, live zip | 296 (350), 22 | - | 24, 275 |
+| small piece | beta.29, branch zip | 180 (959, the first), 24 | 9, 122 | 14, 316 |
+
+So on the stress part nothing is won at the median: its pages can seldom be told, and the server draws them in 0.6 s. What is won there is the 9-13 s.
+On the PC with a server of this branch (Edge): one-staff piece told 141 ms, drawn 290, main thread 13 against 40 ms, and no page drawn at all; stress part 338 and 447.
+
+
+- Tools: `redraw-time.mjs` (when the exact page is there, how, and why it was not told; local server), `desk-stages.mjs` (stages of a page drawn), `desk-undo.mjs` (memory and undo).
+- Seen, not touched: a whole bar moved down and up again has lost its notes' written `<stem>` (idle-lean).
+- Measured after presses in quick succession with a save now and then, as `edit-time.mjs` makes them. The charger was in, battery saver on. The tablet's memory was not measured.
+- **Open.** A page that has to be drawn is still 0.9-1.6 s on the tablet: Verovio's `loadData` and `renderToSVG` are 45-50 % of it. Scores are always drawn.

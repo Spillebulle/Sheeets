@@ -261,7 +261,18 @@ export type Patch = {
   moved?: { system: number; by: number; head?: string }[];
 };
 
+/** Patches worked out where the drawing was made: a page put together here from
+ *  the one before it (`line.ts`) need not be compared with it to say what is new. */
+let told: { was: string; now: string; patch: Patch }[] = [];
+export function tell(was: string, now: string, patch: Patch): void { told = [...told, { was, now, patch }].slice(-4); }
+
 export function patchOf(was: string, now: string): Patch | null {
+  const known = told.find((t) => t.now === now && t.was === was);
+  return known ? known.patch : comparedPatch(was, now);
+}
+
+/** `patchOf` by the two drawings alone. */
+export function comparedPatch(was: string, now: string): Patch | null {
   const a = drawingId(was), b = drawingId(now);
   if (!a || !b) return null;
   const p = glyphsOf(compared(was, a)), q = glyphsOf(compared(now, b));

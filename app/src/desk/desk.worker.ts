@@ -24,6 +24,8 @@ type Boot = {
   line?(asked: string): string;
   warm?(asked: string): void;
   drop?(version: string): void;
+  settle?(asked: string): string;
+  plain?(asked: string): string;
 };
 
 let boot: Boot | null = null;
@@ -92,6 +94,7 @@ async function verovio(): Promise<unknown> {
     loadData: (text: string) => made.loadData(text), getPageCount: () => made.getPageCount(),
     renderToSVG: (page: number) => made.renderToSVG(page), getMEI: () => made.getMEI({}),
     getPageWithElement: (id: string) => made.getPageWithElement(id),
+    redoLayout: (text: string) => made.redoLayout(JSON.parse(text)),
   };
 }
 

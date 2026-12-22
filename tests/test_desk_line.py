@@ -68,6 +68,10 @@ class Shelf:
     def title(self):
         return "A made-up piece"
 
+    @property
+    def indexes(self):
+        return {self.how: self.laid}
+
     def index(self, _how):
         return self.laid
 
@@ -93,6 +97,20 @@ def bars_of(svg: str) -> list[str]:
     return out
 
 
+def alike(a: str, b: str) -> bool:
+    """The same drawing, but that a slur or tie may bend a unit (a tenth of a
+    pixel of a page 2,100 wide) otherwise: the engraver rounds its bends by
+    how far down the page they are."""
+    a, b = (text.replace('<g class="keySig" /> ', "") for text in (a, b))        # nothing to see
+    if a == b:
+        return True
+    curve = re.compile(r'(?<=<path d=")M [-\d. ]+C [-\d. C]+(?=")')
+    x, y = curve.findall(a), curve.findall(b)
+    return curve.sub("", a) == curve.sub("", b) and len(x) == len(y) and all(
+        len(p) == len(q) and all(m == n or (m not in "MC" and n not in "MC" and abs(float(m) - float(n)) <= 1) for m, n in zip(p, q))
+        for p, q in ((c.split(), d.split()) for c, d in zip(x, y)))
+
+
 def as_drawn(bars: list[str], name: str) -> str:
     """Bars with the names the engraver makes up left out, and every place
     counted from the first line of the first staff."""
@@ -114,9 +132,10 @@ def as_drawn(bars: list[str], name: str) -> str:
         return 'd="' + " ".join(out) + '"'
     text = re.sub(r'\b(y|cy|y1|y2)="(-?[\d.]+)"', lambda m: f'{m.group(1)}="{down(m.group(2))}"', text)
     text = re.sub(r"translate\((-?[\d.]+)[,\s]+(-?[\d.]+)\)", lambda m: f"translate({m.group(1)}, {down(m.group(2))})", text)
-    text = re.sub(r'(?<!i)\bd="([^"]*)"( transform)?', path, text)
+    text = re.sub(r'(?<!i)\bd="([^"]*)"((?: style="[^"]*")? transform)?', path, text)
     text = re.sub(r'points="([^"]*)"', lambda m: 'points="' + " ".join(
         down(v) if k % 2 else v for k, v in enumerate(re.split(r"[\s,]+", m.group(1).strip()))) + '"', text)
+    text = re.sub(r'data-span="([^"]*)"', lambda m: 'data-span="' + " ".join(down(v) for v in m.group(1).split()) + '"', text)
     return re.sub(r"\s+", " ", text)
 
 
@@ -173,7 +192,7 @@ def test_the_line_drawn_alone_is_the_page_s_own_where_the_page_keeps_its_lines(i
             continue
         name = re.search(r'<svg[^>]*\sid="([^"]+)"', full["svg"]).group(1)
         its = [b for b in bars_of(full["svg"]) if where["first"] <= int(one_page._BAR.search(b).group(1)) < where["end"]]
-        assert as_drawn(bars_of(got["svg"]), got["id"]) == as_drawn(its, name), press
+        assert alike(as_drawn(bars_of(got["svg"]), got["id"]), as_drawn(its, name)), press
         same += 1
         told = {bar["id"]: bar for bar in full["bars"]}
         for bar in got["bars"]:

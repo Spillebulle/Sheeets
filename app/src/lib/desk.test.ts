@@ -2,14 +2,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
-import { Desk, EDIT_SHOWN, ENGINE_STILL, LET_GO, printAddress, type Bench, type Lane } from "./desk";
+import { Desk, Turns, EDIT_SHOWN, ENGINE_STILL, LET_GO, printAddress, type Bench, type Lane } from "./desk";
 import { way } from "./way";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
 type Answers = Record<string, (...args: unknown[]) => unknown>;
 
 /** A desk whose workers answer with these, and a server that says "there". */
-function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" }))) {
+function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" })), laying: Promise<void> | null = null) {
   const asked: string[] = [], went: string[] = [];
   const bench = (lane: Lane): Bench => {
     const one: Bench = {
@@ -31,7 +31,7 @@ function made(answers: Answers = {}, server: (path: string) => Response = () => 
     went.push(path);
     if (path.endsWith(".zip")) return new Response(zip);
     if (path.endsWith("/edit/desk")) return new Response(JSON.stringify({ music: "<x/>", title: "A", spans: [] }));
-    if (path.includes("/view/")) return new Response("{}");
+    if (path.includes("/view/")) { await laying; return new Response("{}"); }
     return server(path);
   });
   return { desk: new Desk(api, bench), asked, went };
@@ -112,7 +112,7 @@ describe("where the editor's work is done", () => {
     await desk.post("v", "preview", { ops: Array(4).fill(op), view: {} });
     expect(went.length - before).toBeLessThan(2);
   });
-  it("asks this device too soon after the quicker server is late, however slow it has been", async () => {
+  it("never leaves the page of an edit to the server alone, however much quicker it has been", async () => {
     let late = false;
     const { desk, asked } = made(newer, () => (late ? new Promise<Response>(() => {}) as unknown as Response : new Response('{"by":"there"}')));
     await desk.open("v", {});
@@ -121,8 +121,7 @@ describe("where the editor's work is done", () => {
     late = true;
     const from = performance.now();
     expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
-    expect(performance.now() - from).toBeGreaterThan(700);
-    expect(performance.now() - from).toBeLessThan(1500);
+    expect(performance.now() - from).toBeLessThan(300);
     expect(asked.filter((a) => a.endsWith(" preview")).length).toBe(1);
   });
   it("asks both every time with an older server's editor code, whichever has been the quicker", async () => {
@@ -162,6 +161,19 @@ describe("where the editor's work is done", () => {
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
     // and each has the copy ready that the first press on it is made on
     expect(asked.filter((a) => a.endsWith(" ready_for")).slice(-2).sort()).toEqual(["draw ready_for", "edit ready_for"]);
+  });
+  it("takes in a version saved while the one before it is still being laid out, once it is", async () => {
+    // (saved before that, neither it nor any version after it was ever drawn here: the server took 9 to 13 s for each)
+    let lay: () => void = () => {};
+    const laying = new Promise<void>((done) => { lay = done; });
+    const { desk, asked } = made(newer, undefined, laying);
+    const opening = desk.open("v", {}), saving = desk.saved("v", [op], "w");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(asked.filter((a) => a.endsWith(" saved"))).toEqual([]);
+    lay();
+    await opening; await saving;
+    expect(asked.indexOf("edit saved")).toBeGreaterThan(asked.indexOf("draw laid"));
+    expect(desk.ready("w", {})).toBe(true);
   });
   it("does not take what lies here for a version saved after an undo past the save before it", async () => {
     // code that holds one version: "w" is "v" with an edit, and "x" is "v" without it again.  "x" was made of
@@ -443,5 +455,26 @@ describe("when the editor on this device is started", () => {
     desk.forEdit(true);
     desk.openSoon("v", {});
     await vi.waitFor(() => expect(said).toBe("code 7"), 3000);
+  });
+});
+
+describe("questions to one that answers slowly", () => {
+  it("are put one at a time, and of those waiting only the last", async () => {
+    const turns = new Turns(), begun: number[] = [], done: ((n: number) => void)[] = [];
+    const ask = (n: number) => turns.run(() => { begun.push(n); return new Promise<number>((ok) => done.push(ok)); });
+    const one = ask(1), two = ask(2), three = ask(3);
+    await expect(two.answer).rejects.toThrow();
+    expect(begun).toEqual([1]);
+    done[0](1);
+    expect(await one.answer).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(begun).toEqual([1, 3]);
+    const four = ask(4);
+    four.off();
+    await expect(four.answer).rejects.toThrow();
+    done[1](3);
+    expect(await three.answer).toBe(3);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(begun).toEqual([1, 3]);
   });
 });
