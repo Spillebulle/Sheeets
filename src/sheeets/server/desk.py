@@ -971,8 +971,9 @@ class Desk:
             until = frame["until"]
             if [b for b in shown if until is None or b <= until] != [b for b in frame["lines"] if until is None or b <= until]:
                 return None
-            # (a bar being written into that the page no longer holds may have been on it while it was drawn)
-            if any(f["edited"] and through <= f["measure"] < through + 200 for f in flagged(state)):
+            # (it may have been drawn as a longer page: `drawn`)
+            starts = [*state["views"][how]["starts"], len(counted(state))]
+            if first not in starts or starts[starts.index(first) + 1] != through:
                 return None
             return frame
         # Not known here how the piece is laid out: as its version lies, if none of the page's bars was worked on.
@@ -1047,7 +1048,10 @@ class Desk:
                 view["pages"][first], view["starts"] = how.page(
                     tree, shelf.title(), starts, at, view["lines"],
                     {"measureMinWidth": 30} if short else None)
-                view.setdefault("short", {})[first] = short
+                # A page that came out ending elsewhere than it was thought to is not what the same edits drawn
+                # again give (its last line was spaced with other bars after it): the next one is not told from it.
+                ends = view["starts"][at + 1] if at + 1 < len(view["starts"]) else bars
+                view.setdefault("short", {})[first] = short if ends == end else None
             # A page that holds less than it was thought to hands its last
             # bars on, and the bar wanted may be one of them.
             if measure is None or one_page.page_of(view["starts"], measure) == at:
