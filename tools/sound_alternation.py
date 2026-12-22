@@ -48,9 +48,26 @@ ALIKE = {"loud": 2.0, "colour": 6.0, "decay": 1.0}
 
 
 def decoded(name: str) -> np.ndarray:
-    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ms.built(name)), "-f", "f32le", "-ac", "1", "-ar", str(RATE), "-"],
+    """A made sound as it is played, (samples, 2): a mono file on both sides.
+    Until the merge of 2026-12-22 this was one side, made by adding the two:
+    a spaced pair cancelled differently on each key (8 to 14 dB from key to
+    key on Salamander's piano, Dunleavy's pan), which the sounds were then
+    made mono to pass.  Everything below is measured on each side by its power,
+    the two added, which no pair can cancel; a mono file measures as before."""
+    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ms.built(name)), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"],
                           capture_output=True, check=True)
-    return np.frombuffer(made.stdout, dtype="<f4").astype(np.float64)
+    return np.frombuffer(made.stdout, dtype="<f4").reshape(-1, 2).astype(np.float64)
+
+
+def _power(x: np.ndarray) -> np.ndarray:
+    """Power at each sample, the mean of the two sides' (one side's, for a mono sound)."""
+    return np.mean(x ** 2, axis=1)
+
+
+def _spectrum(x: np.ndarray) -> np.ndarray:
+    """Power spectrum of a stretch, the mean of the two sides'."""
+    w = np.hanning(len(x))[:, None]
+    return np.mean(np.abs(np.fft.rfft(x * w, axis=0)) ** 2, axis=1)
 
 
 def features(audio: np.ndarray, clip: list) -> dict:
@@ -59,14 +76,14 @@ def features(audio: np.ndarray, clip: list) -> dict:
     first = x[int(0.1 * RATE):int(0.6 * RATE)] if held else x[:int(0.3 * RATE)]
     if len(first) < 256:
         first = x
-    loud = ms.first_loudness(np.stack([x, x], axis=1), bool(held))
-    spec = np.abs(np.fft.rfft(first * np.hanning(len(first))))
+    loud = ms.first_loudness(x, bool(held))
+    power_ = _spectrum(first)
+    spec = np.sqrt(power_)
     f = np.fft.rfftfreq(len(first), 1 / RATE)
     band = (f > 50) & (f < 16000)
     centroid = float((spec[band] * f[band]).sum() / max(spec[band].sum(), 1e-12))
-    power_ = spec ** 2
     size = int(0.02 * RATE)
-    env = np.sqrt(np.convolve(x ** 2, np.ones(size) / size, mode="valid")[::size // 2] + 1e-20)
+    env = np.sqrt(np.convolve(_power(x), np.ones(size) / size, mode="valid")[::size // 2] + 1e-20)
     top = int(np.argmax(env))
     under = np.nonzero(env[top:] < env[top] * 10 ** (-30 / 20))[0]
     decay = (under[0] if len(under) else len(env) - top) * (size // 2) / RATE
@@ -76,10 +93,9 @@ def features(audio: np.ndarray, clip: list) -> dict:
     body = x[:max(len(x) - int(0.1 * RATE), 0)]
     if len(body) > int(0.1 * RATE) + 2 * w:
         starts = np.arange(int(0.1 * RATE), len(body) - w, w // 2)
-        rms = np.array([np.sqrt(np.mean(body[s:s + w] ** 2)) for s in starts])
+        rms = np.array([np.sqrt(np.mean(_power(body[s:s + w]))) for s in starts])
         k = int(np.argmin(rms))
-        seg = body[starts[k]:starts[k] + w]
-        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2 + 1e-24
+        sp = _spectrum(body[starts[k]:starts[k] + w]) + 1e-24
         flat = float(np.exp(np.mean(np.log(sp))) / np.mean(sp))
         floor = 20 * np.log10(max(rms[k], 1e-9) / max(np.abs(x).max(), 1e-9))
         floor_abs = 20 * np.log10(max(rms[k], 1e-9))
@@ -89,14 +105,15 @@ def features(audio: np.ndarray, clip: list) -> dict:
 def hiss(x: np.ndarray) -> float | None:
     """dBFS of the hiss under a clip: in 85 ms windows after its first 0.2 s,
     the median power of the bins between 2 and 10 kHz (a tone's partials are
-    few, hiss is in every bin), as a broadband level; the quietest window."""
+    few, hiss is in every bin), as a broadband level; the quietest window.
+    Both sides by their powers (`_spectrum`)."""
     w, best = 4096, None
     if len(x) < int(1.5 * RATE):         # a short stroke: its windows would be the stroke itself
         return None
     f = np.fft.rfftfreq(w, 1 / RATE)
     band = (f > 2000) & (f < 10000)
     for s in range(int(0.2 * RATE), len(x) - w - int(0.2 * RATE), w):
-        level = float(np.median(np.abs(np.fft.rfft(x[s:s + w] * np.hanning(w)))[band] ** 2))
+        level = float(np.median(_spectrum(x[s:s + w])[band]))
         best = level if best is None else min(best, level)
     return None if best is None else float(10 * np.log10(best / (0.69 * np.sum(np.hanning(w) ** 2)) + 1e-30))
 
@@ -195,7 +212,7 @@ def check(name: str, made: dict, plan: list | None, near: int = 0) -> dict:
             for key in keys:
                 run = played(clips, held, level, key, near)
                 ids = [where[id(c)] for c in run]
-                # any take may follow any other (`voices.ts` `take`, 2026-12-22): every two of them
+                # every two takes: the app picks a take at random (2026-12-22), so any one can follow any other
                 pairs = [(i, j) for i in range(len(run)) for j in range(i + 1, len(run))]
                 for i, j in pairs:
                     a, b = run[i], run[j]

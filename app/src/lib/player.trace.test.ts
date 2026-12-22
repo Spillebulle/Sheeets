@@ -60,6 +60,9 @@ const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<
 // Two again on 2026-12-22 (sound-freesound): the bowed crotales rebuilt from the
 // Freesound original instead of its preview; with the sounds.json before put
 // back, all six pass unchanged. Old: dbff5ad6978d9617, 8d0607372063a37f.
+// All four again on 2026-12-22 (sound-takes): only `sounds.json` moved (the timpani one session, takes that
+// were other strokes left out, sounds whose spaced pair cancels made from one side); same line counts.
+// Before: dbff5ad6978d9617, 999f25ef22ce3226, f02a30d6e86e31b3, 8d0607372063a37f.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => v instanceof Float32Array ? `f32[${v.length}:${v[0]},${v[v.length >> 2]},${v[v.length - 1]}]` : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))

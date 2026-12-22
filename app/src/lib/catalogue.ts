@@ -144,7 +144,7 @@ const NAMES: Record<string, [string, string]> = {
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
   flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Tenor saxophone", "Woodwind"],
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
-  organ: ["Organ", "Keyboards"], organquiet: ["Organ, quiet stops", "Keyboards"], organrenaissance: ["Organ, Renaissance", "Keyboards"],
+  organ: ["Organ", "Keyboards"], organquiet: ["Organ, quiet stops", "Keyboards"], organrenaissance: ["Organ, Renaissance, full", "Keyboards"],
   harpsichord: ["Harpsichord", "Keyboards"], accordion: ["Accordion", "Keyboards"],
   glockenspielhard: ["Glockenspiel, plastic mallets", "Mallets"], marimbamedium: ["Marimba, medium mallets", "Mallets"],
   glockenspielglissup: ["Glockenspiel, glissando up", "Mallets"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets"],
@@ -176,7 +176,7 @@ const NAMES: Record<string, [string, string]> = {
   harpsichordflemish: ["Harpsichord, Flemish", "Keyboards"], harpsichordflemishhigh: ["Harpsichord, Flemish, high register", "Keyboards"],
   harpsichordenglish: ["Harpsichord, English", "Keyboards"], harpsichordlute: ["Harpsichord, English, lute stop", "Keyboards"],
   harpsichordchromatic: ["Harpsichord, every key recorded", "Keyboards"], harpsichorditalian: ["Harpsichord, Italian", "Keyboards"],
-  organrenaissance4: ["Organ, Renaissance, 4 foot", "Keyboards"], organrenaissancefull: ["Organ, Renaissance, full", "Keyboards"],
+  organrenaissance4: ["Organ, Renaissance, 4 foot", "Keyboards"],
   accordionconcert: ["Accordion, concert", "Keyboards"],
   // Solo strings and guitars (2026-12-22): a way of playing, a pickup or a mute is a sound of its own
   violinsolo: ["Violin, solo", "Strings"], violinsolopizz: ["Violin, solo, pizzicato", "Strings"],
@@ -226,6 +226,10 @@ const NAMES: Record<string, [string, string]> = {
   bassconcert: ["Bass drum, 40-inch", "Drums"], tamtam28: ["Tam-tam, 28-inch", "Cymbals and gongs"], clashmarching: ["Crash cymbals, marching", "Cymbals and gongs"],
   handbells: ["Hand bells", "Mallets"], glockenspieltoy: ["Glockenspiel, toy", "Mallets"], chimessoftstroke: ["Tubular bells, soft stroke", "Mallets"],
   cabasaback: ["Cabasa, turned back", "Shaken and scraped"],
+  // Strokes or rolls of another session, once under a sound's own: sounds of their own (2026-12-22)
+  timpanisecond: ["Timpani, second set", "Drums"], crashstick: ["Crash cymbal 18\", sticks", "Cymbals and gongs"],
+  sleighsecond: ["Sleigh bells, second set", "Metal"], shakerup: ["Shaker, upward stroke", "Shaken and scraped"],
+  shakersmallup: ["Shaker, small, upward stroke", "Shaken and scraped"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */

@@ -61,9 +61,10 @@ def out(folder: Path) -> None:
 
 
 def decoded(key: str, rate: int = RATE) -> np.ndarray:
-    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(built(key)), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"],
+    """A made sound, (samples, 2): both sides, measured by their powers (`first_loudness`), never added."""
+    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(built(key)), "-f", "f32le", "-ac", "2", "-ar", str(rate), "-"],
                           capture_output=True, check=True)
-    return np.frombuffer(made.stdout, dtype="<f4").astype(np.float64)
+    return np.frombuffer(made.stdout, dtype="<f4").reshape(-1, 2).astype(np.float64)
 
 
 def k_weighted(x: np.ndarray, rate: int = RATE) -> np.ndarray:
@@ -87,7 +88,7 @@ def clip_levels(key: str, is_: dict, audio: np.ndarray | None = None) -> list[di
     out = []
     for at, length, level, held, pitch, gain in is_["clips"]:
         x = audio[int(round(at * RATE)):int(round((at + length) * RATE))] * gain
-        out.append({"at": at, "level": level, "held": held, "pitch": pitch, "gain": gain, "db": first_loudness(np.stack([x, x], axis=1), bool(held))})
+        out.append({"at": at, "level": level, "held": held, "pitch": pitch, "gain": gain, "db": first_loudness(x, bool(held))})
     return out
 
 
