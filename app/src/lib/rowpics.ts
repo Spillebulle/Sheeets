@@ -30,6 +30,8 @@ const MOST = 30;           // pictures at a time, those nearest what is seen: 42
 const REST = 300;          // ms without scrolling before anything is drawn again
 const MOVING = 40;         // ms drawn between two frames while the list moves: nothing can be pressed then, and the browser scrolls
                            // it without the page.  At 12 the first pictures took 1.7 s of a flick just after the start
+/** (for measuring: how much of the screen's sharpness the pictures have) */
+const share = () => +(localStorage.getItem("sheeets.rows.share") ?? 1) || 1;
 const NARROW = 700;        // (below it a row's buttons go under its text: no pictures)
 const CLEAR = /^(transparent|rgba\(.*, 0\))$/;
 
@@ -251,7 +253,7 @@ export class RowPictures {
   private as = "";
   private asNow(): string {
     const s = getComputedStyle(this.list), open = this.list.querySelector<HTMLElement>(":scope > .open");
-    return [this.list.clientWidth, devicePixelRatio, s.backgroundColor, s.color, open?.dataset.piece ?? ""].join(" ");
+    return [share(), this.list.clientWidth, devicePixelRatio, s.backgroundColor, s.color, open?.dataset.piece ?? ""].join(" ");
   }
 
   /** The pictures kept from before, where the rows say the same: those that do not are drawn with the rest. */
@@ -330,7 +332,7 @@ export class RowPictures {
     }
     parts.sort((a, b) => a.far - b.far).splice(MOST);
     // A row drawn before is put where it is now, not drawn again: a new order is a few ms.
-    const size = devicePixelRatio / 2, dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
+    const size = devicePixelRatio * share(), dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
     for (const p of this.pictures.values()) if (stillSo(p.look, drawnAfter(look, p.rows.map((r) => JSON.parse(r) as Face)))) p.rows.forEach((row, i) => drawn.set(row, { canvas: p.canvas, y: i * dots }));
     const first = !this.pictures.size, next = new Map<number, Picture>(), round = getComputedStyle(this.host).borderTopLeftRadius;
     yield;
