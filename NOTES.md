@@ -20741,3 +20741,26 @@ beta.9 (open-fast and edit-fast together), the owner's tablet, battery saver, 45
 - Check of the owner's piece with 295 open doubts: longest frame 3,955 -> 89 ms.
 - Library from a cold start, medians: first rows (now a screenful) 1,108 -> 1,007 ms.
 - The pressed look: 9 to 10 ms of the page's own work a press; taking Edit, Check or the pages away saved 1 ms at most. On the glass after 50 to 60: the rest is the tablet's own pipeline.
+
+## The caret nobody saw (2026-12-22)
+
+On the owner's tablet in battery saver the same edits took twice as long to paint in two runs as in the others: 31-67 and
+29-108 ms (medians by kind) against 13-33. It looked like something piling up over a long session and was not: 140 presses
+left the page, its listeners and its script memory as they were, and pressed after them it was fast.
+
+What makes them so slow is a text caret (`getSelection().type === "Caret"`) left unseen in the page by a mouse click.
+Chromium finds its place again after every change to the page, through the music, in no named trace event: the key's task
+goes on 45-60 ms after the app is done, and so do later frames. Put there and taken away by hand, four presses each:
+
+| | the key's whole task, ms | first frame done, ms |
+|---|---|---|
+| a caret in the page | 45-59 | 53-66 |
+| none | 7-8 | 18-43 |
+
+`lib/caret.ts` lets go of a caret that is in no field. The caret of that day's slow runs was very probably left by
+`edit-check.mjs`, which clicks as a mouse does (it was not looked for while they were slow). Whether a finger ever leaves one was not seen; a mouse does.
+
+Traps: with every trace category on, `LocalFrameView::performPostLayoutTasks` was 44 ms and layout 21, which was the tracing's
+own layout snapshots. A forced layout timed in the page (`offsetHeight` after a style change) was 0.5 ms with the app as it was.
+
+At 90 Hz (battery saver off, on the charger, beta.13): painted in 10-38 ms (medians by kind), pitch 10-15, one frame being 11.
