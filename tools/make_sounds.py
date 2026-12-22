@@ -92,6 +92,10 @@ SOURCES = {
     "Uk": ("freepats/ukulele1", "86d345f6f7b79a106ace98eca0da19b087786dba"),
     # ---- brass (2026-12-22)
     "Wt": ("sfzinstruments/karoryfer.war-tuba", "5b62dd6ef6b00281bb734769e44a63f5e013018a"),
+    # the drum kits of 2026-12-22 (`drs`, `unruly`, `naked`)
+    "DG": ("sfzinstruments/DrumGizmo.DRSKit", "b01448990a31f722542f1812e56159a97a6a2a82"),
+    "UD": ("sfzinstruments/karoryfer.unruly-drums", "9bf75c2a1392f190cd1c264645653629f0b3a097"),
+    "NK": ("sfzinstruments/WilkinsonAudio.NakedDrums", "407732a548606ac715ad8f3fbac63d9f4df77c0d"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -137,6 +141,10 @@ TERMS = {
            "https://doi.org/10.34810/DATA2314", "CC BY 4.0"),
     "DS": ("The Dunleavy Double Seconds", "bitKlavier: recorded by Andrés Villalta, played by Josh Quillen, edited and denoised by Josh Quillen and Dan Trueman; "
            "trimmed, evened out in loudness and colour here", "https://bitklavier.com/the-dunleavy-double-seconds/", "CC BY 4.0"),
+    "DG": ("DRSKit", "Drum samples provided by DrumGizmo.org (Lars Muldjord, Bent Bisballe Nyeng; drums by Jes Eiler, DRSDrums); SFZ by kinwie; "
+           "microphones mixed and evened out here", "https://drumgizmo.org/wiki/doku.php?id=kits:drskit", "CC BY 4.0"),
+    "UD": ("Unruly Drums", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.unruly-drums", "CC0 1.0"),
+    "NK": ("Naked Drums", "Wilkinson Audio; SFZ by kinwie; microphones mixed and evened out here", "https://github.com/sfzinstruments/WilkinsonAudio.NakedDrums", "CC BY 4.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -664,6 +672,126 @@ LIKE = {
     # no recording of a bow on a glockenspiel was found: the same on crotales
     "glockenspielbow": ("crotalesbow", 0),
 }
+
+
+# ------------------------------------------------------------- the drum kits
+# Whole kits, each played as one instrument by its own General MIDI map
+# (`app/src/lib/kits.json`).  One mix of microphones to a kit, the same for
+# every piece of it: each drum or cymbal's own microphones where it has them,
+# and both overheads (left and right, or the kit's one stereo pair).  Every
+# take of a stroke is one hit of that piece at about that strength, so the
+# player may choose among them at random.
+
+DG = "DG:DrumGizmo/DRSKit/Samples"
+
+
+def drs(piece: str, layers, close=(), most: int = 4, **more) -> Is:
+    """A piece of DrumGizmo's DRSKit.  `layers`: the strokes the kit's own map
+    (the SFZ port's `Data/region`) gives each velocity layer, numbered from
+    soft to loud; at most `most` from the middle of each are kept."""
+    def middle(first: int, last: int) -> list[int]:
+        n = list(range(first, last + 1))
+        return n[max(0, (len(n) - most) // 2):][:most]
+
+    def mic(name: str, strokes, side: str = "") -> str:
+        return " | ".join(f"{side}{DG}/{piece}/{k}-{piece}-{name}.flac" for k in strokes)
+    return Is(*[" + ".join([mic(m, middle(*one)) for m in close] + [mic("OHL", middle(*one), "<"), mic("OHR", middle(*one), ">")]) for one in layers],
+              each=most, stereo=True, **more)
+
+
+def unruly(folder: str, stroke: str, layers, close, **more) -> Is:
+    """A piece of Karoryfer's Unruly Drums: its own microphones (`close`) and
+    the overheads (a stereo pair "oh", or "ohl" and "ohr"), four takes a layer."""
+    def at(mic: str, k: int, side: str = "") -> str:
+        return f"{side}UD:Samples/{folder}/{mic}/rr?/{stroke}_vl{k}_rr?.flac"
+    pair = ["oh"] if folder[0] in "kcrw" else ["<ohl", ">ohr"]
+    return Is(*[" + ".join([at(m, k) for m in close] + [at(m.lstrip("<>"), k, m[0] if m[0] in "<>" else "") for m in pair]) for k in layers],
+              each=4, stereo=True, **more)
+
+
+NAKED = json.loads((HERE / "sounds.naked.json").read_text(encoding="utf8"))
+
+
+def naked(drum: str, close=(), takes: int = 5, **more) -> Is:
+    """A piece of Wilkinson Audio's Naked Drums ("snare 38": the drum and the
+    key the port plays it on; `tools/naked_map.py` says which file is which):
+    its direct microphones (`close`) and the stereo overheads, the first
+    `takes` of its ten round robins in every layer."""
+    mics = NAKED[drum]
+    return Is(*[" + ".join(" | ".join(f"NK:Wilkinson Audio/Naked Drums/Samples/{n}" for n in mics[m][k][:takes]) for m in (*close, "oh"))
+                for k in range(len(mics["oh"]))], each=takes, stereo=True, **more)
+
+
+SOUNDS.update({
+    # ---- DrumGizmo's DRSKit, with sticks (its strokes by its own map)
+    "drskick": drs("Kdrum_with_contact", [(1, 3), (4, 6), (7, 10), (11, 14), (15, 18), (19, 22)], ("Kdrum_back", "Kdrum_front"), long=0.8),
+    "drssnare": drs("Snare", [(1, 6), (7, 13), (14, 22), (23, 25), (26, 29), (30, 36), (37, 42), (43, 49)], ("Snare_top", "Snare_bottom"), long=0.9, loud=0.95),
+    "drsrim": drs("Snare_rim", [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)], ("Snare_top", "Snare_bottom"), long=0.6, loud=0.7),     # a click on the rim alone
+    "drscross": drs("Snare_rest", [(1, 2), (3, 4), (5, 6), (7, 9)], ("Snare_top", "Snare_bottom"), long=0.9, loud=0.7),       # the stick resting on the head: rings 0.45 s, the click 0.17
+    "drstom1": drs("Tom1", [(1, 4), (5, 8), (9, 12), (13, 16), (17, 20), (21, 24)], ("Tom1",), long=1.4),
+    "drstom2": drs("Tom2", [(1, 3), (4, 6), (7, 9), (10, 12), (13, 15), (16, 18)], ("Tom2",), long=1.6),
+    "drstom3": drs("Tom3", [(1, 3), (4, 6), (7, 9), (10, 12), (13, 15), (16, 18)], ("Tom3",), long=1.8),
+    "drshat": drs("Hihat_closed", [(1, 3), (4, 6), (7, 9), (10, 12), (13, 15), (16, 18)], ("Hihat",), long=0.5, loud=0.55),
+    "drshalfhat": drs("Hihat_semi_open", [(1, 2), (3, 5), (6, 7), (8, 10), (11, 13)], ("Hihat",), long=1.2, loud=0.6),
+    "drsopenhat": drs("Hihat_open", [(1, 2), (3, 5), (6, 8), (9, 11), (12, 14)], ("Hihat",), long=2.4, loud=0.65, release=0.2),
+    "drspedal": drs("Hihat_foot", [(1, 2), (3, 3), (4, 5), (6, 7), (8, 8)], ("Hihat",), long=0.4, loud=0.45),
+    "drsride": drs("Ride_tip", [(1, 1), (2, 3), (4, 5), (6, 8), (9, 11)], ("Ride",), long=3.5, loud=0.6, release=0.3),
+    "drsridebell": drs("Ride_shank_bell", [(1, 2), (3, 4), (5, 6), (8, 8), (9, 10)], ("Ride",), long=3.0, loud=0.65, release=0.3),      # (its stroke 7 dies 1.2 octaves sooner than the rest: left out)
+    "drscrash": drs("Crash_left_shank", [(1, 3), (4, 6), (7, 8), (9, 11)], long=4.5, loud=0.85, release=0.3),
+    "drscrash2": drs("Crash_right_shank", [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)], long=4.5, loud=0.85, release=0.3),
+    # ---- the same kit with brushes ("whisker"); its kick and pedal are the sticks kit's
+    "drsbrush": drs("Snare_whisker", [(1, 4), (5, 9), (10, 12), (13, 14), (15, 15)], ("Snare_top", "Snare_bottom"), long=0.8, loud=0.8),
+    "drsbrushswirl": drs("Snare_circle_whisker", [(1, 2)], ("Snare_top", "Snare_bottom"), long=4.5, loud=0.7, release=0.2),
+    "drsbrushtom1": drs("Tom1_whisker", [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)], ("Tom1",), long=1.2, loud=0.9),
+    "drsbrushtom2": drs("Tom2_whisker", [(1, 2), (3, 5), (6, 8), (9, 10), (11, 12)], ("Tom2",), long=1.4, loud=0.9),
+    "drsbrushtom3": drs("Tom3_whisker", [(1, 3), (4, 6), (7, 9), (10, 12), (13, 14)], ("Tom3",), long=1.6, loud=0.9),
+    "drsbrushhat": drs("Hihat_closed_whisker", [(1, 3), (4, 6), (7, 8), (9, 10), (11, 11)], ("Hihat",), long=0.5, loud=0.5),
+    "drsbrushopenhat": drs("Hihat_open_whisker", [(1, 2), (3, 5), (6, 8), (9, 10), (11, 12)], ("Hihat",), long=2.0, loud=0.6, release=0.2),
+    "drsbrushride": drs("Ride_whisker", [(1, 2), (3, 5), (6, 7), (8, 9)], ("Ride",), long=3.0, loud=0.55, release=0.3),
+    "drsbrushcrash": drs("Crash_left_whisker", [(1, 2), (3, 4), (5, 7), (8, 9)], long=3.5, loud=0.7, release=0.3),
+    "drsbrushcrash2": drs("Crash_right_whisker", [(1, 2), (3, 4), (5, 6), (7, 7), (8, 9)], long=3.5, loud=0.7, release=0.3),
+    # ---- Karoryfer's Unruly Drums: a 20" kick and three snare drums as snare and toms, every drum with its snares on
+    "unrulykick": unruly("k20", "kick_clean", range(1, 9), ("in", "out"), long=0.9),
+    "unrulysnare": unruly("s14", "s14_center", range(1, 9), ("top", "btm"), long=0.9, loud=0.95),
+    "unrulyrim": unruly("s14", "s14_rimshot", range(1, 7), ("top", "btm"), long=0.9),
+    "unrulycross": unruly("s14", "s14_sstick", range(1, 7), ("top", "btm"), long=0.6, loud=0.7),
+    "unrulytomlow": unruly("s22", "s22_tom_clean", range(1, 8), ("top",), long=1.6),
+    "unrulytom": unruly("s14", "s14_tom_clean", range(1, 7), ("top",), long=1.4),
+    "unrulytomhigh": unruly("s13", "s13_tom_clean", range(1, 8), ("top",), long=1.3),
+    "unrulyhat": unruly("h14", "hh_closed_tip", range(1, 8), ("cl",), long=0.5, loud=0.55),
+    "unrulyhalfhat": unruly("h14", "hh_half_tip", range(1, 7), ("cl",), long=1.2, loud=0.6),
+    "unrulyopenhat": unruly("h14", "hh_open_tip", range(1, 8), ("cl",), long=2.4, loud=0.65, release=0.2),
+    "unrulypedal": unruly("h14", "hh_footchik", range(1, 7), ("cl",), long=0.4, loud=0.45),
+    "unrulyhatsplash": unruly("h14", "hh_footspl", range(1, 5), ("cl",), long=1.6, loud=0.5),
+    "unrulyride": unruly("r20", "ride_bow", range(1, 9), ("cl",), long=3.5, loud=0.6, release=0.3),
+    "unrulyridebell": unruly("r20", "ride_bell", range(1, 7), ("cl",), long=3.0, loud=0.65, release=0.3),
+    "unrulycrash": unruly("c16", "cr_edge", range(1, 6), ("cl",), long=4.5, loud=0.85, release=0.3),
+    "unrulywood": unruly("wb", "woodblock_hi", range(1, 7), ("cl",), long=0.4, loud=0.75),
+    "unrulywoodlow": unruly("wb", "woodblock_lo", range(1, 7), ("cl",), long=0.5, loud=0.75),
+    # ---- Wilkinson Audio's Naked Drums: a studio rock kit (Yamaha Recording Custom)
+    "nakedkick": naked("kick 36", ("in", "sub"), long=0.8),
+    "nakedsnare": naked("snare 38", ("top1", "top2", "bot"), long=0.9, loud=0.95),
+    "nakedsnare2": naked("snare 40", ("top1", "top2", "bot"), long=0.9, loud=0.95),
+    "nakedcross": naked("snare 37", ("top1", "top2", "bot"), long=0.6, loud=0.7),
+    "nakedtom1": naked("tom1 48", ("di",), long=1.3),
+    "nakedtom2": naked("tom2 47", ("di",), long=1.4),
+    "nakedtom3": naked("tom3 45", ("di",), long=1.5),
+    "nakedtom4": naked("tom4 43", ("di",), long=1.7),
+    "nakedtom5": naked("tom5 41", ("di",), long=1.9),
+    "nakedhat": naked("hats 42", ("di",), long=0.5, loud=0.55),
+    "nakedhattight": naked("hats 39", ("di",), long=0.4, loud=0.55),
+    "nakedhalfhat": naked("hats 46", ("di",), long=1.2, loud=0.6),
+    "nakedopenhat": naked("hats 49", ("di",), long=2.4, loud=0.65, release=0.2),
+    "nakedpedal": naked("hats 44", ("di",), long=0.4, loud=0.45),
+    "nakedride": naked("ride 51", ("di",), long=3.5, loud=0.6, release=0.3),
+    "nakedridebell": naked("ride 53", ("di",), long=3.0, loud=0.65, release=0.3),
+    "nakedcrash": naked("crash1 55", long=4.5, loud=0.85, release=0.3),
+    "nakedcrash2": naked("crash2 57", long=4.5, loud=0.85, release=0.3),
+    "nakedsplash": naked("splash1 54", long=2.2, loud=0.75, release=0.2),
+    "nakedsplash2": naked("splash2 56", long=2.2, loud=0.75, release=0.2),
+    "nakedchina": naked("china1 50", long=3.5, loud=0.85, release=0.3),
+    "nakedchina2": naked("china2 52", long=3.5, loud=0.85, release=0.3),
+})
 
 
 # ------------------------------------------------------------------- fetching
@@ -1390,12 +1518,16 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
         close, *others = pattern.split(" + ")
         found = []
         for one in close.split(" | "):
-            library, rest = one.split(":", 1)
+            side = one[0] if one[0] in "<>" else ""
+            library, rest = one.lstrip("<>").split(":", 1)
             files = libraries[library].find(rest)
             if not files:
                 raise SystemExit(f"{name}: nothing is called {one}")
-            found += [(library, path) for path in files]
-        rooms = [(key, libraries[key].find(p)) for key, p in (one.split(":", 1) for one in others)]
+            found += [(library, side + path) for path in files]
+        # another microphone may be "a | b" as the first is, and "<" or ">" before it puts it on one side only
+        rooms = [(alts[0].lstrip("<>").split(":", 1)[0], [(one[0] if one[0] in "<>" else "") + path for one in alts for path in
+                  libraries[one.lstrip("<>").split(":", 1)[0]].find(one.lstrip("<>").split(":", 1)[1])])
+                 for alts in (room.split(" | ") for room in others)]
         seen: dict = {}
         for n, (library, path) in enumerate(found):
             if f"{library}:{path}" in LEFT_OUT:
@@ -1466,6 +1598,8 @@ TAKES = {
     **{name: r" (?:[a-g]b?\d){1,2}$" for name in ("trumpetsecond", "trumpetvibrato", "trombonesecond", "trombonebass", "tubasecond")},
     "steelpan": r"[a-g]?[#b]?\d+v\d",  # "A#4v1": note and strength in one word (what of the note is left)
 }
+# Naked Drums names a take by a word and a code of its own ("_one-H2DR"; `naked`)
+TAKES.update(dict.fromkeys([name for name in SOUNDS if name.startswith("naked")], r"\b(one|two|three|four|five|six|seven|eight|nine|ten)( [a-z0-9]{1,4})?\b"))
 
 
 def session(step: tuple, name: str = "") -> str:
@@ -1475,6 +1609,7 @@ def session(step: tuple, name: str = "") -> str:
     def one(library: str, path: str) -> str:
         path = path.split("@")[0]
         folder, _, file = path.rpartition("/")
+        folder = re.sub(r"/rr\d+$", "", folder)        # a folder of each take (Unruly Drums)
         stem = file.rsplit(".", 1)[0] if "." in file[-6:] else file
         stem = _HOW_HARD.sub("", _NOTE.sub("", stem.replace("_", " ").replace(".", " ").replace("-", " ")))
         return f"{library}:{folder}/{' '.join(stem.lower().split())}"
@@ -1488,15 +1623,21 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
     plan = planned(name, sound, libraries)
     for k, of, held, library, path, rooms in plan:
         key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
-        raw = heard(libraries[library].get(path.split("@")[0]))
+        raw = heard(libraries[library].get(path.split("@")[0].lstrip("<>")))
+        if path[0] in "<>":                 # one side of a stereo microphone (`<` left, `>` right): the other silenced
+            raw[:, 1 if path[0] == "<" else 0] = 0
         if sound.mic is not None:
             raw = raw[:, [sound.mic, sound.mic]]
         if "@" in path:
             begin, _, end = path.split("@")[1].split("=")[0].partition("-")
             raw = raw[int(float(begin) * RATE):int(float(end) * RATE) if end else None]
-        for key_, room in rooms:
-            over = heard(libraries[key_].get(room))
-            raw = raw[:min(len(raw), len(over))] * 0.7 + over[:min(len(raw), len(over))] * 0.7
+        for n, (key_, room) in enumerate(rooms):
+            over = heard(libraries[key_].get(room.lstrip("<>")))
+            if room[:1] in "<>":
+                over[:, 1 if room[0] == "<" else 0] = 0
+            # each microphone at 0.7: two added are as they always were (until 2026-12-22 a third took the first
+            # to 0.49)
+            raw = raw[:min(len(raw), len(over))] * (0.7 if n == 0 else 1) + over[:min(len(raw), len(over))] * 0.7
         if name in ONE_MIC:
             raw = np.repeat(raw[:, :1], 2, axis=1)
         if name in LOW_CUT:

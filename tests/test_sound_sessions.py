@@ -115,6 +115,14 @@ TURNS_LET = {
     # ends; an oboe's reed also moves its colour up to 7 dB from take to take
     "saxophonealtosecond": "Weresax's two takes of one held note, one microphone: decay is how long it was held",
     "snare2off": "takes of one fff stroke with the snares off, 6.4 dB apart in colour",
+    # the drum kits of 2026-12-22: each layer is the kit's own strokes at about one strength
+    "drspedal": "takes of one pedal chick; the first rings 0.22 s against 0.10-0.15",
+    "drsbrushswirl": "two swirls of the brush, each a gesture",
+    "drsbrushtom1": "brush strokes on a tom, softest layer: the wires land differently each time (colour 6.3 dB, loudness 0.1)",
+    "drsbrushtom2": "brush strokes on a tom, soft layers: colour 6.0-6.9 dB, loudness within 0.6",
+    "drsbrushtom3": "brush strokes on a tom, softest layer: colour 6.4 dB, loudness 0.1",
+    "unrulytom": "a snare drum played as a tom, its snares on: their buzz rings 0.17 to 0.38 s from stroke to stroke",
+    "nakedsnare2": "takes of one snare stroke: the snares ring 0.15 to 0.6 s, colour within 4.7 dB, loudness 0.3",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer

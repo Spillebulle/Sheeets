@@ -97,6 +97,8 @@ export const MADE = [...Object.keys(TIMBRES), ...Object.keys(DRUMS)];
 /** What stands in for a recording that is not to be had (no network yet): its
  *  own line above, or that of the name it begins with, "crotales" for "crotalesbow". */
 export function standIn(what: string): string {
+  // a piece of a whole kit (`kits.json`: "drssnare", "nakedtom3") stands in as the General MIDI kit's piece
+  what = what.replace(/^(?:drsbrush(?=.)|drs|unruly|naked)/, "").replace(/^swirl$/, "brush");
   const known = [...Object.keys(INSTEAD), ...Object.keys(DRUMS)].filter((k) => what.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   return known ? INSTEAD[known] ?? known : what;
 }

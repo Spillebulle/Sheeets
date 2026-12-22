@@ -6,6 +6,7 @@
 // The description is the recording's own (`Recorded`: clips by level, pitch
 // and whether they go on), so an instrument brought in later from a sample
 // library (SFZ zones, SF2 presets) needs only to be made into the same shape.
+import KITS_JSON from "./kits.json";
 import { PERCUSSION } from "./percussion";
 import type { Recordings } from "./samples";
 
@@ -54,6 +55,55 @@ const noteLabel = (n: number) => `${PITCH[n % 12]}${Math.floor(n / 12) - 1}`;
 
 /** The drum kit of General MIDI, played as one instrument. */
 export const KIT = "kit:gm";
+
+/** Whole kits beside it (`kits.json`, recordings by `tools/make_sounds.py`),
+ *  each played by its own map of General MIDI's drum notes; a note a kit has
+ *  nothing for plays the General MIDI kit's.  `also`: what the kit plays for
+ *  a recording of that kit no note of General MIDI names ("halfhat"). */
+export const KITS = KITS_JSON as Record<string, { name: string; notes: Record<string, string>; also: Record<string, string> }>;
+export const isKit = (key: string): boolean => key === KIT || key in KITS;
+
+const notesOf = new Map<string, Record<string, string>>();
+/** A kit's notes to recordings: its own over the General MIDI kit's. */
+export function kitNotes(kit: string, gm: Record<string, string>): Record<string, string> {
+  if (!KITS[kit]) return gm;
+  let got = notesOf.get(kit);
+  if (!got) notesOf.set(kit, (got = { ...gm, ...KITS[kit].notes }));
+  return got;
+}
+
+/** A recording of the General MIDI kit as another kit plays it (a part's kit
+ *  changed for score playback): what that kit plays on the note that plays
+ *  it, else the kit's own word for it, else the recording as it is. */
+export function inKit(kit: string, what: string, gm: Record<string, string>): string {
+  const own = KITS[kit];
+  if (!own) return what;
+  if (own.also[what]) return own.also[what];
+  for (const [note, was] of Object.entries(gm)) if (was === what && own.notes[note]) return own.notes[note];
+  return what;
+}
+
+/** The kits as instruments to choose. */
+export const KIT_ENTRIES: Instrument[] = [KIT, ...Object.keys(KITS)].map((key) => ({
+  key, name: key === KIT ? "Drum kit (General MIDI)" : KITS[key].name, family: "Drum kit", pitched: false, low: 0, high: 0, held: false, layers: 0,
+}));
+
+// A kit's own pieces, each an instrument too: named by the piece, grouped by the kit.
+const PIECES: [string, string, string][] = [["drsbrush", "Drum kit: DRSKit, brushes", "DRSKit brushes"], ["drs", "Drum kit: DRSKit", "DRSKit"],
+  ["unruly", "Drum kit: Unruly", "Unruly"], ["naked", "Drum kit: Naked Drums", "Naked Drums"]];
+const PIECE: Record<string, string> = {
+  kick: "Kick drum", snare: "Snare drum", "": "Snare drum", snare2: "Second snare drum", rim: "Snare drum, rim click", cross: "Snare drum, cross stick",
+  swirl: "Snare drum, swirl", tom: "Tom (14-inch snare drum)", tom1: "Tom 1", tom2: "Tom 2", tom3: "Tom 3", tom4: "Tom 4", tom5: "Tom 5", tomlow: "Tom, low (22-inch snare drum)",
+  tomhigh: "Tom, high (13-inch snare drum)", hat: "Hi-hat, closed", hattight: "Hi-hat, tight", halfhat: "Hi-hat, half open", openhat: "Hi-hat, open",
+  pedal: "Hi-hat, pedal", hatsplash: "Hi-hat, foot splash", ride: "Ride cymbal", ridebell: "Ride cymbal, the bell", crash: "Crash cymbal",
+  crash2: "Crash cymbal 2", splash: "Splash cymbal", splash2: "Splash cymbal 2", china: "China cymbal", china2: "China cymbal 2",
+  wood: "Wood block, high", woodlow: "Wood block, low",
+};
+function piece(key: string): [string, string] | null {
+  const kit = PIECES.find(([p]) => key.startsWith(p));
+  const rest = kit ? key.slice(kit[0].length) : null;
+  return kit && rest !== null && rest in PIECE ? [`${PIECE[rest]} (${kit[2]})`, kit[1]] : null;
+}
 
 const NAMES: Record<string, [string, string]> = {
   snareoff: ["Snare drum, snares off", "Drums"], cross: ["Snare drum, cross stick", "Drums"], rim: ["Snare drum, rim shot", "Drums"],
@@ -171,7 +221,7 @@ const NAMES: Record<string, [string, string]> = {
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
-export const FAMILIES = ["Mallets", "Keyboards", "Drum kit", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
+export const FAMILIES = ["Mallets", "Keyboards", "Drum kit", "Drum kit: DRSKit", "Drum kit: DRSKit, brushes", "Drum kit: Naked Drums", "Drum kit: Unruly", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
   "Shaken and scraped", "Body", "Effects", "Strings", "Brass", "Woodwind", "Other"];
 
 /** Of the `like` names (another recording, some half tones off), the ones worth
@@ -180,6 +230,8 @@ const LIKED = ["glockenspielbow"];
 
 function own(key: string): [string, string] {
   if (NAMES[key]) return NAMES[key];
+  const kit = piece(key);
+  if (kit) return kit;
   const one = PERCUSSION.find((p) => p.heard.length === 1 && p.heard[0] === key) ?? PERCUSSION.find((p) => p.key === key);
   return one ? [one.name, one.family] : [key.charAt(0).toUpperCase() + key.slice(1), "Other"];
 }
@@ -221,8 +273,8 @@ export const GM_NAMES: Record<number, string> = {
   81: "Triangle", 82: "Shaker", 83: "Sleigh bells", 84: "Mark tree", 85: "Castanets", 86: "Bass drum", 87: "Bass drum 2",
 };
 
-/** What a key plays on an unpitched instrument: on the General MIDI kit its
- *  drum (nothing where it has none); on one sound, that sound. */
+/** What a key plays on an unpitched instrument: on a kit its drum (nothing
+ *  where it has none); on one sound, that sound. */
 export function drumOf(instrument: string, note: number, gm: Record<string, string>): string | null {
-  return instrument === KIT ? gm[String(note)] ?? null : instrument;
+  return isKit(instrument) ? kitNotes(instrument, gm)[String(note)] ?? null : instrument;
 }
