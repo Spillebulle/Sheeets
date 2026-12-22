@@ -20307,3 +20307,116 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Takes at random, one stroke to a take, and a floor under every recording (sound-takes, 2026-12-22)
+
+The owner: "A lot of instruments like we noticed with the mallet percussion has the issue with every other note
+having a different sound byte. If this is thought of as variance it should be random, not literally every other note,
+and if it's not planned, then it should be split as a separate instrument. Please go through all the instruments, ALL
+of them"; "set some sort of quality floor ... I prefer real recordings in full lossless quality"; "feel free to go
+through and replace instruments that do not fit our quality standard". The app now picks a take at random (the
+`sound-delivery` work), so any take of a note can follow any other.
+
+**The check compares every two takes** (`tools/sound_alternation.py`; before, each with the next in the round robin).
+Thresholds as before: 2 dB loudness, 6 dB colour, an octave of decay, or another session. Every one of the 222 sounds,
+every layer and key, all 2,599 files: 11 sounds flagged, the 23 "let stand" before measured again, and the list of
+those let stand (`TURNS_LET`) is now empty.
+
+| sound | what the pair was | measured | done |
+|---|---|---|---|
+| shaker, shakersmall | down and up strokes, alternating in turn | flagged before; at random no pattern | split: `shakerup`, `shakersmallup` |
+| triangle | v1 rr1 / rr2 | colour 6.4 dB, centroid 7.7 / 6.5 kHz | v1 rr2 left out (`leave`) |
+| triangleshut | its two damped takes | 9.9 dB | one |
+| claves | v3 rr1 / rr2 | 6.1 dB, rr1 4.6 half tones brighter | v3 rr1 left out |
+| fingersnap | left hand rr1-6 | rr5 8.3-9.5 dB from three others, rr2-rr6 6.0 | rr1, 3, 4, 6 |
+| stomp | left foot vl2 rr2 | 6.6 dB, 14 half tones brighter than rr3 | left out |
+| eggshakerfast | fast_02 / fast_04 | decay 1.1 octaves (0.22 against 0.10 s) | fast_01, 03, 04 |
+| ocean, shakersmall roll | two takes of the gesture | decay 2.4 and 1.9 octaves | one take |
+| cymbalscrape | scrapes 1 / 2 | 6.3 dB | one scrape |
+| glockenspielglissdown | its three glissandi | 6.5-8.6 dB | one |
+| timpanisecond (Timpani 2) | 3B v3 rr1 / rr2; 7A v2 once taken from one side | decay 1.1 octaves each (3B 1.73 against 0.81 s) | the second take left out |
+
+The rest of the old list (darbuka, congas, bongos, egg shakers, castanets, thigh) no longer reaches a threshold.
+
+**Strengths taken as takes.** A new test holds every take of a note to one strength as the file names write it.
+It found three patterns that matched more than they meant: the bass drum's f layer was `bassdrum_hit_f*`, f and ff in
+turn; the big drum's pp was pp and ppp; `SoloClap_*` took its four strengths as four takes (now four layers).
+
+**Rolls from another session.** Re-judged with `ROLL_ELSEWHERE`:
+- timpani: VCSL's Timpani 2 strokes under Timpani 1 rolls. At one pitch the two sets lie 3.6-5.5 dB apart in colour
+  (takes of one drum 1.7-2.7), under the threshold but two sessions. `timpani` is now Timpani 1, strokes and rolls
+  (five drums, 42-54); Timpani 2's strokes (more tunings, no rolls) are `timpanisecond`.
+- sleigh: Virtuosity's strokes, VCSL's old "sleighbell1" shake. VCSL's old set 2 lies 8-9 dB from the strokes in
+  colour, so the old sets are other bells. `sleigh` is strokes only (a roll is struck from them); `sleighsecond` is
+  set 2's strokes and shake.
+- cymbalstick: VCSL's cymbal with Iowa's 18" crash rolled. Now strokes only; the Iowa crash with sticks, struck and
+  rolled (2012), is `crashstick`.
+- tambourineshake (Iowa's roll under VCSL's shakes) and tambourinebare (FreePats' fast pattern under Freesound's
+  strokes): the roll dropped, rolled from the sound's own strokes.
+- bongohigh, bongolow: Virtuosity's `perc/mid` bongo files are VCSL's own, sample for sample (v2 rr1 and rr2: 0.0 dB
+  apart in loudness and colour). One session; listed with that reason.
+The rest of the list is one library and folder (a long take, a fast turn, the same snare's brushes stirred).
+
+**Microphones added.** The 83 "a + b" sums pair the same stroke (the names match) and line up within 0 to 1.9 ms.
+But a sum can cancel, and so can a sound made mono from a spaced pair (the lead, after the keys work found 9-14 dB on
+some keys). Measured over every planned file (`sum_loss`, the first 1.5 s, third octaves, the sum against its parts'
+powers added: unrelated parts lose 0 dB, alike gain 3): of 1,673 files made mono, half lose more than 0.5 dB in their
+worst band and 5% more than 6.8; the worst sound loses 15.5 dB (saxophone), the piano 10.5. Kick and soft crash lose
+7.4 and 7.3 dB to their two microphones. Now (`SUM_ROOM`, 6 dB) a sound whose any file loses more takes its first
+microphone, or the side louder over all its files (the nearer microphone), for every file: 3 sounds one microphone, 37 one side (19 left, 18 right). The left side alone first left the tuba 6.3 dB uneven from F0 to A#0; the louder side did not. One mic is a whole
+recording, and every key from one side keeps the keys alike.
+
+One microphone (dB lost in the worst band): kick 7.4, soft crash 7.3, kit buzz 6.3. One side: saxophone 15.5,
+organrenaissance 15.6, contrabasspizz 14.9, vibraphoneshut 13.3, harpsichord 12.3, contrabass 11.3, piano 10.5,
+xylophonehardrubber 10.4, flute 10.3, organ 10.0, trombone 9.8, chimes 9.7, timpanisecond 9.7, agogolow 9.4, piccolo
+9.4, tuba 9.1, xylophonesecond 9.0, cuica 8.4, ratchet 8.3, cajon 8.2, clarinet 7.6, bassoon 7.6, organquiet 7.5,
+trumpetmute 7.4, cowbell 7.1, rim 6.9, bongohigh 6.9, violinspizz 6.9, vibraslap 6.8, softtomhigh 6.8, brakesoft 6.8,
+timpani 6.6, thigh 6.6, contrabasstrem 6.5, harp 6.4, triangle 6.3, vibraphonehard 6.3.
+
+**The floor** (`tools/sound_quality.py`, `C:\Users\spill\sheeets-sound-research\quality-audit.md`, every file of
+every sound): original lossless (no spectral wall under 20 kHz); at least 44.1 kHz and 16 bits used; a real recording
+of that instrument played that way; no run of 3 samples at full scale; hiss at least 50 dB under the file's peak
+(of 1,135 measurable stroke files the median is 74, 95% reach 53, the 28 under 50 lie at 45.4-50); not cut while it
+still sounds (last 50 ms 40 dB under its loudest, inside what is kept); recorded notes at most 4 half tones apart in a
+layer (two recordings differ 8-27 dB in colour key to key, one recording 1-3; Iowa's sets reach 1-2, 21 sounds sit at
+4, 26 at 5-14). Every file uses all its stored bits; 16 bits is the older VCSL and Karoryfer sets.
+
+Replaced or mended inside the sources already used:
+- slit1-7 (Ethan Winer, out of an SF2 at 32 kHz): VSCO's four slit drums, 44.1 kHz/24, three strengths, two takes.
+- organrenaissance (VCSL's 8' stop: spectral walls at 11-19 kHz in all 7 files): the same organ's full stop, all 27
+  notes.
+- guitar: every FreePats note from E2 up (39, was 18; largest gap 5 to 1).
+- cellostrem: `trem_D2_v2_1` left out (4 runs at full scale). handchimes: A#3 left out (hiss 49 dB under its peak).
+- temple1-4: the p layer left out (it ends 26-37 dB under its peak, cut while sounding); tenor mf rr2 and marching p
+  rr1 likewise.
+
+Under the floor still:
+- lossy: thunder, tambourinebare, rainstick, windmachine, crotalesbow (and glockenspielbow), timpanisuperball are
+  Freesound previews. The originals are lossless (WAV 44.1-96 kHz/16-24, FLAC 48/24) and `sound-freesound` is
+  switching `F:` to them through the owner's login.
+- gap over 4: glockenspiel and its two strokes (VCSL, 7-8), xylophone and its two mallets (7), marimba and its two
+  strokes (7), horn (14), trombone and bassoon (7), tuba, flute, oboe, clarinet (5), hornmute, trumpetmute, piccolo,
+  balafon, contrabasstrem, harpsichord (6), kalimba (5, its own tuning). Iowa's every-note sets of the first six are
+  already sounds (`glockenspielhard`, `-brass`, `xylophonesecond`, `-hardrubber`, `marimbasoft`, `-medium`, `-hard`,
+  `hornsecond`, `trombonesecond`, `bassoonsecond`); which one a written "Glockenspiel" plays is the owner's to choose,
+  and the VCSL ones were heard good on 2026-12-21. Iowa 2012 has every-note tuba, flute, oboe and clarinet pages not
+  yet fetched.
+- hiss: marimbahard (-52 dBFS), marimbamedium (-59), celesta D6, chimes C3 and E3; soft layers of quiet sets (cleaned,
+  under the test's 60 dB).
+- celesta: Digital Defiance's "compact mono subset" of A Sampled Celesta: whole tones only, L+R summed, every note cut
+  at 2.20 s (14 of 25 still sounding at -34 to -48 dB). The CC0 original holds an every-note stereo SF2.
+- `saucer` (a damped triangle 5 half tones up) and `glockenspielbow` (bowed crotales) are other instruments standing
+  in.
+
+**A make from nothing moves gains a little.** A full make gives the same bytes for every untouched file, but its
+`even_keys` gains differ from the checked-in ones by up to about 0.05 dB (glockenspiel 0.396 to 0.398): sounds.json
+keeps the checked-in entries of sounds whose audio and clips are unchanged.
+
+**Made alongside other branches.** Several of these sounds were replaced from new sources the same day on other
+branches (trumpet, horn, trombone, tuba, flute, oboe, clarinet, bassoon, saxophones, piccolo, steel pan, xylophone's
+Iowa sets, guitar, chimes, cabasa, every `F:`): where they win, what is said here of those sounds' old files is
+history. Those branches keep a stereo source stereo; `SUM_ROOM` acts only on a sound made mono, and on microphones
+added.
+
+**Not done.** Nobody has listened. The player's trace hashes were taken again (the timpani, triangle, claves and the
+rest changed).
