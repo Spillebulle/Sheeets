@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Flicking through the library on the owner's tablet, as fast as a finger can: is every row that passes there, with its text
+// and its icons, and does the picture keep the screen's beat?  Read off the screen itself (a recording), not the page: a
+// row can be in the document and not painted yet.  Beside it the page's own count, and the frames drawn from a trace.
+//   ADB=<adb> SHEEETS_TABLET=<ip:port> node app/tools/flick.mjs <out dir> [--cold] [--flicks 6] [--label name] [--css "<style to try>"] [--js "<file run in the page first>"]
+// A beta build started with tablet.mjs.  It only scrolls; nothing is opened.  Needs ffmpeg.
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2), flag = (n) => { const k = args.indexOf(n); return k >= 0 && !!args.splice(k, 1); }, option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; };
+const cold = flag("--cold"), many = +option("--flicks", 6), label = option("--label", "flick"), css = option("--css", ""), js = option("--js", ""), out = args[0];
+if (!out) throw new Error("node app/tools/flick.mjs <out dir>");
+mkdirSync(out, { recursive: true });
+const PKG = "io.github.spillebulle.sheeets", at = ["-s", process.env.SHEEETS_TABLET], sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const adb = (...a) => execFileSync(process.env.ADB, [...at, ...a], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "ignore"] });
+let send, run, events = [], ended;
+async function connect() {
+  const pid = adb("shell", "pidof", PKG).trim(), socket = adb("shell", "cat", "/proc/net/unix").match(/webview_devtools_remote_\d+/g).find((s) => s.endsWith("_" + pid));
+  adb("forward", "tcp:9229", "localabstract:" + socket);
+  let target; for (let k = 0; k < 100 && !target; k++) { try { target = (await (await fetch("http://127.0.0.1:9229/json/list")).json()).find((t) => t.type === "page"); } catch { /* not up yet */ } if (!target) await sleep(50); }
+  const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((ok) => (ws.onopen = ok));
+  let id = 0; const waiting = new Map();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.method === "Tracing.dataCollected") events.push(...m.params.value); else if (m.method === "Tracing.tracingComplete") ended?.(); else { waiting.get(m.id)?.(m); waiting.delete(m.id); } };
+  send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, (m) => (m.error ? no(new Error(m.error.message)) : ok(m.result))); ws.send(JSON.stringify({ id, method, params })); });
+  run = async (x) => { const r = await send("Runtime.evaluate", { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
+}
+if (cold) {
+  adb("shell", "am", "force-stop", PKG); await sleep(1500);
+  adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`); await sleep(300); await connect();
+  for (let k = 0; k < 400 && !(await run(`!!document.querySelector("[data-piece] .row")`).catch(() => false)); k++) await sleep(25);
+  await sleep(1000);
+} else { await connect(); await run(`location.hash = "#/";1`); await sleep(4000); }
+await run(`(() => { document.getElementById("abx")?.remove(); const s = document.createElement("style"); s.id = "abx"; s.textContent = ${JSON.stringify(css)}; document.head.append(s); return 1; })()`);
+if (js) { console.log("  " + js + ":", await run(readFileSync(js, "utf8"))); await sleep(2000); }
+const box = `document.querySelector("[data-piece]").closest("main")`;
+if (!cold) { await run(`${box}.scrollTop = 0;1`); await sleep(1500); }
+const size = JSON.parse(await run(`JSON.stringify({ ratio: devicePixelRatio, top: ${box}.getBoundingClientRect().top + screen.height - innerHeight, bottom: ${box}.getBoundingClientRect().bottom + screen.height - innerHeight, height: ${box}.scrollHeight, rows: document.querySelectorAll("[data-piece]").length, made: document.querySelectorAll("[data-piece] > .row").length,
+  icon: (() => { const r = document.querySelector("[data-piece] .acts > :last-child").getBoundingClientRect(); return [r.left, r.right]; })(), title: document.querySelector("[data-piece] .title").getBoundingClientRect().left })`));
+// The screen recorded, then the flicks in one shell: down `many` times, back up as many less one (the page's heading is no row).
+const film = `/sdcard/sheeets-flick.mp4`, W = 1200, y0 = 1500, y1 = 420, x = 500;
+const recording = spawn(process.env.ADB, [...at, "shell", "screenrecord", "--bit-rate", "24000000", film]); await sleep(1200);
+const over = new Promise((ok) => (ended = ok));
+await send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["devtools.timeline", "cc", "viz", "benchmark", "toplevel"] } });
+const flicks = (from, to, n) => Array(n).fill(`input swipe ${x} ${from} ${x} ${to} 45`).join(";");
+adb("shell", flicks(y0, y1, many)); await sleep(1200);
+const far = await run(`${box}.scrollTop`);
+adb("shell", flicks(y1, y0, Math.max(1, many - 2))); await sleep(1500);
+const back = await run(`${box}.scrollTop`);
+await send("Tracing.end"); await over;
+await run(`document.getElementById("abx").remove();1`);
+try { adb("shell", "pkill", "-2", "screenrecord"); } catch { /* it says no for processes that are not ours */ }; await new Promise((ok) => (recording.exitCode === null ? recording.on("exit", ok) : ok())); await sleep(500);
+adb("pull", film, `${out}/${label}.mp4`); adb("shell", "rm", film);
+writeFileSync(`${out}/${label}.json`, JSON.stringify({ traceEvents: events }));
+
+// Two narrow columns of every frame: the last icon of a row, and the first letters of its title.
+const cut = (left, width) => {
+  const y = Math.round(size.top * size.ratio) + 4, h = Math.round((size.bottom - size.top) * size.ratio) - 8;
+  const raw = execFileSync("ffmpeg", ["-v", "quiet", "-i", `${out}/${label}.mp4`, "-vf", `crop=${width}:${h}:${Math.round(left)}:${y},format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { maxBuffer: 2 ** 31 });
+  const frames = []; for (let k = 0; k + width * h <= raw.length; k += width * h) {
+    const ink = new Uint8Array(h); let ground = 0; const seen = new Uint32Array(256);
+    for (let i = 0; i < width * h; i += 7) seen[raw[k + i]]++; for (let v = 0; v < 256; v++) if (seen[v] > seen[ground]) ground = v;
+    for (let yy = 0; yy < h; yy++) { let n = 0; for (let xx = 0; xx < width; xx++) if (Math.abs(raw[k + yy * width + xx] - ground) > 38) n++; ink[yy] = n >= 2 && n < width * .9 ? 1 : 0; }   // (a line right across is a row's edge)
+    frames.push(ink);
+  }
+  return { h, frames };
+};
+const middle = (size.icon[0] + size.icon[1]) / 2 * size.ratio;
+const icons = cut(middle - 16, 32), titles = cut(size.title * size.ratio, 60);
+/** The longest stretch with nothing in it, in px of the screen. */
+const gap = (ink) => { let best = 0, now = 0; for (const v of ink) { now = v ? 0 : now + 1; if (now > best) best = now; } return best; };
+const ordinary = (all) => { const g = all.slice(0, 1).concat(all.slice(-3)).map(gap).sort((a, b) => a - b); return g[0]; };
+function missing(name, { frames }) {
+  const calm = ordinary(frames.slice(-12)), gaps = frames.map(gap), pitch = 111;
+  const moving = frames.map((f, k) => k > 0 && f.some((v, i) => v !== frames[k - 1][i]));
+  // (from the first frame well under the heading)
+  const begin = gaps.findIndex((g, k) => moving[k] && k > 2 && gaps.slice(k, k + 3).every((n) => n < 260)), rest = gaps.slice(Math.max(0, begin)), lost = rest.map((g) => Math.max(0, Math.round((g - calm - 40) / pitch)));
+  console.log(`  ${name}: ${lost.filter((n) => n > 0).length} of ${lost.length} frames with a row or more without, ${Math.max(0, ...lost)} rows at worst (longest empty stretch ${Math.max(...rest)} px, at rest ${calm})`);
+  return { gaps, lost };
+}
+console.log(`${label}${cold ? " (1 s after a cold start)" : ""}: ${size.rows} rows, ${size.made} made before; to ${Math.round(far)} of ${size.height} px and back to ${Math.round(back)}`);
+missing("icons", icons); missing("titles", titles);
+const names = new Map(events.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}.${e.tid}`, e.args.name]));
+const draws = events.filter((e) => e.name === "Display::DrawAndSwap" && e.ph !== "E").map((e) => e.ts / 1000).sort((a, b) => a - b);
+const between = draws.slice(1).map((t, k) => t - draws[k]).filter((g) => g < 400), beat = [...between].sort((a, b) => a - b)[between.length >> 1];
+// (a finger set down stops the flick: nothing moves until it goes on, so nothing is drawn, and that is no frame lost)
+const set = events.filter((e) => e.name === "EventDispatch" && e.args?.data?.type === "touchstart").map((e) => e.ts / 1000);
+const lost = draws.slice(1).map((t, k) => [draws[k], t]).filter(([a, b]) => b - a < 400 && b - a > 1.5 * beat && !set.some((t) => t > a - 1.5 * beat && t < b + beat / 2)).map(([a, b]) => b - a);
+const main = events.filter((e) => e.ph === "X" && names.get(`${e.pid}.${e.tid}`) === "CrRendererMain" && /RunTask/.test(e.name)).map((e) => e.dur / 1000);
+console.log(`  drawn: ${draws.length} frames, beat ${beat?.toFixed(1)} ms, ${between.reduce((n, g) => n + Math.max(0, Math.round(g / beat) - 1), 0)} dropped in all, longest wait ${Math.max(...between).toFixed(0)} ms; ${lost.reduce((n, g) => n + Math.round(g / beat) - 1, 0)} of them with the list moving${lost.length ? ` (longest ${Math.max(...lost).toFixed(0)} ms)` : ""}; page's thread: ${main.reduce((a, b) => a + b, 0).toFixed(0)} ms in all, longest task ${Math.max(...main).toFixed(0)} ms`);
+process.exit(0);
