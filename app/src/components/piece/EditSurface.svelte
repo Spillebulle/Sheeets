@@ -731,7 +731,7 @@
     return () => { a(); b(); held.clear(); };
   });
   // the keyboard asked for before (in Instruments or here): asked again without a press
-  $effect(() => { if (active && midi.status === "idle" && loadRecordAsked()) void midi.start(); });
+  $effect(() => { if (active && midi.status === "idle" && loadRecordAsked()) void midi.startAgain(); });
   function loadRecordAsked() { try { return JSON.parse(localStorage.getItem("sheeets.instruments") ?? "{}").midi === true || localStorage.getItem("sheeets.record") !== null; } catch { return false; } }
 
   function heardKey(m: Message) {

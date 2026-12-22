@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { described, hexOf, Hub, identityOf, parse, saying, WebMidi, type Source } from "./midi";
 
@@ -82,5 +83,33 @@ describe("the hub", () => {
     expect(saying("unsupported", false)).toMatch(/browser/);
     expect(saying("unsupported", true)).toMatch(/app/);
     expect(saying("refused", false)).toMatch(/site settings/);
+  });
+});
+
+describe("MIDI asked for as a screen opens", () => {
+  // The owner's tablet, 2026-12-22: the app ended when MIDI was asked for, and Edit asked for it on every opening.
+  const hub = (done: Promise<{ status: "ready"; sysex: boolean }>) => {
+    let asked = 0;
+    const one = new Hub(() => ({ onmessage() {}, onchange() {}, ports: () => [], send: () => true, start: () => { asked += 1; return done; } }) as unknown as Source);
+    return { one, asked: () => asked };
+  };
+  const ready = Promise.resolve({ status: "ready" as const, sysex: true });
+
+  it("is asked for again where it was answered the last time", async () => {
+    localStorage.clear();
+    await hub(ready).one.start();
+    const next = hub(ready);
+    expect(await next.one.startAgain()).toBe("ready");
+    expect(next.asked()).toBe(1);
+  });
+
+  it("is not asked for where the app ended while asking, until it is pressed for", async () => {
+    localStorage.clear();
+    void hub(new Promise(() => {})).one.start();          // (and the app ends)
+    const next = hub(ready);
+    expect(await next.one.startAgain()).toBe("idle");
+    expect(next.asked()).toBe(0);
+    expect(await next.one.start()).toBe("ready");
+    expect(await hub(ready).one.startAgain()).toBe("ready");
   });
 });

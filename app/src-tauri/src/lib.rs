@@ -12,6 +12,16 @@
 mod hid;
 mod update;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether the page in the window is the app's own, kept as each page loads.
+static OWN_PAGE: AtomicBool = AtomicBool::new(false);
+
+/// The app's own pages, by their address.
+fn own_page(url: &tauri::Url) -> bool {
+    matches!(url.host_str(), Some("localhost") | Some("tauri.localhost"))
+}
+
 /// The interface's own colour behind Android's status and navigation bars,
 /// which lie outside the page there. Nothing to do anywhere else.
 #[tauri::command]
@@ -47,14 +57,17 @@ pub fn run() {
         // exclusive messages as one kind; Android's WebView grants plain MIDI
         // itself). Anything else, and any other page, is asked as the webview
         // would.
-        .on_permission_request(|webview, kind| {
+        //
+        // Never ask the webview for anything in here (`webview.url()`): on
+        // Android this runs on the thread that would have to answer, and the
+        // app hangs and is ended (the owner's tablet, 2026-12-22).
+        .on_page_load(|_, page| OWN_PAGE.store(own_page(page.url()), Ordering::Relaxed))
+        .on_permission_request(|_, kind| {
             use tauri::webview::{PermissionKind, PermissionResponse};
-            let own = webview
-                .url()
-                .map(|u| matches!(u.host_str(), Some("localhost") | Some("tauri.localhost")))
-                .unwrap_or(false);
             match kind {
-                PermissionKind::Midi if own => PermissionResponse::Allow,
+                PermissionKind::Midi if OWN_PAGE.load(Ordering::Relaxed) => {
+                    PermissionResponse::Allow
+                }
                 _ => PermissionResponse::Default,
             }
         })
@@ -85,4 +98,22 @@ pub fn run() {
     let app = app.plugin(tauri_plugin_sheeets_update::init());
     app.run(tauri::generate_context!())
         .expect("Sheeets could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_page;
+
+    #[test]
+    fn only_the_apps_own_pages_are_its_own() {
+        for (url, own) in [
+            ("http://tauri.localhost/", true),
+            ("https://tauri.localhost/#/piece/x/edit", true),
+            ("tauri://localhost/", true),
+            ("https://example.org/", false),
+            ("https://tauri.localhost.example.org/", false),
+        ] {
+            assert_eq!(own_page(&url.parse().unwrap()), own, "{url}");
+        }
+    }
 }

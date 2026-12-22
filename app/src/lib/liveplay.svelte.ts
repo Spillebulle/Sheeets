@@ -203,7 +203,7 @@ export class LivePlay {
       const b = midi.hear((m) => this.heard(m)), c = onAction((x) => this.hid(x));
       off = () => { b(); c(); };
     });
-    if (this.set.midi) void this.connect();
+    if (this.set.midi) void this.connect(true);
     return () => { a(); release(); off(); };
   }
 
@@ -336,9 +336,9 @@ export class LivePlay {
     return out;
   };
 
-  async connect() {
+  async connect(again = false) {
     this.set.midi = true;
-    await midi.start();
+    await (again ? midi.startAgain() : midi.start());
     if (midi.sysex) midi.askIdentity();
   }
 
