@@ -3,9 +3,9 @@
     python tools/sound_alternation.py <cache folder> [--only celesta,snare] [--json out.json]
 
 For every sound in `app/src/lib/sounds.json`, every layer and every key it can
-be played on, this follows the app's own choice rules (`samples.ts` `choose`,
-`beside`; `voices.ts` `next1`) and lists which clips a run of repeated strokes
-goes through, which clip each neighbouring key uses, and which clip each
+be played on, this follows the app's own choice rules (`samples.ts` `choose`;
+`voices.ts` `take`, any take at random) and lists which clips a run of repeated
+strokes can go through (every two of the takes, either way round), which clip each neighbouring key uses, and which clip each
 velocity layer uses at a key.  For two clips heard one after the other it
 measures, as heard (pitch shift and gain applied):
 
@@ -48,7 +48,7 @@ ALIKE = {"loud": 2.0, "colour": 6.0, "decay": 1.0}
 
 
 def decoded(name: str) -> np.ndarray:
-    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ms.OUT / f"{name}.ogg"), "-f", "f32le", "-ac", "1", "-ar", str(RATE), "-"],
+    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ms.built(name)), "-f", "f32le", "-ac", "1", "-ar", str(RATE), "-"],
                           capture_output=True, check=True)
     return np.frombuffer(made.stdout, dtype="<f4").astype(np.float64)
 
@@ -133,7 +133,7 @@ def beside(clips, one, pitch, near):
 
 
 def played(clips, held, level, pitch, near=0):
-    """The clips a run of strokes at one key goes through, in turn (`next1`)."""
+    """The clips a run of strokes at one key goes through, in any order (`take`)."""
     hit = choose(clips, False, level, pitch) if not held else []
     if hit:
         if pitch is not None and len(hit) < 2 and near:
@@ -195,7 +195,8 @@ def check(name: str, made: dict, plan: list | None, near: int = 0) -> dict:
             for key in keys:
                 run = played(clips, held, level, key, near)
                 ids = [where[id(c)] for c in run]
-                pairs = [(0, 1)] if len(run) == 2 else [(i, (i + 1) % len(run)) for i in range(len(run))] if len(run) > 2 else []
+                # any take may follow any other (`voices.ts` `take`, 2026-12-22): every two of them
+                pairs = [(i, j) for i in range(len(run)) for j in range(i + 1, len(run))]
                 for i, j in pairs:
                     a, b = run[i], run[j]
                     d = differ(heard_as(feats[ids[i]], a, key), heard_as(feats[ids[j]], b, key))

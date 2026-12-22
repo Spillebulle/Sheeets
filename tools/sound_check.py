@@ -23,13 +23,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_sounds import first_loudness  # noqa: E402  (as the gains are evened: a stroke's first 300 ms, a held note's 0.1-0.6 s)
+from make_sounds import built, first_loudness  # noqa: E402  (as the gains are evened: a stroke's first 300 ms, a held note's 0.1-0.6 s)
 
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "app"
-# SHEEETS_SOUNDS: another copy of `app/` to measure (its public/sounds and src/lib/sounds.json)
+# SHEEETS_SOUNDS: another copy of `app/` to measure (its src/lib/sounds.json); the files are
+# `make_sounds.built` (SHEEETS_SOUND_FILES)
 _AT = Path(os.environ.get("SHEEETS_SOUNDS", APP))
-SOUNDS, LISTED = _AT / "public" / "sounds", _AT / "src" / "lib" / "sounds.json"
+LISTED = _AT / "src" / "lib" / "sounds.json"
 RATE = 48000
 
 
@@ -59,7 +60,7 @@ def out(folder: Path) -> None:
 
 
 def decoded(key: str, rate: int = RATE) -> np.ndarray:
-    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(SOUNDS / f"{key}.ogg"), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"],
+    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(built(key)), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"],
                           capture_output=True, check=True)
     return np.frombuffer(made.stdout, dtype="<f4").astype(np.float64)
 

@@ -1,13 +1,18 @@
-"""The recordings the app plays a piece with: `app/public/sounds/`.
+"""The recordings the app plays a piece with, one lossless file a sound.
 
-    python tools/make_sounds.py <cache folder> [--only snare,gong] [--list]
+    python tools/make_sounds.py <cache folder> [--out <folder>] [--only snare,gong] [--list]
 
 Libraries given to the public domain or to anybody's use (`TERMS`), each read
 at the commit named in `SOURCES` or held to the hashes in
 `tools/sounds.sums.json`.  For every sound below, recordings are fetched,
 trimmed to where they begin, faded out, evened out in loudness and laid end to
-end in one Opus file; `app/src/lib/sounds.json` says where each lies.  It needs ffmpeg and
-numpy.  What it made is checked in; run it again only to change what is here.
+end in one FLAC file (48 kHz, 24 bits, mono or stereo as the sound is made);
+`app/src/lib/sounds.json` says where each lies and holds each file's sha256.
+It needs ffmpeg and numpy.  The index is checked in, the files are not (1-2 GB):
+they go to `--out` (or `SHEEETS_SOUND_FILES`, else `~/sheeets-sounds`), and
+from there to the server with `sheeets sounds-upload <folder>`, which serves
+them to the app by their sha256; a device fetches a sound the first time it is
+played and keeps it (the owner, 2026-12-22: lossless, "On demand, kept").
 
 Nothing is taken on trust: a file has to be the one the commit lists (its git
 hash), and the pitch of everything that has one is measured, as the octaves in
@@ -36,6 +41,7 @@ import fnmatch
 import hashlib
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,7 +53,9 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 APP, SUMS = HERE.parent / "app", HERE / "sounds.sums.json"
-OUT, LISTED = APP / "public" / "sounds", APP / "src" / "lib" / "sounds.json"
+LISTED = APP / "src" / "lib" / "sounds.json"
+# where the made files are: outside the repository (`--out` sets it)
+OUT = Path(os.environ.get("SHEEETS_SOUND_FILES") or Path.home() / "sheeets-sounds")
 FROM = HERE / "sounds.from.json"     # each clip's file(s), in the order of sounds.json; read by tests/test_sound_sessions.py
 RATE = 48000
 EVEN_ROOM = 0.5        # dB a clip may stand off the line across the keys (`evened_across`)
@@ -903,18 +911,36 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
                 c[0] = at
                 at = round((at + len(clip) / RATE + GAP) * RATE) / RATE
     data = np.concatenate(pile)
-    OUT.mkdir(parents=True, exist_ok=True)
     channels = 2 if sound.stereo else 1
-    raw = (data if sound.stereo else data[:, :1]).astype("<f4").tobytes()
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(channels), "-i", "-", "-map_metadata", "-1", "-fflags", "+bitexact",
-                    "-c:a", "libopus", "-b:a", f"{sound.rate}k", "-vbr", "on", "-compression_level", "10", str(OUT / f"{name}.ogg")], input=raw, check=True)
-    whole = (OUT / f"{name}.ogg").read_bytes()
-    size = len(whole)
-    print(f"{name}: {len(clips)} recordings, {at:.0f} s, {size / 1000:.0f} kB")
+    whole = written(name, data if sound.stereo else data[:, :1])
+    print(f"{name}: {len(clips)} recordings, {at:.0f} s, {len(whole) / 1e6:.1f} MB")
     return {"from": [" + ".join(f"{lib}:{path}" for lib, path in [(one[3], one[4]), *one[5]]) for one in plan],
-            "sum": hashlib.sha256(whole).hexdigest()[:10], "release": sound.release, **({"ring": sound.ring} if sound.ring else {}),
-            **({"thin": sound.thin} if sound.thin else {}),
+            "sum": hashlib.sha256(whole).hexdigest(), "bytes": len(whole), "channels": channels,
+            "release": sound.release, **({"ring": sound.ring} if sound.ring else {}),
             "clips": [[round(a, 4), round(n, 3), level, int(held), round(p, 2) if p is not None else None, round(g, 3)] for a, n, level, held, p, g in clips]}
+
+
+def built(name: str) -> Path:
+    """Where a sound's file is, once made."""
+    return OUT / f"{name}.flac"
+
+
+def written(name: str, data: np.ndarray) -> bytes:
+    """A sound's samples (frames, channels; floats at `RATE`) written as FLAC,
+    48 kHz and 24 bits, and its bytes.  The same samples give the same bytes
+    (no metadata, `bitexact`), so a sound not made again keeps its sum.  24
+    bits put the quantisation 144 dB under full scale, far under any
+    recording's own noise floor.
+    Lossless: what the device decodes is what was made, sample for sample, at
+    the AudioContext's own rate (the owner, 2026-12-22: "real recordings in
+    full lossless quality"; 0.8 sent Opus at 64-96 kbps, some decoded at 24
+    or 32 kHz)."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    raw = np.clip(data, -1.0, 1.0).astype("<f4").tobytes()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(data.shape[1]), "-i", "-", "-map_metadata", "-1",
+                    "-fflags", "+bitexact", "-flags", "+bitexact", "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
+                    "-compression_level", "8", str(built(name))], input=raw, check=True)
+    return built(name).read_bytes()
 
 
 # ------------------------------------------------------------ across the keys
@@ -1062,7 +1088,7 @@ def even_keys(name: str, made: dict, audio: np.ndarray | None = None) -> dict:
     across the keyboard within each layer (`evened_across`).  The layers keep
     their difference: each is fitted on its own."""
     clips = made["clips"]
-    audio = heard(OUT / f"{name}.ogg") if audio is None else audio
+    audio = heard(built(name)) if audio is None else audio
     loud = [first_loudness(audio[int(round(c[0] * RATE)):int(round((c[0] + c[1]) * RATE))] * c[5], bool(c[3])) for c in clips]
     # takes of one stroke, played in turn, as loud as each other: a bell tree's
     # strokes lay 13 dB apart, every other stroke a jump (2026-12-21)
@@ -1086,9 +1112,12 @@ def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("cache", type=Path)
     ask.add_argument("--only", default="")
+    ask.add_argument("--out", type=Path, help="where the FLAC files go (default: SHEEETS_SOUND_FILES, else ~/sheeets-sounds); never inside the repository")
     ask.add_argument("--list", action="store_true", help="say every recording")
     ask.add_argument("--even", action="store_true", help="only even out the loudness across the keys of what is made (`--only`, or all)")
     asked = ask.parse_args()
+    global OUT
+    OUT = asked.out or OUT
     libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
@@ -1109,7 +1138,7 @@ def main() -> None:
              "sounds": {name: made[name] for name in SOUNDS if name in made},
              "like": {name: list(of) for name, of in LIKE.items()}}
     LISTED.write_text(json.dumps(whole, separators=(",", ":")) + "\n", encoding="utf8", newline="\n")
-    print(f"{sum(f.stat().st_size for f in OUT.iterdir()) / 1e6:.1f} MB in all", file=sys.stderr)
+    print(f"{sum(m.get('bytes', 0) for m in whole['sounds'].values()) / 1e6:.1f} MB in all, in {OUT}", file=sys.stderr)
 
 
 if __name__ == "__main__":
