@@ -52,6 +52,7 @@ const SHOWN = `document.querySelector(".spot.desk-row .ink:not(.off)")`;
 const version = () => evaluate(`__get("/api/pieces/${piece}").then((r) => r.json()).then((p) => p.current_version_id ?? p.versions.at(-1).id)`);
 const file = (v) => evaluate(`__get("/api/versions/${v}/files/score.musicxml").then((r) => r.text())`);
 const settled = async () => { await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 600000); await sleep(2500); await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 600000); };
+let most = 0;          // (a window too small to show music let every press go nowhere, and the run "passed": 2026-12-22)
 /** Bars the app shows otherwise than the server draws them. */
 async function compare(what) {
   await settled();
@@ -62,6 +63,7 @@ async function compare(what) {
     return { bars: Object.keys(mine).length, notes, out, changed }; })()`);
   console.log(`${what}: ${said.bars} bars, ${said.notes} notes shown, ${said.changed} bars changed since the start, ${said.out.length} otherwise than the server's`); for (const o of said.out.slice(0, 6)) console.log("   ", o);
   if (said.out.length) console.log("    pages on the stand:", await evaluate(`JSON.stringify([...document.querySelectorAll(".spot.desk-row .ink")].map((e) => [e.className, getComputedStyle(e).opacity, e.querySelectorAll("g.measure").length]))`), "last presses:", last.slice(-20).join(" "));
+  most = Math.max(most, said.changed);
   return said.out.length;
 }
 const CODE = { ArrowUp: 38, ArrowDown: 40, Delete: 46, Escape: 27 };
@@ -133,6 +135,7 @@ if (process.env.RELOAD) {                              // (the undo steps are go
   await evaluate("location.reload(); true"); await sleep(4000); await setUp(); await settled();
   const fresh = new Set(JSON.parse(await evaluate(places))), off = now.filter((n) => !fresh.has(n));
   console.log(`loaded anew: ${now.length} notes were shown, ${fresh.size} are, ${off.length} at another place ${off.slice(0, 4).join("; ")}`);
+  if (!most) { wrong += 1; console.log("no press changed a bar: nothing was checked (is any music in view?)"); }
   console.log(wrong || off.length || errors.length ? "FAILED" : "passed", errors.join(" | ")); ws.close(); process.exit(wrong || off.length ? 1 : 0);
 }
 for (let k = 0; k < 600 && (await canUndo()); k++) { await key("z", true); await sleep(rnd() < 0.1 ? 600 : 60); }
@@ -141,5 +144,6 @@ const end = await version(), after = await file(end), same = after === before;
 if (!same && process.env.OUT) { writeFileSync(`${process.env.OUT}-before.xml`, before); writeFileSync(`${process.env.OUT}-after.xml`, after); }
 console.log(`the file after everything is undone: ${same ? "the same, to the letter" : `NOT the same (${before.length} and ${after.length} letters)`} (${start === end ? "no version left behind" : "in another version"}); ${now.length} notes were on the page before`);
 console.log(errors.length ? `errors in the page: ${[...new Set(errors)].join(" | ")}` : "no error in the page");
+if (!most) { wrong += 1; console.log("no press changed a bar: nothing was checked (is any music in view?)"); }
 console.log(wrong || !same || errors.length ? "FAILED" : "passed");
 ws.close(); process.exit(wrong || !same ? 1 : 0);
