@@ -20638,8 +20638,8 @@ press is 7 or 14 ms of handler from one press to the next (the processor's clock
 - **The first press after a start** was 25 to 85 ms, its code never having run: a bar is drawn and taken back in a quiet
   moment of Edit.
 - **A press straight after a mode change** (Play to Edit by a tap, a key 57 to 1,590 ms later): painted after 3 to 26 ms.
-  `settleMode` on every key is one comparison unless a change is owed. **Open:** of three keys
-  within 100 ms of the tap two had their bar only 0.2 and 1.3 s later (cause not looked for); from 230 ms on, all at once.
+  `settleMode` on every key is one comparison unless a change is owed. Of three keys
+  within 100 ms of the tap two had their bar only 0.2 and 1.3 s later: see the next section for why.
 - **Entering Edit**: first frame 58 ms after the finger lands, then 42 before open-fast was merged; with it 13 to 27 after the
   finger lifts (measured another way: not to be set beside the others).
 - **An older server is no slower than with 0.8.1** (PC, both apps on a 0.8.1 server each, pressed at the same time, the
@@ -20658,6 +20658,73 @@ press is 7 or 14 ms of handler from one press to the next (the processor's clock
   made anew at every zoom and paper); `will-change` on the systems (nothing) and on the lines (2 ms, and blur when
   zoomed); `<div>`s for lines; `contain`; a longer warming up of the code.
 - **Not measured**: 90 Hz, a second tablet, pieces with many staves, a long part's last pages.
+
+## The next press drawn beforehand, ties, and bars that were not in the file (edit-fast, 2026-12-22)
+
+**The fault first, because it matters most.** A long random run on the owner's tablet (`app/tools/edit-check.mjs`, new:
+presses 40 to 700 ms apart with undo, redo and saves, then what the app shows held against what the server holds, note by
+note) found one note shown as a crash cymbal that the file had as a snare, in 4 of 8 comparisons. The file was right
+every time, and after everything was undone it was the first one to the letter. What was wrong was the device's own copy: with a
+server whose editor code holds one version (0.8.1), an edit saved, undone, and saved again made the device take the
+*first* save for the second one, and it drew and answered from that. Mine, since ca96cfb (beta.9 to beta.11; no release has it).
+`Desk.saved` now counts from what lies there or not at all. Made to happen on the PC (0.8.1's server and editor code, its
+answers held back, the piece left and entered again): note 14 jumped back when note 10 was moved; not with the fix. Pages the device
+kept from that are let go once (`kept.ts`). Lesson: the random runs before it were on a fresh server of the same code and saw nothing
+in 2,000 presses; run it against the *old* server too.
+
+| `edit-check.mjs`, presses | where | shown otherwise than held | file after all undone |
+|---|---|---|---|
+| 1,606 | PC, new server, before the fix | 0 | identical, 8 of 8 |
+| 600 (page loaded anew instead) | PC, new server | 0; every note at its place, 2 of 2 | - |
+| 448 | PC, 0.8.1 server, before the fix | 0 | identical, 4 of 4 |
+| 112 | the tablet, 0.8.1 server, beta.11 | 1 note in 4 of 8 | identical |
+| 740 | PC, 0.8.1 server, after the fix; also undone past saves, left and entered again (30 times) | 0 | identical, 2 of 2, and each time before the piece was left |
+| 740 | PC, new server, the same | 0 | the same |
+
+- **A key right after tapping Edit** had its bar 0.2 and 1.3 s late: after an undo past a save the live drawing is made again
+  under another name, so Edit asked for the page it was already showing, and the key waited behind that. Now entered on
+  the page it has. PC, answers 700 ms late: bar at 78 ms before, 1 to 3 after. Not run on the tablet.
+- **The likely next presses are drawn beforehand** (`Page.beforehand`): up, down, shorter, longer, dot, delete, signs, tie, or the
+  letters when writing, each worked out, drawn and taken back in one task of a quiet moment; the press puts the same
+  elements in again. PC slowed six times: drawing the bar 2 to 3.6 ms -> 0.5 to 1.1 (a first one 9 to 11), handler of an
+  accidental 4.1-5.4 -> 2.4-4.2, pitch 2.3-3.6 (once 6.7), first press 11-12 -> 7-10.
+- **State set before the act is drawn in the press's frame**: a length set the palette first, which had the toolbar made again in
+  the same frame and threw away what was drawn beforehand. The palette now follows the act.
+- **Ties** (Verovio's rules read off 1,400 of them): between heads less than 496 units apart from middle to middle, 135 off
+  the line; else from 271 after the one to 45 before the other, 45 off (dotted: 112, or 202 on a line); over a line's end to 71
+  before it and again from where the clef or key is past (555, 591 or 324 after a clef by its kind, 231 after a sharp).
+  Away from the stem; in a chord the upper ones up, the lower down; with two voices to its voice's side. The old drawing
+  had the last two and every short one wrong until the page came. At most 15 units off (a staff space is 180).
+  Not drawn beforehand, because the engraver goes round them by an amount only it knows: a tie to a note with a printed sign, and
+  heads a step apart. 26 of 36 ties over a barline are drawn; the ten others all go to a printed sign.
+  That there is no same note over the barline is now said at once too.
+- **Written over a note with a grace note**: the grace note stayed on the page until it was engraved again, under
+  another note's name. It goes in the same frame.
+- **Left to the desk**: a write that takes away a note where a slur begins or ends (the slur's other end may be bars away), and
+  one that runs into the next bar. Of 95 random writes in bars with slurs and grace notes 50 are drawn at once.
+
+The owner's tablet, battery saver, beta.11 with the 0.8.1 server, battery 15 %, three presses of a kind:
+
+| ms, median (worst) | first change on the page | painted | real result in that frame |
+|---|---|---|---|
+| pitch up / down | 3 (8) / 3 (3) | 30 (38) / 21 (23) | 3 of 3, 3 of 3 |
+| length / dot | 5 (6) / 4 (5) | 28 (40) / 28 (38) | 3 of 3, 3 of 3 |
+| accidental | 3 (5) | 31 (31) | 3 of 3 |
+| tie | 2 (2) | 26 (26) | 2 of 2 (was 0 of 2) |
+| delete | 6 (6) | 28 (38) | 3 of 3 |
+| undo / redo | 1 (3) / 1 (1) | 24 (38) / 25 (25) | 12 of 12, 3 of 3 |
+| write / after an undo / second | 13 (19) / 9 (12) / 10 (12) | 33 (34) / 25 (27) / 25 (29) | 3 of 3, 2 of 3, 2 of 3 |
+
+**The time to paint did not get shorter: 15 of 47 presses within 22 ms, 40 within 33** (beta.9: 24 of 57). The bar is on the page
+2 to 7 ms after the press, and is painted with the first frame that begins after that. A press lands anywhere in a frame of 22.5 ms, and
+the browser needs about 10 for that frame (the quickest presses of the run were 12 to 14 in all): 10 at best, 33 at worst, and more
+handler work saved only helps a press that lands in a frame's last few milliseconds. All within 22 ms cannot be had at 45 Hz by any
+work in the page; "in the first frame there is" can, and is, but for two writes in nine.
+
+- One run of eight said `Cannot read properties of null (reading 'ev')`: what is selected was looked up among bars that had
+  just been changed under it by an undo, now also by the drawing beforehand. What is not there is passed over (`foundOf`).
+- **Open.** Undo held down past the 16 steps kept goes about 2 s a step on the tablet with the 0.8.1 server (each page engraved);
+  100 of them took over three minutes, all right in the end. Handlers of beta.11 were not traced on the tablet (battery).
 
 ## Every tap waited for a double tap (2026-12-22)
 

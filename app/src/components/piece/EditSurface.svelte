@@ -153,6 +153,8 @@
   const all = $derived([...known.values()]);
   const rows = $derived<Row[]>(rowsOf(all));
   const pickedIds = $derived(range ? within(all, rows, range) : ids);
+  /** These notes, those of them that are there: a page changes under the selection (an undo, another page) before it is mended. */
+  const foundOf = (list: string[]) => list.map((id) => findEvent(all, id)).filter((f) => !!f);
   const picked = $derived(pickedIds.map((id) => findEvent(all, id)?.ev).filter((e): e is Ev => !!e));
   /** What is selected as a stretch of music. */
   const stretch = $derived<Range | null>(range ?? (ids.length ? spanOf(all, rows, ids) : null));
@@ -957,7 +959,7 @@
   async function ends(): Promise<{ first: Found; last: Found } | null> {
     await ensure(range);
     const row = stretch?.top ?? 0;
-    const list = pickedIds.map((id) => findEvent(all, id)!).filter((f) => rowOf(rows, f.bar.p, f.ev.staff) === row && !f.ev.chord)
+    const list = foundOf(pickedIds).filter((f) => rowOf(rows, f.bar.p, f.ev.staff) === row && !f.ev.chord)
       .sort((a, b) => a.bar.measure - b.bar.measure || cmp(parse(a.ev.onset), parse(b.ev.onset)));
     return list.length ? { first: list[0], last: list[list.length - 1] } : null;
   }
@@ -989,7 +991,7 @@
 
   /** The notes a length is given, from the last to the first, so that what one
    *  lets go of is not counted among the next one's notes. */
-  const lengthened = () => pickedIds.map((id) => findEvent(all, id)!).filter((f) => !f.ev.chord && !f.ev.grace).reverse();
+  const lengthened = () => foundOf(pickedIds).filter((f) => !f.ev.chord && !f.ev.grace).reverse();
   const lengthOps = (fields: Record<string, unknown>): Op[] => lengthened().map(({ bar: b, ev }) => ({ op: "length", ...beside(b), note: ev.i, ...fields }));
 
   /** Notes found again by where they stand, when their numbers have moved. */
@@ -1009,7 +1011,7 @@
   }
   function emptied(): Op[] {
     // One note of a chord goes; a note that stood alone leaves a rest.
-    const found = ids.map((id) => findEvent(all, id)!);
+    const found = foundOf(ids);
     const chordOf = (b: Bar, i: number) => { let a = i; while (b.events[a].chord) a -= 1; return b.events.slice(a, chordEnd(b, a) + 1).map((e) => e.id); };
     const alone = found.filter(({ bar: b, ev }) => !ev.grace && !ev.rest && chordOf(b, ev.i).every((id) => ids.includes(id))).map((f) => f.ev.id);
     const part = found.filter(({ ev }) => !ev.rest && !alone.includes(ev.id)).map((f) => f.ev.id);

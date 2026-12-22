@@ -91,9 +91,12 @@ while (done < +presses) {
   // Undone past the save, and the piece left and entered again: the versions the device's editor holds are then
   // not the one it is on (with code that holds one it went on from the wrong one, 2026-12-22).
   if (rnd() < 0.5) {
-    for (let k = 0; k < 12 && (await canUndo()); k++) { await key("z", true); await sleep(150); }
+    // (all of it before the piece is left: its steps can not be undone once it is entered again)
+    const leave = rnd() < 0.7;
+    for (let k = 0; k < (leave ? 600 : 12) && (await canUndo()); k++) { await key("z", true); await sleep(150); }
     wrong += await compare("undone past the save");
-    if (rnd() < 0.7) { await evaluate(`location.hash = "#/settings"; true`); await sleep(1500); await evaluate(`location.hash = "#/piece/${piece}/edit"; true`); await sleep(5000);
+    if (leave) { if ((await file(await version())) !== before) { wrong += 1; console.log("    the file is not the one it began with"); }
+      await evaluate(`location.hash = "#/settings"; true`); await sleep(1500); await evaluate(`location.hash = "#/piece/${piece}/edit"; true`); await sleep(5000);
       await evaluate(`(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); return true; })()`); }
   }
 }
