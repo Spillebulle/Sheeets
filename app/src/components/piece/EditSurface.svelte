@@ -218,7 +218,7 @@
   });
   async function enter(at: number, firstTime: boolean) {
     const now = drawing.isFresh(at) ? drawing.now(at) : null;
-    if (!(now && session.seen(now))) await queue(() => showPage(at));
+    if (!(now && session.seen(now)) && !session.standing(at)) await queue(() => showPage(at));
     // (a doubt or bar asked for is the host's, `toDoubt`, on every entry)
     if (firstTime && !doubt && !piece.scan_pages && version.provenance.written && !history.done.length) start();
   }

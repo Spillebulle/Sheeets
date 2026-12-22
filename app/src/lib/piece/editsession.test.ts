@@ -289,6 +289,27 @@ describe("the edit session", () => {
     expect(s.preview).toBeNull();
   });
 
+  it("Edit is entered on the page it has, whatever the drawing says, until the page is of another state", async () => {
+    // On the tablet the first key after entering waited 1.3 s for a page that was on the screen: an undo past a save
+    // has the drawing drawn again under another name (2026-12-22).
+    const s = session();
+    expect(s.standing(1)).toBe(false);
+    await s.refresh({ page: 1 });
+    s.push([op("write")]);
+    expect(s.standing(1)).toBe(false);
+    await s.refresh(null, true);
+    await s.saved("v2", flat(s.history));
+    await s.stepBack();
+    drawing.state = "another";
+    expect(s.seen(pageOf(1))).toBe(false);
+    expect([s.standing(1), s.standing(2)]).toEqual([true, false]);
+    s.view = { scale: "50" };
+    expect(s.standing(1)).toBe(false);
+    s.view = {};
+    s.rebased("v9", emptyHistory());
+    expect(s.standing(1)).toBe(false);
+  });
+
   it("an operation the server refused is gone from the history, and the page is drawn without it", async () => {
     const seen: History[] = [];
     const s = session({ onpush: (h) => seen.push(h) });

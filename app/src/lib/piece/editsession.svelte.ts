@@ -115,6 +115,8 @@ export class EditSession {
   // the presses after it waited (2026-12-22).
   private batches: { version: string; ops: Op[] }[] = [];
 
+  // What the page shown is of: the last step of its history, and the base's moves by then.
+  private pageOf: { state: Op[]; moves: number } | null = null;
   // The bars pressed since the page shown was drawn that are not on it yet;
   // null where a press was made whose line cannot be drawn alone.
   private unshown: Set<number> | null = new Set();
@@ -262,6 +264,15 @@ export class EditSession {
     return true;
   }
 
+  /** The page shown is this one, of the history and in the print there are now:
+   *  Edit is entered on it with no trip.  The drawing may say otherwise: an
+   *  undo past a save has it drawn again under another name, and the first
+   *  key after entering waited 0.2 to 1.3 s for that (the owner's tablet, 2026-12-22). */
+  standing(page: number): boolean {
+    return this.preview?.page === page && this.pageOf?.state === this.stateOf(this.history) && this.pageOf.moves === this.moves
+      && this.lastView === JSON.stringify(this.view);
+  }
+
   /** The history after the server refused one of its operations (Autosave's
    *  `ondropped`): taken as it is, and the page drawn again. */
   dropped(h: History): Promise<Preview | null> {
@@ -283,6 +294,7 @@ export class EditSession {
     if (off && had && this.preview?.svg === had.preview.svg) {
       this.known = had.known;
       this.preview = { ...had.preview, svg: this.preview.svg };
+      this.stands();
       this.untold = true;
       this.drawSoon();
       return this.preview;
@@ -361,6 +373,7 @@ export class EditSession {
     while (this.before.size > 16) this.before.delete(this.before.keys().next().value!);
     this.known = new Map([...this.known, ...fresh]);
     this.preview = { ...now, select: list[0].now.select, bars: now.bars.map((b) => fresh.get(b.id) ?? b) };
+    this.stands();
     this.untold = true;
     this.counting ||= list.some((a) => a.now.counted);
     return this.preview;
@@ -434,7 +447,7 @@ export class EditSession {
       this.keepSnap(of, got, how);
       if (behind && this.past(of)) return null;
       this.known = new Map([...(changed ? [] : this.known), ...got.bars.map((b) => [b.id, b] as const)]);
-      this.whole(got);
+      this.whole(got, of);
       if (of === this.history) this.toDrawing(of, got);
       return got;
     } catch (e) {
@@ -493,8 +506,9 @@ export class EditSession {
   }
 
   /** A page drawn whole is the one shown: every press up to it is on it. */
-  private whole(got: Preview): void {
+  private whole(got: Preview, of = this.history): void {
     this.preview = got;
+    this.stands(of);
     this.unshown = new Set();
     this.sure();
   }
@@ -558,6 +572,9 @@ export class EditSession {
   }
 
   // ------------------------------------------------------------ inside
+
+  /** The page shown is of the history as it is now. */
+  private stands(of = this.history): void { this.pageOf = { state: this.stateOf(of), moves: this.moves }; }
 
   private setHistory(h: History): void {
     const was = this.target().version;
