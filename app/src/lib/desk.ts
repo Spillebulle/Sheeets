@@ -14,6 +14,7 @@ import { ApiError, type Api } from "./api";
 import { way } from "./way";
 import { indexPath } from "./pages";
 import { whenQuiet } from "./quiet";
+import { snapshotKey } from "../desk/snapshot";
 
 type Work = "preview" | "sound" | "copy";
 type Body = Record<string, unknown> & { ops: unknown[] };
@@ -33,6 +34,11 @@ export const ENGINE_STILL = 10_000;
 /** How long after Edit is pressed the editor is started: its screen and its
  *  tools are drawn first, which two workers starting beside them held back. */
 export const EDIT_SHOWN = 600;
+/** How long after Edit is left the two workers are let go: 200 to 800 MB on
+ *  the owner's tablet, held until the app was closed (2026-12-22). */
+export const LET_GO = 120_000;
+/** The editor's code this device has a start kept of (`desk/snapshot.ts`). */
+const STARTED = "sheeets.desk-started";
 
 const TRIED = 3;
 /** Versions held in the workers at once: the one edited and those it was saved
@@ -55,6 +61,8 @@ export function printAddress(view: Record<string, string>): string {
 class Worktop {
   private waiting = new Map<number, { done: (answer: unknown) => void; failed: (error: Error) => void }>();
   private next = 1;
+  /** When it was last asked something. */
+  asked = -Infinity;
   constructor(readonly bench: Bench, broke: () => void) {
     bench.onmessage = (event: MessageEvent<Answer>) => {
       const one = this.waiting.get(event.data.id);
@@ -67,6 +75,7 @@ class Worktop {
   }
   ask<T>(call: string, ...args: unknown[]): Promise<T> {
     const id = this.next++;
+    this.asked = performance.now();
     return new Promise<T>((done, failed) => {
       this.waiting.set(id, { done: done as (answer: unknown) => void, failed });
       this.bench.postMessage({ id, call, args });
@@ -91,6 +100,7 @@ class Worktop {
   }
   /** What waits asked now, in its order: the version it is counted from goes. */
   asks(): void { for (const one of this.later.splice(0)) if (one.call !== "ready_for") one.go(); }
+  get busy(): boolean { return this.waiting.size > 0 || this.later.length > 0; }
   stop(): void {
     this.bench.terminate();
     this.later = [];
@@ -132,6 +142,7 @@ export class Desk {
 
   private start(): Promise<boolean> {
     return this.starting ??= (async () => {
+      const began = performance.now();
       try {
         const edit = this.make("edit"), draw = edit && this.make("draw");
         if (!edit || !draw) { edit?.terminate(); this.broken = true; return false; }
@@ -141,10 +152,14 @@ export class Desk {
         // older or newer than its server.
         const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
         if (new DataView(code).getUint16(0) !== 0x504b) throw new Error("The server has no editor to run here.");
-        const runtime = new URL(pyodide, document.baseURI).href;
-        const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false), this.ask("draw", "start", runtime, code, true)]);
+        const runtime = new URL(pyodide, document.baseURI).href, key = snapshotKey(code, pyodide);
+        const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false, key), this.ask("draw", "start", runtime, code, true, key)]);
         this.can = new Set(can ? JSON.parse(can) as string[] : []);
-        this.isUp();
+        this.by = null;
+        performance.measure?.("desk up", { start: began });       // (these: app/tools/edit-ready.mjs)
+        this.isUp(); this.wasUp();
+        this.letGoLater();
+        this.lanes?.edit.askLater<boolean>("kept").then((kept) => { if (kept) localStorage.setItem(STARTED, key); }).catch(() => {});
         return true;
       } catch (error) {
         console.warn("The editor runs on the server:", error);
@@ -163,22 +178,29 @@ export class Desk {
 
   private isUp: () => void = () => {};
   private up = new Promise<void>((done) => { this.isUp = done; });
+  private wasUp: () => void = () => {};
+  private onceUp = new Promise<void>((done) => { this.wasUp = done; });
+  private by: string | null = null;
   /** As `drawnBy`, said once the editor has been started for something else:
-   *  asking this way starts nothing. */
+   *  asking this way starts nothing, nor again once it was let go. */
   async drawnByOnceUp(): Promise<string | null> {
-    await this.up;
-    return this.drawnBy();
+    await this.onceUp;
+    if (!this.by && this.lanes) this.by = await this.drawnBy();
+    return this.by;
   }
 
-  // When the editor is started.  Its two workers are seconds of processor
-  // each (Python started, the part read, its lines laid out), and they were
-  // begun with every piece opened, in the seconds its pages and the first
-  // turns wanted the processor (the owner's tablet with battery saver on,
-  // 2026-12-21).  The pages come from the device's store or the server, so a
-  // piece opened to play does not need it: it is started when Edit is wanted,
-  // and otherwise once everything has been left alone for `ENGINE_STILL`, so
-  // that it is mostly ready by the time Edit is.  Until it is, the server
-  // answers, as it always did; with no server a page not kept starts it (`post`).
+  // When the editor is started.  Its two workers are begun when Edit is
+  // wanted, and never for a piece opened to play: the pages come from the
+  // device's store or the server.  They were begun with every piece
+  // (2026-12-21), then once everything had been left alone for ten seconds,
+  // because Edit waited 8 s for them: 45 s of processor time after every
+  // start of the app on the owner's tablet, and 190 MB held, for an Edit
+  // mostly not entered.  From what is kept of an earlier start they are up
+  // soon enough (`desk/snapshot.ts`, 2026-12-22).  So the long quiet moment is
+  // used only where that is still to be made: the first start with this code.
+  // Until they are up the server answers, as it always did; with no server a
+  // page not kept starts them (`post`).  Some time after Edit is left they
+  // are let go (`LET_GO`).
   private near = false;
   private resting: { version: string; view: Record<string, string>; stop: () => void } | null = null;
 
@@ -187,6 +209,7 @@ export class Desk {
     if (this.near === on) return;
     this.near = on;
     clearTimeout(this.entering);
+    this.letGoLater();
     this.entering = on ? setTimeout(() => { this.entering = undefined; this.wake(); }, EDIT_SHOWN) : undefined;
   }
   /** Edit's own frames come first (`EDIT_SHOWN`): until then a version waits. */
@@ -198,13 +221,46 @@ export class Desk {
     rest.stop();
     void this.open(rest.version, rest.view);
   }
+  private leaving: ReturnType<typeof setTimeout> | undefined;
+  private letGoLater(): void {
+    clearTimeout(this.leaving);
+    if (!this.near) this.leaving = setTimeout(() => this.letGo(), LET_GO);
+  }
+  /** The workers stopped, and what they were given last waits as a piece just
+   *  opened does (`openSoon`): Edit, or a page to draw here, starts them again. */
+  private letGo(): void {
+    const last = this.last, lanes = this.lanes;
+    if (this.near || this.broken || !lanes) return;
+    // (with no server a piece's pages are drawn here in Play too)
+    const asked = Math.max(lanes.edit.asked, lanes.draw.asked);
+    if (lanes.edit.busy || lanes.draw.busy || this.moving || this.putting || performance.now() - asked < LET_GO - 100) { this.letGoLater(); return; }
+    this.lanes = null; this.starting = null; this.holds = []; this.laid.clear(); this.laying.clear(); this.opens.clear();
+    this.lines = null; this.linesReady = false; this.gone = null; this.took = { here: [], there: [] };
+    this.up = new Promise<void>((done) => { this.isUp = done; });
+    lanes.edit.stop(); lanes.draw.stop();
+    if (last && !this.resting) this.resting = { ...last, stop: () => {} };
+  }
+  private last: { version: string; view: Record<string, string> } | null = null;
+
+  /** Whether a start with the code there is now is kept on this device. */
+  private async startKept(): Promise<boolean> {
+    try {
+      const said = localStorage.getItem(STARTED);
+      if (!said) return false;
+      const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
+      return snapshotKey(code, pyodide) === said;
+    } catch { return false; }
+  }
+
   /** `open` when it is wanted, or in a long quiet moment.  One version waits
    *  at a time, the last one asked for; what is returned calls it off. */
   openSoon(version: string, view: Record<string, string>): () => void {
     this.resting?.stop();
     this.resting = null;
     if (this.near && this.entering === undefined) { void this.open(version, view); return () => {}; }
-    const mine = { version, view, stop: whenQuiet(() => { if (this.resting === mine) this.wake(); }, ENGINE_STILL, ENGINE_STILL) };
+    const mine = { version, view, stop: whenQuiet(() => {
+      if (this.resting === mine) void this.startKept().then((kept) => { if (!kept && this.resting === mine) this.wake(); });
+    }, ENGINE_STILL, ENGINE_STILL) };
     this.resting = mine;
     return () => { if (this.resting === mine) { mine.stop(); this.resting = null; } };
   }
@@ -222,6 +278,7 @@ export class Desk {
   private opens = new Map<string, Promise<void>>();
 
   open(version: string, view: Record<string, string>): Promise<void> {
+    this.last = { version, view };
     const done = this.opening(version, view);
     this.opens.set(`${version} ${JSON.stringify(view)}`, done);
     return done;
@@ -264,7 +321,7 @@ export class Desk {
             const index = await this.indexOf(indexPath(version, printAddress(view).replaceAll("%2C", ",")));
             if (!this.holds.includes(version)) return;
             await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
-            if (this.holds.includes(version)) this.laid.add(key);
+            if (this.holds.includes(version)) { this.laid.add(key); performance.mark?.("desk laid"); }
           })().finally(() => this.laying.delete(key));
           this.laying.set(key, laying);
         }
@@ -292,10 +349,10 @@ export class Desk {
     await this.up;
     await Promise.all([...this.opens].filter(([key]) => key.startsWith(`${version} `)).map(([, done]) => done));
     if (!this.holds.includes(version)) return;
-    if (this.can.has("line")) this.lines ??= this.ask("edit", "engraver").then(() => (this.linesReady = true), () => false);
+    if (this.can.has("line")) this.lines ??= this.ask("edit", "engraver").then(() => { performance.mark?.("desk lines"); return (this.linesReady = true); }, () => false);
     if (!this.can.has("warm")) return;
     const asked = JSON.stringify({ ops, version });
-    this.lanes?.edit.askLater("warm", asked).catch(() => {});
+    this.lanes?.edit.askLater("warm", asked).then(() => { performance.mark?.("desk warm"); }).catch(() => {});
     this.lanes?.draw.askLater("warm", asked).catch(() => {});
   }
 

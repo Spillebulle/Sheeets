@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
-import { Desk, EDIT_SHOWN, ENGINE_STILL, printAddress, type Bench, type Lane } from "./desk";
+import { Desk, EDIT_SHOWN, ENGINE_STILL, LET_GO, printAddress, type Bench, type Lane } from "./desk";
 import { way } from "./way";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
@@ -357,6 +357,46 @@ describe("when the editor on this device is started", () => {
     vi.useRealTimers();
     await new Promise((done) => setTimeout(done, 20));
     expect(desk.ready("v", {})).toBe(true);
+  });
+  it("is not in that quiet moment where a start with this code is kept: Edit is soon enough", async () => {
+    // 45 s of processor time after every start of the app on the owner's tablet, for a piece only played (2026-12-22).
+    const first = made({ kept: () => true });
+    first.desk.forEdit(true);
+    first.desk.openSoon("v", {});
+    await vi.waitFor(() => expect(localStorage.getItem("sheeets.desk-started")).toBeTruthy(), 3000);
+    vi.useFakeTimers();
+    const { desk, asked } = made();
+    desk.openSoon("v", {});
+    await vi.advanceTimersByTimeAsync(ENGINE_STILL * 3);
+    vi.useRealTimers();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(asked).toEqual([]);
+    desk.forEdit(true);
+    await vi.waitFor(() => expect(desk.ready("v", {})).toBe(true), 3000);
+    localStorage.clear();
+  });
+  it("is let go some time after Edit is left, and started again when Edit is entered", async () => {
+    // (the two workers held 190 to 800 MB on the tablet until the app was closed)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+    const { desk, asked } = made(newer);
+    desk.forEdit(true);
+    desk.openSoon("v", {});
+    await vi.advanceTimersByTimeAsync(EDIT_SHOWN + 50);
+    expect(desk.ready("v", {})).toBe(true);
+    await vi.advanceTimersByTimeAsync(LET_GO * 2);
+    expect(desk.ready("v", {})).toBe(true);
+    desk.forEdit(false);
+    await vi.advanceTimersByTimeAsync(LET_GO - 1000);
+    expect(desk.ready("v", {})).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(desk.ready("v", {})).toBe(false);
+    const before = asked.length;
+    await vi.advanceTimersByTimeAsync(LET_GO);
+    expect(asked.length).toBe(before);
+    desk.forEdit(true);
+    await vi.advanceTimersByTimeAsync(EDIT_SHOWN + 50);
+    expect(desk.ready("v", {})).toBe(true);
+    expect(asked.slice(before)).toContain("draw start");
   });
   it("is once Edit is on the screen, and at once for a piece opened while it is", async () => {
     const { desk, asked } = made();
