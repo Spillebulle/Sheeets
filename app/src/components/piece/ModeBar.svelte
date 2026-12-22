@@ -28,6 +28,6 @@
   button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-radius: calc(var(--r-ctl) - 2px);
     background: transparent; color: var(--text-muted); font: var(--text-control) var(--font-ui); white-space: nowrap; cursor: pointer; }
   :global(:where(html:not(.tablet))) button:hover { background: var(--control-hover); }
-  button.on { background: var(--control); color: var(--text-strong); }
+  button.on { background: color-mix(in srgb, var(--control) 99.5%, transparent); color: var(--text-strong); }
   @media (max-width: 700px) { button span { display: none; } button { padding: 0 10px; } }
 </style>

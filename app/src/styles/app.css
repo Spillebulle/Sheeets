@@ -19,6 +19,9 @@
    after the finger landed, in case a second one came: 120 ms with this (measured
    2026-12-22).  Scrolling and pinching stay; what sets its own still narrows it. */
 html { touch-action: manipulation; }
+/* The browser's own flash on what is tapped is a layer put on the page and taken off it again: every layer worked out
+   anew twice a tap, 3 to 7 ms each on the owner's tablet (2026-12-22).  The app has its own look for it (`.pressed`). */
+html { -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--window);
@@ -93,7 +96,9 @@ label.stack { display: flex; flex-direction: column; gap: 6px; font-size: var(--
   background: transparent; font: var(--text-small) var(--font-ui); color: var(--text-muted); cursor: pointer;
 }
 :where(html.tablet) .seg button { min-height: calc(var(--h-nav) - 6px); }
-.seg button.on { background: var(--selected-fill, var(--control)); color: var(--text-strong); }
+/* (a hair short of opaque: a ground wholly opaque that comes or goes has Chromium work out every layer of the page
+   again, 3 to 7 ms of the press's frame on the owner's tablet, 2026-12-22) */
+.seg button.on { background: color-mix(in srgb, var(--selected-fill, var(--control)) 99.5%, transparent); color: var(--text-strong); }
 .seg button:disabled { opacity: .45; cursor: not-allowed; }
 
 .badge { display: inline-block; font-size: var(--text-tiny); padding: 1px 6px; border-radius: var(--r-tight); background: var(--control); color: var(--text-muted); }
