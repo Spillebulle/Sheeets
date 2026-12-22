@@ -20836,11 +20836,11 @@ it. Battery saver on (45 Hz), on the charger. Before is beta.26. All made-up mus
 
 | pages not there yet: frames (times, ms in all) | before | after |
 |---|---|---|
-| part of 15 pages, on the device | 0, 0 | @KEPT@ |
-| the same, its finished pictures forgotten (a first opening) | - | @FORGOT@ |
-| the same, nothing of it on the device | 74 (10, 1,643) | @NONE@ |
-| score of 41 pages, some or none on the device | 149 (28, 2,994), then all kept: 0 | @SCORE@ |
-| set list of 8 pieces of 1-2 pages, not on the device | 9 pages in a row, one for 1,542 ms | @SET@ |
+| part of 15 pages, on the device | 0, 0 | 0, 0 (beta.30 three runs, beta.33 two) |
+| the same, its finished pictures forgotten (a first opening) | - | beta.30: 0, 0; beta.33: 2 (1, 38 blank), then 0, 0 |
+| the same, nothing of it on the device | 74 (10, 1,643) | 0, 0 (beta.30, two runs) |
+| score of 41 pages, some or none on the device | 149 (28, 2,994), then all kept: 0 | nothing on the device: 64 (6, 1,519), then 0, 0 (beta.33); all kept: 0, 0 twice (beta.30) |
+| set list of 8 pieces of 1-2 pages, not on the device | 9 pages in a row, one for 1,542 ms | 0, 0 (beta.33, nothing on the device, two runs; beta.30, kept, three) |
 
 So on this server's made-up part the fault was the pages that were not on the device yet: they were fetched one at a time with half a second to
 3 s between them, and `DRAWN_BY` ".2" had let every kept page go once. A page kept was drawn in time already, at this rate on this part.
@@ -20871,17 +20871,26 @@ Chromium waits for idle time (in a worker it does not). A finished picture comes
 Tried and changed:
 
 - Eight finished pictures held instead of six: the page's process stood at 218 MB in Play, 245 after turning through the part and back. With six (by
-  bytes: ten of pages two to a screen) and each drawing canvas emptied when it is done with: @MEM@.
+  bytes: ten of pages two to a screen) and each drawing canvas emptied when it is done with: 152 at rest, 251 2 s after
+  turning there and back, 229 27 s after (beta.33). The app's own process, which holds the graphics memory: 152, 297, 167. So the six pictures
+  did not bring the figure after turning down; the script's memory was 25 MB and did not grow.
 - A page drawn was compressed straight after it: 330 ms in which the next page waited. One page of a first opening came 38 ms late. Now
   the pages drawn wait, two at most, until none has been asked for 600 ms.
 - The markings of a waiting page were painted only after 400 ms with no press, so of somebody turning quickly they came about 70 ms after the
   music (seen in the screen's own recording). 130 ms now.
 
-@TAPS@
+Next page after a tap (`tap-time.mjs`, lift to the first changed frame, median (worst) of 8): 28 (39) ms on beta.26, 27 (28) on beta.30, 28 (83) on
+beta.33; page back 27 (39), 27 (27), 27 (29). The 40 and 46 ms seen on earlier builds did not come back and their cause was not found; a frame is 22 ms
+here, so they are one frame more. Nor was the cause of the single 83 found.
+
+**The last build (beta.36: a drawn page compressed later, a waiting page's markings sooner) has no turning or tap figures.** Its run was spoiled:
+another program put Chrome in front of the app 70 s in. Its only sound figures are from before that: library 103 MB in each process. The
+change meant to remove the one blank page of a first opening is therefore not confirmed on the tablet.
 
 Not measured: battery (all of it on the charger, where the tablet keeps battery saver and 45 Hz), the owner's own pieces, two pages a screen and
 half turns on the tablet (on the PC: none missing at 4 a second, and none at 8 for one page).
 
-Traps: `turn-rate.mjs` with `SHEEETS_TABLET` set in the shell tapped the tablet while it was meant for a browser on the PC (it now takes the
+Traps: neither tool looks at which app is in front: with another one there the frames stop, the run ends with no figures and the touches go to that
+app (`dumpsys window | grep mCurrentFocus` before believing a run). `turn-rate.mjs` with `SHEEETS_TABLET` set in the shell tapped the tablet while it was meant for a browser on the PC (it now takes the
 tablet on port 9229 alone); what the touches had written was looked up in the proxy's log: nothing. A score of 41 pages with nothing on
 the device can still outrun the server (one run of two: it answered nothing for 1.5 s, six pages said their number).
