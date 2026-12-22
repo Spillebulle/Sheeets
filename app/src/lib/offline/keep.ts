@@ -13,6 +13,13 @@
 // doubts and what was said about its bars too: Check loads them in idle time
 // and must find them with no network.
 //
+// The app's own sounds that the pieces are played with are fetched last, one
+// at a time and only when the owner is idle, and kept by `soundfiles.ts`: the
+// app carries none of them (the owner, 2026-12-22: "On demand, kept"), so
+// with no network a piece would otherwise play with stand-ins.  Which sounds
+// a piece uses is remembered with it (`SOUNDS`), so that an unchanged piece
+// is not asked for its sound again.
+//
 // It runs behind whatever the owner is doing (`link.svelte.ts` gives it
 // `turn`), one request at a time, and what it looked at is kept on the device
 // (`looked`, a fact on the shelf), so that a start of the app does not ask
@@ -27,6 +34,9 @@ import { loadPrefs } from "../prefstore";
 import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import type { Local } from "./local";
+import type { Sound } from "../player";
+import { listed, wantedBy } from "../samples";
+import { forgetOthers, keepAhead } from "../soundfiles";
 
 export type Shape = { width: number; height: number };
 export type Progress = { done: number; total: number; pieces: number };
@@ -39,6 +49,8 @@ export type Progress = { done: number; total: number; pieces: number };
  *  new server version looks at everything again. */
 export type Looked = { server: string; at: Record<string, [string, number]> };
 const LOOKED = "looked";
+/** The app's own sounds each piece is played with, by piece: [its mark when looked at, the sounds]. */
+const SOUNDS = "sounds";
 /** A piece unchanged in the list is looked at again after a day or two
  *  (spread by its id, so that they do not all come due at once): what its row
  *  does not show (a doubt answered on another device) still arrives.  A piece
@@ -110,6 +122,10 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   const kept = await local.fact<Looked>(LOOKED).catch(() => undefined);
   const same = !!server && kept?.server === server;
   const memo: Looked = { server, at: same ? { ...kept!.at } : {} };
+  const recordings = await listed();
+  const heard: Record<string, [string, string[]]> = { ...((await local.fact<Record<string, [string, string[]]>>(SOUNDS).catch(() => undefined)) ?? {}) };
+  const soundsOf = (sound: Partial<Sound> | null) => (sound && Array.isArray(sound.notes) && Array.isArray(sound.strokes) && Array.isArray(sound.rolls)
+    ? wantedBy(recordings, sound as Sound) : []);
   let unsaved = 0;
   const save = async (force = false) => {
     if (!unsaved || (!force && unsaved < SAVE_EVERY)) return;
@@ -167,6 +183,11 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
         ...(current ? [`/api/versions/${current}`, `/api/versions/${current}/edit/desk`, ...prints.map((p) => indexPath(current, p))] : [])];
       if (fresh(row.id, mark) && needed.every((p) => local.has(p))) {
         for (const owner of current ? [row.id, current] : [row.id]) for (const path of byOwner.get(owner) ?? []) wanted.add(path);
+        // (looked at before its sounds were remembered: asked once)
+        if (current && heard[row.id]?.[0] !== mark) {
+          const sound = await ask<Sound>(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; return null; });
+          heard[row.id] = [mark, soundsOf(sound)];
+        }
       } else {
         const all: string[] = [];
         const piece = await ask<Piece>(`/api/pieces/${row.id}`);
@@ -182,7 +203,8 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
           await ask(`/api/versions/${current}/edit/desk`);
           for (const print of prints) await ask(indexPath(current, print));
           await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
-          await ask(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; });    // nor one from before 0.4
+          const sound = await ask<Sound>(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; return null; });    // nor one from before 0.4
+          heard[row.id] = [mark, soundsOf(sound)];
         }
         for (const path of all) { if (stop()) return; await once(path); }
         await turn();
@@ -195,9 +217,19 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
     });
     // (pieces and set lists that are gone are not remembered)
     if (!stop()) for (const key of Object.keys(memo.at)) if (!seen.has(key)) { delete memo.at[key]; unsaved++; }
+    if (!stop()) for (const key of Object.keys(heard)) if (!seen.has(key)) delete heard[key];
   } finally {
     await save(true);
+    await local.setFact(SOUNDS, heard).catch(() => {});
   }
+
+  // The sounds the pieces are played with, kept on this device; those the
+  // app's list no longer names (made again since) let go.
+  if (stop()) return false;
+  const keys = [...new Set(Object.values(heard).flatMap(([, k]) => k))].filter((k) => recordings.sounds[k]).sort();
+  const sounds = keys.map((key) => ({ key, sha: recordings.sounds[key].sum, bytes: recordings.sounds[key].bytes }));
+  if (!(await keepAhead(sounds, turn, stop))) whole = false;
+  await forgetOthers(new Set(Object.values(recordings.sounds).map((s) => s.sum))).catch(() => 0);
 
   if (stop()) return false;
   // What nothing asked for and nobody has opened since yesterday.

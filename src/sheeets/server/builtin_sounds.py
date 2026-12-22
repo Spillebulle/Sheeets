@@ -74,7 +74,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         """A sound by its sha256: the same for good, so kept by the browser."""
         target = path_of(store, _sha(sha))
         if not target.is_file():
-            raise HTTPException(404, "This sound is not on the server: it has to be sent there (sheeets sounds-upload).")
+            raise HTTPException(404, "It is not on the server yet.")         # sent there by `sheeets sounds-upload`
         return FileResponse(target, media_type="audio/flac",
                             headers={"Cache-Control": "private, max-age=31536000, immutable"})
 

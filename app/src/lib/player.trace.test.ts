@@ -7,6 +7,11 @@ import { Player, type Sound } from "./player";
 import { ScoreOut } from "./midiout";
 import { changeOf, fresh } from "./variants";
 import * as otherwise from "./otherwise";
+import { forgetOpened, setWays } from "./soundfiles";
+import recordings from "./sounds.json";
+
+// which sound a file is, by its sum: the recordings are named in the trace as before they were fetched by it
+const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<string, { sum: string }> }).sounds).map(([k, v]) => [v.sum, k]));
 
 // Score playback written down call by call, so that moving its voices out to
 // be shared with live playing (`instrument.ts`) can be shown to change
@@ -82,8 +87,12 @@ async function traced(sound: Sound, change?: (p: Player, step: number) => void, 
   let seed = 12345;
   vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648));
   vi.stubGlobal("AudioContext", function () { return context; });
-  vi.stubGlobal("fetch", async (url: string) => ({ ok: true, arrayBuffer: async () => url }));
-  vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async (url: string) => ({ __id: `rec:${url.split("/").pop()!.split(".")[0]}`, numberOfChannels: 1, length: 1000, sampleRate: 8000 }) }; });
+  // a sound's file is its address, its sum checked as the one asked for (`soundfiles.ts`)
+  forgetOpened();
+  setWays({ fetch: async (path) => new Response(path), digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
+  vi.stubGlobal("OfflineAudioContext", function () {
+    return { decodeAudioData: async (bytes: ArrayBuffer) => ({ __id: `rec:${bySum.get(new TextDecoder().decode(bytes).split("/").pop()!)}`, numberOfChannels: 1, length: 1000, sampleRate: 8000 }) };
+  });
   vi.useFakeTimers();
   const player = new Player({ bar: (b) => rec.lines.push(`bar ${b}`) });
   player.wake();
