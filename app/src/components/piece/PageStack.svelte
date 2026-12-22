@@ -363,13 +363,14 @@
     const t = setTimeout(() => untrack(() => {
       const size = extras.values().next().value?.size;
       if (!size) return;
+      // (those a turn reaches first, so that no page further on is drawn before them)
       const plan = aheadPages(list, leaves, s, way), on = new Map<number, number>();
       for (const one of list) for (const leaf of one) if (!on.has(leaf)) on.set(leaf, one.length);
       const near = (leaf: number): Near[] => {
         const l = leaves[leaf], drawing = drawingAt(leaf);
         return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
       };
-      void nearby.look({ near: plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture }))), far: plan.far.flatMap(near), density: d });
+      void nearby.look({ near: [...ready.map((r) => ({ leaf: r.leaf, picture: true })), ...plan.near].flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture }))), far: plan.far.flatMap(near), density: d });
     }), 30);
     return () => clearTimeout(t);
   });
