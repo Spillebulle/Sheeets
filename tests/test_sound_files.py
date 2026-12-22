@@ -5,6 +5,7 @@ The owner, 2026-12-22: "I prefer real recordings in full lossless quality".
 0.8 sent each sound as Opus at 64-96 kbps and decoded some at 24 or 32 kHz.
 """
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -89,3 +90,69 @@ def test_every_sound_in_the_index_is_named_by_the_sha256_of_its_flac_file():
     wrong = [name for name, one in made.items()
              if len(one["sum"]) != 64 or not isinstance(one.get("bytes"), int) or one.get("channels") not in (1, 2) or "thin" in one]
     assert not wrong, f"{len(wrong)} of {len(made)} not made as FLAC: {wrong[:8]}"
+
+
+# ------------------------------------------------------------------ in parts
+
+def _clips(spec):
+    """(start, length in samples, level, held, pitch) laid end to end, as `make` lays them."""
+    out, at = [], 0
+    for length, level, held, pitch in spec:
+        out.append((at, length, level, held, pitch))
+        at += length + int(ms.GAP * ms.RATE)
+    return out
+
+
+def test_a_part_never_splits_the_takes_of_a_note_and_holds_neighbouring_notes_of_one_layer(monkeypatch):
+    monkeypatch.setattr(ms, "PART_LEAST", 4 * 48000 * 4)       # four seconds of mono
+    # two layers of three notes, two takes each, laid out as a library names them (not in order)
+    spec = [(48000, level, 0, pitch) for level in (40, 100) for pitch in (67, 60, 64) for _ in range(2)]
+    parts = ms.parts_of(_clips(spec), 1)
+    assert sorted(k for p in parts for k in p) == list(range(12))
+    for p in parts:
+        assert len({spec[k][1] for k in p}) == 1, "one layer"
+        notes = {spec[k][3] for k in p}
+        for k in range(12):
+            if spec[k][1] == spec[p[0]][1] and spec[k][3] in notes:
+                assert k in p, "every take of a note it holds"
+    # in order of pitch within the layer: 60 and 64 together, 67 after
+    assert [spec[k][3] for k in parts[0]] == [60, 60, 64, 64]
+
+
+def test_a_small_sound_is_one_part():
+    assert ms.parts_of(_clips([(4800, 64, 0, None)] * 5), 2) == [[0, 1, 2, 3, 4]]
+
+
+@needs_ffmpeg
+def test_each_clip_lies_in_its_part_sample_for_sample_where_the_index_says(tmp_path, monkeypatch):
+    monkeypatch.setattr(ms, "OUT", tmp_path)
+    monkeypatch.setattr(ms, "PART_LEAST", 48000 * 2 * 4)
+    rng = np.random.default_rng(3)
+    clips = _clips([(30001 + 77 * k, 64 + 20 * (k % 2), 0, 60 + k // 2) for k in range(6)])
+    data = np.zeros((clips[-1][0] + clips[-1][1] + 4800, 2))
+    for start, length, *_ in clips:
+        data[start:start + length] = np.round(rng.uniform(-0.9, 0.9, (length, 2)) * 2**23) / 2**23
+    parts = ms.parted("tone", data, clips)
+    assert len(parts) > 1
+    seen = []
+    for n, (sum_, size, where) in enumerate(parts):
+        path = ms.part_path("tone", n)
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == sum_ and path.stat().st_size == size
+        back = _decoded(path, 2) / 2**31
+        for k, at in where:
+            begin = round(at * ms.RATE)
+            assert begin == at * ms.RATE, "a whole number of samples"
+            start, length = clips[k][:2]
+            assert np.array_equal(back[begin:begin + length], data[start:start + length])
+            seen.append(k)
+    assert sorted(seen) == list(range(6))
+
+
+def test_every_clip_of_every_sound_is_in_exactly_one_part_named_by_its_sha256():
+    made = json.loads((ROOT / "app" / "src" / "lib" / "sounds.json").read_text(encoding="utf8"))["sounds"]
+    wrong = []
+    for name, one in made.items():
+        placed = [k for _, _, where in one.get("parts", []) for k, _ in where]
+        if sorted(placed) != list(range(len(one["clips"]))) or any(len(p[0]) != 64 or not isinstance(p[1], int) for p in one.get("parts", [])):
+            wrong.append(name)
+    assert not wrong, f"{len(wrong)} of {len(made)}: {wrong[:8]}"

@@ -1976,11 +1976,13 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
     data = np.concatenate(pile)
     channels = 2 if stereo else 1
     whole = written(name, data if stereo else data[:, :1])
-    print(f"{name}: {len(clips)} recordings, {at:.0f} s, {len(whole) / 1e6:.1f} MB")
+    parts = parted(name, data if stereo else data[:, :1], [(int(round(c[0] * RATE)), int(round(c[1] * RATE)), c[2], c[3], c[4]) for c in clips])
+    print(f"{name}: {len(clips)} recordings, {at:.0f} s, {len(whole) / 1e6:.1f} MB, {len(parts)} parts")
     return {"from": [" + ".join(f"{lib}:{path}" for lib, path in [(one[3], one[4]), *one[5]]) for one in plan],
             "sum": hashlib.sha256(whole).hexdigest(), "bytes": len(whole), "channels": channels,
             "release": sound.release, **({"ring": sound.ring} if sound.ring else {}),
-            "clips": [[round(a, 4), round(n, 3), level, int(held), round(p, 2) if p is not None else None, round(g, 3)] for a, n, level, held, p, g in clips]}
+            "clips": [[round(a, 4), round(n, 3), level, int(held), round(p, 2) if p is not None else None, round(g, 3)] for a, n, level, held, p, g in clips],
+            "parts": parts}
 
 
 def built(name: str) -> Path:
@@ -1988,7 +1990,7 @@ def built(name: str) -> Path:
     return OUT / f"{name}.flac"
 
 
-def written(name: str, data: np.ndarray) -> bytes:
+def written(name: str, data: np.ndarray, path: Path | None = None) -> bytes:
     """A sound's samples (frames, channels; floats at `RATE`) written as FLAC,
     48 kHz and 24 bits, and its bytes.  The same samples give the same bytes
     (no metadata, `bitexact`), so a sound not made again keeps its sum.  24
@@ -1998,12 +2000,109 @@ def written(name: str, data: np.ndarray) -> bytes:
     the AudioContext's own rate (the owner, 2026-12-22: "real recordings in
     full lossless quality"; 0.8 sent Opus at 64-96 kbps, some decoded at 24
     or 32 kHz)."""
-    OUT.mkdir(parents=True, exist_ok=True)
+    path = path or built(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
     raw = np.clip(data, -1.0, 1.0).astype("<f4").tobytes()
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(data.shape[1]), "-i", "-", "-map_metadata", "-1",
                     "-fflags", "+bitexact", "-flags", "+bitexact", "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
-                    "-compression_level", "8", str(built(name))], input=raw, check=True)
-    return built(name).read_bytes()
+                    "-compression_level", "8", str(path)], input=raw, check=True)
+    return path.read_bytes()
+
+
+# ------------------------------------------------------------------ in parts
+
+# What a device fetches, keeps and decodes is a sound's *parts*, not its
+# whole file (2026-12-23): decoded (float32, every channel) the whole set is
+# 8.2 GB and a dense orchestral piece's sounds 1.1 GB, which a tablet's
+# WebView cannot hold, while the notes of that piece choose about 0.4 GB of
+# recordings (`app/src/lib/samples.ts` keeps only those, and of each only as
+# much as is played).  A part holds the takes of one or more neighbouring
+# notes of one layer: the clips sorted by held, level and pitch, a note's
+# takes never split (all of them are wanted: one is chosen at random each
+# time), and notes added until the part is `PART_LEAST` bytes decoded (1 MB:
+# about 5 s of mono, a grand piano's note in stereo).  A
+# sound under twice that is one part.  The whole file is still written: the
+# measuring tools read it, and its sum names the sound to `sounds.check.json`.
+# Each part is the same samples (sample for sample: FLAC, 24 bits), each clip
+# set at a whole millisecond (`PART_STEP` samples) with `GAP` of silence
+# after it, so that where a clip lies in its part is exact in the index.
+PART_LEAST = 1e6
+PART_STEP = 48
+
+
+def parts_of(clips: list, channels: int) -> list[list[int]]:
+    """Which clips go into which part, in order: lists of clip numbers.
+    `clips`: (start, length in samples, level, held, pitch)."""
+    order = sorted(range(len(clips)), key=lambda k: (clips[k][3], clips[k][2], -1.0 if clips[k][4] is None else clips[k][4], k))
+    notes: list[list[int]] = []
+    for k in order:
+        last = notes[-1][0] if notes else None
+        if last is not None and clips[last][3] == clips[k][3] and clips[last][2] == clips[k][2] and \
+                (clips[k][4] is None) == (clips[last][4] is None) and (clips[k][4] is None or abs(clips[k][4] - clips[last][4]) < 0.5):
+            notes[-1].append(k)
+        else:
+            notes.append([k])
+    size = lambda ks: sum(clips[k][1] + GAP * RATE for k in ks) * channels * 4
+    if size(order) <= 2 * PART_LEAST:
+        return [order]
+    out: list[list[int]] = []
+    layers: dict[tuple, list[list[int]]] = {}
+    for note in notes:
+        layers.setdefault((clips[note[0]][3], clips[note[0]][2]), []).append(note)
+    for of in layers.values():
+        mine, now = [], []
+        for note in of:
+            now += note
+            if size(now) >= PART_LEAST:
+                mine.append(now)
+                now = []
+        if now:
+            # a short last part of a layer joins the one before
+            if mine and size(now) < PART_LEAST / 2:
+                mine[-1] += now
+            else:
+                mine.append(now)
+        out += mine
+    return out
+
+
+def parts_again(name: str, one: dict, whole: Path) -> list:
+    """A sound's parts cut from its whole file as made before, by the index's
+    clips (`--parts-from`): the same samples, as FLAC holds them exactly."""
+    if hashlib.sha256(whole.read_bytes()).hexdigest() != one["sum"]:
+        raise SystemExit(f"{whole} is not the file the index names")
+    got = subprocess.run(["ffmpeg", "-v", "error", "-i", str(whole), "-f", "f32le", "-"], capture_output=True, check=True)
+    data = np.frombuffer(got.stdout, dtype="<f4").reshape(-1, one["channels"]).astype(np.float64)
+    return parted(name, data, [(int(round(c[0] * RATE)), int(round(c[1] * RATE)), c[2], c[3], c[4]) for c in one["clips"]])
+
+
+def part_path(name: str, n: int) -> Path:
+    """Where a sound's part is, once made."""
+    return OUT / "parts" / f"{name}.{n}.flac"
+
+
+def parted(name: str, data: np.ndarray, clips: list) -> list:
+    """A sound's parts written (`part_path`) and listed for the index: [sha256,
+    bytes, [[clip, second it starts at in the part], ...]].  `data`: the
+    whole sound's samples (frames, channels); `clips`: (start, length in
+    samples, level, held, pitch)."""
+    for old in (OUT / "parts").glob(f"{name}.*.flac") if (OUT / "parts").is_dir() else []:
+        if re.fullmatch(re.escape(name) + r"\.\d+\.flac", old.name):
+            old.unlink()
+    out = []
+    for n, ks in enumerate(parts_of(clips, data.shape[1])):
+        pile, at, where = [], 0, []
+        for k in ks:
+            start, length = clips[k][0], clips[k][1]
+            where.append([k, round(at / RATE, 3)])
+            pile.append(data[start:start + length])
+            step = length + int(GAP * RATE)
+            step = -(-step // PART_STEP) * PART_STEP
+            pile.append(np.zeros((step - length, data.shape[1])))
+            at += step
+        made = written(name, np.concatenate(pile), part_path(name, n))
+        out.append([hashlib.sha256(made).hexdigest(), len(made), where])
+    return out
 
 
 # ------------------------------------------------------------ across the keys
@@ -2179,9 +2278,18 @@ def main() -> None:
     ask.add_argument("--out", type=Path, help="where the FLAC files go (default: SHEEETS_SOUND_FILES, else ~/sheeets-sounds); never inside the repository")
     ask.add_argument("--list", action="store_true", help="say every recording")
     ask.add_argument("--even", action="store_true", help="only even out the loudness across the keys of what is made (`--only`, or all)")
+    ask.add_argument("--parts-from", type=Path, help="only cut the parts of what the index lists (`--only`, or all) from the whole files in this folder")
     asked = ask.parse_args()
     global OUT
     OUT = asked.out or OUT
+    if asked.parts_from:
+        index = json.loads(LISTED.read_text(encoding="utf8"))
+        for name, one in index["sounds"].items():
+            if not asked.only or name in asked.only.split(","):
+                one["parts"] = parts_again(name, one, asked.parts_from / f"{name}.flac")
+                print(f"{name}: {len(one['parts'])} parts")
+        LISTED.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf8", newline="\n")
+        return
     libraries = {} if asked.even else libraries_at(asked.cache)
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
