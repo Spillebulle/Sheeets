@@ -20307,3 +20307,55 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Whole drum kits: DRSKit (sticks and brushes), Naked Drums, Unruly Drums (sound-kits, 2026-12-22)
+
+Until now the app had one kit, "Drum kit (General MIDI)" (`kit:gm`, `gmdrums.json`), and it is pieced together:
+Virtuosity's kick, snare, toms, hats, ride and crash, Big Rusty's china and stacks, Swirly's splash, and the toms
+at four pitches made from two recordings (`LIKE`). Four whole kits are added beside it, each recorded in one room
+at one session, each played as one instrument by its own General MIDI map (`app/src/lib/kits.json`); a note a kit
+has nothing for (china on DRSKit, the hand percussion above 53) plays the General MIDI kit's.
+
+| kit | key | source | licence | pieces | layers × takes |
+|---|---|---|---|---|---|
+| DRSKit, sticks | `kit:drs` | DrumGizmo DRSKit, SFZ port (FLAC 44.1 kHz/24, from float32) | CC BY 4.0 | kick, snare, rim click, cross stick, 3 toms, hat closed/half/open/pedal, ride, ride bell, 2 crashes | 4-8 × 1-4 |
+| DRSKit, brushes | `kit:drsbrush` | the same ("whisker") | CC BY 4.0 | snare, swirl, 3 toms, hat closed/open, ride, 2 crashes; kick, pedal and cross stick from sticks | 4-5 × 1-5 |
+| Naked Drums | `kit:naked` | Wilkinson Audio, SFZ port (FLAC 44.1/24) | CC BY 4.0 | kick, 2 snares, cross stick, 5 toms, hat closed/tight/half/open/pedal, ride, ride bell, 2 crashes, 2 splashes, 2 chinas | 1-5 × 5 |
+| every drum with snares | `kit:unruly` | Karoryfer Unruly Drums (FLAC 44.1/16) | CC0 | kick (20", snares), snare 14", rim shot, cross stick, toms = snare drums 22"/14"/13" with snares on, hat closed/half/open/pedal/foot splash, ride, ride bell, crash, 2 wood blocks | 4-8 × 4 |
+
+- **One microphone mix to a kit, the same for every piece:** each piece's own microphones where it has them
+  (kick in and out or back and front, snare top and bottom, each tom's, the hat's, the ride's) and both overheads,
+  the left one on the left and the right on the right (`make_sounds`: a microphone pattern may start with `<` or
+  `>`; Unruly's kick, ride, crash and blocks have one stereo overhead file, used as it is). Crashes, splashes and
+  chinas have no microphone of their own in any of the three. Each microphone is added at 0.7, as the "a + b" of
+  the existing kit always was. DRSKit's own mixer has the hat and ride microphones at 0.1; here they are at the
+  same level as the rest, so the rule is one rule.
+- **Takes are the kit's own.** DrumGizmo sorts DRSKit's single strokes by strength and its SFZ port groups them in
+  velocity layers of 1 to 9; the middle 4 of each layer are kept (`drs`). Naked Drums has 10 round robins to every
+  layer, the first 5 kept; Unruly 4, all kept. `tools/sound_alternation.py`: 12 turns flagged of about 1,100, all
+  takes of one stroke - brush strokes on a tom at the softest layers (colour 6.0-6.9 dB, the limit is 6), a snare's
+  wires ringing 0.15 to 0.6 s from one stroke to the next (decay 1.0-1.8 octaves at the same loudness), two swirls.
+  They stand in `TURNS_LET`. One DRSKit ride-bell stroke (7) died 1.2 octaves sooner than the others and is left out.
+- **DRSKit's names, measured.** `Snare_rim` (its key 37) is quiet (-23 dB against -5 for a loud stroke at the top
+  microphone) and dies in 0.17 s: a click on the rim, played on GM 40. `Snare_rest` (key 40) is as quiet and rings
+  0.45 s: the stick resting on the head, the cross stick, played on GM 37. Neither is a rim shot; DRSKit has none.
+  `Kdrum_with_contact` is what DrumGizmo's own map puts on 36, so it is the kick.
+- **Naked Drums' files do not say what they are** ("-TopOne_Black_D2_10_one-NDOX.flac" is a stroke of the first
+  snare's first top microphone; the kick's files are named "Bottom" and "TopOne"). `tools/naked_map.py` reads the
+  port's `Data` (group, file and region files at the pinned commit) into `tools/sounds.naked.json`, which `naked`
+  builds from. A key's second group in a group file is its choke, not a stroke: the first version took it and
+  lost two of a crash's three layers. Its two snares are different drums (the loudest stroke's lowest peak at
+  187 Hz and 217 Hz).
+- **Fetching.** Through the SFZ ports on GitHub, every file held to its git hash, rather than DrumGizmo's 2.8 GB
+  zip: the port holds the same strokes as FLAC 24-bit at 44.1 kHz, one file per microphone, and only the files
+  used are fetched (2,995 files, 466 MB in the cache). The built kits are 20 MB in the current Opus files.
+- **Not used:** SM Drums (no licence file, the licence text not found), Salamander Drumkit, Sam's Sonor and the AVL
+  kits (CC BY-SA), MuldjordKit and DrumGizmo's metal kits (another rock kit was not needed beside Naked Drums).
+- **The existing kit against the floor:** Virtuosity is 48 kHz/24; Big Rusty (china, stacks, brushes) and Swirly
+  (splash, foot splash, djembe) are 44.1 kHz/16, lossless. Each of its sounds keeps one microphone set (kick and
+  snare close + overhead, toms and cymbals overhead only); none was changed here.
+- **In the app:** every kit is in the instrument list under "Drum kit" (`KIT_ENTRIES`), its pads its notes, a MIDI
+  keyboard's drum channel plays the chosen kit; each piece is also an instrument of its own under "Drum kit:
+  <kit>". Score playback can play a part with another kit ("What ... is played with"): each stroke of the General
+  MIDI kit becomes what the chosen kit plays on the note that plays it (`inKit`), and the kit's word for the rest
+  ("halfhat").
