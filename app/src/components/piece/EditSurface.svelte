@@ -75,7 +75,7 @@
     drawing: Drawing;
     /** The desk's page (`PageStack.sheet()`), to foretell an edit on and bring a bar into sight. */
     sheet: () => { foretell(ops: Op[]): () => void; sketch(ops: Op[], ahead: Ahead[], chosen: string[]): boolean; mark(chosen: string[]): boolean;
-      turnTo(p: Preview): boolean; landed(): void; takeBack(ops?: Op[]): boolean; beforehand(next: (() => Ahead[] | null)[]): () => void; show(measure: number): void } | null;
+      turnTo(p: Preview): boolean; landed(): void; takeBack(ops?: Op[]): boolean; beforehand(next: (() => Ahead[] | null)[]): () => void; lay(list: Ahead[], chosen: string[]): () => void; show(measure: number): void } | null;
     /** The page to open on when Edit is entered (`handover.deskPage`). */
     page: number;
     /** Where to open: the number of a doubt, or a bar and which instrument's, "b12.0". */
@@ -295,6 +295,11 @@
     return refresh({ focus: { part, measure } });
   }
 
+  /** What is in the selection's colour once a press has made these bars. */
+  function chosenAfter(ahead: Ahead[], keep: boolean): string[] {
+    const stays = keep && pickedIds.some((id) => { const b = ahead.find((a) => id.startsWith(`n-${a.was.id.slice(2)}-`)); return !b || !!findEvent([b.now.bar], id); });
+    return stays ? pickedIds : ahead[0].now.select;
+  }
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
@@ -307,8 +312,7 @@
     // battery saver, and the toolbar, the history and the questions to the
     // desk were as much work as the bar (2026-12-22).
     const ahead = session.foreseen(step);
-    const stays = how.keep && pickedIds.some((id) => { const b = ahead?.find((a) => id.startsWith(`n-${a.was.id.slice(2)}-`)); return !b || !!findEvent([b.now.bar], id); });
-    if (ahead && sheet()?.sketch(step, ahead, stays ? pickedIds : ahead[0].now.select)) {
+    if (ahead && sheet()?.sketch(step, ahead, chosenAfter(ahead, !!how.keep))) {
       await session.held(painted());
       sheet()?.landed();
       session.push(step);
@@ -1076,6 +1080,43 @@
       })]);
     });
   });
+  /** A finger is on something that will do this step: it is laid ready, and
+   *  shown as the finger lifts (`Page.lay`). */
+  function layReady(step: Op[] | null, keep: boolean) {
+    if (!step?.length || question || session.refusal(step)) return;
+    const list = session.foreseen(step), off = list && sheet()?.lay(list, chosenAfter(list, keep));
+    if (!off) return;
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const done = (e: Event) => {
+      removeEventListener("pointerup", done, true); removeEventListener("pointercancel", done, true);
+      // (the press itself takes it; a finger that slid off the tool does not)
+      clearTimeout(wait);
+      if (e.type === "pointercancel") off(); else setTimeout(off, 500);
+    };
+    wait = setTimeout(off, 5000);
+    addEventListener("pointerup", done, true);
+    addEventListener("pointercancel", done, true);
+  }
+  function coming(cmd: Command) {
+    if (!active) return;
+    const sounding = picked.filter((e) => !e.rest), ids = sounding.map((e) => e.id), mine = !range && !!ids.length && !(write && full);
+    // (as `carryOut` has them; what is likely next, drawn in quiet moments, is `stepFor`'s alone)
+    const step = cmd.do === "rest" ? (mine ? noteOps(all, ids, "rest", {}) : null)
+      : cmd.do === "head" ? (mine ? noteOps(all, ids, "head", { head: shared(sounding, "head") === cmd.head ? "normal" : cmd.head }) : null)
+      : cmd.do === "fermata" ? (!range && pickedIds.length ? noteOps(all, pickedIds, "fermata", { on: !picked.every((e) => e.fermata) }) : null)
+      : cmd.do === "roll" && cmd.strokes ? (ids.length && !range ? noteOps(all, ids, "tremolo", { strokes: sounding.every((e) => e.tremolo === cmd.strokes) ? 0 : cmd.strokes }) : null)
+      : stepFor(cmd);
+    layReady(step, !(full && (cmd.do === "delete" || cmd.do === "length" || cmd.do === "dot")));
+  }
+  function onwriting(tap: Tap) {
+    if (!active || !write || !full || extending || gathering || !tap.where) return;
+    const { bar: b, staff, box } = tap.where, position = drumPlace(b, staff, tap.where.position), pitch = pitchOf(position);
+    if (restAt(b.measure, b.p)?.joined) return;
+    const at = writeAt(tap.drawn, bars, b, box, staff, palette.layer, tap.x, chosen);
+    const there = b.events.filter((e) => e.staff === staff && e.layer === palette.layer && !e.grace && !e.rest && cmp(parse(e.onset), at) === 0);
+    if (!there.length || palette.rest) layReady(putOps(b, staff, at, palette.rest ? null : pitch), false);
+    else if (!there.some((e) => e.position === position)) layReady([{ op: "insert", ...beside(b), after: chordEnd(b, there[0].i), chord: true, ...pitch }], false);
+  }
   async function takeSign() {
     if (!sign) return;
     const held = sign, row = rowOf(rows, held.p, 1);
@@ -1592,7 +1633,7 @@
 
   const editProps = $derived<SheetEditProps>({
     selection: pickedIds, range: shownRange, sign, caret: write ? cursor : null, short: flags.map((f) => f.measure), doubts: doubtBars, heard,
-    writing: write, ontap: tapped, onrange: pickRange, aim, pitched, onpitch, onturn: (by) => run({ do: "page", by }),
+    writing: write, ontap: tapped, onwriting, onrange: pickRange, aim, pitched, onpitch, onturn: (by) => run({ do: "page", by }),
   });
 
   // Beside the music: Piece and Changes, and Bar where there is no Check to show a bar's facts in (F15).
@@ -1736,7 +1777,7 @@
     {/if}
     {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
     {#if recordOpen && active}<RecordStrip bind:this={strip} place={takePlace} sound={soundNow} ontake={took} onclose={() => (recordOpen = false)} bind:recording {kept} />{/if}
-    {#if (active && !opening) || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} groups={active ? ALL : stage - 2} />{/if}
+    {#if (active && !opening) || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {coming} {hint} {drums} {follow} groups={active ? ALL : stage - 2} />{/if}
   </div>
 </div>
 

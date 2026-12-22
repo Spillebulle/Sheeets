@@ -76,6 +76,8 @@
     aim?: (x: number, y: number, drawn: Drawn) => Aimed | null;
     /** A selected note pulled up or down by `steps`: how far it then goes
      *  (to the next drum, on a drum staff), and what that place is called. */
+    /** A finger put down where a note may be written: it can be laid ready (`lay`). */
+    onwriting?: (tap: Tap) => void;
     pitched?: (id: string, steps: number) => { steps: number; label: string } | null;
     onpitch?: (id: string, steps: number) => void;
     /** A finger swept sideways over a page that cannot move sideways. */
@@ -731,7 +733,8 @@
     if (writing && aim) aimed = aim(x, y, drawn);
     if (writing && e.pointerType === "touch") {
       // Held still, the finger moves the note up and down; moved at once, it scrolls.
-      hold = setTimeout(() => { if (press && !press.moved) { press.aiming = true; capture(press.id); navigator.vibrate?.(12); } }, 380);
+      if (!e.shiftKey && !e.ctrlKey && edit.onwriting && !headUnder(drawn, x, y, 0, (id) => rests.has(id))) edit.onwriting({ x, y, shift: false, ctrl: false, note: null, onHead: false, sign: null, where: staffAt(drawn, bars, rows, x, y), drawn });
+      hold = setTimeout(() => { if (press && !press.moved) { press.aiming = true; unlay(); capture(press.id); navigator.vibrate?.(12); } }, 380);
       return;
     }
     if (end && range) {
@@ -842,7 +845,8 @@
       ontap({ x, y, shift: false, ctrl: false, note: null, onHead: false, sign: null, where: staffAt(drawn, bars, rows, x, y), drawn });
       return;
     }
-    if (writing) aimed = null;
+    // (the shadow of a note laid ready goes a frame after the note is there: a shadow gone is a page painted)
+    if (writing) { if (laid?.whole && !was.moved) afterFrame(() => { if (!press) aimed = null; }); else aimed = null; }
     const pulled = was.ranging && !!slide;
     if (pulled) reachTo(true); else if (was.ranging && !was.handle && was.from) onrange(was.from, true);
     press = null; slide = null;
@@ -1011,6 +1015,7 @@
   /** The bars a press makes drawn into the page at once, with these notes in
    *  the selection's colour; false, and nothing touched, where one cannot be. */
   export function sketch(ops: Op[], ahead: Ahead[], chosen: string[]): boolean {
+    if (shownLaid(ops, ahead, chosen)) return true;
     if (!drawnAhead(ops, ahead)) return false;
     mark(chosen);
     return true;
@@ -1222,7 +1227,71 @@
   // the 17 ms of an accidental on the owner's tablet (2026-12-22).  Good for
   // the page as it stood: anything done to it since (`altered`) forgets them.
   let readied: { list: Ahead[]; layer: Layer; done: Placed2[] }[] = [];
-  function altered() { readied = []; }
+  function altered() { readied = []; unlay(); }
+
+  // A finger on a tool, or where a note goes, is down for 60 to 150 ms before
+  // it lifts, and on the owner's tablet the frame after the lift comes 17 ms
+  // later: a press by finger has 4 ms of a frame's 22 left, and a bar drawn
+  // into the page took 8 to 10 (2026-12-22).  So the lines of music the press
+  // would leave are drawn as the finger lands, as copies over the page and
+  // unseen, and the lift only shows them, which is no work on this thread
+  // (`Copy`).  The page itself is drawn in the frame after (`landed`).
+  type Laid = { list: Ahead[]; chosen: string; layer: Layer; el: HTMLElement; out: SVGElement[]; moves: Seen[]; whole: boolean };
+  let laid: Laid | null = null;
+  function unlay() { const was = laid; laid = null; if (was) lift(was); }
+  function lift(l: Laid) {
+    for (const m of l.moves) m.move?.cancel();
+    l.el.remove();
+    for (const one of l.out) if (!copies.some((c) => c.out.includes(one))) one.style.willChange = "";
+  }
+  /** What a press being made will leave (`sketch` with the same), laid ready; what is returned takes it away. */
+  export function lay(list: Ahead[], chosen: string[]): () => void {
+    unlay();
+    const layer = current;
+    if (layer?.kind !== "dom" || layer.building || !layer.name || behind.size || pending.length || undos.at(-1)?.ops.length === 0) return () => {};
+    const had = readied.find((r) => r.list === list && r.layer === layer)?.done;
+    if (had) for (const d of had) d.again();
+    const done = had ?? barsDrawn(layer, list);
+    if (!done) return () => {};
+    const out = [...new Set(done.map((d) => standing(d.el.closest("g.system") ?? d.el)))].filter((el): el is SVGElement => el.classList.contains("strip"));
+    const lines = out.map((one) => one.cloneNode(true) as SVGElement);
+    for (const d of [...done].reverse()) d.undo();
+    if (!had) readied.push({ list, layer, done });
+    // (a page not cut into its lines)
+    if (!lines.length || done.some((d) => !out.includes(standing(d.el.closest("g.system") ?? d.el) as SVGElement))) return () => {};
+    const el = document.createElement("div");
+    el.className = "ink copy";
+    el.setAttribute("aria-hidden", "true");
+    for (const line of lines) {
+      for (const n of line.querySelectorAll(".sel")) n.classList.remove("sel");
+      for (const id of chosen) line.querySelector(`[id="${id}"]`)?.classList.add("sel");
+      line.style.willChange = "";
+      for (const n of [line, ...line.querySelectorAll("[id]")]) n.removeAttribute("id");
+      el.append(line);
+    }
+    stack!.append(el);
+    for (const n of out) n.style.willChange = "opacity";
+    const mine: Laid = laid = { list, chosen: chosen.join(), layer, el, out, moves: [seen(el, 1), ...out.map((n) => seen(n, 0))], whole: false };
+    afterFrame(() => { mine.whole = true; });
+    return () => { if (laid === mine) unlay(); };
+  }
+  /** The press laid ready shown, and the page drawn once it is on the screen. */
+  function shownLaid(ops: Op[], ahead: Ahead[], chosen: string[]): boolean {
+    const l = laid;
+    if (!l?.whole || l.list !== ahead || l.layer !== current || l.chosen !== chosen.join() || pending.length) return false;
+    laid = null;
+    const back = play(l.moves);
+    pending.push(() => {
+      back();
+      if (!gone && l.layer === current) {
+        // (it was drawn a moment ago; were it not to be now, the bar is another than the editor's until the page is drawn)
+        if (drawnAhead(ops, ahead)) { mark(chosen); landed(); } else for (const a of ahead) behind.add(a.was.measure);
+      }
+      afterFrame(() => lift(l));
+    });
+    performance.measure?.("press shown as laid", { start: performance.now() });
+    return true;
+  }
   /** `next`: what each of those presses makes, the likeliest first, worked
    *  out when its turn comes (null: not certain, left to the desk).  What is
    *  returned stops it. */
