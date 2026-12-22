@@ -694,7 +694,7 @@ SOUNDS: dict[str, Is] = {
                                               ("loose", "LSn", "HdC", 1.0, 1.0))},
     "snaredeeplow": Is(*[f"F:8866/SD14x08Tama-LP,TSn-HdC-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=1.0),
     **{f"snarepiccolo{way}": Is(*[f"F:9034/SD13x03-Pearl-HP,{state}-{stroke}-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=loud)
-       for way, state, stroke, loud in (("", "TSn", "HdC", 1.0), ("rimshot", "TSn", "RS", 1.0), ("off", "0Sn", "HdC", 1.0))},
+       for way, state, stroke, loud in (("", "TSn", "HdC", 1.0), ("rimshot", "TSn", "RS", 1.0))},
     # a Ludwig 40" by pjcohen: eight of its 42 levels, about 4 dB apart as measured (Vel07 and 08, 33 and 35
     # are one stroke at two gains); VCSL's `bass` stays the bass drum, with its takes and its rolls
     "bassconcert": Is(*[f"F:23109/Symphonic_Concert_Bass_Drum_Vel{k:02}.wav" for k in (1, 2, 3, 7, 11, 20, 26, 30)], long=3.2, release=0.5, loud=1.15),
@@ -711,9 +711,17 @@ SOUNDS: dict[str, Is] = {
     "chimessoftstroke": Is(" | ".join(f"F:12231/chimes_{n}{3 + k // 12}_p*_1.wav@0={48 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c c# d d# e f".split()) if k),
                            each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),   # its C3 is near silence (-68 dB)
     "cabasaback": Is(*[f"K:Dim Cabasa Samples/bw_rr[1-5]_{k:02}.flac" for k in (2, 23)], each=5, long=0.4, loud=0.55),
-    # pjcohen's udu (2026-12-23): its four strokes (low, high, bent, on the shell), two takes of each, each a sound
+}
+
+# Written and named, waiting for their files (Freesound's 500 downloads a day ran out on 2026-12-22; 14 files).
+# To finish: move these into SOUNDS, build them with --only, run sound_alternation --only ... --write, the tests,
+# and check whether each udu pair is two strokes or one stroke at two gains (pjcohen's often correlate > 0.98).
+PENDING = {
+    # pjcohen's udu: its four strokes (low, high, bent, on the shell), two takes of each, each a sound
     **{f"udu{way}": Is(f"F:23375/Udu{file}[12].wav", each=2, long=long, release=0.1, loud=0.85)
        for way, file, long in (("low", "Low", 2.0), ("high", "High", 0.6), ("bend", "Bend", 0.8), ("shell", "Shell", 0.7))},
+    # quartertone's Pearl 13x3 piccolo snare, snares off
+    "snarepiccolooff": Is(*[f"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=1.0),
 }
 
 # Hz under which a sound's recordings are cut away before anything is measured: rumble under the lowest
