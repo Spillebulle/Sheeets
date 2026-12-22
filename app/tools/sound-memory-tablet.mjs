@@ -52,7 +52,9 @@ function rendererMB() {
 async function opened() {
   adb(`shell am start -a android.intent.action.VIEW -d http://localhost:${PORT}/sound-memory.html com.android.chrome`);
   await new Promise((r) => setTimeout(r, 3000));
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
+  // Chrome's DevTools socket can refuse while Chrome is starting: a few tries
+  let browser;
+  for (let n = 0; !browser; n++) browser = await chromium.connectOverCDP("http://127.0.0.1:9333").catch((e) => { if (n > 5) throw e; return new Promise((r) => setTimeout(r, 3000)); });
   const page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(`:${PORT}/sound-memory`));
   if (!page) throw new Error("the page did not open on the tablet");
   page.on("pageerror", (e) => console.log("pageerror", e.message));
@@ -71,11 +73,18 @@ async function closed(o) {
 
 for (const file of pieces) {
   const sound = JSON.parse(readFileSync(file, "utf8")), name = basename(file);
-  {
+  if (!process.env.SHEEETS_AFTER_ONLY) {
+    // the way before may take the tab down: that is a measurement too
     const o = await opened(), empty = await o.settle();
-    const got = await o.page.evaluate((s) => window.whole(s), sound);
-    console.log(`TABLET ${name} whole sounds (before): ${got.sounds} sounds, ${MB(got.bytes)} MB decoded, ${got.all} ms; renderer ${empty} -> ${await o.settle()} MB`);
-    await closed(o);
+    try {
+      const got = await o.page.evaluate((s) => window.whole(s), sound);
+      console.log(`TABLET ${name} whole sounds (before): ${got.sounds} sounds, ${MB(got.bytes)} MB decoded, ${got.all} ms; renderer ${empty} -> ${await o.settle()} MB`);
+      await closed(o);
+    } catch (e) {
+      console.log(`TABLET ${name} whole sounds (before): failed, ${String(e).split("\n")[0]}`);
+      await o.browser.close().catch(() => {});
+      await new Promise((r) => setTimeout(r, 3000));
+    }
   }
   {
     const o = await opened(), empty = await o.settle();
