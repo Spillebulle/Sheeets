@@ -195,7 +195,8 @@ def check(name: str, made: dict, plan: list | None, near: int = 0) -> dict:
             for key in keys:
                 run = played(clips, held, level, key, near)
                 ids = [where[id(c)] for c in run]
-                pairs = [(0, 1)] if len(run) == 2 else [(i, (i + 1) % len(run)) for i in range(len(run))] if len(run) > 2 else []
+                # every two takes: the app picks a take at random (2026-12-22), so any one can follow any other
+                pairs = [(i, j) for i in range(len(run)) for j in range(i + 1, len(run))]
                 for i, j in pairs:
                     a, b = run[i], run[j]
                     d = differ(heard_as(feats[ids[i]], a, key), heard_as(feats[ids[j]], b, key))

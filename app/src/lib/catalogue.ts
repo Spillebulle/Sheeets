@@ -117,6 +117,10 @@ const NAMES: Record<string, [string, string]> = {
   vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets and keyboards"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets and keyboards"],
   darbukapa: ["Darbuka, pa", "Skins played by hand"], marktreeup: ["Mark tree, upwards", "Metal"],
   eggshakersoft: ["Egg shaker, soft", "Shaken and scraped"], eggshakerfast: ["Egg shaker, fast", "Shaken and scraped"],
+  // Strokes or rolls of another session, once under a sound's own: sounds of their own (2026-12-22)
+  timpanisecond: ["Timpani, second set", "Drums"], crashstick: ["Crash cymbal 18\", sticks", "Cymbals and gongs"],
+  sleighsecond: ["Sleigh bells, second set", "Metal"], shakerup: ["Shaker, upward stroke", "Shaken and scraped"],
+  shakersmallup: ["Shaker, small, upward stroke", "Shaken and scraped"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */

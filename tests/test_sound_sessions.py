@@ -35,11 +35,10 @@ CHECK = json.loads((ROOT / "tools" / "sounds.check.json").read_text(encoding="ut
 # A roll from another recording than the strokes: a roll is another way of
 # playing, chosen only when a roll is played or a key held as one.
 ROLL_ELSEWHERE = {
-    "cymbalstick": "Iowa's 18\" crash rolled with sticks; VCSL has no stick roll",
-    "sleigh": "VCSL's shake; Virtuosity's strokes",
-    "bongohigh": "VCSL's rolls; Virtuosity's strokes",
-    "bongolow": "VCSL's rolls; Virtuosity's strokes",
-    "tambourineshake": "Iowa's shaken roll; VCSL's shake",
+    # Virtuosity's perc/mid bongo files are VCSL's own, sample for sample (rr1 and rr2 of v2 measured 0.0 dB
+    # apart in loudness and colour, 2026-12-22), with more takes: one session, in two libraries' folders
+    "bongohigh": "VCSL's rolls; its strokes, as Virtuosity holds them",
+    "bongolow": "VCSL's rolls; its strokes, as Virtuosity holds them",
     "maracas": "the same library and folder, its long shake",
     "flexatone": "its long take",
     "whistle": "its long blow",
@@ -55,38 +54,16 @@ ROLL_ELSEWHERE = {
     "tambourinethumb": "its own thumb roll",
     "trianglehigh": "its own roll",
     "thunder": "the same recording",
-    "timpani": "VCSL's Timpani 1 rolled; its Timpani 2, whose strokes these are, has no rolls",
     "brush": "a stir of the brushes, from the same snare and microphones",
-    "tambourinebare": "FreePats' tambourine roll; the strokes are single recordings from Freesound",
+    "timpani": "VCSL's Timpani 1: its Hit and Roll folders, one session",
 }
 # Mallet instruments: touch is only how loud (the owner, 0.8.0).
 MALLETS = re.compile(r"^(glockenspiel|crotales|xylophone|marimba|vibraphone|chimes|celesta|balafon|steelpan|handchimes|kalimba|tunedgong)")
-# What the live engine plays in turn and the check flags, let stand.
-TURNS_LET = {
-    "triangle": "two takes of one stroke, 6.4 dB apart in colour: a triangle rings differently where it is struck",
-    "triangleshut": "takes of one damped stroke",
-    "claves": "takes of one stroke",
-    "fingersnap": "left and right hand, takes",
-    "stomp": "left and right foot, takes",
-    "thigh": "left and right hand, takes",
-    "soloclap": "takes of one clap",
-    "cymbalscrape": "three scrapes, each a gesture",
-    "glockenspielglissdown": "three glissandi, each a gesture",
-    "glockenspielglissup": "two glissandi, each a gesture",
-    "shaker": "down and up, as it is shaken",
-    "shakersmall": "down and up, as it is shaken",
-    "ocean": "two long takes, each a gesture",
-    "eggshaker": "takes of one shake",
-    "eggshakerfast": "takes of one shake",
-    "eggshakersoft": "takes of one shake",
-    "darbukalow": "takes of one stroke",
-    "castanets": "takes",
-    "congalow": "takes of one stroke",
-    "congahigh": "takes of one stroke",
-    "bongohigh": "takes of one stroke",
-    "bongolow": "takes of one stroke",
-    "timpani": "two takes of one kettle at one tuning, their decay 1.1 octaves apart at most",
-}
+# What the live engine plays in turn and the check flags, let stand.  None since 2026-12-22: takes are chosen at
+# random, so every two takes of a note are compared, and the 23 let stand before (hands and feet, scrapes,
+# glissandi, a shaker's down and up, a triangle struck in two places, one timpani tuning) were measured again:
+# down and up are sounds of their own (`shakerup`, `shakersmallup`), and a take another stroke is left out.
+TURNS_LET: dict[str, str] = {}
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer
 JUMP_LET = {"horn": "its soft layer was recorded 14 half tones apart (67 and 81): the gain is per recording, not per key"}
@@ -160,4 +137,34 @@ def _noisy_by_nature(name: str) -> bool:
 
 def test_loudness_runs_evenly_from_key_to_key():
     wrong = {name: c["jump"] for name, c in CHECK.items() if c["jump"] > JUMP and name not in JUMP_LET}
+    assert not wrong, wrong
+
+
+# How hard, as the libraries write it in a file's name (`pp`, `mf`, `f2`, `v3`, `vl12`, `soft`);
+# a take (`rr2`) is not a strength.
+_STRENGTH = re.compile(r"(?<![a-z0-9])((p{1,4}|mp|mf|f{1,4})(?=\d*(?![a-z0-9]))|soft|med|medium|loud|quiet|v\d+|vl\d+|dl\d+)(?![a-z])", re.IGNORECASE)
+_NOTE_NAME = re.compile(r"(?<![a-z0-9])[a-g](#|b|s)?-?\d(?![a-z0-9])", re.IGNORECASE)
+
+
+def _strength(name: str, src: str) -> str:
+    path = src.split(" + ")[0].split(":", 1)[1].split("@")[0]
+    file = path.rsplit("/", 1)[-1]
+    file = (file.rsplit(".", 1)[0] if "." in file[-6:] else file).replace("_", " ").replace(".", " ").replace("-", " ")
+    if SOUNDS[name].pitch and SOUNDS[name].pitch != "drum":
+        file = _NOTE_NAME.sub("", file)
+    return " ".join(sorted(m[0].lower() for m in _STRENGTH.finditer(file)))
+
+
+def test_the_takes_of_a_note_are_one_strength():
+    """Takes chosen at random must be one stroke at one strength: patterns
+    like "bassdrum_hit_f*" took f and ff as takes of the f layer, "hit_pp*"
+    pp and ppp, "SoloClap_*" its four strengths (2026-12-22)."""
+    wrong = {}
+    for name, made in MADE.items():
+        takes: dict = {}
+        for c, src in zip(made["clips"], FROM[name]):
+            takes.setdefault((c[3], c[2], c[4]), set()).add(_strength(name, src))
+        mixed = [sorted(found) for found in takes.values() if len(found) > 1]
+        if mixed:
+            wrong[name] = mixed[:2]
     assert not wrong, wrong

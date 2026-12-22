@@ -109,11 +109,15 @@ class Is:
     `swells`: what goes on is left as it was played, not made even (a bow).
 
     In a pattern "a | b" is the files of both, and "a@12.5=84" the recording
-    from 12.5 seconds on, at pitch 84."""
+    from 12.5 seconds on, at pitch 84.
+
+    `leave`: file names (patterns) left out, each a take measured as another
+    stroke than the others (`tools/sound_alternation.py`): the app chooses a
+    take at random, so every take of a note must be one stroke."""
 
     def __init__(self, *hits, rolls=(), each=2, long=2.0, held=4.0, release=0.1, loud=1.0, pitch=None, stereo=False, rate=0, ring=0.0, thin=0, up=0, swells=False, roll=1.0,
-                 octaves=None):
-        self.octaves = octaves      # half tones the names are off, where the vote of a few files cannot be trusted
+                 octaves=None, leave=()):
+        self.octaves, self.leave = octaves, leave      # half tones the names are off, where the vote of a few files cannot be trusted
         self.hits, self.rolls, self.each, self.long, self.held = hits, rolls, each, long, held
         self.roll = roll
         self.release, self.loud, self.pitch, self.stereo, self.ring, self.thin = release, loud, pitch, stereo, ring, thin
@@ -149,17 +153,25 @@ SOUNDS: dict[str, Is] = {
     "rim": Is(f"{VM}/Snare Drum, Modern 3/Snare4_rimshot_v2_*", f"{VM}/Snare Drum, Modern 3/Snare4_rimshot_v4_*", long=0.9),
     "sticks": Is(f"{VM}/Snare Drum, Modern 2/Snare3M_stick_v3_*", long=0.4, loud=0.7),
     "field": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
-    "tenor": Is(*[f"{VM}/Legacy Toms/tenor_lower/tenor_{k}_rr*" for k in ("pp", "mf", "f", "fff")], long=1.6, release=0.2),
-    "bass": Is(*[f"{VM}/Bass Drum 2/bassdrum_hit_{k}*" for k in ("pp", "mp", "mf", "f", "ff")],
+    # (mf's second take ends while it still sounds, 28.6 dB under its peak)
+    "tenor": Is(*[f"{VM}/Legacy Toms/tenor_lower/tenor_{k}_rr*" for k in ("pp", "mf", "f", "fff")], leave=("tenor_mf_rr2.*",), long=1.6, release=0.2),
+    "bass": Is(*[f"{VM}/Bass Drum 2/bassdrum_hit_{k}[0-9.]*" for k in ("pp", "mp", "mf", "f", "ff")],
                rolls=[f"{VM}/Bass Drum 2/bassdrum_roll_fast_{k}.*" for k in ("pp", "mp", "mf", "f")], long=3.2, held=4.0, release=0.5, loud=1.15, thin=24000),
     "tomlow": Is(*[f"{VM}/Tom 2/Stick/TomL_HitS_v{k}_*" for k in (2, 3, 4)], rolls=[f"{VM}/Tom 2/Stick/TomL_RollS_v{k}_*" for k in (1, 2)],
                  long=1.8, held=3.0, release=0.2),
     "tomhigh": Is(*[f"{VM}/Tom 1/Stick/TomH_HitS_v{k}_*" for k in (2, 3, 4)], rolls=[f"{VM}/Tom 1/Stick/TomH_RollS_v{k}_*" for k in (1, 2)],
                   long=1.6, held=3.0, release=0.2),
-    # (Timpani3A is left out of KETTLES: at 46.2 it took turns with Timpani7A at 45.9, another drum every other stroke)
-    "timpani": Is(*[f"{VM}/Timpani 2/Hit/Timpani[1-57][ABC]_hit_v{k}_rr?_main.*" for k in (2, 3, 5)],
-                  rolls=[f"{VM}/Timpani 1/Roll/Timpani?_Roll_v3_*", f"{VM}/Timpani 1/Roll/Timpani?_Roll_v[45]_*"],
+    # VCSL's Timpani 1, strokes and rolls of one session (five drums, 42-54).  Until 2026-12-22 the strokes were
+    # Timpani 2's and the rolls Timpani 1's: two sessions in one sound (at one pitch 3.6-5.5 dB apart in colour,
+    # takes of one drum 1.7-2.7).  Timpani 2's strokes, more tunings and no rolls, are `timpanisecond`.
+    "timpani": Is(*[f"{VM}/Timpani 1/Hit/Timpani?_Hit_v{k}_rr*" for k in (2, 3, 4)],
+                  rolls=[f"{VM}/Timpani 1/Roll/Timpani[1-4]_Roll_v3_*", f"{VM}/Timpani 1/Roll/Timpani[1-4]_Roll_v5_* | {VM}/Timpani 1/Roll/Timpani5_Roll_v4_*"],
                   each=2, long=3.0, held=4.0, release=0.45, loud=1.1, ring=0.2, thin=24000, pitch="drum"),
+    # (Timpani3A is left out of KETTLES: at 46.2 it took turns with Timpani7A at 45.9, another drum every other stroke)
+    # (3B's second v3 take dies in half the time of its first, 0.81 against 1.73 s, and 7A's second v2 take
+    # 1.1 octaves sooner than its first, taken from one side: other strokes)
+    "timpanisecond": Is(*[f"{VM}/Timpani 2/Hit/Timpani[1-57][ABC]_hit_v{k}_rr?_main.*" for k in (2, 3, 5)], leave=("Timpani3B_hit_v3_rr2_*", "Timpani7A_hit_v2_rr2_*"),
+                        each=2, long=3.0, release=0.45, loud=1.1, ring=0.2, thin=24000, pitch="drum"),
     # ---- the kit
     "kick": kit("kick", "snon", [f"vl{k}_rr[123]" for k in (1, 2, 3, 4)], "kickmic", long=0.8, loud=1.0, each=3),
     "kitsnare": kit("snare", "center", [f"vl{k}" for k in (3, 7, 12, 17, 22, 27, 32, 36)], "snaremic", long=0.9, each=1, loud=0.95),
@@ -181,7 +193,9 @@ SOUNDS: dict[str, Is] = {
                            f"{VI}/Suspended Cymbal 1/susCymb1_roll_f1_nloop.*", f"{VI}/Suspended Cymbal 1/susCymb1_roll_ff2_nloop.*"],
                     each=1, long=6.0, held=6.0, release=0.9, loud=0.85, stereo=True),
     "cymbalstick": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_stick_{k}1.*" for k in ("pp", "mp", "f")],
-                      rolls=["I:18crash.stick.roll.stereo.aif"], each=1, held=5.0, long=4.5, release=0.5, loud=0.75, stereo=True),
+                      each=1, long=4.5, release=0.5, loud=0.75, stereo=True),
+    # Iowa's 18" crash with sticks, struck and rolled (2012, one session): the roll was `cymbalstick`'s, under VCSL's strokes
+    "crashstick": Is("I:18crash.stick.normal.ff.stereo.aif", rolls=["I:18crash.stick.roll.stereo.aif"], each=1, held=5.0, long=4.5, release=0.5, loud=0.75, stereo=True),
     "clash": Is(*[f"{VI}/Clash Cymbals 1/cymbal_crash1_{k}?.*" for k in ("pp", "mp", "mf", "ff")], long=4.5, release=0.25, loud=0.95, stereo=True),
     "tamtam": Is(*[f"{OP}/varMetal/Gong/gong_hit_{k}.*" for k in ("ppp", "p", "mp", "mf", "f", "ff", "fff")],
                  rolls=[f"{OP}/varMetal/Gong/gong_roll_long_f.*", f"{OP}/varMetal/Gong/gong_roll_long_ff.*"],
@@ -189,9 +203,12 @@ SOUNDS: dict[str, Is] = {
     "gong": Is(*[f"{VI}/Gong 1/gong_{k}.*" for k in ("p", "mf", "f", "fff")], each=1, long=7.0, release=1.2, loud=1.0, stereo=True),
     "fingercymbal": Is(f"{VI}/Finger Cymbals/Fing_Cymb.*", long=3.0, release=0.4, loud=0.5),
     # ---- small things of metal
-    "triangle": Is(f"{VI}/Triangles/Triangle1_Hit_v1_*", f"{VI}/Triangles/Triangle1_Hit_v2_*", rolls=[f"{VI}/Triangles/Triangle1_Roll_rr1_*"],
+    # Takes are chosen at random (2026-12-22): every two takes of a note within 2 dB, 6 dB of colour and an octave
+    # of decay (`tools/sound_alternation.py`), and those that were not are left out, here and below.  v1's second
+    # take lay 6.4 dB from its first (struck elsewhere on the bar); the damped stroke's two 9.9 dB apart.
+    "triangle": Is(f"{VI}/Triangles/Triangle1_Hit_v1_*", f"{VI}/Triangles/Triangle1_Hit_v2_*", rolls=[f"{VI}/Triangles/Triangle1_Roll_rr1_*"], leave=("Triangle1_Hit_v1_rr2_*",),
                    long=4.0, held=4.0, release=0.5, loud=0.6),
-    "triangleshut": Is(f"{VI}/Triangles/Triangle1_HitM_v1_*", long=0.8, loud=0.55),
+    "triangleshut": Is(f"{VI}/Triangles/Triangle1_HitM_v1_*", each=1, long=0.8, loud=0.55),
     "cowbell": Is(*[f"{DP}/cowbell/Cowbell1_Normal_v{k}_rr[123]_*" for k in (1, 2, 3)], each=3, long=0.8, loud=0.7),
     "agogohigh": Is(*[f"{DP}/agogo/Agogo_High_v{k}_rr[12]_*" for k in (1, 2, 3)], long=1.0, loud=0.7),
     "agogolow": Is(*[f"{DP}/agogo/Agogo_Low_v{k}_rr[12]_*" for k in (1, 2)], long=1.0, loud=0.7),
@@ -201,7 +218,10 @@ SOUNDS: dict[str, Is] = {
     # down and up are two strokes, not two strengths
     "marktree": Is(f"{VI}/Mark Trees/Legacy/windchimes_desc1.*", each=1, long=5.0, release=0.5, loud=0.6, stereo=True),
     "marktreeup": Is(f"{VI}/Mark Trees/Legacy/windchimes_asc1.*", each=1, long=5.0, release=0.5, loud=0.6, stereo=True),
-    "sleigh": Is(f"{DP}/sleighbells/Sleighbells_Hit_rr[1-4]_*", rolls=[f"{VI}/Sleigh Bells/sleighbell1_shake1.*"], each=4, long=0.9, held=2.5, loud=0.6),
+    # the shake was VCSL's older set "sleighbell1", other bells (its set 2 lies 8-9 dB from these in colour)
+    "sleigh": Is(f"{DP}/sleighbells/Sleighbells_Hit_rr[1-4]_*", each=4, long=0.9, loud=0.6),
+    "sleighsecond": Is(f"{VI}/Sleigh Bells/sleighbell2_hit_2.*", f"{VI}/Sleigh Bells/sleighbell2_hit_loud.*", rolls=[f"{VI}/Sleigh Bells/sleighbell2_shake1.*"],
+                       each=1, long=0.9, held=2.5, loud=0.6),
     "flexatone": Is(f"{VI}/Flexatone/flexatone[12].*", rolls=[f"{VI}/Flexatone/flexatone_long.*"], each=2, long=2.0, held=2.5, loud=0.6, swells=True),
     "tambourine": Is(f"{VI}/Tambourine 1/Tamb1_Hit_v1_*", f"{VI}/Tambourine 1/Tamb1_Hit_v2_*",
                      rolls=[f"{VI}/Tambourine 1/Tamb1_Roll_v{k}_*" for k in (1, 2, 3)], long=0.8, held=2.5, loud=0.75),
@@ -209,12 +229,15 @@ SOUNDS: dict[str, Is] = {
     "wood": Is(*[f"D:Samples/perc/oh/woodblock/woodblock_hi_vl{k}_rr[12].*" for k in (1, 3, 5, 6)], long=0.4, loud=0.75),
     "woodlow": Is(*[f"D:Samples/perc/oh/woodblock/woodblock_lo_vl{k}_rr[12].*" for k in (1, 3, 5, 6)], long=0.5, loud=0.75),
     "logdrum": Is(*[f"{VI}/Slit Drum/LogDrumHi_MedM_v{k}_*" for k in (1, 2, 3)], each=1, long=1.0, loud=0.85),
-    "claves": Is(*[f"{DP}/claves/Claves1_Hit_v{k}_rr[12]_*" for k in (1, 2, 3)], long=0.5, loud=0.65),
+    # (v3's first take: 6.1 dB from its second, 4.6 half tones brighter)
+    "claves": Is(*[f"{DP}/claves/Claves1_Hit_v{k}_rr[12]_*" for k in (1, 2, 3)], leave=("Claves1_Hit_v3_rr1_*",), long=0.5, loud=0.65),
     "whip": Is(f"{VI}/Slapstick/slapstick_quiet_rr?.*", f"{VI}/Slapstick/slapstick_rr?.*", long=0.6, loud=1.0),
     "ratchet": Is(f"{VI}/Ratchet/Ratchet1_Crank_rr?_*", rolls=[f"{VI}/Ratchet/Ratchet1_Fast_rr1_*"], long=1.0, held=3.0, release=0.03, loud=0.8),
     "guiro": Is(f"{DP}/guiro/Guiro_Fast_rr[1-3]_*", rolls=[f"{DP}/guiro/Guiro_Med_rr[12]_*"], each=3, long=0.7, held=1.2, loud=0.7, swells=True),
     "vibraslap": Is(f"{DP}/vibraslap/Vibraslap1_1_Hit_1_70_rr[12]_*", f"{DP}/vibraslap/Vibraslap1_1_Hit_71_127_rr[12]_*", long=2.2, loud=0.7),
-    "shaker": Is(f"{DP}/shaker/LShaker_Shake1[DU]_rr[12]_*", each=4, long=0.35, loud=0.5),
+    # down and up are two strokes: in turn they made every other stroke the other one, and at random it is no pattern
+    "shaker": Is(f"{DP}/shaker/LShaker_Shake1D_rr[1-4]_*", each=4, long=0.35, loud=0.5),
+    "shakerup": Is(f"{DP}/shaker/LShaker_Shake1U_rr[1-4]_*", each=4, long=0.35, loud=0.5),
     "cabasa": Is(f"{DP}/cabasa/Cabasa1_Rub_v1_rr[123]_*", f"{DP}/cabasa/Cabasa1_Rub_v2_rr[123]_*", each=3, long=0.4, loud=0.55),
     "maracas": Is(f"{OP}/varWood/maraca[1-5].*", rolls=[f"{OP}/varWood/maraca_shake.*"], each=5, long=0.3, held=2.0, loud=0.5),
     # ---- played with the hands
@@ -258,7 +281,8 @@ SOUNDS: dict[str, Is] = {
     # ---- more drums
     "tabor": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
     "fieldhigh": Is(*[f"{VM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.0, release=0.1),
-    "marching": Is(*[f"{VM}/Legacy Snares/drum3_marching/snare3_{k}_*" for k in ("pp", "p", "mp", "f", "fff")], long=0.8, release=0.06),
+    # (p's first take ends 40 dB under its peak, still sounding)
+    "marching": Is(*[f"{VM}/Legacy Snares/drum3_marching/snare3_{k}_*" for k in ("pp", "p", "mp", "f", "fff")], leave=("snare3_p_rr1.*",), long=0.8, release=0.06),
     "tenorhigh": Is(*[f"{VM}/Legacy Toms/tenor_higher/tenorH_{k}_*" for k in ("pp", "mf", "f", "fff")], long=1.4, release=0.2),
     "brush": Is(*[f"R:Samples/snare_14/brush/top/sn_b_vl{k}_rr[12].* + R:Samples/snare_14/brush/oh/sn_b_vl{k}_rr[12].*" for k in (2, 4, 6, 8)],
                 rolls=["R:Samples/snare_14/bstir/top/sn_stir_dl2_rr1.*", "R:Samples/snare_14/bstir/top/sn_stir_dl4_rr1.*"], long=0.8, held=4.0, release=0.08, loud=0.8, swells=True, roll=0.55),
@@ -268,7 +292,7 @@ SOUNDS: dict[str, Is] = {
     "framedrum": Is(*[f"{VM}/Frame Drum/HDrumL_Hit_v{k}_*" for k in (2, 3)], long=1.8, release=0.2),
     "framesmall": Is(*[f"{VM}/Frame Drum/HDrumS_Hit_v{k}_*" for k in (2, 3)], long=1.4, release=0.2),
     "frameshut": Is(*[f"{VM}/Frame Drum/HDrumL_HitMuted_v{k}_*" for k in (2, 3)], long=0.8, release=0.1),
-    "bigdrum": Is(*[f"{OP}/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_{k}*" for k in ("pp", "mp", "mf", "f", "fff")], long=2.4, release=0.4, loud=1.1),
+    "bigdrum": Is(*[f"{OP}/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_{k}_*" for k in ("pp", "mp", "mf", "f", "fff")], long=2.4, release=0.4, loud=1.1),
     "bassshut": Is(*[f"{VM}/Bass Drum 1/BDrumNew_hit_v{k}_*" for k in (2, 3, 5, 7)], long=0.6, release=0.08, loud=1.1, thin=24000),
     "darbukalow": Is("P:samples/Darbuka/doom_*", each=4, long=0.9, loud=0.9),
     "darbukahigh": Is("P:samples/Darbuka/tak_*", each=3, long=0.6, loud=0.85),
@@ -276,7 +300,8 @@ SOUNDS: dict[str, Is] = {
     "djembe": Is(*[f"S:Samples/djembe/djembe_vl{k}_rr[12].*" for k in (2, 5, 8, 12)], long=1.0, loud=0.9),
     "bongoshut": Is(f"{VM}/Bongos/BongoH_HitMuted1_v1_*", f"{VM}/Bongos/BongoH_HitMuted1_v2_*", long=0.4, loud=0.8),
     "cuica": Is("D:Samples/perc/oh/cuica/Long_p7_Main_*", rolls=["D:Samples/perc/oh/cuica/Long_p2_Main_*"], long=1.0, held=2.0, loud=0.7, swells=True),
-    "ocean": Is(rolls=["V:Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus*"], each=2, held=7.0, release=0.8, loud=0.7, stereo=True, swells=True),
+    # one sweep: the first died 2.4 octaves sooner than the second
+    "ocean": Is(rolls=["V:Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_2_*"], each=1, held=7.0, release=0.8, loud=0.7, stereo=True, swells=True),
     # ---- more of the kit
     "splash": Is(*[f"S:Samples/splash/splash_vl{k}_rr[12].*" for k in (2, 5, 8, 12)], long=2.2, release=0.2, loud=0.75),
     "china": rusty("china_18/cn", "cn", (1, 3, 5), long=3.5, release=0.3, loud=0.85, stereo=True),
@@ -288,7 +313,8 @@ SOUNDS: dict[str, Is] = {
     "hatsplash": Is(*[f"S:Samples/hat_footsplash/hh_footsplash_vl{k}_rr[12].*" for k in (2, 4, 7)], long=1.6, loud=0.5),
     # ---- more cymbals and gongs
     "cymbalbell": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_bell_{k}1.*" for k in ("pp", "mf", "fff")], each=1, long=4.0, release=0.5, loud=0.65, stereo=True),
-    "cymbalscrape": Is(f"{OP}/varMetal/Cymbals/susp/susp_FX_scrape_[123].*", each=2, long=3.0, release=0.4, loud=0.55, stereo=True),
+    # one scrape: the first two lay 6.3 dB apart
+    "cymbalscrape": Is(f"{OP}/varMetal/Cymbals/susp/susp_FX_scrape_1.*", each=1, long=3.0, release=0.4, loud=0.55, stereo=True),
     "cymbalbow": Is(rolls=["I:20crash.bow.stereo.aif"], each=1, held=9.0, release=1.2, loud=0.36, stereo=True, swells=True),
     "cymbalshut": Is("I:18crash.chokecrash.stereo.aif", each=1, long=1.2, release=0.06, loud=0.6, stereo=True),
     "clashshut": Is(f"{VI}/Clash Cymbals 1/cymbal_crash1_short*", each=2, long=1.2, release=0.06, loud=0.65, stereo=True),
@@ -301,22 +327,29 @@ SOUNDS: dict[str, Is] = {
     # ---- tambourines: the head struck, the edge, a thumb along it, none at all
     # one tambourine of Iowa's three: in turn they were three instruments
     "tambourineedge": Is("I:tambourine1.fingerroll.ff.stereo.aif", each=1, long=0.35, loud=0.6),
-    "tambourineshake": Is(f"{VI}/Tambourine 1/Tamb1_Shake_*", rolls=["I:tambourine1.shakeroll.ff.stereo.aif"], long=0.6, held=3.2, loud=0.7),
+    # (its roll was Iowa's tambourine, under VCSL's shakes: rolled now from its own shakes)
+    "tambourineshake": Is(f"{VI}/Tambourine 1/Tamb1_Shake_*", long=0.6, loud=0.7),
     "tambourinethumb": Is("I:tambourine1.normal.ff.stereo.aif", rolls=["I:tambourine1.thumbroll.ff.stereo.aif"], each=1, long=0.7, held=2.3, loud=0.7),
-    "tambourinebare": Is("F:352294_5450487 | F:352293_5450487 | F:352292_5450487 | F:352296_5450487 | F:352285_5450487", rolls=["P:samples/Tambourine/fast_0*"],
-                         each=5, long=0.7, held=2.0, loud=0.7),
+    # (its roll was FreePats' tambourine, a fast pattern of another instrument: rolled now from its own strokes)
+    "tambourinebare": Is("F:352294_5450487 | F:352293_5450487 | F:352292_5450487 | F:352296_5450487 | F:352285_5450487",
+                         each=5, long=0.7, loud=0.7),
     # ---- more of wood, stone and seeds
-    **{f"temple{n}": Is(*[f"{EW}/temple_blocks/Temple Block {n} {k}.*" for k in ("p", "mp", "mf", "f")], each=1, long=0.7, loud=0.8) for n in (1, 2, 3, 4, 5)},
-    **{f"slit{n}": Is(*[f"{EW}/slit_drum/Slt Drum{n} {k}.*" for k in ("Soft", "Medium", "Loud")], each=1, long=0.9, loud=0.85) for n in (1, 3, 5, 7)},
+    # (blocks 1-4's p strokes end 26-37 dB under their peak, cut while they still sound: left out)
+    **{f"temple{n}": Is(*[f"{EW}/temple_blocks/Temple Block {n} {k}.*" for k in (("p",) if n == 5 else ()) + ("mp", "mf", "f")], each=1, long=0.7, loud=0.8) for n in (1, 2, 3, 4, 5)},
+    # VSCO's four slit drums, 44.1 kHz/24 bit; until 2026-12-22 Ethan Winer's, out of a SoundFont at 32 kHz
+    **{f"slit{n}": Is(*[f"{OP}/varWood/log_drum/slitdrum{k}_{v}_*" for v in ("p" if k == 3 else "ppp", "mp", "ff")], long=0.9, loud=0.85)
+       for n, k in ((1, 0), (3, 1), (5, 2), (7, 3))},
     **{f"block{n}": Is(f"I:{size}wb.ff.stereo.aif", each=1, long=0.5, loud=0.75) for n, size in enumerate(("10", "8.5", "7", "6.5", "5.5"), 1)},
     **{f"stone{n}": Is(f"I:graniteblock{n}.ff.stereo.aif", each=1, long=0.5, loud=0.7) for n in (1, 2, 3, 4, 5)},
     "castanets": Is("P:samples/Castanets/*", each=8, long=0.35, loud=0.65),
     # soft, slow and fast are three ways of shaking it, not three strengths
     "eggshaker": Is("P:samples/EggShaker/slow_*", each=4, long=0.3, loud=0.6),
     "eggshakersoft": Is("P:samples/EggShaker/soft_*", each=4, long=0.3, loud=0.6),
-    "eggshakerfast": Is("P:samples/EggShaker/fast_*", each=4, long=0.3, loud=0.6),
-    "shakersmall": Is("V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_*_rr[12]*", rolls=["V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_*"],
+    # (fast_02 rang twice as long as fast_04)
+    "eggshakerfast": Is("P:samples/EggShaker/fast_0[134].*", each=3, long=0.3, loud=0.6),
+    "shakersmall": Is("V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Down_rr[12]*", rolls=["V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_rr2*"],
                       each=4, long=0.35, held=2.0, loud=0.45),
+    "shakersmallup": Is("V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Up_rr[12]*", each=4, long=0.35, loud=0.45),
     "cabasahit": Is(f"{VI}/Cabasa/Cabasa1_Hit_*", each=3, long=0.4, loud=0.55),
     "rainstick": Is(rolls=["F:671913_14490715@4.2"], each=1, held=7.6, release=0.6, loud=0.5, swells=True),
     "windmachine": Is(rolls=["F:455592_4415905@6"], each=1, held=12.0, release=0.8, loud=0.7, thin=32000, swells=True),
@@ -324,10 +357,11 @@ SOUNDS: dict[str, Is] = {
     "sleighlarge": Is(f"{EW}/sleigh_bells/SBO Hit mp.*", f"{EW}/sleigh_bells/SBO Hit f.*", rolls=[f"{EW}/sleigh_bells/SBO Shake fast.*"], each=1, long=1.2, held=2.0, loud=0.6),
     "slidewhistle": Is(f"{EW}/slide_whistle/Up fast.*", rolls=[f"{EW}/slide_whistle/Up slow.*"], each=1, long=1.0, held=1.5, loud=0.6, swells=True),
     # ---- the body
-    "fingersnap": Is("B:Samples/body/snap_[lr]_*", each=6, long=0.4, loud=0.7),
-    "stomp": Is("B:Samples/body/stomp_[lr]_vl1_*", "B:Samples/body/stomp_[lr]_vl2_*", each=4, long=0.6, loud=0.95),
+    # the left hand's snaps but rr2 and rr5 (8.3-9.5 dB from the others), the left foot's stamps but vl2 rr2 (6.6)
+    "fingersnap": Is("B:Samples/body/snap_l_rr[1346].*", each=4, long=0.4, loud=0.7),
+    "stomp": Is("B:Samples/body/stomp_l_vl1_rr[1-4].*", "B:Samples/body/stomp_l_vl2_rr[134].*", each=4, long=0.6, loud=0.95),
     "thigh": Is("B:Samples/body/bellyside_[lr]_vl1_*", "B:Samples/body/bellyside_[lr]_vl2_*", each=4, long=0.5, loud=0.8),
-    "soloclap": Is(f"{VI}/Claps/SoloClap_*", each=4, long=0.5, loud=0.8),
+    "soloclap": Is(*[f"{VI}/Claps/SoloClap_vl{k}.*" for k in (1, 2, 3, 4)], each=1, long=0.5, loud=0.8),
     # ---- more mallets, and other ways of playing them
     # Iowa's 2012 set only: the pp layer was the 2008 set, another session, with its hiss 50 dB higher
     "crotales": Is("I:Crotale.ff.*.stereo.aif", each=1, long=5.0, release=0.8, loud=0.68, ring=4, pitch="named"),
@@ -345,7 +379,8 @@ SOUNDS: dict[str, Is] = {
     # Iowa's bells, every note it recorded inside a glockenspiel's G5-C8 (its files go C5-E8, named as they sound,
     # measured 2026-12-21); until then only C, E, G and Bb, so most keys were a recording stretched 1-2 half tones
     "glockenspielbrass": Is("I:bells.brass.ff.G5.stereo.aif | I:bells.brass.ff.[AB]5.stereo.aif | I:bells.brass.ff.[AB]b5.stereo.aif | I:bells.brass.ff.*[67].stereo.aif | I:bells.brass.ff.C8.stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
-    "handchimes": Is(f"{VI}/Hand Chimes/sus_*_r01_main.*", each=1, long=5.0, release=0.5, loud=0.75, ring=0.5, thin=32000, pitch="bar"),
+    # (A#3 left out: its hiss 49 dB under its peak, -64 dBFS; its neighbours lie 2 half tones off)
+    "handchimes": Is(f"{VI}/Hand Chimes/sus_*_r01_main.*", leave=("sus_A#3_*",), each=1, long=5.0, release=0.5, loud=0.75, ring=0.5, thin=32000, pitch="bar"),
     "balafon": Is(f"{VI}/Balafon/Traditional Mallet/EthnicXylo_tradM_*_vl2_rr1_*", each=1, long=1.2, release=0.15, loud=0.85, ring=9, pitch="bar"),
     "steelpan": Is("T:flac/jsdb_*_3.*", each=1, long=2.0, release=0.25, loud=0.8, ring=0.5, thin=32000, pitch="named"),
     "kalimba": Is("V:Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_*", each=1, long=1.8, release=0.25, loud=0.75, ring=2, pitch="named"),
@@ -388,20 +423,24 @@ SOUNDS: dict[str, Is] = {
     "contrabasspizz": Is(*[f"O:Strings/Solo Contrabass/Pizz/*_v{k}_rr1.*" for k in (1, 3)], each=1, long=1.8, release=0.15, loud=0.9, thin=24000, pitch="note"),
     "violinstrem": Is(rolls=[f"O:Strings/Violin Section/Trem/*_v{k}.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.7, pitch="note"),
     "violastrem": Is(rolls=[f"O:Strings/Viola Section/trem/*_v{k}_*" for k in (1, 2)], held=3.0, release=0.2, loud=0.7, pitch="note"),
-    "cellostrem": Is(rolls=[f"O:Strings/Cello Section/trem/*_v{k}_1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.75, thin=32000, pitch="note"),
+    # (trem_D2_v2_1 is clipped: four runs at full scale)
+    "cellostrem": Is(rolls=[f"O:Strings/Cello Section/trem/*_v{k}_1.*" for k in (1, 2)], leave=("trem_D2_v2_1.*",), held=3.0, release=0.2, loud=0.75, thin=32000, pitch="note"),
     "contrabasstrem": Is(rolls=[f"O:Strings/Solo Contrabass/Trem/*_v{k}_rr1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.8, thin=24000, pitch="note"),
     "trumpetmute": Is(rolls=[f"O:Brass/Trumpet/straightM-sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.75, pitch="note"),
     "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
     "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
     "clarinetbass": Is(rolls=["I:BassClarinet.ff.*.stereo.aif"], held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
-    "guitar": Is("G:samples/[CEG][1-6].* | G:samples/A#[1-5].*", each=1, long=3.0, release=0.2, loud=0.75, ring=1.5, thin=32000, pitch="note"),
+    # every note FreePats recorded from the guitar's E2 up (39; until 2026-12-22 18 of them, 5 half tones apart at most)
+    "guitar": Is("G:samples/*", leave=("?1.*", "??1.*", "C2.*", "C#2.*", "D2.*", "D#2.*"), each=1, long=3.0, release=0.2, loud=0.75, ring=1.5, thin=32000, pitch="note"),
     "accordion": Is(rolls=["A:Button Accordion HN *"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
     "saxophonebaritone": Is(rolls=[f"X:Samples/[ceg][1-3]_looped_{k}.wav | X:Samples/bb[1-2]_looped_{k}.wav" for k in ("p", "f")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
     "cellosolo": Is(rolls=[f"L:Samples/sus/*_{k}_d.wav" for k in ("p", "f")], each=1, held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "chinastick": Is(*[f"I:19chinese.stick.normal.{k}.aif" for k in ("pp", "mf", "ff")], each=1, long=3.0, release=0.3, loud=0.75),
-    "organrenaissance": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_[CE][1-5]_rr1.* | V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_G#[1-4]_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
+    # its full stop, every note: the 8' stop's files stop short at 11-19 kHz (all 7 used)
+    "organrenaissance": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/*_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
     "glockenspielglissup": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_up_chromatic_fast_*", each=3, long=4.0, release=0.5, loud=0.7),
-    "glockenspielglissdown": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_*", each=3, long=4.0, release=0.5, loud=0.7),
+    # one glissando down: its three lay 6.5-8.6 dB apart
+    "glockenspielglissdown": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_01.*", each=1, long=4.0, release=0.5, loud=0.7),
     "celesta": Is("C:samples/*", each=1, long=2.2, release=0.3, loud=0.7, ring=1.5, thin=32000, pitch="named"),
     "timpanisuperball": Is(rolls=["F:24798_164315"], each=1, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
     # ---- the second sets: Iowa's notes that were put between the sounds above (only ff was recorded)
@@ -523,8 +562,14 @@ class Library:
 
 
 def _get(url: str) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "python"}), timeout=120) as got:
-        return got.read()
+    for attempt in range(4):        # a whole fetch is thousands of files: one timed-out connection lost an hour (2026-12-22)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "python"}), timeout=120) as got:
+                return got.read()
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+    raise AssertionError
 
 
 def heard(path: Path) -> np.ndarray:
@@ -787,7 +832,7 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
         found = []
         for one in close.split(" | "):
             library, rest = one.split(":", 1)
-            files = libraries[library].find(rest)
+            files = [f for f in libraries[library].find(rest) if not any(fnmatch.fnmatchcase(f.rsplit("/", 1)[-1], x) for x in sound.leave)]
             if not files:
                 raise SystemExit(f"{name}: nothing is called {one}")
             found += [(library, path) for path in files]
@@ -815,12 +860,11 @@ _HOW_HARD = re.compile(r"(?<![a-z0-9])((p{1,4}|mp|mf|f{1,4}|soft|med|medium|loud
 # libraries name it their own way: these differ from file to file of one session.
 TAKES = {
     "timpani": r"timpani\d\w?",        # the drum and its tuning: a set of timpani is several drums
+    "timpanisecond": r"timpani\d\w?",
     "kalimba": r"k\d+(alt)?",          # the tine ("k9alt": another take of tine 9)
     "glasses": r"glass\d",             # each glass its own notes
     "maracas": r"maraca\d",            # takes, numbered
     "clashshut": r"short\d",           # takes, numbered
-    "shaker": r"shake1[du]",           # one shaker, down and up in turn, as it is played
-    "shakersmall": r"(down|up)",       # the same
     "bassrub": r"rub\d+",              # VCSL numbers its three rubs; used as three strengths
     "flexatone": r"flexatone\d",       # two takes
 }
@@ -840,18 +884,79 @@ def session(step: tuple, name: str = "") -> str:
     return " ".join(re.sub(TAKES[name], "", found, flags=re.IGNORECASE).split()) if name in TAKES else found
 
 
+# Adding two microphones, or a spaced pair's two sides into one, can cancel: a
+# piano's left and right summed lost 9 dB in all and 13.5 dB in one third of an
+# octave, a saxophone 18.5 (2026-12-22, `summed_loss`).  Where any file of a
+# sound loses more than `SUM_ROOM` dB in a third-octave band to the sum, against
+# its parts' powers added (unrelated parts lose nothing, alike ones gain 3 dB),
+# the whole sound takes one microphone or one side instead (the side louder over
+# all its files, the nearer microphone): one mic is a whole recording, and keys
+# taken from one side each never mix the two.
+SUM_ROOM = 6.0
+_THIRDS = 80 * 2 ** (np.arange(0, 24) / 3)
+
+
+def _thirds(x: np.ndarray) -> np.ndarray:
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    return np.array([spec[(f >= b * 2 ** (-1 / 6)) & (f < b * 2 ** (1 / 6))].sum() for b in _THIRDS]) + 1e-20
+
+
+def sum_loss(parts: list[np.ndarray]) -> float:
+    """dB the worst third-octave band of the parts' sum lies under their
+    powers added (bands within 30 dB of the loudest), over the first 1.5 s."""
+    n = min(len(x) for x in parts)
+    parts = [x[:min(n, int(1.5 * RATE))] for x in parts]
+    alone = np.sum([_thirds(x) for x in parts], axis=0)
+    there = alone > alone.max() * 1e-3
+    return float(np.min(10 * np.log10(_thirds(np.sum(parts, axis=0))[there] / alone[there])))
+
+
+def _source(step: tuple, libraries) -> tuple[np.ndarray, list[np.ndarray]]:
+    library, path, rooms = step[3], step[4], step[5]
+    raw = heard(libraries[library].get(path.split("@")[0]))
+    if "@" in path:
+        raw = raw[int(float(path.split("@")[1].split("=")[0]) * RATE):]
+    return raw, [heard(libraries[key].get(room)) for key, room in rooms]
+
+
+def summed_loss(sound: Is, plan: list, libraries) -> tuple[float, float, int]:
+    """The worst `sum_loss` over a sound's files: of its microphones added, and
+    (a sound made mono) of the two sides of what is added; and which side is
+    the louder over them all."""
+    mics = sides = 0.0
+    side = np.zeros(2)
+    for step in plan:
+        raw, others = _source(step, libraries)
+        start = begins(raw, 0.02)
+        if others:
+            mics = min(mics, sum_loss([raw[start:].mean(axis=1)] + [o[start:].mean(axis=1) for o in others]))
+            n = min(len(raw), *(len(o) for o in others))
+            raw = raw[:n] + sum(o[:n] for o in others)
+        if not sound.stereo and np.abs(raw[:, 0] - raw[:, 1]).max() > 1e-4 * np.abs(raw).max():
+            sides = min(sides, sum_loss([raw[start:, 0], raw[start:, 1]]))
+            side += np.mean(raw[start:start + int(1.5 * RATE)] ** 2, axis=0)
+    return mics, sides, int(np.argmax(side))
+
+
 def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict:
     clips, pile, at = [], [], 0.0
     off: list[int] = []
     plan = planned(name, sound, libraries)
+    mics, sides, side = summed_loss(sound, plan, libraries)
+    one_mic, one_side = mics < -SUM_ROOM, sides < -SUM_ROOM
+    if one_mic or one_side:
+        print(f"    {name}: " + ", ".join((["its first microphone only (the sum lost %.1f dB)" % -mics] if one_mic else []) +
+                                     (["its %s side only (the two lost %.1f dB)" % (("left", "right")[side], -sides)] if one_side else [])))
+    if one_mic:
+        plan = [step[:5] + ([],) for step in plan]
     for k, of, held, library, path, rooms in plan:
         key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
-        raw = heard(libraries[library].get(path.split("@")[0]))
-        if "@" in path:
-            raw = raw[int(float(path.split("@")[1].split("=")[0]) * RATE):]
-        for key_, room in rooms:
-            over = heard(libraries[key_].get(room))
+        raw, others = _source((k, of, held, library, path, rooms), libraries)
+        for over in others:
             raw = raw[:min(len(raw), len(over))] * 0.7 + over[:min(len(raw), len(over))] * 0.7
+        if one_side:
+            raw = np.repeat(raw[:, side:side + 1], 2, axis=1)
         pitch = None
         if sound.pitch == "drum":
             pitch = drum_pitch(raw[begins(raw, 0.05):], KETTLES[key])

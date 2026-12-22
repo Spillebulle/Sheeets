@@ -53,7 +53,7 @@
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_pp_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_pp_rr2.wav",
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_mf_rr1.wav",
-"V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_mf_rr2.wav",
+"V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_mf_rr3.wav",
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_f_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_f_rr2.wav",
 "V:Membranophones/Struck Membranophones/Legacy Toms/tenor_lower/tenor_fff_rr1.wav",
@@ -67,7 +67,6 @@
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_mf1.wav",
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_mf2.wav",
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_f.wav",
-"V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_ff.wav",
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_ff.wav",
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_roll_fast_pp.wav",
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_roll_fast_mp.wav",
@@ -95,6 +94,47 @@
 "V:Membranophones/Struck Membranophones/Tom 1/Stick/TomH_RollS_v2_rr1_Mid.wav"
 ],
 "timpani": [
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v2_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v2_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v2_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v2_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v2_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v2_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v2_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v2_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v2_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v2_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v3_rr3_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v3_rr4_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v3_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v3_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v3_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v3_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v4_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v4_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v4_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani2_Hit_v4_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v4_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v4_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v4_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani4_Hit_v4_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v4_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v4_rr2_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani1_Roll_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani2_Roll_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani3_Roll_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani4_Roll_v3_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani1_Roll_v5_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani2_Roll_v5_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani3_Roll_v5_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani4_Roll_v5_rr1_Sum.wav",
+"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani5_Roll_v4_rr1_Sum.wav"
+],
+"timpanisecond": [
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1B_hit_v2_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1B_hit_v2_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1C_hit_v2_rr1_main.wav",
@@ -108,7 +148,6 @@
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani5B_hit_v2_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani5B_hit_v2_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7A_hit_v2_rr1_main.wav",
-"V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7A_hit_v2_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7B_hit_v2_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7B_hit_v2_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1B_hit_v3_rr1_main.wav",
@@ -116,7 +155,6 @@
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1C_hit_v3_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani1C_hit_v3_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani3B_hit_v3_rr1_main.wav",
-"V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani3B_hit_v3_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani3C_hit_v3_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani3C_hit_v3_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani4A_hit_v3_rr1_main.wav",
@@ -142,30 +180,21 @@
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7A_hit_v5_rr1_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7A_hit_v5_rr2_main.wav",
 "V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7B_hit_v5_rr1_main.wav",
-"V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7B_hit_v5_rr2_main.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani1_Roll_v3_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani2_Roll_v3_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani3_Roll_v3_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani4_Roll_v3_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani1_Roll_v5_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani2_Roll_v5_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani3_Roll_v5_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani4_Roll_v5_rr1_Sum.wav",
-"V:Membranophones/Struck Membranophones/Timpani 1/Roll/Timpani5_Roll_v4_rr1_Sum.wav"
+"V:Membranophones/Struck Membranophones/Timpani 2/Hit/Timpani7B_hit_v5_rr2_main.wav"
 ],
 "kick": [
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr1.flac + D:Samples/oh/kick/oh_kick_snon_vl1_rr1.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr2.flac + D:Samples/oh/kick/oh_kick_snon_vl1_rr2.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr3.flac + D:Samples/oh/kick/oh_kick_snon_vl1_rr3.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr1.flac + D:Samples/oh/kick/oh_kick_snon_vl2_rr1.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr2.flac + D:Samples/oh/kick/oh_kick_snon_vl2_rr2.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr3.flac + D:Samples/oh/kick/oh_kick_snon_vl2_rr3.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr1.flac + D:Samples/oh/kick/oh_kick_snon_vl3_rr1.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr2.flac + D:Samples/oh/kick/oh_kick_snon_vl3_rr2.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr3.flac + D:Samples/oh/kick/oh_kick_snon_vl3_rr3.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr1.flac + D:Samples/oh/kick/oh_kick_snon_vl4_rr1.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr2.flac + D:Samples/oh/kick/oh_kick_snon_vl4_rr2.flac",
-"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr3.flac + D:Samples/oh/kick/oh_kick_snon_vl4_rr3.flac"
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr1.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr2.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl1_rr3.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr1.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr2.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl2_rr3.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr1.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr2.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl3_rr3.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr1.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr2.flac",
+"D:Samples/kickmic/kick/kickmic_kick_snon_vl4_rr3.flac"
 ],
 "kitsnare": [
 "D:Samples/snaremic/snare/snaremic_snare_center_vl3.flac + D:Samples/oh/snare/oh_snare_center_vl3.flac",
@@ -283,7 +312,10 @@
 "cymbalstick": [
 "V:Idiophones/Struck Idiophones/Suspended Cymbal 1/susCymb1_hit_stick_pp1.wav",
 "V:Idiophones/Struck Idiophones/Suspended Cymbal 1/susCymb1_hit_stick_mp1.wav",
-"V:Idiophones/Struck Idiophones/Suspended Cymbal 1/susCymb1_hit_stick_f1.wav",
+"V:Idiophones/Struck Idiophones/Suspended Cymbal 1/susCymb1_hit_stick_f1.wav"
+],
+"crashstick": [
+"I:18crash.stick.normal.ff.stereo.aif",
 "I:18crash.stick.roll.stereo.aif"
 ],
 "clash": [
@@ -318,14 +350,12 @@
 ],
 "triangle": [
 "V:Idiophones/Struck Idiophones/Triangles/Triangle1_Hit_v1_rr1_Mid.wav",
-"V:Idiophones/Struck Idiophones/Triangles/Triangle1_Hit_v1_rr2_Mid.wav",
 "V:Idiophones/Struck Idiophones/Triangles/Triangle1_Hit_v2_rr1_Mid.wav",
 "V:Idiophones/Struck Idiophones/Triangles/Triangle1_Hit_v2_rr2_Mid.wav",
 "V:Idiophones/Struck Idiophones/Triangles/Triangle1_Roll_rr1_Mid.wav"
 ],
 "triangleshut": [
-"V:Idiophones/Struck Idiophones/Triangles/Triangle1_HitM_v1_rr2_Mid.wav",
-"V:Idiophones/Struck Idiophones/Triangles/Triangle1_HitM_v1_rr4_Mid.wav"
+"V:Idiophones/Struck Idiophones/Triangles/Triangle1_HitM_v1_rr2_Mid.wav"
 ],
 "cowbell": [
 "D:Samples/perc/mid/cowbell/Cowbell1_Normal_v1_rr1_Mid.wav",
@@ -376,8 +406,12 @@
 "D:Samples/perc/mid/sleighbells/Sleighbells_Hit_rr1_Mid.wav",
 "D:Samples/perc/mid/sleighbells/Sleighbells_Hit_rr2_Mid.wav",
 "D:Samples/perc/mid/sleighbells/Sleighbells_Hit_rr3_Mid.wav",
-"D:Samples/perc/mid/sleighbells/Sleighbells_Hit_rr4_Mid.wav",
-"V:Idiophones/Struck Idiophones/Sleigh Bells/sleighbell1_shake1.wav"
+"D:Samples/perc/mid/sleighbells/Sleighbells_Hit_rr4_Mid.wav"
+],
+"sleighsecond": [
+"V:Idiophones/Struck Idiophones/Sleigh Bells/sleighbell2_hit_2.wav",
+"V:Idiophones/Struck Idiophones/Sleigh Bells/sleighbell2_hit_loud.wav",
+"V:Idiophones/Struck Idiophones/Sleigh Bells/sleighbell2_shake1.wav"
 ],
 "flexatone": [
 "V:Idiophones/Struck Idiophones/Flexatone/flexatone1.wav",
@@ -421,7 +455,6 @@
 "D:Samples/perc/mid/claves/Claves1_Hit_v1_rr2_Mid.wav",
 "D:Samples/perc/mid/claves/Claves1_Hit_v2_rr1_Mid.wav",
 "D:Samples/perc/mid/claves/Claves1_Hit_v2_rr2_Mid.wav",
-"D:Samples/perc/mid/claves/Claves1_Hit_v3_rr1_Mid.wav",
 "D:Samples/perc/mid/claves/Claves1_Hit_v3_rr2_Mid.wav"
 ],
 "whip": [
@@ -451,8 +484,14 @@
 "shaker": [
 "D:Samples/perc/mid/shaker/LShaker_Shake1D_rr1_Mid.wav",
 "D:Samples/perc/mid/shaker/LShaker_Shake1D_rr2_Mid.wav",
+"D:Samples/perc/mid/shaker/LShaker_Shake1D_rr3_Mid.wav",
+"D:Samples/perc/mid/shaker/LShaker_Shake1D_rr4_Mid.wav"
+],
+"shakerup": [
 "D:Samples/perc/mid/shaker/LShaker_Shake1U_rr1_Mid.wav",
-"D:Samples/perc/mid/shaker/LShaker_Shake1U_rr2_Mid.wav"
+"D:Samples/perc/mid/shaker/LShaker_Shake1U_rr2_Mid.wav",
+"D:Samples/perc/mid/shaker/LShaker_Shake1U_rr3_Mid.wav",
+"D:Samples/perc/mid/shaker/LShaker_Shake1U_rr4_Mid.wav"
 ],
 "cabasa": [
 "D:Samples/perc/mid/cabasa/Cabasa1_Rub_v1_rr1_Mid.wav",
@@ -786,8 +825,8 @@
 "marching": [
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_pp_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_pp_rr2.wav",
-"V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_p_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_p_rr2.wav",
+"V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_p_rr3.wav",
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_mp_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_f_rr1.wav",
 "V:Membranophones/Struck Membranophones/Legacy Snares/drum3_marching/snare3_f_rr2.wav",
@@ -862,7 +901,6 @@
 ],
 "bigdrum": [
 "O:VSCO 1 Percussion/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_pp_1.wav",
-"O:VSCO 1 Percussion/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_ppp_1.wav",
 "O:VSCO 1 Percussion/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_mp_1.wav",
 "O:VSCO 1 Percussion/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_mf_1.wav",
 "O:VSCO 1 Percussion/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_mf_2.wav",
@@ -919,7 +957,6 @@
 "D:Samples/perc/oh/cuica/Long_p2_Main_vl1_rr2.wav"
 ],
 "ocean": [
-"V:Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_1_Mid.wav",
 "V:Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_2_Mid.wav"
 ],
 "splash": [
@@ -967,12 +1004,12 @@
 "R:Samples/crash_sizzle_17/cr/cl/crs_vl6_rr2.flac + R:Samples/crash_sizzle_17/cr/oh/crs_vl6_rr2.flac"
 ],
 "softcrash": [
-"R:Samples/crash_17/mallet/cl/cr_m_vl1_rr1.flac + R:Samples/crash_17/mallet/oh/cr_m_vl1_rr1.flac",
-"R:Samples/crash_17/mallet/cl/cr_m_vl1_rr2.flac + R:Samples/crash_17/mallet/oh/cr_m_vl1_rr2.flac",
-"R:Samples/crash_17/mallet/cl/cr_m_vl2_rr1.flac + R:Samples/crash_17/mallet/oh/cr_m_vl2_rr1.flac",
-"R:Samples/crash_17/mallet/cl/cr_m_vl2_rr2.flac + R:Samples/crash_17/mallet/oh/cr_m_vl2_rr2.flac",
-"R:Samples/crash_17/mallet/cl/cr_m_vl4_rr1.flac + R:Samples/crash_17/mallet/oh/cr_m_vl4_rr1.flac",
-"R:Samples/crash_17/mallet/cl/cr_m_vl4_rr2.flac + R:Samples/crash_17/mallet/oh/cr_m_vl4_rr2.flac"
+"R:Samples/crash_17/mallet/cl/cr_m_vl1_rr1.flac",
+"R:Samples/crash_17/mallet/cl/cr_m_vl1_rr2.flac",
+"R:Samples/crash_17/mallet/cl/cr_m_vl2_rr1.flac",
+"R:Samples/crash_17/mallet/cl/cr_m_vl2_rr2.flac",
+"R:Samples/crash_17/mallet/cl/cr_m_vl4_rr1.flac",
+"R:Samples/crash_17/mallet/cl/cr_m_vl4_rr2.flac"
 ],
 "brushcrash": [
 "R:Samples/crash_17/brush/cl/cr_b_vl1_rr1.flac + R:Samples/crash_17/brush/oh/cr_b_vl1_rr1.flac",
@@ -996,8 +1033,7 @@
 "V:Idiophones/Struck Idiophones/Suspended Cymbal 1/susCymb1_hit_bell_fff1.wav"
 ],
 "cymbalscrape": [
-"O:VSCO 1 Percussion/varMetal/Cymbals/susp/susp_FX_scrape_1.wav",
-"O:VSCO 1 Percussion/varMetal/Cymbals/susp/susp_FX_scrape_2.wav"
+"O:VSCO 1 Percussion/varMetal/Cymbals/susp/susp_FX_scrape_1.wav"
 ],
 "cymbalbow": [
 "I:20crash.bow.stereo.aif"
@@ -1046,8 +1082,7 @@
 ],
 "tambourineshake": [
 "V:Idiophones/Struck Idiophones/Tambourine 1/Tamb1_Shake_rr1_Mid.wav",
-"V:Idiophones/Struck Idiophones/Tambourine 1/Tamb1_Shake_rr2_Mid.wav",
-"I:tambourine1.shakeroll.ff.stereo.aif"
+"V:Idiophones/Struck Idiophones/Tambourine 1/Tamb1_Shake_rr2_Mid.wav"
 ],
 "tambourinethumb": [
 "I:tambourine1.normal.ff.stereo.aif",
@@ -1058,33 +1093,24 @@
 "F:352293_5450487",
 "F:352292_5450487",
 "F:352296_5450487",
-"F:352285_5450487",
-"P:samples/Tambourine/fast_03.wav",
-"P:samples/Tambourine/fast_04.wav",
-"P:samples/Tambourine/fast_05.wav",
-"P:samples/Tambourine/fast_06.wav",
-"P:samples/Tambourine/fast_07.wav"
+"F:352285_5450487"
 ],
 "temple1": [
-"E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 1 p.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 1 mp.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 1 mf.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 1 f.flac"
 ],
 "temple2": [
-"E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 2 p.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 2 mp.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 2 mf.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 2 f.flac"
 ],
 "temple3": [
-"E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 3 p.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 3 mp.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 3 mf.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 3 f.flac"
 ],
 "temple4": [
-"E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 4 p.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 4 mp.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 4 mf.flac",
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 4 f.flac"
@@ -1096,24 +1122,36 @@
 "E:Ethan Winer Collection/Samples/temple_blocks/Temple Block 5 f.flac"
 ],
 "slit1": [
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum1 Soft.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum1 Medium.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum1 Loud.flac"
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_ppp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_ppp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_mp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_mp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_ff_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum0_ff_2.wav"
 ],
 "slit3": [
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum3 Soft.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum3 Medium.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum3 Loud.flac"
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_ppp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_ppp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_mp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_mp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_ff_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum1_ff_2.wav"
 ],
 "slit5": [
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum5 Soft.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum5 Medium.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum5 Loud.flac"
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_ppp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_ppp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_mp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_mp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_ff_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum2_ff_2.wav"
 ],
 "slit7": [
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum7 Soft.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum7 Medium.flac",
-"E:Ethan Winer Collection/Samples/slit_drum/Slt Drum7 Loud.flac"
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_p_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_p_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_mp_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_mp_2.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_ff_1.wav",
+"O:VSCO 1 Percussion/varWood/log_drum/slitdrum3_ff_2.wav"
 ],
 "block1": [
 "I:10wb.ff.stereo.aif"
@@ -1169,17 +1207,17 @@
 ],
 "eggshakerfast": [
 "P:samples/EggShaker/fast_01.flac",
-"P:samples/EggShaker/fast_02.flac",
 "P:samples/EggShaker/fast_03.flac",
 "P:samples/EggShaker/fast_04.flac"
 ],
 "shakersmall": [
 "V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Down_rr1.wav",
 "V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Down_rr2.wav",
-"V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Up_rr1.wav",
-"V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Up_rr2.wav",
-"V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_rr1.wav",
 "V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_rr2.wav"
+],
+"shakersmallup": [
+"V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Up_rr1.wav",
+"V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_Up_rr2.wav"
 ],
 "cabasahit": [
 "V:Idiophones/Struck Idiophones/Cabasa/Cabasa1_Hit_rr1_Mid.wav",
@@ -1205,10 +1243,8 @@
 ],
 "fingersnap": [
 "B:Samples/body/snap_l_rr1.wav",
-"B:Samples/body/snap_l_rr2.wav",
 "B:Samples/body/snap_l_rr3.wav",
 "B:Samples/body/snap_l_rr4.wav",
-"B:Samples/body/snap_l_rr5.wav",
 "B:Samples/body/snap_l_rr6.wav"
 ],
 "stomp": [
@@ -1217,7 +1253,6 @@
 "B:Samples/body/stomp_l_vl1_rr3.wav",
 "B:Samples/body/stomp_l_vl1_rr4.wav",
 "B:Samples/body/stomp_l_vl2_rr1.wav",
-"B:Samples/body/stomp_l_vl2_rr2.wav",
 "B:Samples/body/stomp_l_vl2_rr3.wav",
 "B:Samples/body/stomp_l_vl2_rr4.wav"
 ],
@@ -1682,7 +1717,6 @@
 ],
 "handchimes": [
 "V:Idiophones/Struck Idiophones/Hand Chimes/sus_A4_r01_main.wav",
-"V:Idiophones/Struck Idiophones/Hand Chimes/sus_A#3_r01_main.wav",
 "V:Idiophones/Struck Idiophones/Hand Chimes/sus_A#5_r01_main.wav",
 "V:Idiophones/Struck Idiophones/Hand Chimes/sus_C3_r01_main.wav",
 "V:Idiophones/Struck Idiophones/Hand Chimes/sus_C4_r01_main.wav",
@@ -2135,10 +2169,10 @@
 "V:Idiophones/Struck Idiophones/Cowbells/Cowbell1_Muted_v3_rr1_Mid.wav"
 ],
 "kitbuzz": [
-"D:Samples/snaremic/snare/snaremic_snare_buzz_vl2.flac + D:Samples/oh/snare/oh_snare_buzz_vl2.flac",
-"D:Samples/snaremic/snare/snaremic_snare_buzz_vl5.flac + D:Samples/oh/snare/oh_snare_buzz_vl5.flac",
-"D:Samples/snaremic/snare/snaremic_snare_buzz_vl8.flac + D:Samples/oh/snare/oh_snare_buzz_vl8.flac",
-"D:Samples/snaremic/snare/snaremic_snare_buzz_vl11.flac + D:Samples/oh/snare/oh_snare_buzz_vl11.flac"
+"D:Samples/snaremic/snare/snaremic_snare_buzz_vl2.flac",
+"D:Samples/snaremic/snare/snaremic_snare_buzz_vl5.flac",
+"D:Samples/snaremic/snare/snaremic_snare_buzz_vl8.flac",
+"D:Samples/snaremic/snare/snaremic_snare_buzz_vl11.flac"
 ],
 "bassrub": [
 "V:Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_rub2.wav",
@@ -2415,7 +2449,6 @@
 "O:Strings/Cello Section/trem/trem_B3_v2_1.wav",
 "O:Strings/Cello Section/trem/trem_C1_v2_1.wav",
 "O:Strings/Cello Section/trem/trem_C3_v2_1.wav",
-"O:Strings/Cello Section/trem/trem_D2_v2_1.wav",
 "O:Strings/Cello Section/trem/trem_D4_v2_1.wav",
 "O:Strings/Cello Section/trem/trem_E1_v2_1.wav",
 "O:Strings/Cello Section/trem/trem_E3_v2_1.wav",
@@ -2534,24 +2567,45 @@
 "I:BassClarinet.ff.Gb5.stereo.aif"
 ],
 "guitar": [
-"G:samples/C2.flac",
+"G:samples/A2.flac",
+"G:samples/A3.flac",
+"G:samples/A4.flac",
+"G:samples/A5.flac",
+"G:samples/A#3.flac",
+"G:samples/A#4.flac",
+"G:samples/A#5.flac",
+"G:samples/B2.flac",
+"G:samples/B3.flac",
+"G:samples/B4.flac",
+"G:samples/B5.flac",
 "G:samples/C3.flac",
 "G:samples/C4.flac",
 "G:samples/C5.flac",
 "G:samples/C6.flac",
+"G:samples/C#4.flac",
+"G:samples/C#5.flac",
+"G:samples/D3.flac",
+"G:samples/D4.flac",
+"G:samples/D5.flac",
+"G:samples/D#4.flac",
+"G:samples/D#5.flac",
 "G:samples/E2.flac",
 "G:samples/E3.flac",
 "G:samples/E4.flac",
 "G:samples/E5.flac",
-"G:samples/G1.flac",
+"G:samples/F2.flac",
+"G:samples/F3.flac",
+"G:samples/F4.flac",
+"G:samples/F5.flac",
+"G:samples/F#3.flac",
+"G:samples/F#4.flac",
+"G:samples/F#5.flac",
 "G:samples/G2.flac",
 "G:samples/G3.flac",
 "G:samples/G4.flac",
 "G:samples/G5.flac",
-"G:samples/A#1.flac",
-"G:samples/A#3.flac",
-"G:samples/A#4.flac",
-"G:samples/A#5.flac"
+"G:samples/G#3.flac",
+"G:samples/G#5.flac"
 ],
 "accordion": [
 "A:Button Accordion HN A4.flac",
@@ -2636,29 +2690,40 @@
 "I:19chinese.stick.normal.ff.aif"
 ],
 "organrenaissance": [
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_C1_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_C2_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_C3_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_C4_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_C5_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_E1_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_E2_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_E3_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_E4_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_E5_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_G#1_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_G#2_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_G#3_rr1.wav",
-"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_G#4_rr1.wav"
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_A#1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_A#2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_A#3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_A#4_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_C1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_C2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_C3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_C4_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_C5_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_D1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_D2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_D3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_D4_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_D5_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_E1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_E2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_E3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_E4_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_E5_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_F#1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_F#2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_F#3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_F#4_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#1_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#2_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#3_rr1.wav",
+"V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#4_rr1.wav"
 ],
 "glockenspielglissup": [
 "O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_up_chromatic_fast_01.wav",
 "O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_up_chromatic_fast_02.wav"
 ],
 "glockenspielglissdown": [
-"O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_01.wav",
-"O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_02.wav",
-"O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_03.wav"
+"O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_01.wav"
 ],
 "celesta": [
 "C:samples/060_C4.wav",
