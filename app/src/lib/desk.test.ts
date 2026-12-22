@@ -36,6 +36,8 @@ function made(answers: Answers = {}, server: (path: string) => Response = () => 
   });
   return { desk: new Desk(api, bench), asked, went };
 }
+/** The workers of a server whose editor code holds several versions and draws a line first. */
+const newer = { start: () => '["versions","line","warm"]', saved: () => true, line: () => '{"svg":"x"}' };
 const op = { op: "move", part: "P1", measure: 1, notes: [0], steps: 1 };
 
 describe("where the editor's work is done", () => {
@@ -103,7 +105,7 @@ describe("where the editor's work is done", () => {
     await expect(desk.post("w", "preview", { ops: [], page: 1, view: {} })).rejects.toMatchObject({ status: 0 });
   });
   it("asks only the quicker one once both have answered a few times", async () => {
-    const { desk, went } = made();
+    const { desk, went } = made(newer);
     await desk.open("v", {});
     for (let k = 1; k <= 3; k++) { await desk.post("v", "preview", { ops: Array(k).fill(op), view: {} }); await new Promise((r) => setTimeout(r, 2)); }
     const before = went.length;
@@ -112,7 +114,7 @@ describe("where the editor's work is done", () => {
   });
   it("asks this device too soon after the quicker server is late, however slow it has been", async () => {
     let late = false;
-    const { desk, asked } = made({}, () => (late ? new Promise<Response>(() => {}) as unknown as Response : new Response('{"by":"there"}')));
+    const { desk, asked } = made(newer, () => (late ? new Promise<Response>(() => {}) as unknown as Response : new Response('{"by":"there"}')));
     await desk.open("v", {});
     // (two slow answers made "twice its time" 4 s on the owner's tablet, 2026-12-22)
     (desk as unknown as { took: object }).took = { here: [2500, 2500, 2500], there: [2000, 2000, 2000] };
@@ -123,17 +125,21 @@ describe("where the editor's work is done", () => {
     expect(performance.now() - from).toBeLessThan(1500);
     expect(asked.filter((a) => a.endsWith(" preview")).length).toBe(1);
   });
-  it("asks the server beside a slow device with older editor code, so that a server quick again is found out", async () => {
-    // (the device never answers here: only a server asked at once can)
-    const { desk, went } = made({ preview: () => new Promise(() => {}) });
-    await desk.open("v", {});
-    const own = desk as unknown as { took: { here: number[]; there: number[] } };
-    own.took = { here: [1400, 1400, 1400], there: [2900, 2900, 2900] };
-    const before = went.length, from = performance.now();
-    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "there" });
+  it("asks both every time with an older server's editor code, whichever has been the quicker", async () => {
+    // (neither is waited for alone: each in turn never answers)
+    const never = new Promise<never>(() => {}), quick = { here: [100, 100, 100], there: [2900, 2900, 2900] };
+    const slow = made({ preview: () => never });
+    await slow.desk.open("v", {});
+    (slow.desk as unknown as { took: object }).took = quick;
+    expect(await slow.desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "there" });
+    let gone = false;
+    const lost = made({}, () => (gone ? never as unknown as Response : new Response("{}")));
+    await lost.desk.open("v", {});
+    gone = true;
+    (lost.desk as unknown as { took: object }).took = { here: quick.there, there: quick.here };
+    const from = performance.now();
+    expect(await lost.desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
     expect(performance.now() - from).toBeLessThan(200);
-    expect(went.length - before).toBe(1);
-    expect(own.took.there.at(-1)).toBeLessThan(200);
   });
   it("goes on in the version it was saved as, with nothing fetched", async () => {
     const told: unknown[] = [], more = { ...op, steps: 2 };
@@ -272,7 +278,6 @@ describe("a version this device has a copy of", () => {
 });
 
 describe("code that holds several versions", () => {
-  const newer = { start: () => '["versions","line","warm"]', saved: () => true, line: () => '{"svg":"x"}' };
   it("says which version each call counts from, and keeps the one saved from", async () => {
     const bodies: Record<string, unknown>[] = [];
     const { desk, went } = made({ ...newer, quick: (asked) => { bodies.push(JSON.parse(asked as string)); return "{}"; } });
