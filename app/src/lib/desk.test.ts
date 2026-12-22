@@ -20,6 +20,7 @@ function made(answers: Answers = {}, server: (path: string) => Response = () => 
           let data: unknown;
           try { data = { id, answer: (answers[call] ?? (() => (call === "preview" ? '{"by":"here"}' : null)))(...args) }; }
           catch (e) { data = { id, failed: (e as Error).message }; }
+          if ((data as { answer?: unknown }).answer instanceof Promise) return;       // (a worker that is not done)
           one.onmessage?.({ data } as MessageEvent);
         });
       },
@@ -108,6 +109,31 @@ describe("where the editor's work is done", () => {
     const before = went.length;
     await desk.post("v", "preview", { ops: Array(4).fill(op), view: {} });
     expect(went.length - before).toBeLessThan(2);
+  });
+  it("asks this device too soon after the quicker server is late, however slow it has been", async () => {
+    let late = false;
+    const { desk, asked } = made({}, () => (late ? new Promise<Response>(() => {}) as unknown as Response : new Response('{"by":"there"}')));
+    await desk.open("v", {});
+    // (two slow answers made "twice its time" 4 s on the owner's tablet, 2026-12-22)
+    (desk as unknown as { took: object }).took = { here: [2500, 2500, 2500], there: [2000, 2000, 2000] };
+    late = true;
+    const from = performance.now();
+    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
+    expect(performance.now() - from).toBeGreaterThan(700);
+    expect(performance.now() - from).toBeLessThan(1500);
+    expect(asked.filter((a) => a.endsWith(" preview")).length).toBe(1);
+  });
+  it("asks the server beside a slow device with older editor code, so that a server quick again is found out", async () => {
+    // (the device never answers here: only a server asked at once can)
+    const { desk, went } = made({ preview: () => new Promise(() => {}) });
+    await desk.open("v", {});
+    const own = desk as unknown as { took: { here: number[]; there: number[] } };
+    own.took = { here: [1400, 1400, 1400], there: [2900, 2900, 2900] };
+    const before = went.length, from = performance.now();
+    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "there" });
+    expect(performance.now() - from).toBeLessThan(200);
+    expect(went.length - before).toBe(1);
+    expect(own.took.there.at(-1)).toBeLessThan(200);
   });
   it("goes on in the version it was saved as, with nothing fetched", async () => {
     const told: unknown[] = [], more = { ...op, steps: 2 };

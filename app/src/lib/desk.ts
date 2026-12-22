@@ -432,12 +432,18 @@ export class Desk {
     // (this device's worker has nothing else to do meanwhile: it is asked soon after the server is late, not at twice its
     // time, which a slow answer or two made 4 s on the owner's tablet, 2026-12-22)
     const wait = Math.max(SLOW_MS, way === "there" ? Math.min(SERVER_LATE_MS, 1.2 * typical(this.took.there)) : 2 * typical(this.took.here));
+    // Editor code that cannot draw a line first is all a press waits for, and
+    // a device that takes over a second there was asked alone for the rest of
+    // the sitting once the server had been slow three times: 1.5 s a press
+    // with the server at 0.6 (the owner's tablet, 2026-12-22).  Asked every
+    // time, the server's time is known again as soon as it is quick.
+    const beside = way === "here" && !!body.ops.length && !opts.later && !this.versions && typical(this.took.here) > 2 * SLOW_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const slow = opts.later ? new Promise<null>(() => {}) : new Promise<null>((done) => { timer = setTimeout(() => done(null), wait); });
+    const slow = opts.later ? new Promise<null>(() => {}) : new Promise<null>((done) => { timer = setTimeout(() => done(null), beside ? 0 : wait); });
     let answer = await Promise.race([chosen, slow]);
     clearTimeout(timer);
     if (answer === null) {
-      late = answered(second());
+      late = answered(beside && opts.after ? opts.after.then(second) : second());
       answer = await Promise.race([chosen, late]);
       // (one that failed says nothing of the other)
       if ("error" in answer && !refused(answer.error)) { const [a, b] = await Promise.all([chosen, late]); answer = "error" in a ? b : a; }
