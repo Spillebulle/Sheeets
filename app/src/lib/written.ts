@@ -29,6 +29,7 @@ export const READINGS: [RegExp, Reading][] = [
   [/^xylophone/, { shift: 12, range: [53, 96], source: "written F3 to C7, sounding F4 to C8 (3.5-octave)" }],
   [/^celesta/, { shift: 12, range: [48, 96], source: "written C3 to C7, sounding C4 to C8 (four-octave)" }],
   [/^handchimes/, { shift: 12, range: [48, 96], source: "instruments.json written +12; written C3 to C7 assumed (sets differ)" }],
+  [/^handbells/, { shift: 12, range: [72, 84], source: "radwoc's set of 13 bells, sounding C6 to C7, written an octave under as hand bells are" }],
   // struck, sounding as written
   [/^vibraphone/, { shift: 0, range: [48, 89], source: "F3 to F6 (three-octave), down to C3 as on four-octave models, which the recordings reach" }],
   [/^marimba/, { shift: 0, range: [36, 96], source: "C2 to C7 (five-octave)" }],

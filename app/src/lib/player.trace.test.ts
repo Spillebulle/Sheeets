@@ -34,6 +34,9 @@ import * as otherwise from "./otherwise";
 // recording (the strokes' hash: the same 179 lines, its random detune now
 // drawn), and every recording rebuilt with its hiss turned down.  Then the master volume
 // (audio.overall): one gain at 1 between the player and the output, two lines more each.
+// Two again on 2026-12-22 (sound-freesound): the bowed crotales rebuilt from the
+// Freesound original instead of its preview; with the sounds.json before put
+// back, all six pass unchanged. Old: dbff5ad6978d9617, 8d0607372063a37f.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -125,7 +128,7 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "dbff5ad6978d9617", lines: 224 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "029c5388256b3141", lines: 224 }));
   it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "999f25ef22ce3226", lines: 181 }));
   it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "f02a30d6e86e31b3", lines: 1157 }));
   it("goes faster, mutes and clicks as before", async () => {
@@ -134,7 +137,7 @@ describe("score playback, call by call", () => {
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "8d0607372063a37f", lines: 1184 });
+    })).toEqual({ hash: "df5a7e8f7e996210", lines: 1184 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];
