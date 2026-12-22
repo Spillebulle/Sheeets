@@ -7,7 +7,7 @@
 // <address>: piece/<id>, or play/<id> for a set list (made-up music only).  The app is loaded anew at its library, the piece opened from
 // its first page, left alone <rest> ms from its first page's coming, and then turned <rate> times a second to the end, and with
 // --back to the beginning again.  On the tablet the touches are Android's own (SHEEETS_TABLET, ADB: as tablet.mjs, which
-// `start`s the app first); with neither set, DevTools' touches in the browser on --port (an Edge begun with
+// `start`s the app first), on port 9229 alone; on any other --port, DevTools' touches in the browser there (an Edge begun with
 // --remote-debugging-port, slowed with --cpu n).
 //
 // After every frame is drawn it is asked, of every page with any part in sight (one sliding in is): is it a placeholder (its
@@ -25,7 +25,8 @@ const rate = +option("--rate", 4), rest = +option("--rest", 2000), most = +optio
   tag = option("--tag", ""), cpu = +option("--cpu", 0), back = flag("--back"), check = flag("--check"), verbose = flag("--verbose");
 const [address] = args;
 if (!/^(piece|play)\/[\w-]+$/.test(address ?? "")) throw new Error("node tools/turn-rate.mjs piece/<id> | play/<set list id> [--rate 4] ...");
-const S = process.env.SHEEETS_TABLET, ADB = process.env.ADB, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// (the tablet only on its own port: with SHEEETS_TABLET set in the shell, a run against a browser once tapped the tablet)
+const S = port === 9229 ? process.env.SHEEETS_TABLET : "", ADB = process.env.ADB, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const target = (await (await fetch(`http://localhost:${port}/json/list`)).json()).find((t) => t.type === "page");
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((ok) => (ws.onopen = ok));
