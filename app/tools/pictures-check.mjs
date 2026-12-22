@@ -83,6 +83,16 @@ for (const [theme, width] of [["dark", 800], ["light", 800], ["dark", 1280]]) {
     tell(said.rowOnly < .06 && said.pictureOnly < .06, `${theme} ${width}${when}: ink of the rows with none in the pictures ${(100 * said.rowOnly).toFixed(1)} %, the other way ${(100 * said.pictureOnly).toFixed(1)} %`);
   };
   await compare("");
+  // The next start has them from the device: none of their text is written again.
+  await page.waitForTimeout(8000);
+  await context.addInitScript(() => { window.__written = 0; const was = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (...a) { window.__written++; return was.apply(this, a); }; });
+  await page.reload({ waitUntil: "commit" });
+  await page.waitForSelector("[data-piece] .row", { timeout: 60000 });
+  const after = Date.now();
+  await page.waitForSelector(".pictures[data-whole]", { state: "attached", timeout: 60000 });
+  const took = Date.now() - after, written = await page.evaluate(() => window.__written);
+  tell(written === 0, `${theme} ${width}: after a start all pictures were there ${took} ms after the rows, ${written} texts written`);
+  await compare(", after a start");
   const id = await page.evaluate(() => [...document.querySelectorAll("[data-piece] > .row")].find((e) => e.getBoundingClientRect().top > 400).parentElement.dataset.piece);
   await page.locator(`[data-piece="${id}"] [data-act="rename"]`).click();
   await page.locator(`[data-piece="${id}"] input`).fill("Quite Another Name For This One WWWW");

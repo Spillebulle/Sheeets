@@ -15,6 +15,7 @@
 // are made (`learn`), so nothing of how a row looks is written down here.
 
 import { inSlices, whenQuiet, type Slices } from "./quiet";
+import { keepRows, readRows, type Kept, type Shot } from "./rowkeep";
 
 /** What a row says, as its picture shows it. */
 export type Face = { id: string; title: string; sub: string; who: string; line: string; tag: string; acts: string[] };
@@ -136,12 +137,49 @@ export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: 
   }
 }
 
+/** What pictures were drawn after: all that is one for a list, and each button their rows have. */
+export type Drawn = { all: string; acts: Record<string, string> };
+function drawnAfter(look: Look, faces: Face[]): Drawn {
+  const acts: Record<string, string> = {};
+  for (const kind of new Set(["fold", ...faces.flatMap((f) => f.acts)])) { const a = look.acts.get(kind); if (a) acts[kind] = JSON.stringify({ ...a, icon: !!a.icon }); }
+  return { all: JSON.stringify({ ...look, acts: 0 }), acts };
+}
+/** Whether what was drawn after `was` would look the same now.  A button it has and no row made shows yet says nothing against it. */
+export const stillSo = (was: Drawn, now: Drawn): boolean => was.all === now.all && Object.entries(now.acts).every(([kind, a]) => was.acts[kind] === a);
+
 /** Some rows one under the other: what each says, and where they lie. */
-type Picture = { rows: string[]; look: string; canvas: HTMLCanvasElement; top: number };
+type Picture = { rows: string[]; look: Drawn; canvas: HTMLCanvasElement; top: number };
 
 /** The pictures of the library left last, and what they were drawn for: put back as it is there again.  Drawn anew, a
  *  flick just after coming back from a piece went over nothing: 51 of 134 frames, 12 rows at worst (2026-12-22). */
 let kept: { pictures: Map<number, Picture>; as: string } | null = null;
+
+/** Those of the last start (`rowkeep.ts`), asked for as the app starts: `early`. */
+let stored: Promise<void> | null = null;
+const WAIT = 250;          // ms the first drawing waits for them: they are there sooner than it would be done
+const LATER = 4000;        // ms without a press before they are kept for the next start
+
+/** Asked before there is a list: they are there by the time it is. */
+export function early(): void {
+  if (stored || kept || innerWidth <= NARROW) return;
+  stored = readRows().then((found) => { if (found && !kept) kept = { as: found.as, pictures: shown(found) }; });
+}
+function shown(found: Kept): Map<number, Picture> {
+  const all = new Map<number, Picture>();
+  for (const { k, rows, look, top, css, picture } of found.shots) {
+    const canvas = document.createElement("canvas");
+    canvas.width = picture.width; canvas.height = picture.height; canvas.style.cssText = css;
+    const g = canvas.getContext("2d", { alpha: false });
+    if (!g) continue;
+    g.drawImage(picture, 0, 0);
+    picture.close();
+    all.set(k, { rows, look, canvas, top });
+    onDisk.add(canvas);
+  }
+  return all;
+}
+/** The pictures the device has already. */
+const onDisk = new WeakSet<HTMLCanvasElement>(), blobs = new WeakMap<HTMLCanvasElement, Blob>();
 
 /** The pictures under one list, in `host`: a box that lies exactly under it. */
 export class RowPictures {
@@ -166,7 +204,9 @@ export class RowPictures {
     this.again();
     // (after the rows themselves are on the screen)
     this.busy = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!this.over) void this.draw(-Infinity); }, 0)));
+    const draw = () => { if (!this.over) void this.draw(-Infinity); };
+    const late = !this.pictures.size && stored ? Promise.race([stored, new Promise((ok) => setTimeout(ok, WAIT))]).then(() => { if (!this.over && !this.pictures.size) this.again(); }) : null;
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (late) void late.then(draw); else draw(); }, 0)));
   }
 
   /** Drawn again where something changed, once nothing has been pressed or scrolled for a while; `now`, where they
@@ -197,6 +237,8 @@ export class RowPictures {
     this.far?.removeEventListener("scroll", this.moving);
     this.wait?.();
     this.wait = null;
+    this.saving?.();
+    this.saving = null;
     this.run?.stop();
     // (what would lie otherwise next time is not put back: `again`)
     if (this.pictures.size && this.host.dataset.whole !== undefined) { this.forget(); for (const p of this.pictures.values()) p.canvas.remove(); kept = { pictures: this.pictures, as: this.as }; this.pictures = new Map(); }
@@ -228,6 +270,31 @@ export class RowPictures {
     if (all) { this.host.dataset.whole = ""; this.ready = true; }
   }
 
+  /** Kept for the next start, once nobody has pressed anything for a while; one picture at a time. */
+  private saving: (() => void) | null = null;
+  private save(): void {
+    this.saving?.();
+    this.saving = null;
+    if (typeof indexedDB === "undefined" || [...this.pictures.values()].every((p) => onDisk.has(p.canvas))) return;
+    const all = [...this.pictures], as = this.as, shots: Shot<Blob>[] = [];
+    const next = () => {
+      const one = all[shots.length];
+      if (!one) { this.saving = null; void keepRows(as, shots).then(() => { for (const [, p] of all) onDisk.add(p.canvas); }); return; }
+      this.saving = whenQuiet(() => {
+        const [k, p] = one, had = blobs.get(p.canvas), mine = this.saving;
+        const take = (picture: Blob | null) => {
+          // (something was drawn since, or the screen has gone: then these are not kept)
+          if (!picture || this.saving !== mine) return;
+          blobs.set(p.canvas, picture);
+          shots.push({ k, rows: p.rows, look: p.look, top: p.top, css: p.canvas.style.cssText, picture });
+          next();
+        };
+        if (had) take(had); else p.canvas.toBlob(take, "image/webp", .92);
+      }, shots.length ? 50 : LATER, LATER);
+    };
+    next();
+  }
+
   private clear(): void { for (const p of this.pictures.values()) gone(p); this.pictures.clear(); delete this.host.dataset.whole; }
 
   private async draw(quiet: number): Promise<void> {
@@ -239,7 +306,7 @@ export class RowPictures {
       const look = await learn(this.list, faces.flatMap((f) => f.acts)).catch(() => null);
       if (look && !this.over) {
         this.run = inSlices(this.steps(faces, look), { quiet, budget: () => (quiet >= 0 ? 6 : performance.now() - this.scrolled < 100 ? MOVING : 12) });
-        if (await this.run.done) { this.host.dataset.whole = ""; this.as = this.asNow(); }
+        if (await this.run.done) { this.host.dataset.whole = ""; this.as = this.asNow(); this.save(); }
         this.run = null;
       }
     }
@@ -253,7 +320,6 @@ export class RowPictures {
     const list = this.list.getBoundingClientRect(), middle = innerHeight / 2 - list.top, open = this.list.querySelector<HTMLElement>(":scope > .open");
     const at = open ? faces.findIndex((f) => f.id === open.dataset.piece) : -1, more = open && at >= 0 ? open.getBoundingClientRect().height - look.height : 0;
     const topOf = (row: number) => row * look.height + (at >= 0 && row > at ? more : 0);
-    const said = JSON.stringify({ ...look, acts: [...look.acts].map(([k, a]) => [k, { ...a, icon: !!a.icon }]) });
     const parts: { k: number; rows: Face[]; far: number }[] = [];
     // (a picture ends under the row that is open: what is below it lies further down)
     for (let from = 0; from < faces.length;) {
@@ -264,12 +330,12 @@ export class RowPictures {
     parts.sort((a, b) => a.far - b.far).splice(MOST);
     // A row drawn before is put where it is now, not drawn again: a new order is a few ms.
     const size = devicePixelRatio / 2, dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
-    for (const p of this.pictures.values()) if (p.look === said) p.rows.forEach((row, i) => drawn.set(row, { canvas: p.canvas, y: i * dots }));
+    for (const p of this.pictures.values()) if (stillSo(p.look, drawnAfter(look, p.rows.map((r) => JSON.parse(r) as Face)))) p.rows.forEach((row, i) => drawn.set(row, { canvas: p.canvas, y: i * dots }));
     const first = !this.pictures.size, next = new Map<number, Picture>(), round = getComputedStyle(this.host).borderTopLeftRadius;
     yield;
     for (const { k, rows } of parts) {
-      const says = rows.map((f) => JSON.stringify(f)), top = topOf(k), was = this.pictures.get(k), last = k + rows.length >= faces.length;
-      let canvas = was && was.look === said && was.rows.length === says.length && was.rows.every((one, i) => one === says[i]) ? was.canvas : null;
+      const says = rows.map((f) => JSON.stringify(f)), said = drawnAfter(look, rows), top = topOf(k), was = this.pictures.get(k), last = k + rows.length >= faces.length;
+      let canvas = was && stillSo(was.look, said) && was.rows.length === says.length && was.rows.every((one, i) => one === says[i]) ? was.canvas : null;
       if (!canvas) {
         canvas = document.createElement("canvas");
         const g = canvas.getContext("2d", { alpha: false });
@@ -287,7 +353,7 @@ export class RowPictures {
           yield;
         }
       }
-      const picture: Picture = { rows: says, look: said, canvas, top };
+      const picture: Picture = { rows: says, look: canvas === was?.canvas ? was.look : said, canvas, top };
       next.set(k, picture);
       if (first) { place(picture, k === 0, last, round); this.host.append(canvas); this.pictures.set(k, picture); }
       yield;

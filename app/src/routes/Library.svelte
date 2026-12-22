@@ -1,9 +1,16 @@
 <script module lang="ts">
+  import { early } from "../lib/rowpics";
   import type { Piece as Listed } from "../lib/types";
   // The last list this session had: shown at once when the library opens
   // again, while a fresh one is fetched (whose token it was, so another
   // sign-in never sees it).
   let last: { token: string | null; pieces: Listed[] } | null = null;
+
+  // Pictures of the rows under the list (`lib/rowpics.ts`), those of the last start asked for before there is a list.
+  const PICTURED = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && switched();
+  /** (off only to measure what they cost: `localStorage["sheeets.rowpictures"] = "off"`) */
+  function switched(): boolean { try { return localStorage.getItem("sheeets.rowpictures") !== "off"; } catch { return true; } }
+  if (PICTURED) early();
 </script>
 
 <script lang="ts">
@@ -87,9 +94,6 @@
   $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
   // Under the list lie small pictures of its rows (`lib/rowpics.ts`): a flick
   // outruns what the browser paints, and rows are then seen that are not there yet.
-  const PICTURED = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && switched();
-  /** (off only to measure what they cost: `localStorage["sheeets.rowpictures"] = "off"`) */
-  function switched(): boolean { try { return localStorage.getItem("sheeets.rowpictures") !== "off"; } catch { return true; } }
   let beneath: HTMLElement | undefined = $state(), pictures: RowPictures | null = null;
   $effect(() => {
     if (!list || !beneath) return;
@@ -644,6 +648,6 @@
     .acts { flex-wrap: wrap; min-height: calc(var(--under) - 4px); align-content: end; }   /* (two lines where there are no named ones too) */
     .acts::before { content: ""; order: 1; flex-basis: 100%; height: 0; }
     .acts .icon { order: 2; }
-    .list { --under: calc(2 * var(--act) + 8px); --row: round(up, calc(var(--lines) + var(--under) + 21px), 2px); }
+    .list { --under: calc(2 * var(--act) + 12px); --row: round(up, calc(var(--lines) + var(--under) + 17px), 2px); }
   }
 </style>
