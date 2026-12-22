@@ -20764,3 +20764,63 @@ Traps: with every trace category on, `LocalFrameView::performPostLayoutTasks` wa
 own layout snapshots. A forced layout timed in the page (`offsetHeight` after a style change) was 0.5 ms with the app as it was.
 
 At 90 Hz (battery saver off, on the charger, beta.13): painted in 10-38 ms (medians by kind), pitch 10-15, one frame being 11.
+
+## What the app costs when nobody presses, and its waits (2026-12-22)
+
+The owner's tablet, battery saver on (45 Hz, policy at full level; on the charger for beta.19, which does not lift it), the made-up part
+of 15 pages, 0.8.1's server. Processor time from `/proc/<pid>/task/*/schedstat` (`app/tools/idle-cost.mjs`): the ticks in `stat` miss
+short work. Before is beta.14, after is beta.19.
+
+| | before | after | tries |
+|---|---|---|---|
+| library's first rows after a cold start, median ms | 1,004 | 663 | 5 and 6 |
+| all its rows, median ms | 1,698 | 1,384 | 5 and 6 |
+| Edit entered 6 s after a cold start: the piece laid out in the device's editor, ms | 14,900 | 2,411, 2,406 and once 12,310 | 2 and 3 |
+| the processor time that takes, all threads, s | 47-52 | 6.1 (once 7.6) | 2 and 3 |
+| a piece opened in Play and left, page's process, processor s | 45 in 19 s | 0.7 in 27 s | 1 |
+| a page turn: main thread, ms | 377 | 237 | 8 turns |
+| a page turn: the whole of the page's process, ms | about 740 | about 430 | 8 turns |
+| Play standing still, page's process, ms a minute | 100 | 12 | 1 |
+| Edit standing still after edits, page's process, ms a minute | 60-130 | 13 | 1 |
+| memory of the page's process in Play, MB | 290 | 120 | 1 |
+
+beta.23 (the same code with a higher number): the page's process held 386 MB in Edit and 185 MB in the library about two minutes later, the workers
+stopped; in the background it used 0.4 s in the first minute, the app's own process 75 ms. The screen off was not measured.
+
+Nothing felt was given up for it. Edit pressed on the glass 0.4 s after the tap that brings the bar, straight after a turn: the music of Edit painted
+67-79 ms after the lift (5 tries), 1.5 s after it 65-98 (5). `tap-time.mjs`, median (worst), beta.14 -> beta.23: mode changes 25-26 (36) ->
+25-26 (28), sorting 29 (52) -> 30 (30), folding 31 (36) -> 31 (32), page back 35 (37) -> 27 (28), next page 40 (47) -> 46 (46), which is
+one frame more or less, 8 tries; why it is the slower of the two was not traced.
+
+What it was, each seen in a trace:
+
+- **The device's editor was started in every piece, 10 s after it was opened**, in two workers: 45 s of processor time and 170 MB for
+  somebody who only plays. It is started when Edit is asked for now, which is possible because the start is short: Pyodide's memory
+  with the editor imported is kept in IndexedDB (`desk/snapshot.ts`; its key is Pyodide's folder and the editor code) and put back,
+  instead of everything unpacked and imported again. The first start with new editor code is as long as it was (14 s), so *that* one
+  is still made ahead, in Play. A kept memory that does not fit is thrown away and the plain start taken.
+- Python from a kept memory works as fast as Python started plainly: ten edits at one place took the workers 12.0 and 10.6 s
+  against 12.2 and 12.0.
+- **The workers are stopped 2 minutes after Edit is left**, and started again when Edit is.
+- **8 MB of worker script**, most of it Verovio's WebAssembly written as text, was compiled twice (200 ms each). It lies beside the
+  script now (`desk/verovio-<version>/verovio.wasm`) and is compiled while it arrives; the worker's own file is 29 KB.
+- **Edit's page was made ready after every turn.** Now only when the bar with Edit on it is shown, 80 ms after it.
+- **Start:** the library's code alone (the other screens after the first frame), the device's copy opened by a small script while the
+  app's code is read and all of it asked for at once, and the system bars' colour (a canvas read back, 32 ms) once, after the first frame.
+- No health, poll or check timers while the app is out of view.
+
+`edit-check.mjs` on the PC with the editor started from a kept memory: 262 presses, 30 comparisons, nothing shown otherwise than held.
+
+Traps:
+
+- `edit-check.mjs` says "NOT the same" for a file the server did not write: an imported file is saved with another first line, though
+  every bar is the same. Import a file taken from the server.
+- **A whole bar moved down and up again is not as it was**: the written stem directions (`<stem>`) are gone from its notes. Found on the
+  measuring piece, put back; not looked into.
+- **An edit's cost depends on the place**: ten edits took the workers 11-12 s in bar 4 and 18-22 s in bar 1203 of the same part. Compare
+  runs at the same bar only.
+- Right after `am force-stop` and a start the page has no focus and drops every key: tap it once.
+
+Open: the editor keeps 12 states of the piece in each worker, 6-9 MB each on the PC, so a long session of edits grew to about 900 MB there.
+A piece not kept on the device was not timed. The one 12.3 s of three had the editor up at 2.3 s like the others and waited for the
+layout; it was the first after the app was updated, and why was not traced.
