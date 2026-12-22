@@ -177,9 +177,12 @@ def _own(measures: list[ET.Element], like: dict[int, int], tells) -> set[int]:
 # whole score.  (a word in the name, how it sounds)
 _PITCHED = [(re.compile(word), sound) for word, sound in (
     (r"harpsi|cembal|clavecin", "harpsichord"), (r"piano|keyboard|\bpno\b|clavin", "piano"), (r"\bharp|harpe", "harp"), (r"accord|bandone|concertina|trekkspill", "accordion"), (r"organ", "organ"),
-    (r"guitar|gitarr|banjo|mandolin|ukulele|\blute\b|laute", "guitar"), (r"picc", "piccolo"), (r"flute|recorder|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"),
+    (r"guitar|gitarr|banjo|mandolin|ukulele|\blute\b|laute", "guitar"), (r"\b(e ?b|e♭|es) clarinet|clarinet in e\b|clarinet in e ?(b|♭)|(piccolo|sopranino) clarinet|es-?klarinett", "clarineteb"), (r"picc", "piccolo"),
+    (r"alto ?fl(?!ug|üg)|flauto contralto|fl[uû]te alto|flute in g", "flutealto"), (r"bass ?fl(?!ug|üg)|flauto basso|fl[uû]te basse", "flutebass"),
+    (r"(sopranino|soprano|descant) recorder|(sopran|diskant)blockfl", "recordersoprano"), (r"tenor recorder|tenorblockfl", "recordertenor"),
+    (r"bass recorder|bassblockfl", "recorderbass"), (r"recorder|blockfl|blokkfl", "recorder"), (r"flute|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"),
     (r"bass ?clarinet|bassklarinett|clarinetto basso|clarinette basse", "clarinetbass"), (r"clarinet|klarinett", "clarinet"), (r"bassoon|fagott", "bassoon"),
-    (r"alto ?sax|altsax", "saxophonealto"), (r"bari\w* ?sax|barysax", "saxophonebaritone"), (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"solo ?(violon)?cello|(violon)?cello solo", "cellosolo"), (r"cello", "cellos"),
+    (r"sopran\w* ?sax", "saxophonesoprano"), (r"alto ?sax|altsax", "saxophonealto"), (r"bari\w* ?sax|barysax", "saxophonebaritone"), (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"solo ?(violon)?cello|(violon)?cello solo", "cellosolo"), (r"cello", "cellos"),
     (r"viola|bratsj", "violas"), (r"violin|string|fiolin", "violins"),
     (r"voice|sopran(?!o cornet|o sax)|\balto\b(?! (horn|sax))|tenor(?! (horn|sax|tromb))|baritone voice|bass voice|choir", "voice"),
     (r"cornet|trumpet|flug|kornett|trompet", "trumpet"), (r"tromb|posaune", "trombone"), (r"tuba|sousa|\bbass in\b|\b(e ?b|b ?b|e♭|b♭|eb|bb) bass", "tuba"),
@@ -226,6 +229,29 @@ _WRITTEN = [(re.compile(word), clef, off) for word, clef, off in (
     (r"clarinet|cornet|flug|trumpet in b|(b ?b|b♭|bb) trumpet", "G", -2), (r"(tenor|alto) horn|horn in e", "G", -9), (r"horn in f|french horn|\bf horn", "G", -7),
     (r"euph|bariton|tromb\w* in b|(b ?b|b♭|bb) tromb", "G", -14), (r"(e ?b|e♭|eb) (bass|tuba)|(bass|tuba) in e", "G", -21), (r"(b ?b|b♭|bb) (bass|tuba)|(bass|tuba) in b", "G", -26))]
 
+# ---- winds, 2026-12-22: the written pitch of the winds added with their own sounds and stand-ins (first, as
+# "bass clarinet" would otherwise take "contrabass clarinet")
+_WRITTEN[:0] = [(re.compile(word), clef, off) for word, clef, off in (
+    (r"cor anglais|english horn|corno inglese|englischhorn|engelsk ?horn", "G", -7), (r"alto ?fl(?!ug|üg)|flute in g", "G", -5),
+    (r"bass ?fl(?!ug|üg)", "G", -12), (r"contra ?bassoon|contrafag|kontrafag|double bassoon", None, -12), (r"contra ?alto clarinet", "G", -21),
+    (r"contra ?bass clarinet|kontrabassklarinett", "G", -26), (r"alto clarinet|altklarinett", "G", -9), (r"bass sax|basssax", "G", -26),
+    (r"(sopranino|soprano|descant) recorder|(sopran|diskant)blockfl", None, 12), (r"bass recorder|bassblockfl", "F", 12))]
+
+# ---- stand-ins, 2026-12-22: an instrument no free recording of has been found is played by the nearest that has
+# one, and the part says so ("instead", `sound`).  (a word in the name, the sound that plays it, what it stands in for)
+STAND_INS = [(re.compile(word), sound, what) for word, sound, what in (
+    (r"cor anglais|english horn|corno inglese|englischhorn|engelsk ?horn", "oboe", "cor anglais"),
+    (r"contra ?bassoon|contrafag|kontrafag|double bassoon", "bassoon", "contrabassoon"),
+    (r"contra ?alto clarinet", "clarinetbass", "contra-alto clarinet"), (r"contra ?bass clarinet|kontrabassklarinett", "clarinetbass", "contrabass clarinet"),
+    (r"alto clarinet|altklarinett", "clarinet", "alto clarinet"), (r"bass sax|basssax", "saxophonebaritone", "bass saxophone"))]
+
+
+def stand_in(name: str) -> tuple[str, str] | None:
+    """The sound a part of this name is played with, and the instrument it
+    stands in for, where no recording of that instrument was found."""
+    said = _plain(name)
+    return next(((sound, what) for word, sound, what in STAND_INS if word.search(said)), None)
+
 
 def _plain(name: str) -> str:
     return re.sub(r"[.\s]+", " ", name.lower()).strip()
@@ -237,7 +263,8 @@ def _pitched_of(name: str) -> str | None:
     if drums:
         return _OWN.get(mallets, mallets)
     said = _plain(name)
-    return next((sound for word, sound in _PITCHED if word.search(said)), None)
+    instead = stand_in(said)
+    return instead[0] if instead else next((sound for word, sound in _PITCHED if word.search(said)), None)
 
 
 def _drums_of(name: str) -> tuple[str, ...]:
@@ -704,6 +731,8 @@ def sound(tree: ET.ElementTree) -> dict:
         shown, name = name, _player(name, front_matter.plays(listed))
         drums = all(c[0] == "percussion" for f in made[p][:1] for c in (f.clefs or {1: ("G", 2, 0)}).values())
         out["parts"].append({"name": shown, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano"})
+        if not drums and not instruments.in_text(name) and stand_in(name):
+            out["parts"][-1]["instead"] = stand_in(name)[1]        # no recording of it: the sound stands in
         levels = _levels(part, [music[p][k].length if k < len(music[p]) else Fraction(4) for k in range(count)])
         starts, total = [], ZERO
         for bar in music[p]:

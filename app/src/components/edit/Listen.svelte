@@ -140,7 +140,7 @@
     {#if who && sound}
       <div class="who">
         {#each sound.parts as p, k}
-          <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}</button>
+          <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}{#if p.instead}<span class="instead">No {p.instead} recording: played by the nearest there is</span>{/if}</button>
             <button class="btn ghost" onclick={() => alone(k)}>Alone</button></div>
           {#if offered.length}
             <select class="field sound" aria-label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onchange={(e) => give(p.sound, e.currentTarget.value)} data-part-sound={k}>
@@ -210,6 +210,7 @@
   .row { display: flex; align-items: center; gap: var(--s2); }
   .name { flex: 1; min-height: 42px; text-align: left; background: none; border: 0; color: var(--text); font: var(--text-control) var(--font-ui); cursor: pointer; }
   .name.off { color: var(--text-dim); text-decoration: line-through; }
+  .instead { display: block; color: var(--text-muted); font: var(--text-small) var(--font-ui); }
   .sound { width: 100%; margin: 0 0 var(--s2); font-size: var(--text-small); }
   .sent { margin: var(--s1) 0; font-size: var(--text-small); color: var(--text-muted); }
 </style>
