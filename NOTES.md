@@ -21120,3 +21120,57 @@ chimes) holds 1,172 MB (833 without the piano); a brass band 433 MB; the same or
 `MOST` was not raised. Whether a phone or the tablet holds 1.2 GB of decoded sound is not measured.
 
 **Not done.** Nobody has listened to the merged build. Not deployed or uploaded.
+
+## Filling the main mallets' gaps from another set: measured, not done (sound-mallet-merge, 2026-12-23)
+
+The owner, on the main Glockenspiel, Xylophone and Marimba (VCSL, a recording every 5-7 half tones, the keys between
+stretched): "If you think the recordings are reliable, so same strength, same mallets, just played lower or higher on
+the instrument, you can try to merge them, so each one only has to be pitch shifted a little bit."
+
+**How it was measured** (`tools/sound_same_mallet.py <cache> <main> <candidates...>`): each set made as `make_sounds`
+makes it (trimmed, hiss cleaned, octave measured) but before the colour is evened across keys, and each main
+recording held against the candidate's recording at the same key, shifted onto it, as `sound_alternation.py` hears two
+clips in turn: third-octave colour (takes 1.1-3.3 dB, two mallets 6.4-15.9), brightness (centroid, half tones), decay
+to -30 dB (octaves; takes within 0.5, flag at 1). Beside each, the candidate's own step from a key to the next (both
+heard at the upper key). A key passes at colour <= 3.3 dB, brightness within the set's own step (p90, at least 2 half
+tones), decay within 1 octave; a set is "the same" only if every compared key passes. VSCO's glockenspiel, marimba and
+xylophone are VCSL's files byte for byte (same git blob), so they fill nothing.
+
+**Result: no set passes, nothing merged, nothing built.** Main sound (its keys, measured) against each candidate,
+per key colour dB / brightness st (main minus candidate) / decay oct:
+
+| main | candidate (Iowa ff unless said) | keys passing | colour | brightness | decay |
+|---|---|---|---|---|---|
+| glockenspiel (VCSL medium, 79-108, 6 keys) | plastic (`glockenspielhard`) | 0 of 6 | 4.0-11.9 | +7.1 to +12.0 | -0.94 to +0.08 |
+| | brass (`glockenspielbrass`) | 0 of 6 | 4.0-13.0 | -2.9 to +7.3 | -0.93 to +0.01 |
+| | Ethan Winer glockenspiel (16-bit, 10 keys) | 0 of 6 | 1.6-15.0 | -5.7 to -2.6 | -1.08 to +1.07 |
+| xylophone (VCSL hard, ff, 67-108, 8 keys) | rosewood (`xylophonesecond`) | 0 of 8 | 0.6-7.4 | +1.7 to +20.8 | +0.70 to +1.91 |
+| | rosewood mf (octave files) | 0 of 8 | 1.6-8.5 | +2.0 to +26.2 | +0.42 to +1.65 |
+| | hard rubber (`xylophonehardrubber`) | 0 of 8 | 1.6-8.3 | +4.1 to +30.1 | +0.31 to +1.65 |
+| | hard rubber mf (octave files) | 0 of 8 | 1.6-9.2 | +4.2 to +32.0 | +0.05 to +1.59 |
+| marimba (VCSL Outrigger med, 41-96, 10 keys) | yarn (`marimbasoft`) | 1 of 10 | 0.0-8.5 | -4.1 to +14.8 | +0.03 to +3.02 |
+| | cord (`marimbamedium`) | 2 of 10 | 0.0-6.6 | -2.3 to +10.4 | +0.03 to +2.88 |
+| | rubber (`marimbahard`) | 1 of 10 | 0.0-6.8 | -3.4 to +6.6 | +0.22 to +2.88 |
+| | yarn, cord, rubber mf (octave files, C4 up) | 1 of 7 each | 0.0-12.9 | -31.7 to +6.7 | +0.56 to +2.54 |
+
+The candidates' own key-to-key steps (p90): glockenspiel plastic 7.7 dB / 6.3 st / 0.94 oct, brass 9.8 / 9.3 / 0.23;
+xylophone rosewood 4.3 / 4.4 / 0.48, hard rubber 3.3 / 3.1 / 0.39; marimba yarn 6.9 / 4.4 / 0.34, cord 6.8 / 3.8 /
+0.41, rubber 6.7 / 3.5 / 0.41.
+
+- **Glockenspiel**: VCSL's medium mallet is 7-12 half tones brighter than Iowa's plastic and 9-13 dB of colour from
+  both Iowa mallets at 79-96, and dies an octave sooner at 91-96. Two other mallets, as the owner heard in 0.8.0.
+- **Xylophone**: VCSL's hard mallet is 10-30 half tones brighter than any Iowa mallet at any strength under 96 (Iowa's
+  xylophone strokes are nearly all fundamental in their first 0.3 s; VCSL's "far" microphone hears the upper modes),
+  and rings 1.3-1.9 octaves longer to -30 dB from 72 up. Another instrument, room or microphone as well as another mallet.
+- **Marimba**: the closest. Colour alone would have let VCSL against Iowa's cord through above C5 (0.0-0.3 dB at
+  59-79), but there the third-octave measure sees only the fundamental and says nothing; decay does: VCSL's marimba
+  rings 0.9 octaves longer at 59-65 and 1-3 octaves longer from 72 up, on every Iowa mallet. Under 59 the colour
+  is 4-8.5 dB and VCSL 4-15 half tones brighter. Iowa's high marimba clips are cut short by their hiss (0.3-0.6 s at
+  81-92), but the -30 dB point (0.17-0.5 s) lies before the cut, and at 59-72 the clips run 0.9 s and more.
+- Iowa's bells at mf (`IO:bells.plastic.mf`) cannot be cut: strokes in C5B5 and C6B6 (84-86) do not ring at their
+  notes. Its ff is already 7-12 half tones duller than VCSL's medium, and mf would be duller still.
+
+So the main sounds stay as they were: a recording every 5-7 half tones, colour evened across keys. The every-note
+alternatives the owner can pick instead are unchanged: `glockenspielhard` (plastic), `glockenspielbrass`,
+`xylophonesecond` (rosewood), `xylophonehardrubber`, `marimbasoft` (yarn), `marimbamedium` (cord), `marimbahard`
+(rubber). Nothing to listen to from this branch.

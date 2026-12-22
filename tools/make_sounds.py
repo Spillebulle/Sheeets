@@ -338,6 +338,10 @@ SOUNDS: dict[str, Is] = {
     # of three, the upper of two) is the sound; the library's other strokes are
     # sounds of their own, and a roll recorded by another library is the
     # sound of that library's mallet (`xylophonehardrubber`, `marimbasoft`).
+    # Their gaps (a recording every 5-7 half tones) are not filled from Iowa's every-note sets: measured at the same
+    # keys (`tools/sound_same_mallet.py`, 2026-12-23) no Iowa set is the same mallet and strength (glockenspiel colour
+    # 4-13 dB, xylophone 10-30 half tones brighter under 96, marimba decaying 0.9-3 octaves sooner; NOTES.md, "Filling the main
+    # mallets' gaps").
     "glockenspiel": Is(f"{VI}/Glockenspiel/glock_medium_*", each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
     "glockenspielsoftstroke": Is(f"{VI}/Glockenspiel/glock_soft_*", each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
     "glockenspielloudstroke": Is(f"{VI}/Glockenspiel/glock_loud_*", each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
