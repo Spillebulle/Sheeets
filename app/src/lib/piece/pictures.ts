@@ -133,6 +133,47 @@ export function putSmall(canvas: HTMLCanvasElement, small: ImageBitmap): void {
   canvas.getContext("2d")?.drawImage(small, 0, 0);
 }
 
+/** Says so when the graphics chip lost what it held (its driver ended, or
+ *  the system took the memory from an app in the background): the pictures
+ *  held are textures there, and every page would stay white.  Told by a canvas
+ *  of its own, and as the screen is seen again by a texture that has to be
+ *  black still.  Returns what stops it. */
+export function watchChip(lost: () => void): () => void {
+  if (typeof OffscreenCanvas === "undefined" || typeof document === "undefined") return () => {};
+  const SIDE = 300;                                  // (a smaller canvas is not put on the chip)
+  let mark: ImageBitmap | null = null;
+  const lay = () => {
+    try {
+      const canvas = new OffscreenCanvas(SIDE, SIDE);
+      canvas.getContext("2d")?.fillRect(0, 0, SIDE, SIDE);
+      mark = canvas.transferToImageBitmap();
+    } catch { mark = null; }
+  };
+  const whole = (): boolean => {
+    if (!mark) return true;
+    try {
+      const read = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+      read.drawImage(mark, 0, 0, 1, 1);
+      return read.getImageData(0, 0, 1, 1).data[3] > 0;
+    } catch { return true; }
+  };
+  const again = () => { mark?.close(); lay(); lost(); };
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIDE;
+  canvas.getContext("2d")?.fillRect(0, 0, SIDE, SIDE);
+  const seen = () => { if (document.visibilityState === "visible" && !whole()) again(); };
+  canvas.addEventListener("contextrestored", again);
+  document.addEventListener("visibilitychange", seen);
+  lay();
+  return () => {
+    canvas.removeEventListener("contextrestored", again);
+    document.removeEventListener("visibilitychange", seen);
+    canvas.width = canvas.height = 0;
+    mark?.close();
+    mark = null;
+  };
+}
+
 /** The piece's screen has gone: every picture is let go (about 9 MB each). */
 export function forgetPictures(): void {
   for (const sizes of kept.values()) for (const bitmap of sizes.values()) bitmap.close();

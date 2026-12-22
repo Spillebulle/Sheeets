@@ -78,7 +78,7 @@
   import { nameOf, Nearby, SETTLED, type Near } from "../../lib/piece/nearby";
   import { stock } from "../../lib/piece/drawing.svelte";
   import { flatPicture, glancesOf, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
-  import { dropPicture, emptyCanvas, keepBitmap, keepOnly, keepSmall, keptPicture, putPicture, smallOf, smallPicture } from "../../lib/piece/pictures";
+  import { dropPicture, emptyCanvas, forgetPictures, keepBitmap, keepOnly, keepSmall, keptPicture, putPicture, smallOf, smallPicture, watchChip } from "../../lib/piece/pictures";
   import { sincePress } from "../../lib/quiet";
   import { pinches, swipeTurns } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
@@ -396,12 +396,15 @@
     rest: (names) => { keepOnly(names); renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
   let lookSoon: ReturnType<typeof setTimeout> | undefined;
+  // What the graphics chip held is lost: every picture is had again and every page built anew, or they stay white.
+  let chip = $state(0);
+  $effect(() => watchChip(() => { forgetPictures(); chip += 1; pictured += 1; }));
   $effect(() => () => { clearTimeout(lookSoon); nearby.stop(); });
   let way: 1 | -1 = 1, lastScreen = -1;
   const farDrawings = $derived(drawingAt ? [...new Set(leaves.map((l, i) => (l.kind === "page" ? drawingAt(i) : null)))].map((d) => (d ? `${idOf(d)}/${d.state}/${d.printed}` : "")).join() : "");
   const seenWide = $derived(placed.find((p) => p.visible)?.width ?? 0);
   $effect(() => {
-    void readyKey; void farDrawings; void seenWide; void stock.n;
+    void readyKey; void farDrawings; void seenWide; void stock.n; void chip;
     const shown = screen;
     void density.now;
     if (!drawingAt || desk || !standW || off["no-neighbours"] || off["laid-out"]) return;
@@ -760,6 +763,7 @@
         <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={(rested && sharpLeaves.has(r.leaf)) || checkSharp.has(r.leaf)} data-leaf={r.leaf} data-screen={r.screen}
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
           style:clip-path={at.clip !== null ? `inset(0 0 ${Math.max(0, at.height - at.clip)}px 0)` : null}>
+          {#key chip}
           {#if r.kind === "card"}
             {#if ex.card}{@render ex.card(r.entry)}{/if}
           {:else if ex.scan}
@@ -777,6 +781,7 @@
               <div class="paper waiting {paper}" data-page={r.page} data-music={glance ? (glance.whole ? "whole" : "small") : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="small" use:glanced={glance.bitmap}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
+          {/key}
         </div>
       {/if}
     {/each}
