@@ -841,11 +841,15 @@ null
 ]
 },
 "cabasa": {
-"sum": "ae99ea8e75",
-"turns": 6,
+"sum": "7aab888fd7",
+"turns": 10,
 "flagged": [],
 "jump": 0.0,
 "hiss": [
+null,
+null,
+null,
+null,
 null,
 null,
 null,
@@ -1281,20 +1285,29 @@ null
 ]
 },
 "chimes": {
-"sum": "d7f33e7f1e",
+"sum": "77a3869696",
 "turns": 0,
 "flagged": [],
-"jump": 1.11,
+"jump": 1.05,
 "hiss": [
--127.2,
--120.6,
+-116.9,
+-122.0,
+-115.0,
+-117.9,
+-112.0,
+-118.7,
+-116.0,
+-128.6,
+-103.8,
+-123.6,
+-124.6,
 -119.9,
--120.7,
--110.7,
--113.1,
--116.8,
--122.3,
--122.5
+-129.7,
+-111.0,
+-117.8,
+-122.8,
+-126.0,
+-118.1
 ]
 },
 "tabor": {
@@ -1816,13 +1829,13 @@ null
 ]
 },
 "thunder": {
-"sum": "8d86c2e701",
+"sum": "a0f565e19f",
 "turns": 0,
 "flagged": [],
 "jump": 0.0,
 "hiss": [
--127.2,
--105.5
+-129.8,
+-109.7
 ]
 },
 "trianglehigh": {
@@ -1866,7 +1879,7 @@ null,
 ]
 },
 "tambourinebare": {
-"sum": "e6d11b4f26",
+"sum": "1f8fe64547",
 "turns": 10,
 "flagged": [],
 "jump": 0.0,
@@ -2197,21 +2210,21 @@ null
 ]
 },
 "rainstick": {
-"sum": "55d0c22bce",
+"sum": "7909f7ea62",
 "turns": 0,
 "flagged": [],
 "jump": 0.0,
 "hiss": [
--45.7
+-47.1
 ]
 },
 "windmachine": {
-"sum": "055f4c939f",
+"sum": "6011d6f886",
 "turns": 0,
 "flagged": [],
 "jump": 0.0,
 "hiss": [
--40.3
+-39.5
 ]
 },
 "windchimes": {
@@ -2366,24 +2379,24 @@ null
 ]
 },
 "crotalesbow": {
-"sum": "c3b0e13696",
+"sum": "88c0ba6d67",
 "turns": 0,
 "flagged": [],
-"jump": 2.22,
+"jump": 2.23,
 "hiss": [
--84.5,
--90.2,
--101.1,
--86.9,
--88.2,
--86.7,
--96.9,
--85.6,
--82.9,
--90.9,
--90.8,
--93.3,
--90.7
+-84.3,
+-89.0,
+-88.9,
+-86.8,
+-87.0,
+-86.0,
+-92.0,
+-84.7,
+-82.4,
+-89.9,
+-89.6,
+-92.9,
+-89.7
 ]
 },
 "vibraphonebow": {
@@ -4204,12 +4217,12 @@ false
 ]
 },
 "timpanisuperball": {
-"sum": "3cda6e07b4",
+"sum": "e1e18da8ed",
 "turns": 0,
 "flagged": [],
 "jump": 0.0,
 "hiss": [
--83.2
+-103.5
 ]
 },
 "xylophonesecond": {
@@ -4474,6 +4487,296 @@ null,
 -45.5,
 -42.2,
 -43.7
+]
+},
+"snaredeep": {
+"sum": "ea7e5c4ff1",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeepedge": {
+"sum": "30922949f3",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeeprimshot": {
+"sum": "e8de3046d5",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeeprim": {
+"sum": "738d6c87ad",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeepcross": {
+"sum": "eb54483644",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeepoff": {
+"sum": "9556772407",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeeploose": {
+"sum": "8726946216",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snaredeeplow": {
+"sum": "cbbbdadedb",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snarepiccolo": {
+"sum": "de466d726d",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"snarepiccolorimshot": {
+"sum": "fd249862bb",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"bassconcert": {
+"sum": "8c018fb00a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-87.6,
+-91.0,
+-98.0,
+-83.3,
+-86.5,
+-94.8,
+-98.1,
+-100.1
+]
+},
+"tamtam28": {
+"sum": "fd7bbaf8bb",
+"turns": 12,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-103.8,
+-104.4,
+-103.9,
+-104.8,
+-103.3,
+-106.8,
+-106.4,
+-107.4,
+-110.0,
+-110.0,
+-107.2,
+-97.3,
+-94.7
+]
+},
+"clashmarching": {
+"sum": "7abc08d113",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-83.8,
+-78.5,
+-82.7,
+-88.4,
+-91.4,
+-94.9,
+-97.3,
+-97.7
+]
+},
+"handbells": {
+"sum": "45810759e4",
+"turns": 0,
+"flagged": [],
+"jump": 0.96,
+"hiss": [
+-107.6,
+-113.3,
+-110.7,
+-109.9,
+-114.2,
+-111.2,
+-111.6,
+-112.4,
+-110.5,
+-102.8,
+-111.5,
+-117.8,
+-122.5
+]
+},
+"glockenspieltoy": {
+"sum": "93569eb471",
+"turns": 0,
+"flagged": [],
+"jump": 1.17,
+"hiss": [
+-110.0,
+-101.6,
+-93.6,
+-95.4,
+-95.8,
+-95.8,
+-93.3,
+-94.3,
+-90.8,
+-95.6,
+-92.0,
+-96.2,
+-93.9,
+-88.5,
+-95.5,
+-92.2,
+-95.3,
+-91.6,
+-87.2,
+-81.0,
+-89.2,
+-86.4,
+null,
+-87.2,
+null
+]
+},
+"chimessoftstroke": {
+"sum": "52b9f08f0d",
+"turns": 0,
+"flagged": [],
+"jump": 1.23,
+"hiss": [
+-76.7,
+-80.3,
+-74.1,
+-85.1,
+-78.4,
+-81.2,
+-70.9,
+-76.4,
+-79.3,
+-81.5,
+-72.4,
+-77.7,
+-78.0,
+-72.0,
+-67.0,
+-68.2,
+-67.8
+]
+},
+"cabasaback": {
+"sum": "553eadb8ab",
+"turns": 10,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
 ]
 }
 }

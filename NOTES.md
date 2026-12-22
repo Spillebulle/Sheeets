@@ -20307,3 +20307,82 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Freesound originals (sound-freesound, 2026-12-22)
+
+`tools/make_sounds.py` `Freesound` now fetches the file each uploader put on
+freesound.org (WAV/FLAC/AIFF) through the API with the owner's OAuth2 login
+(`~/.secrets/freesound.env` and `freesound.token.json`, read at run time; the
+`freesound-api` skill says how to log in again). Until now its `F:` sounds were
+the lossy previews (`-hq.ogg`). A path is a sound id (`F:512925`) or a pack and a
+name (`F:12231/chimes_c3_f*_1.wav`); `@0=60` gives a pitch where the name, in
+small letters, says none. Each sound's licence is read from the API and only CC0
+and CC BY pass; each file is pinned by sha256 in `tools/sounds.sums.json` (the
+preview sums were dropped). Re-fetched as originals: thunder, tambourinebare,
+rainstick, windmachine, crotalesbow (and glockenspielbow, its `like`),
+timpanisuperball — all CC0 but the wind machine (CC BY, credited).
+
+**Freesound allows 500 downloads a day to an account**, and every agent on the
+owner's login shares them. Measuring which files to use took most of a day's.
+A rebuild with an empty cache needs about 200 of them: copy the `F` folder of a
+filled cache (`C:\Users\spill\sheeets-sound-cache-freesound\F` on HOME-GAMING)
+instead; the sums make that safe. Past the limit the build stops that sound with
+"!! Freesound: ... (500/day)" when run with `--only`.
+
+Measured, and decided:
+
+- **Tubular bells**: sgossner's pack 12231 is the whole session VCSL's Tubular
+  Bells 1 holds nine notes of (C3_f_rr1 and c3_f_1 measure the same to 0.1 dB):
+  every half tone C3-F4 as named, two strengths. `chimes` is now its loud strokes,
+  18 notes, and `chimessoftstroke` its soft ones (17: the soft C3 is -68 dB, a
+  near-silent file). Strength labels run p/pp and f/ff/fff at random across
+  notes; one layer per sound, evened across keys. Its left and right correlate
+  about 0 (a spaced pair): summed to mono they cancel differently per key, so
+  only the left microphone is used (`ONE_MIC`). The octave stays pinned
+  (`octaves=24`): 11 of 18 strokes voted otherwise, as with VCSL's.
+- **Snares (quartertone)**: every file is normalised to its own peak (all 16
+  strengths of a stroke within 1.3 dB, tails cut to one length), so strengths
+  cannot be chosen by loudness. Six of sixteen, evenly by number (v01, 04, ...,
+  16), are the layers. Brightness falls from v01 to v16 (centroid 7,200 to
+  6,300 Hz), which fits v01 as the softest (more wire). Built: Tama 14x8 at
+  medium-high pitch with tight snares at the centre, the edge, a rim shot, on
+  the rim, cross stick, and at the centre with snares off and loose
+  (`snaredeep*`); the same drum tuned low (`snaredeeplow`); Pearl 13x3 piccolo
+  at high pitch, centre and rim shot (`snarepiccolo*`). VCSL's `snare` stays the
+  snare drum (it has the buzz rolls these lack), and `piccolosnare` stays VCSL's
+  snare three half tones up for the same reason.
+- **Bass drum (pjcohen 40")**: 42 levels, real loudness from -49 to -18 dB
+  (VCSL's eight files: -37 to -22). Vel07/08 and 33/35 are one stroke at two
+  gains (correlation over 0.98). Eight chosen about 4 dB apart (1, 2, 3, 7, 11,
+  20, 26, 30) as `bassconcert`. VCSL's `bass` stays: 24-bit, real takes,
+  rolls of the same drum, and its softest stroke's hiss 75 dB under its peak
+  against pjcohen's 61.
+- **Tam-tam (pjcohen 28")**: 01-03 are one stroke at three gains; 04-07 are
+  distinct strokes at one loudness (within 1.2 dB) and are used as takes.
+  Four strengths: (01, 04-07), (08-10), (11-13), (14-15): `tamtam28`, stereo.
+- **Marching hand cymbals (pjcohen)**: of 25 levels, 13 distinct recordings
+  (the rest the same crash at other gains). Eight, -45 to -16 dB:
+  `clashmarching`, stereo.
+- **Handbells (radwoc)**: 13 bells measured C6-C7 (named c1-c2, 84.16 to 96.03).
+  Kept stereo, the A-B pair jumped 3.3 dB from one key to the next in the mono
+  check; from the left microphone alone, under 3 dB.
+- **Toy glockenspiel (kilo one nine)**: 25 files, G5-G7 by half tones,
+  measured. `glockenspieltoy`.
+- **Cabasa (kinwie, git)**: 25 strengths x 5 takes each way, but the 25 span
+  only 5 dB. `cabasa` is now strength 02 and 23 turned forwards, five takes
+  each (was Virtuosity's 3 takes); `cabasaback` the other way.
+- **Rejected**: pjcohen's celesta (49 notes measure G2-G6 as named: no celesta
+  goes below C3-C4, it lacks the top octave and a half a celesta part reaches,
+  and its stereo correlates from +0.99 to -0.98 across the keys) — A Sampled
+  Celesta stays. josh.stovall's bowed crotales: nine files are three notes
+  (G#7, A7, Bb7, 20-30 cents sharp) three times, too few to play.
+  pjcohen's agogo, cowbell, maracas and doumbek: 16-bit, no takes, against
+  Virtuosity's and FreePats' 24-bit sets with 3-8 takes (the cowbell is another,
+  lower bell, 485 Hz against 697: an addition, not done).
+- **Waiting for the next day's downloads**: pjcohen's udu (low, high, bent,
+  shell, two takes each) and the piccolo snare with snares off. The entries
+  were written and taken out again; `UduLow1`-style names need a `TAKES` entry
+  (`r"\d$"`).
+
+`tools/sound_alternation.py --only ... --write` now keeps what was measured of
+the other sounds; before, it wrote only the ones named.

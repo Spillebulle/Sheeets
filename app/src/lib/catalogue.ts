@@ -117,6 +117,14 @@ const NAMES: Record<string, [string, string]> = {
   vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets and keyboards"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets and keyboards"],
   darbukapa: ["Darbuka, pa", "Skins played by hand"], marktreeup: ["Mark tree, upwards", "Metal"],
   eggshakersoft: ["Egg shaker, soft", "Shaken and scraped"], eggshakerfast: ["Egg shaker, fast", "Shaken and scraped"],
+  // Freesound originals (2026-12-22): quartertone's snares, pjcohen's drums and cymbals, more bells
+  snaredeep: ["Snare drum, 14×8", "Drums"], snaredeepedge: ["Snare drum, 14×8, near the edge", "Drums"], snaredeeprimshot: ["Snare drum, 14×8, rim shot", "Drums"],
+  snaredeeprim: ["Snare drum, 14×8, on the rim", "Drums"], snaredeepcross: ["Snare drum, 14×8, cross stick", "Drums"], snaredeepoff: ["Snare drum, 14×8, snares off", "Drums"],
+  snaredeeploose: ["Snare drum, 14×8, loose snares", "Drums"], snaredeeplow: ["Snare drum, 14×8, tuned low", "Drums"],
+  snarepiccolo: ["Piccolo snare drum, 13×3", "Drums"], snarepiccolorimshot: ["Piccolo snare drum, 13×3, rim shot", "Drums"],
+  bassconcert: ["Bass drum, 40-inch", "Drums"], tamtam28: ["Tam-tam, 28-inch", "Cymbals and gongs"], clashmarching: ["Crash cymbals, marching", "Cymbals and gongs"],
+  handbells: ["Hand bells", "Mallets"], glockenspieltoy: ["Glockenspiel, toy", "Mallets"], chimessoftstroke: ["Tubular bells, soft stroke", "Mallets"],
+  cabasaback: ["Cabasa, turned back", "Shaken and scraped"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
