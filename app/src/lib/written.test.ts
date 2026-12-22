@@ -36,7 +36,9 @@ describe("each pitched sound is read as its instrument is written", () => {
       "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetharmon", "trumpetmute", "trumpetsecond", "trumpetthird", "trumpetvibrato", "tunedgong",
       // the keyboards of 2026-12-22
       "accordionconcert", "harpsichordchromatic", "harpsichordenglish", "harpsichordflemish", "harpsichordflemishhigh", "harpsichorditalian",
-      "harpsichordlute", "organrenaissance4", "organrenaissancefull"].sort());
+      "harpsichordlute", "organrenaissance4", "organrenaissancefull",
+      "clarineteb", "clarinetsecond", "clarinetthird", "flutealto", "saxophonesoprano", "saxophonesopranovib",
+      "saxophonealtosecond", "saxophonealtothird", "saxophonetenorsecond"].sort());
   });
 
   it("has every recording inside the written range, but those listed", () => {

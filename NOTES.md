@@ -20674,3 +20674,84 @@ trombone's pp 1.8 and mf 2.5. Two amateur recordings are thin evidence; the mapp
 open brass (under the floor); a sousaphone named as such (none exists free; `tubastreet` is Karoryfer's street tuba,
 one strength, offered by name only). Still no free recording of trombone mutes, trumpet cup or plunger mutes, piccolo
 trumpet, stopped horn as a set, or any brass band instrument.
+## Winds: every note, in tune, and more of them (sound-winds, 2026-12-22)
+
+The owner asked for real lossless recordings, more instruments, and no sound that changes
+from note to note.  The woodwinds were VSCO's flute, oboe, clarinet and bassoon (a recording
+every three to five half tones, one strength), five piccolo notes, and Weresax and Bear Sax
+using one note in three of what they recorded.
+
+**Sources, as found.**  `tools/sound_winds.py` makes a file a note from three sources that do
+not come one file a note from a repository, and `make_sounds.py` reads them as libraries
+`Gs`, `Ts` and `Iw` (`sound_winds.libraries`).  Every note is measured and resampled to its
+exact pitch, so a sound's notes are `pitch="named"`; the list is `tools/sounds.winds.json`
+([file, from, to, measured, note]).
+
+- **TinySOL** (IRCAM, Zenodo 3685367, CC BY 4.0, MD5 checked): flute, oboe, Bb clarinet,
+  bassoon, alto saxophone, every half tone at pp, mf and ff, 44.1 kHz 16 bit.  576 notes,
+  none further than 20 cents from its name.  Peaks: ff -13 to -18 dBFS, pp -31 to -43; the
+  hiss of the pp notes lies 36-48 dB under their peak (cleaned at build).
+- **good-sounds** (UPF, CC BY 4.0).  CORA's zip (doi:10.34810/DATA2314) is cut off at 2.17 GB
+  of 13.9: no central directory, and no piccolo, oboe, flute or soprano saxophone at all; the
+  MD5 CORA lists is of the cut file.  Zenodo's copy (record 4588740) is whole, with a zip64
+  directory; where CORA's holds a member it is the same file (2,728 of 2,728 by CRC and size)
+  and the metadata files have the same MD5.  Members are read by range from Zenodo (429 at
+  more than about three at once).  Zenodo's page text says CC BY-NC; the terms used are CORA's
+  CC BY 4.0, the group's own later publication — **the owner should confirm this**.
+  Tuned to A=442: the notes measured 8-18 cents sharp (median), each put to 440.
+  The `semitone` field is MIDI - 12 on most packs; note and octave are right.  The baritone's
+  five passes are listed at notes they are not (one pass right, the others 1-24 half tones
+  off): not used.  Of the rest, 557 notes; oboe C6 and up and a few flute notes left out
+  (60-100 cents off, or not the listed note).
+- **Iowa's woodwinds before 2012** (one file to a strength and octave).  Not all gated to
+  digital silence: most gaps are the room's hiss (-68 dBFS under notes at -28), some runs
+  (oboe ff C4-B4) have no gap at all.  A note is where the level is 15 dB over the file's
+  quiet and within 20 dB of its loud, cut again where it dips 8 dB under the half second
+  either side (`runs`, `_parted`).  Each note's pitch is measured as the next note of the
+  run or one or two past it, and confirmed by YIN or its harmonics (`confirmed`): YIN alone
+  took an oboe's Bb4 as F6 and heard 2500 Hz in pp notes' hiss.  A note heard twice in a row
+  is a retake; the later is kept.  1,119 notes of 10 instruments; Iowa's flute ff is up to
+  42 cents sharp at the top (put in tune).
+
+Rejected: good-sounds' baritone (above); Karoryfer Squidpipes (a bagpipe whose bag is a
+squid's mantle, files named an octave high, a note 47 cents off, each file sounding from its
+first sample to its last); MTG.SoloSax (a trimmed and looped port of the same good-sounds
+files); FreePats clarinet (9 notes).  Still no free recording found of cor anglais,
+contrabassoon, alto or contrabass clarinet, bass saxophone: those parts play the nearest
+sound and say so (`sounding.STAND_INS`, the part's `instead`, shown in Listen).
+
+**What each key is now, and why** (built with `--only`, checked with `sound_alternation.py`; largest
+loudness step from one key to the next in a layer, dB):
+
+| key | source | layers | notes | step |
+|---|---|---|---|---|
+| `flute` | TinySOL | pp mf ff | B3-D7 | 1.9 |
+| `oboe` | TinySOL | pp mf ff | Bb3-A6 | 1.2 |
+| `clarinet` | TinySOL | pp mf ff | D3-G6 | 1.2 |
+| `bassoon` | TinySOL | pp mf ff | Bb1-Eb5 | 1.1 |
+| `saxophonealto` | TinySOL | pp mf ff | Db3-A5 | 1.6 |
+| `saxophone` (tenor) | good-sounds, 2 takes | one | Ab2-E5 | 1.1 |
+| `piccolo` | good-sounds, 3 takes | one | D5-A7 | 1.1 |
+| `clarinetbass` | Iowa | pp mf ff | Db2-Bb5 | 1.2 |
+| `saxophonebaritone` | Bear Sax, all 32 notes | p f | | 1.3 |
+| `bassoonsecond` | Iowa | pp mf ff | | 1.1 |
+| new: `flutealto`, `flutebass`, `clarineteb`, `saxophonesoprano`, `saxophonesopranovib` | Iowa | pp mf ff | | 1.1-1.4 |
+| new: `flutesecond`, `oboesecond`, `clarinetsecond` | Iowa | pp mf ff | | 1.1-1.3 |
+| new: `saxophonesopranosecond`, `saxophonealtothird`, `oboethird` | good-sounds, takes | one | | 0.8-1.1 |
+| new: `clarinetthird` | good-sounds | p mf f | | 2.3 |
+| new: `saxophonealtosecond` | Weresax, all 32 notes, 2 takes, one mic | p f | | 1.0 |
+| new: `saxophonetenorsecond` | VCSL (the old tenor), both strengths | 2 | | 1.1 |
+| new: `recordersoprano`, `recorder` (alto), `recordertenor`, `recorderbass` | VCSL baroque, a whole tone apart | one | | 0.9-1.7 |
+
+TinySOL is the main set wherever it has the instrument: the only source with every half
+tone at three real strengths, and its keys step least.  good-sounds' clarinet (p, mf, f,
+48 kHz 24 bit) stepped 2.3 dB against TinySOL's 1.2; the soprano saxophone is Iowa's for its
+three strengths.  good-sounds' takes are takes: one session and microphone, as loud as each
+other (median 0-1 dB, per pass against the first), so they are chosen at random.  Their
+flags are decay (how long a held note was held before its file ends) and an oboe's reed
+colour up to 7 dB; listed in `TURNS_LET`.  good-sounds' flute was built and dropped: 4.1 dB
+from key to key and 11 dB of colour between takes of one note.  VCSL names its recorders,
+tenor saxophone, and Weresax and Bear Sax an octave low (measured, +12 for every folder).
+
+`sounds.check.json` is written by `sound_alternation.py --write` for the sounds checked only:
+with `--only` it drops every other sound.  Merge it with the file before (done here).

@@ -88,6 +88,7 @@ const INSTEAD: Record<string, string> = {
   kitbuzz: "snare", bassrub: "gong", guitar: "pluck", accordion: "organ", tubularglockenspiel: "bell",
   violinsolo: "string", violasolo: "string", cellosolo: "string", violinsolopizz: "pluck", violasolopizz: "pluck", cellosolopizz: "pluck",
   contrabasssolopizz: "pluck", contrabassfinger: "pluck", contrabasspluck: "pluck", contrabassmute: "pluck", ukulele: "pluck",
+  recorder: "wind",
 };
 
 /** The sounds made here and not recorded. */

@@ -55,6 +55,8 @@ const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<
 // settings and writes a curve as its length and three of its values.
 // Old: dbff5ad6978d9617 (224), 46ef2397d224f2ae (181), 662d6baff66671ce
 // (1157), c2a1067bc362c476 (1184).
+// Two again on 2026-12-22 (sound-winds): the flute is TinySOL's, every note at three
+// strengths; with the sounds.json before put back the code gives the hashes before.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => v instanceof Float32Array ? `f32[${v.length}:${v[0]},${v[v.length >> 2]},${v[v.length - 1]}]` : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))

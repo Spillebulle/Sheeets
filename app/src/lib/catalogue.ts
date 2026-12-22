@@ -92,7 +92,7 @@ const NAMES: Record<string, [string, string]> = {
   glockenspielbrass: ["Glockenspiel, brass mallets", "Mallets and keyboards"], glockenspielbow: ["Glockenspiel, bowed", "Mallets and keyboards"],
   harp: ["Harp", "Strings"], violins: ["Violins", "Strings"], cellos: ["Cellos", "Strings"], contrabass: ["Double basses", "Strings"],
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
-  flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
+  flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Tenor saxophone", "Woodwind"],
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
   organ: ["Organ", "Keyboards"], organquiet: ["Organ, quiet stops", "Keyboards"], organrenaissance: ["Organ, Renaissance", "Keyboards"],
   harpsichord: ["Harpsichord", "Keyboards"], accordion: ["Accordion", "Keyboards"],
@@ -110,7 +110,7 @@ const NAMES: Record<string, [string, string]> = {
   saxophonebaritone: ["Baritone saxophone", "Woodwind"],
   // Notes once put between other sounds' own, now sounds of their own (one recording session to a sound)
   xylophonesecond: ["Xylophone, second set", "Mallets and keyboards"], hornsecond: ["Horn, second set (loud)", "Brass"],
-  trombonesecond: ["Trombone, second set", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
+  trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (dry)", "Woodwind"],
   // A library's other strokes, ways or mallets: sounds of their own, so that touch is only how loud (2026-12-21)
   glockenspielsoftstroke: ["Glockenspiel, soft stroke", "Mallets and keyboards"], glockenspielloudstroke: ["Glockenspiel, loud stroke", "Mallets and keyboards"],
   marimbasoftstroke: ["Marimba, soft stroke", "Mallets and keyboards"], marimbaloudstroke: ["Marimba, loud stroke", "Mallets and keyboards"],
@@ -145,6 +145,15 @@ const NAMES: Record<string, [string, string]> = {
   trumpetharmon: ["Trumpet, harmon mute", "Brass"], trombonebass: ["Bass trombone", "Brass"], tromboneold: ["Trombone, old instrument", "Brass"],
   trombonefall: ["Trombone, falls", "Brass"], trombonebuzz: ["Trombone, buzzed", "Brass"], tubasecond: ["Tuba, second set", "Brass"],
   tubastreet: ["Tuba, street band", "Brass"],
+  // Winds of 2026-12-22 (`tools/sound_winds.py`): another set is another recording of the instrument; "dry" is Iowa's
+  // anechoic room, "takes" a set with two or three takes of every note
+  flutealto: ["Alto flute", "Woodwind"], flutebass: ["Bass flute", "Woodwind"], clarineteb: ["E♭ clarinet", "Woodwind"],
+  saxophonesoprano: ["Soprano saxophone", "Woodwind"], saxophonesopranovib: ["Soprano saxophone, vibrato", "Woodwind"],
+  flutesecond: ["Flute, second set (dry)", "Woodwind"], oboesecond: ["Oboe, second set (dry)", "Woodwind"], clarinetsecond: ["Clarinet, second set (dry)", "Woodwind"],
+  saxophonealtothird: ["Alto saxophone, third set (takes)", "Woodwind"], clarinetthird: ["Clarinet, third set", "Woodwind"],
+  saxophonealtosecond: ["Alto saxophone, second set (takes)", "Woodwind"], saxophonetenorsecond: ["Tenor saxophone, second set", "Woodwind"],
+  recordersoprano: ["Recorder, soprano", "Woodwind"], recorder: ["Recorder, alto", "Woodwind"], recordertenor: ["Recorder, tenor", "Woodwind"],
+  recorderbass: ["Recorder, bass", "Woodwind"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
