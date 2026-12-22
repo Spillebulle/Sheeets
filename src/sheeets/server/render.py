@@ -1838,6 +1838,7 @@ def with_rests_on_every_staff(svg: str) -> str:
 
 
 _BAR_ID = re.compile(r'<measure\b[^>]*?\bid="(m-\d+-\d+)"')
+_MEASURE_ID = re.compile(r'id="m-\d+-\d+"')
 
 
 def _prepared_apart(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, dict]:
@@ -1890,9 +1891,10 @@ def _following(made, music: str, most: int, last: str = "") -> str | None:
     asked of the bars after it in turn, which is one question mostly (from the piece's end it was
     one for every bar taken along and every part, 80-106 ms of a stress page in node
     Pyodide on a busy PC).  One inside a multi-bar rest, or of a part after the first, is on no page (0)."""
-    names, drawn = _BAR_ID.findall(music), re.findall(r'\bid="(m-\d+-\d+)"', last)
-    at = names.index(drawn[-1]) + 1 if drawn and drawn[-1] in names else 0
-    for name in names[at:]:
+    drawn = _MEASURE_ID.match(last, last.rfind(' id="m-') + 1)
+    at = music.find(drawn.group()) if drawn else -1
+    for bar in _BAR_ID.finditer(music, at + 1):
+        name = bar.group(1)
         page = made.getPageWithElement(name)
         if page > most:
             return name if page == most + 1 else None
