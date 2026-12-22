@@ -1809,7 +1809,11 @@ def session(step: tuple, name: str = "") -> str:
 # Adding microphones can cancel: a piano's left and right summed lost 9 dB in all and 13.5 dB in one third of an
 # octave, a saxophone 18.5 (2026-12-22, `summed_loss`).  Where a file of a sound loses more than `SUM_ROOM` dB in a
 # third-octave band to the sum of its microphones (side by side, the worse side), against their powers added
-# (unrelated parts lose nothing, alike ones gain 3 dB), the whole sound takes its first microphone; where a sound
+# (unrelated parts lose nothing, alike ones gain 3 dB), a sound made mono takes its first microphone.  A sound made
+# in stereo keeps all its microphones and is only told: every such sound is a drum kit's, close microphones and the
+# pair over the kit, which its makers mix just so and every recorded kit sounds of.  Fifteen lose 6.4 to 14.1 dB in
+# one third-octave (2026-12-22); the close microphone alone made them mono and dry, the overheads alone took 4.6 dB
+# off one kick's 30-120 Hz against the whole.  Where a sound
 # is made mono from two sides that lose as much, it takes the side louder over all its files.  `Is(mic=)` takes
 # one side outright.  These replace the three ways the branches had of taking one microphone (keyboards'
 # `one_mic`, strings' and Freesound's `ONE_MIC`, mallets' `mic=0`), all for spaced pairs now kept in stereo.
@@ -1895,7 +1899,9 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
     plan = planned(name, sound, libraries)
     mics, sides, side, two = summed_loss(sound, plan, libraries)
     stereo = two if sound.stereo is None else sound.stereo
-    first_mic, one_side = mics < -SUM_ROOM, (side if sides < -SUM_ROOM else None)
+    first_mic, one_side = mics < -SUM_ROOM and not stereo, (side if sides < -SUM_ROOM else None)
+    if mics < -SUM_ROOM and stereo:
+        print(f"    {name}: its microphones mixed as its makers mix them (the sum lost {-mics:.1f} dB)")
     if first_mic or one_side is not None:
         print(f"    {name}: " + ", ".join((["its first microphone only (the sum lost %.1f dB)" % -mics] if first_mic else []) +
                                      (["its %s side only (the two lost %.1f dB)" % (("left", "right")[side], -sides)] if one_side is not None else [])))

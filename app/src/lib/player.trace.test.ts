@@ -55,14 +55,20 @@ const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<
 // settings and writes a curve as its length and three of its values.
 // Old: dbff5ad6978d9617 (224), 46ef2397d224f2ae (181), 662d6baff66671ce
 // (1157), c2a1067bc362c476 (1184).
-// Two again on 2026-12-22 (sound-winds): the flute is TinySOL's, every note at three
-// strengths; with the sounds.json before put back the code gives the hashes before.
-// Two again on 2026-12-22 (sound-freesound): the bowed crotales rebuilt from the
-// Freesound original instead of its preview; with the sounds.json before put
-// back, all six pass unchanged. Old: dbff5ad6978d9617, 8d0607372063a37f.
-// All four again on 2026-12-22 (sound-takes): only `sounds.json` moved (the timpani one session, takes that
-// were other strokes left out, sounds whose spaced pair cancels made from one side); same line counts.
-// Before: dbff5ad6978d9617, 999f25ef22ce3226, f02a30d6e86e31b3, 8d0607372063a37f.
+// All four again on 2026-12-22, the merge of the sound branches (keys, strings,
+// brass, winds, mallets, kits, freesound, takes): with sound-delivery's
+// sounds.json put back the merged code gives sound-delivery's four hashes, so
+// only sounds.json moved.  Dumped before and after: the same 3,104 lines; what
+// differs is a clip's gain (132 setValueAtTime lines, 46 ramps after them),
+// where a clip starts in its file (11) and a playback rate (4), as the sounds
+// were made again (stereo kept, each side measured by power, TinySOL's flute,
+// the timpani one session, takes that were other strokes left out).  (Counted
+// against a build where fifteen kit pieces took their close microphone alone;
+// with them mixed again the kick's gain moves in struck and fourth, one line
+// each: 0.424 to 0.421, 0.427 to 0.416.)
+// (The branches' own retakes of these hashes, against their own sounds.json
+// alone, are superseded.)  Old: 15b0b29c125c4aaa, 0bd064434199c91e,
+// a18e15622419d8ec, 2c787782ce0d2d2c.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => v instanceof Float32Array ? `f32[${v.length}:${v[0]},${v[v.length >> 2]},${v[v.length - 1]}]` : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -158,16 +164,16 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "15b0b29c125c4aaa", lines: 232 }));
-  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "0bd064434199c91e", lines: 189 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "a18e15622419d8ec", lines: 1165 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "e452fe52c5db3361", lines: 232 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "6850f8e69e98f9c0", lines: 189 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "d2ffdb3e8d1d754c", lines: 1165 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "2c787782ce0d2d2c", lines: 1192 });
+    })).toEqual({ hash: "2415e26c57201c12", lines: 1192 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

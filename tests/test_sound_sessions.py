@@ -102,6 +102,11 @@ TURNS_LET: dict[str, str] = {
     "drsbrushtom3": "brush strokes on a tom, softest layer: colour 6.4 dB, loudness 0.1",
     "unrulytom": "a snare drum played as a tom, its snares on: their buzz rings 0.17 to 0.38 s from stroke to stroke",
     "nakedsnare2": "takes of one snare stroke: the snares ring 0.15 to 0.6 s, colour within 4.7 dB, loudness 0.3",
+    "drsbrushcrash": "two brush strokes on a crash, softest layer, loudness 0.3 dB apart: one rings 1.0 octave longer",
+    # flagged only once the merge kept stereo and measured each side (2026-12-22): as one summed side the branch
+    # measured these under the limit
+    "logdrum2": "VSCO's takes of one stroke on a slit drum (mp), loudness within 0.1 dB: one pair 7.2 dB apart in colour",
+    "logdrum4": "VSCO's takes of one stroke on a slit drum (mp), loudness within 0.1 dB: one pair 6.6 dB apart in colour",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer
@@ -187,7 +192,8 @@ _NOTE_NAME = re.compile(r"(?<![a-z0-9])[a-g](#|b|s)?-?\d(?![a-z0-9])", re.IGNORE
 
 def _strength(name: str, src: str) -> str:
     path = src.split(" + ")[0].split(":", 1)[1].split("@")[0]
-    file = path.rsplit("/", 1)[-1]
+    # Naked Drums ends each file in a code of four ("HatMic_G2_10_two-V853"), which can look like a layer
+    file = re.sub(r"-[A-Z0-9]{4}(?=\.\w+$)", "", path.rsplit("/", 1)[-1])
     file = (file.rsplit(".", 1)[0] if "." in file[-6:] else file).replace("_", " ").replace(".", " ").replace("-", " ")
     if SOUNDS[name].pitch and SOUNDS[name].pitch != "drum":
         file = _NOTE_NAME.sub("", file)
