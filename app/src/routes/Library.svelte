@@ -27,6 +27,7 @@
   import type { AllPrefs } from "../lib/prefs";
   import { afterFrame, following } from "../lib/after.svelte";
   import { InSight } from "../lib/insight.svelte";
+  import { Pace } from "../lib/pace";
   import { RowPictures, type Face } from "../lib/rowpics";
   import { sheetOver, type Sheet } from "../lib/sheet";
   import type { Piece } from "../lib/types";
@@ -78,7 +79,10 @@
   // made in quiet time, all of them had to be taken down again as a piece was
   // opened (75 ms at x6 on the PC, 2026-12-22) and moved as the list was sorted.
   const FIRST = Math.max(6, Math.ceil(((typeof innerHeight === "number" ? innerHeight : 1280) - 180) / 74));
-  const rows = new InSight<string>({ ahead: 2, budget: 12 });
+  // None is made while a flick goes past it, where its picture is seen instead: making and painting them held
+  // the page and the graphics for all of the flick.
+  const pace = new Pace();
+  const rows = new InSight<string>({ ahead: 2, budget: 12, quiet: () => (beneath?.dataset.whole !== undefined && pace.fast() ? Infinity : -1) });
   $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
   // Under the list lie small pictures of its rows (`lib/rowpics.ts`): a flick
   // outruns what the browser paints, and rows are then seen that are not there yet.
@@ -172,9 +176,14 @@
     const scroller = list?.closest("main");
     if (!scroller) return;
     const keep = () => { scrolled = scroller.scrollTop; top = topOf(scroller); savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled, top }); };
-    scroller.addEventListener("scroll", keep, { passive: true });
+    // (once it rests, or as a press begins that may leave the screen: asked at every step it was 9 to 29 ms of a flick's frames)
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const now = () => { if (wait !== undefined) { clearTimeout(wait); wait = undefined; keep(); } };
+    const moved = () => { pace.at(scroller.scrollTop); clearTimeout(wait); wait = setTimeout(now, 120); };
+    scroller.addEventListener("scroll", moved, { passive: true });
+    for (const press of ["pointerdown", "keydown"]) addEventListener(press, now, { capture: true, passive: true });
     const off = rows.scroller(scroller);
-    return () => { scroller.removeEventListener("scroll", keep); off(); };
+    return () => { clearTimeout(wait); scroller.removeEventListener("scroll", moved); for (const press of ["pointerdown", "keydown"]) removeEventListener(press, now, { capture: true }); off(); };
   });
   /** The row at the top of what is seen, and how far down its top is: a row
    *  not made yet has a height guessed for it, so the scroll alone is not the place. */
