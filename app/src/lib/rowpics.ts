@@ -27,6 +27,8 @@ export type Look = { ground: string; rule: string; width: number; height: number
 const PER = 14;            // rows to a picture: about a screen of the tablet, 1.2 MB
 const MOST = 30;           // pictures at a time, those nearest what is seen: 420 rows
 const REST = 300;          // ms without scrolling before anything is drawn again
+const MOVING = 40;         // ms drawn between two frames while the list moves: nothing can be pressed then, and the browser scrolls
+                           // it without the page.  At 12 the first pictures took 1.7 s of a flick just after the start
 const NARROW = 700;        // (below it a row's buttons go under its text: no pictures)
 const CLEAR = /^(transparent|rgba\(.*, 0\))$/;
 
@@ -236,7 +238,7 @@ export class RowPictures {
     else {
       const look = await learn(this.list, faces.flatMap((f) => f.acts)).catch(() => null);
       if (look && !this.over) {
-        this.run = inSlices(this.steps(faces, look), { quiet, budget: quiet < 0 ? 12 : 6 });
+        this.run = inSlices(this.steps(faces, look), { quiet, budget: () => (quiet >= 0 ? 6 : performance.now() - this.scrolled < 100 ? MOVING : 12) });
         if (await this.run.done) { this.host.dataset.whole = ""; this.as = this.asNow(); }
         this.run = null;
       }

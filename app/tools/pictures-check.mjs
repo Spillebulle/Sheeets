@@ -45,7 +45,9 @@ for (const theme of ["dark", "light"]) for (const [width, touch] of [[390, true]
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${out}/${theme}-${width}.png` });
   const said = await page.evaluate(async () => {
-    const all = [...document.querySelectorAll("[data-piece]")], box = all[0].closest("main"), before = new Set(all.map((e) => e.getBoundingClientRect().height)), unmade = all.filter((e) => e.classList.contains("unmade")).length;
+    const all = [...document.querySelectorAll("[data-piece]")], box = all[0].closest("main"), before = new Set(all.map((e) => e.getBoundingClientRect().height)), unmade = all.filter((e) => !e.querySelector(".row")).length;
+    // (where a title stands before its row is made, and after: in its row's own place)
+    const spot = (e) => { const r = document.createRange(); r.selectNodeContents(e.querySelector(".title").firstChild); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return [t.left - b.left, t.top - b.top]; }, bare = new Map(all.filter((e) => !e.querySelector(".row")).slice(0, 30).map((e) => [e, spot(e)]));
     for (let y = 0; y < box.scrollHeight; y += 500) { box.scrollTop = y; await new Promise((r) => setTimeout(r, 160)); }
     const over = [];
     for (const e of all) {
@@ -54,9 +56,10 @@ for (const theme of ["dark", "light"]) for (const [width, touch] of [[390, true]
       for (const c of row.querySelectorAll(".btn, .title, .who, .meta, .badge")) { const b = c.getBoundingClientRect(); if (b.width && (b.top < r.top - .6 || b.bottom > r.bottom + .6 || (!c.matches(".badge") && b.right > r.right + .6) || b.left < r.left - .6)) over.push(`${c.className.replace(/svelte-\w+/, "")} ${c.textContent.slice(0, 14)} ${[r.top - b.top, b.bottom - r.bottom, b.right - r.right].map((n) => n.toFixed(1))}`); }
       const text = row.querySelector(".grow").getBoundingClientRect(); for (const c of row.querySelectorAll(".acts > *")) { const b = c.getBoundingClientRect(); if (b.left < text.right - .6 && b.right > text.left && b.top < text.bottom - .6) over.push(`${c.dataset.act} over the text`); }
     }
-    return { heights: [...new Set([...before, ...all.map((e) => e.getBoundingClientRect().height)])], unmade, over: [...new Set(over)].slice(0, 6), wide: document.documentElement.scrollWidth - innerWidth };
+    const moved = Math.max(0, ...[...bare].map(([e, was]) => { const now = spot(e); return Math.max(Math.abs(now[0] - was[0]), Math.abs(now[1] - was[1])); }));
+    return { moved, heights: [...new Set([...before, ...all.map((e) => e.getBoundingClientRect().height)])], unmade, over: [...new Set(over)].slice(0, 6), wide: document.documentElement.scrollWidth - innerWidth };
   });
-  tell(said.heights.length === 1 && !said.over.length && said.wide <= 0, `${theme} ${width}: rows ${said.heights.map((h) => +h.toFixed(2))} px tall (${said.unmade} of them before they were made)${said.over.length ? `, not as it should be: ${said.over.join("; ")}` : ""}${said.wide > 0 ? `, ${said.wide} px too wide` : ""}`);
+  tell(said.heights.length === 1 && said.moved < .75 && !said.over.length && said.wide <= 0, `${theme} ${width}: rows ${said.heights.map((h) => +h.toFixed(2))} px tall (${said.unmade} of them before they were made, their titles ${said.moved.toFixed(1)} px from where they are then)${said.over.length ? `, not as it should be: ${said.over.join("; ")}` : ""}${said.wide > 0 ? `, ${said.wide} px too wide` : ""}`);
   await context.close();
 }
 

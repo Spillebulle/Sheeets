@@ -110,7 +110,7 @@ export type Slices = {
  * it waits for no press and for no picture of another page either; at
  * -Infinity not even for a finger that is down: one that drags what is made.)
  */
-export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: { quiet?: number | (() => number); budget?: number } = {}): Slices {
+export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: { quiet?: number | (() => number); budget?: number | (() => number) } = {}): Slices {
   listen();
   let over = false, timer: ReturnType<typeof setTimeout> | undefined, frame = 0, settle: (ran: boolean) => void = () => {};
   const done = new Promise<boolean>((resolve) => { settle = resolve; });
@@ -134,8 +134,8 @@ export function inSlices(steps: Iterator<unknown>, { quiet = 400, budget = 6 }: 
     if (rest !== -Infinity && held()) { timer = setTimeout(group, 30); return; }
     if (still >= 0 && still < rest) { timer = setTimeout(group, typeof quiet === "number" ? rest - still + 10 : Math.min(100, rest - still + 10)); return; }
     if (making > 0 && rest >= 0) { timer = setTimeout(group, 50); return; }
-    const began = performance.now();
-    while (step() && performance.now() - began < budget) { /* another step fits */ }
+    const began = performance.now(), room = typeof budget === "number" ? budget : budget();
+    while (step() && performance.now() - began < room) { /* another step fits */ }
     if (!over) afterFrame();
   };
   timer = setTimeout(group, 0);

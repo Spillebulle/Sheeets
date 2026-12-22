@@ -606,7 +606,7 @@
   .pictured .list:not(:global(.ahead)) { position: relative; background: transparent; }
   .pictured .piece:not(.open) > .row { background: var(--chrome); }
   .pictures:global([data-whole]) + .list .bare { color: transparent; }
-  .bare { padding: 12px var(--s3) 0 56px; }        /* (where the row's own title will be) */
+  .bare { padding: calc((var(--row) - 1px - var(--lines) - var(--under, 0px)) / 2) var(--s3) 0 calc(42px + var(--s2)); line-height: var(--lh); }   /* (where the row's own title will be, and its picture's is) */
   .room { position: relative; }                /* (what a sheet of rows is laid over, `lib/sheet.ts`) */
   .list:global(.ahead) .piece { content-visibility: visible; }
   .piece:last-child { border-bottom: 0; }
@@ -636,14 +636,14 @@
     .row { flex-wrap: wrap; align-content: center; gap: 4px var(--s2); }
     .acts { width: 100%; justify-content: flex-end; }
     .versions { padding-left: var(--s3); }
-    .list { --row: round(up, calc(var(--lines) + var(--act) + 25px), 2px); }
+    .list { --under: calc(var(--act) + 4px); --row: round(up, calc(var(--lines) + var(--under) + 21px), 2px); }
   }
   /* On a phone the row's buttons do not fit one line: the named ones on the
      first, the icons together on the second, rather than off the left edge. */
   @media (max-width: 560px) {
-    .acts { flex-wrap: wrap; }
+    .acts { flex-wrap: wrap; min-height: calc(var(--under) - 4px); align-content: end; }   /* (two lines where there are no named ones too) */
     .acts::before { content: ""; order: 1; flex-basis: 100%; height: 0; }
     .acts .icon { order: 2; }
-    .list { --row: round(up, calc(var(--lines) + 2 * var(--act) + 29px), 2px); }
+    .list { --under: calc(2 * var(--act) + 8px); --row: round(up, calc(var(--lines) + var(--under) + 21px), 2px); }
   }
 </style>

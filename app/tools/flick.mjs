@@ -58,10 +58,13 @@ const click = (what) => run(`(() => { const e = ${what}; const r = e.getBounding
 const down = doing === "many" ? 12 : many, ms = doing === "slow" ? 90 : 45;
 if (doing === "drag") {
   const X = x / size.ratio, a = y0 / size.ratio, b = y1 / size.ratio, touch = (type, y) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: X, y }] });
-  for (const [from, to] of [[a, b], [a, b], [a, b]]) { await touch("touchStart", from); for (let k = 1; k <= 12; k++) { await touch("touchMove", from + (to - from) * k / 12); await sleep(8); } await touch("touchEnd"); }
-  await touch("touchStart", (a + b) / 2);
-  for (let k = 0; k < 160; k++) { await touch("touchMove", (a + b) / 2 + (a - b) / 2 * Math.sin(k / 4)); await sleep(8); }
-  await touch("touchEnd");
+  // (sent on their beat, no answer waited for: waited for, 190 moves took 15 s and the drag was a slow one)
+  const sent = [], began = performance.now(); let at = 0;
+  const then = async (type, y) => { at += 11; const early = at - (performance.now() - began); if (early > 1) await sleep(early); sent.push(touch(type, y)); };
+  for (const [from, to] of [[a, b], [a, b], [a, b]]) { await then("touchStart", from); for (let k = 1; k <= 12; k++) await then("touchMove", from + (to - from) * k / 12); await then("touchEnd"); }
+  await then("touchStart", (a + b) / 2);
+  for (let k = 0; k < 500; k++) await then("touchMove", (a + b) / 2 + (a - b) / 2 * Math.sin(k / 9));
+  await then("touchEnd"); await Promise.all(sent);
 } else {
   let first = "";
   if (doing === "back") { await run(`location.hash = "#/piece/${piece}/play";1`); await sleep(5000); await run(`location.hash = "#/";1`); for (let k = 0; k < 100 && !(await run(`!!document.querySelector("[data-piece] .row")`)); k++) await sleep(20); await run(`${box}.scrollTop = 0;1`); }
