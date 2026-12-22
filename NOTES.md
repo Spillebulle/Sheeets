@@ -20678,8 +20678,9 @@ in 2,000 presses; run it against the *old* server too.
 | 600 (page loaded anew instead) | PC, new server | 0; every note at its place, 2 of 2 | - |
 | 448 | PC, 0.8.1 server, before the fix | 0 | identical, 4 of 4 |
 | 112 | the tablet, 0.8.1 server, beta.11 | 1 note in 4 of 8 | identical |
-| 740 | PC, 0.8.1 server, after the fix; also undone past saves, left and entered again (30 times) | 0 | identical, 2 of 2, and each time before the piece was left |
-| 740 | PC, new server, the same | 0 | the same |
+| 740 | PC, 0.8.1 server, after the fix; also undone past the save 25 times, the piece mostly left and entered again after it | 0 | identical, 2 of 2, and each time before the piece was left |
+| 740 | PC, new server, the same, 29 times | 0 | the same |
+| 160 and 200 | PC, 0.8.1 and new server, the last code of the round (beta.13) | 0 | identical, no error in the page |
 
 - **A key right after tapping Edit** had its bar 0.2 and 1.3 s late: after an undo past a save the live drawing is made again
   under another name, so Edit asked for the page it was already showing, and the key waited behind that. Now entered on
@@ -20724,7 +20725,8 @@ work in the page; "in the first frame there is" can, and is, but for two writes 
 - One run of eight said `Cannot read properties of null (reading 'ev')`: what is selected was looked up among bars that had
   just been changed under it by an undo, now also by the drawing beforehand. What is not there is passed over (`foundOf`).
 - **Open.** Undo held down past the 16 steps kept goes about 2 s a step on the tablet with the 0.8.1 server (each page engraved);
-  100 of them took over three minutes, all right in the end. Handlers of beta.11 were not traced on the tablet (battery).
+  100 of them took over three minutes, all right in the end. Handlers of beta.11 were not traced on the tablet, and beta.13, which
+  has the fix, was put on it at 7 % battery and not measured or run through `edit-check.mjs` there.
 
 ## Every tap waited for a double tap (2026-12-22)
 
