@@ -21174,3 +21174,41 @@ So the main sounds stay as they were: a recording every 5-7 half tones, colour e
 alternatives the owner can pick instead are unchanged: `glockenspielhard` (plastic), `glockenspielbrass`,
 `xylophonesecond` (rosewood), `xylophonehardrubber`, `marimbasoft` (yarn), `marimbamedium` (cord), `marimbahard`
 (rubber). Nothing to listen to from this branch.
+
+## Freesound originals, the second day: good-sounds' winds, the udu, a snares-off piccolo snare (sound-fs2, 2026-12-23)
+
+**good-sounds' piccolo, soprano saxophone and oboe** were left out of the merge over the Zenodo page's NC wording.
+MTG uploaded the same notes to Freesound themselves, CC BY 3.0 on every sound (packs 20220, 20251, 20216, user MTG;
+"single notes", not the "played badly" packs), 48 kHz 24-bit mono, Neumann U87. They are now read as those originals
+(`FreesoundOriginals`, names `goodsounds-<instrument>_<note>_<id>.wav`, credited in `TERMS` as "good-sounds on
+Freesound"). Each Freesound description carries the dataset's own id, and the API gives each original's md5
+(`fields=md5`, an ordinary call, not a download): all 224 Zenodo members are byte for byte Freesound's originals, so
+the cache was seeded from the dataset copy and no download was spent on them (the day's 500 were already used).
+
+- **Takes are takes.** Each pack is passes up the notes; loudness of the steady part, pass against pass, median
+  +0.5 dB (piccolo, IQR -1.8 to +2.0), -0.5 (soprano saxophone), +1.3 (oboe). No layers as the trumpet's p/mf/f
+  were. Built, the takes stand within 1.0 dB of each other in loudness (`sound_alternation`).
+- **Left out**, as `tools/sound_winds.py` measured the same files: the piccolo's first A7 (YIN finds no steady pitch),
+  its third pass's "A7" and "A#7" (62 and 64 cents flat of their names: a half tone slipped), the oboe's first pass
+  B5-E6 (no steady pitch; the second pass's are kept). Freesound's "midi note" is the dataset's `semitone`, MIDI - 12;
+  the names are right.
+- **In tune** (`TUNED`, partials 0.3-1.3 s in): measured +7 to +41 cents against A = 440 (the dataset is A = 442), each
+  note played at its own pitch. The octave is pinned (`octaves=0`): the vote of one note put the piccolo's C7, F#6
+  and G#6 and an oboe's E5 an octave off, and those then played at their names. `tuning` now measures in the pinned
+  octave where a sound has one.
+- **Checked**: loudness from key to key steps at most 1.1 dB (piccolo), 1.08 (soprano saxophone), 1.02 (oboe).
+  Flagged turns are decay (how long a held note was held) and, as the winds branch found, the oboe's reed: 7.1-7.6
+  dB of colour between its two takes at E4, F5, A5 and Bb5; one piccolo pair (F#6) 6.8 dB, each within 4.7 of the
+  third. All in `TURNS_LET` with their numbers.
+- **`piccolo` is now good-sounds'** (93 recordings, every half tone D5-A7, three takes, two at G#7, one at A7), and
+  VSCO's five notes are gone: a recording every five to seven half tones fails the floor the brass set (no key more
+  than one from a recording), as VSCO's open brass did. VSCO's stepped 0.85 dB key to key, over five recordings.
+  `saxophonesopranosecond` (G#3-E6, 2 takes, 66) and `oboethird` (Bb3-E6, 2 takes, 56; one take above A#5) are new.
+
+**Not yet built: pjcohen's udu and the Pearl piccolo snare with snares off.** Their entries are in `make_sounds.py`
+(`udulow`, `uduhigh`, `udubend`, `udushell`, two takes each, `TAKES` `\d$`; `snarepiccolooff`, v01-v16 in steps of
+three as its siblings) and named in `catalogue.ts`, but the account's 500 downloads for the day were spent before
+this branch began (429 "500/day" from 20:27; the day's first downloads were at 17:53, and Freesound's limit looks like
+a rolling 24 h). 14 downloads build them: `make_sounds.py <cache> --only udulow,uduhigh,udubend,udushell,snarepiccolooff`,
+then `sound_alternation.py --only ... --write`; measure first whether each udu pair is two strokes or one stroke at
+two gains (pjcohen's often are).

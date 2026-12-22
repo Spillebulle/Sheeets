@@ -150,9 +150,11 @@ TERMS = {
     "chimes": ("Orchestral Chimes Samples", "sgossner (Versilian Studios), on Freesound", "https://freesound.org/people/sgossner/packs/12231/", "CC BY 4.0"),
     "snare 14x8": ("Snaredrum 14x08 inch Tama, medium-high and low pitch", "quartertone, on Freesound", "https://freesound.org/people/quartertone/packs/8843/", "CC BY 4.0"),
     "snare 13x3": ("Snaredrum 13x03 inch Pearl, high pitch", "quartertone, on Freesound", "https://freesound.org/people/quartertone/packs/9034/", "CC BY 4.0"),
-    "pjcohen": ("Concert Bass Drum, Orchestral Tam-Tam and Marching Hand Cymbals", "pjcohen, on Freesound", "https://freesound.org/people/pjcohen/packs/", "CC BY 4.0"),
+    "pjcohen": ("Concert Bass Drum, Orchestral Tam-Tam, Marching Hand Cymbals and Middle-East Udu Hand Drum", "pjcohen, on Freesound", "https://freesound.org/people/pjcohen/packs/", "CC BY 4.0"),
     "handbells": ("Chromatic handbells 12 tones", "radwoc, on Freesound", "https://freesound.org/people/radwoc/packs/20825/", "CC0 1.0"),
     "toy glockenspiel": ("Toy glockenspiel", "kilo one nine, on Freesound", "https://freesound.org/people/kilo%20one%20nine/packs/18254/", "CC BY 4.0"),
+    "good-sounds on Freesound": ("good-sounds: trumpet, piccolo, soprano saxophone and oboe single notes", "Music Technology Group, Universitat Pompeu Fabra "
+                                 "(good-sounds.org), on Freesound; notes put in tune and evened out here", "https://freesound.org/people/MTG/packs/", "CC BY 3.0"),
     "K": ("Dim Cabasa", "kinwie", "https://github.com/sfzinstruments/kinwie.dim-cabasa", "CC BY 4.0"),
     "Cs": ("A Sampled Celesta", "Neil Bickford", "https://gitlab.com/echoparallax/a-sampled-celesta", "CC0 1.0"),
 }
@@ -516,9 +518,10 @@ SOUNDS: dict[str, Is] = {
     "contrabasstrem": Is(rolls=[f"O:Strings/Solo Contrabass/Trem/*_v{k}_rr1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.8, thin=24000, pitch="note"),
     "trumpetmute": Is(rolls=[f"O:Brass/Trumpet/straightM-sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.75, pitch="note"),
     "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
-    # VSCO's piccolo (five notes) until good-sounds' arrives from MTG's own originals on Freesound: the copy read
-    # from Zenodo 4588740 carries a doubt over its terms (the page text says NC; 2026-12-22, left out for now)
-    "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
+    # good-sounds' piccolo (MTG, 2016), MTG's own originals on Freesound (CC BY 3.0 each): every note D5-A7, three takes
+    # (two at G#7, one at A7), one player, session and microphone; played at the pitch measured in each (`TUNED`).  It
+    # replaced VSCO's five notes (a recording every five to seven half tones; 2026-12-23, NOTES.md "Freesound originals, the second day")
+    "piccolo": Is(rolls=["Fo:goodsounds-piccolo_*"], each=3, held=2.6, release=0.1, loud=0.6, pitch="note", octaves=0),
     # Iowa's bass clarinet at pp, mf and ff from its first runs (its 2012 files are the ff takes alone)
     "clarinetbass": Is(rolls=[f"Iw:BassClarinet/BassClarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="named"),
     # Iowa's classical guitar (2026-12-22), cut out of its runs, pp, mf and ff, a note on one string (`IowaRuns`);
@@ -643,7 +646,11 @@ SOUNDS: dict[str, Is] = {
     "oboesecond": Is(rolls=[f"Iw:Oboe/Oboe_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
     "clarinetsecond": Is(rolls=[f"Iw:Clarinet/Clarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
     # good-sounds (a studio at UPF, a Neumann close by): one strength, two or three takes of every note.  Its soprano
-    # saxophone and oboe (and piccolo) are left out for now: read from Zenodo 4588740, whose page text says NC
+    # saxophone and oboe (and piccolo) are MTG's originals on Freesound (CC BY 3.0 each; Zenodo 4588740's page text says
+    # NC), played at the pitch measured in each (`TUNED`).  Their names are their notes (`tools/sound_winds.py` measured
+    # each file), and the octave is pinned: the vote put a piccolo's C7, F#6 and G#6 and an oboe's E5 an octave off
+    "saxophonesopranosecond": Is(rolls=["Fo:goodsounds-saxophonesoprano_*"], each=2, held=2.6, release=0.1, loud=0.7, pitch="note", octaves=0),
+    "oboethird": Is(rolls=["Fo:goodsounds-oboe_*"], each=2, held=2.6, release=0.1, loud=0.65, pitch="note", octaves=0),
     "saxophonealtothird": Is(rolls=["Gs:saxophonealto/saxophonealto_*_rr[123].wav"], each=3, held=2.6, release=0.1, loud=0.7, pitch="named"),
     "clarinetthird": Is(rolls=[f"Gs:clarinet/clarinet_*_{k}_rr1.wav" for k in ("p", "mf", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
     # Weresax (an alto, its condenser microphone; the other is never put between), every note, its two takes; and
@@ -708,6 +715,17 @@ SOUNDS: dict[str, Is] = {
     "chimessoftstroke": Is(" | ".join(f"F:12231/chimes_{n}{3 + k // 12}_p*_1.wav@0={48 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c c# d d# e f".split()) if k),
                            each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),   # its C3 is near silence (-68 dB)
     "cabasaback": Is(*[f"K:Dim Cabasa Samples/bw_rr[1-5]_{k:02}.flac" for k in (2, 23)], each=5, long=0.4, loud=0.55),
+}
+
+# Written and named, waiting for their files (Freesound's 500 downloads a day ran out on 2026-12-22; 14 files).
+# To finish: move these into SOUNDS, build them with --only, run sound_alternation --only ... --write, the tests,
+# and check whether each udu pair is two strokes or one stroke at two gains (pjcohen's often correlate > 0.98).
+PENDING = {
+    # pjcohen's udu: its four strokes (low, high, bent, on the shell), two takes of each, each a sound
+    **{f"udu{way}": Is(f"F:23375/Udu{file}[12].wav", each=2, long=long, release=0.1, loud=0.85)
+       for way, file, long in (("low", "Low", 2.0), ("high", "High", 0.6), ("bend", "Bend", 0.8), ("shell", "Shell", 0.7))},
+    # quartertone's Pearl 13x3 piccolo snare, snares off
+    "snarepiccolooff": Is(*[f"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=1.0),
 }
 
 # Hz under which a sound's recordings are cut away before anything is measured: rumble under the lowest
@@ -1244,8 +1262,8 @@ class IowaScales(Pages):
 
 class FreesoundOriginals(Freesound):
     """Freesound originals listed under names of their own ("<set>_<strength>_<note>_<id>.wav",
-    `ORIGINALS`) instead of by pack, where the uploader's names do not say the strength: good-sounds'
-    trumpet.  Fetched as `Freesound` fetches (the owner's login, the licence held to CC0 and CC BY, 2 s
+    `ORIGINALS`) instead of by pack, where the uploader's names do not say the strength or the take:
+    good-sounds' trumpet, piccolo, soprano saxophone and oboe.  Fetched as `Freesound` fetches (the owner's login, the licence held to CC0 and CC BY, 2 s
     between calls, the day's limit said); a file already here under its old name is held to its sum."""
 
     def find(self, pattern: str) -> list[str]:
@@ -1267,6 +1285,15 @@ _LETTERS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 # `sounds.json`), mf, p and f of F#3 to A#5, numbered from 247056 down the notes, a strength at a time.
 ORIGINALS = [f"goodsounds-trumpet_{level}_{_LETTERS[pitch % 12]}{pitch // 12 - 1}_{247056 + 29 * k + 82 - pitch}.wav"
              for k, level in enumerate(("mf", "p", "f")) for pitch in range(54, 83)]
+# ...and its piccolo (pack 20220), soprano saxophone (20251) and oboe (20216): passes up the notes, takes of one strength
+# (median 0.5, 0.5 and 1.3 dB apart), as (first id, first note, notes).  Left out, as `tools/sound_winds.py` measured
+# the same files in the dataset: the piccolo's first A7 (not a steady pitch) and its third pass's "A7" and "A#7"
+# (62 and 64 cents flat of their names), the oboe's first B5-E6 (no steady pitch)
+ORIGINALS += [f"goodsounds-{name}_{_LETTERS[pitch % 12]}{pitch // 12 - 1}_{first + pitch - low}.wav"
+              for name, passes in (("piccolo", ((355345, 74, 31), (355377, 74, 32), (355409, 74, 30))),
+                                   ("saxophonesoprano", ((359630, 56, 33), (359663, 56, 33))),
+                                   ("oboe", ((355076, 58, 25), (355107, 58, 31))))
+              for first, low, count in passes for pitch in range(low, low + count)]
 
 
 class IowaOctaves(Iowa):
@@ -1729,7 +1756,7 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
 
 # Sounds whose notes are played back at the pitch measured in each (`tuning`), not the one named: good-sounds'
 # trumpet lies -42 to +27 cents off its names, note by note (IRCAM's 13 at most, retuned by IRCAM).
-TUNED = {"trumpetthird"}
+TUNED = {"trumpetthird", "piccolo", "saxophonesopranosecond", "oboethird"}
 
 
 def tuning(clip: np.ndarray, near: float) -> float:
@@ -1782,6 +1809,7 @@ TAKES = {
     **{name: r" (?:[a-g]b?\d){1,2}$" for name in ("trumpetsecond", "trumpetvibrato", "trombonesecond", "trombonebass", "tubasecond")},
     "steelpan": r"[a-g]?[#b]?\d+v\d",  # "A#4v1": note and strength in one word (what of the note is left)
     "bassconcert": r"vel\d+",           # pjcohen's levels
+    **dict.fromkeys(("udulow", "uduhigh", "udubend", "udushell"), r"\d$"),     # pjcohen's takes ("UduLow1")
 }
 # Naked Drums names a take by a word and a code of its own ("_one-H2DR"; `naked`)
 TAKES.update(dict.fromkeys([name for name in SOUNDS if name.startswith("naked")], r"\b(one|two|three|four|five|six|seven|eight|nine|ten)( [a-z0-9]{1,4})?\b"))
@@ -1927,8 +1955,8 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             pitch = (labelled(path) + sound.up, 0)
         elif sound.pitch:
             octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
-            if name in TUNED:
-                pitch = tuning(raw[begins(raw, 0.05):], labelled(path) + 12 * octaves)
+            if name in TUNED:       # in the octave the sound is pinned to, where it is (a vote of one note can be wrong)
+                pitch = tuning(raw[begins(raw, 0.05):], labelled(path) + (12 * octaves if sound.octaves is None else sound.octaves))
             off.append((f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}", octaves))
             pitch = (labelled(path), pitch)
             if name in HEARD:

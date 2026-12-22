@@ -38,7 +38,7 @@ describe("each pitched sound is read as its instrument is written", () => {
       "accordionconcert", "harpsichordchromatic", "harpsichordenglish", "harpsichordflemish", "harpsichordflemishhigh", "harpsichorditalian",
       "harpsichordlute", "organrenaissance4",
       "clarineteb", "clarinetsecond", "clarinetthird", "flutealto", "saxophonesoprano", "saxophonesopranovib",
-      "saxophonealtosecond", "saxophonealtothird", "saxophonetenorsecond"].sort());
+      "saxophonealtosecond", "saxophonealtothird", "saxophonetenorsecond", "saxophonesopranosecond"].sort());
   });
 
   it("has every recording inside the written range, but those listed", () => {
