@@ -604,8 +604,9 @@
   @media (min-width: 701px) and (max-width: 1000px) { .piece.offered { --row-about: 134.2px; } }
   /* The pictures (`lib/rowpics.ts`) lie exactly under the list, on its ground: the list has none, each row's
      contents their own.  The filter changes nothing that is seen and has the browser keep all of them: without
-     it, those more than 4000 px away were not there in the flick they are for. */
-  .pictures { position: absolute; inset: 0 auto 0 0; width: 100%; max-width: 1100px; overflow: hidden; border: 1px solid transparent; border-radius: var(--r-card); background: var(--chrome); filter: drop-shadow(0 0 0 transparent); pointer-events: none; }
+     it, those more than 4000 px away were not there in the flick they are for.  (Not clipped to its corners: a clip
+     round pictures is one as tall as the list.  The first and the last have theirs.) */
+  .pictures { position: absolute; inset: 0 auto 0 0; width: 100%; max-width: 1100px; border: 1px solid transparent; border-radius: var(--r-card); background: var(--chrome); filter: drop-shadow(0 0 0 transparent); pointer-events: none; }
   .pictured .list:not(:global(.ahead)) { position: relative; background: transparent; }
   .pictured .piece:not(.open) > .row { background: var(--chrome); }
   .pictures:global([data-whole]) + .list .bare { color: transparent; }

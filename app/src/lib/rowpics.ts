@@ -221,7 +221,7 @@ export class RowPictures {
     yield;
     for (const { k, rows } of parts) {
       const top = rows[0].top, last = rows[rows.length - 1], tall = last.top + last.height - top;
-      const said = plain + JSON.stringify(rows.map((r) => r.face)), was = this.pictures.get(k);
+      const said = plain + ((k + 1) * PER >= faces.length) + JSON.stringify(rows.map((r) => r.face)), was = this.pictures.get(k);
       // (a row laid out is a hundredth of a px off what it was thought to be)
       if (was?.said === said && rows.every((r, i) => Math.abs(r.top - top - (was.rows[i].top - was.rows[0].top)) < 1.5 && Math.abs(r.height - was.rows[i].height) < 1.5)) { if (Math.abs(was.top - top) > .3) { was.top = top; was.canvas.style.top = `${top}px`; } continue; }
       const canvas = document.createElement("canvas"), g = canvas.getContext("2d", { alpha: false });
@@ -229,6 +229,9 @@ export class RowPictures {
       canvas.width = Math.ceil(look.width * size);
       canvas.height = Math.ceil(tall * size);
       canvas.style.cssText = `position:absolute;left:0;top:${top}px;width:${look.width}px;height:${tall}px`;
+      const round = getComputedStyle(this.host).borderTopLeftRadius;
+      if (k === 0) canvas.style.borderTopLeftRadius = canvas.style.borderTopRightRadius = round;
+      if ((k + 1) * PER >= faces.length) canvas.style.borderBottomLeftRadius = canvas.style.borderBottomRightRadius = round;
       g.scale(size, size);
       g.fillStyle = look.ground;
       g.fillRect(0, 0, look.width, tall);
