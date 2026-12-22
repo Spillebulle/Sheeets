@@ -76,34 +76,6 @@ def notes(x: np.ndarray) -> list[tuple[int, int]]:
     return out
 
 
-def pitch_of(seg: np.ndarray, low: int, high: int) -> float:
-    """The note whose partials stand out most, with what lies between them held
-    against it (an octave too high leaves the odd partials between); then how
-    high exactly, from where its partials lie (the middle of the first eight,
-    those within 30 dB of the strongest): Iowa's guitar is tuned 0.3 to 0.45
-    of a half tone flat on its low string."""
-    seg = seg * np.hanning(len(seg))
-    size = 1 << 19
-    f = np.fft.rfftfreq(size, 1 / RATE)
-    m = np.abs(np.fft.rfft(seg, size))
-    root = np.sqrt(m)
-
-    def score(p: float) -> float:
-        base = ms.hz(p)
-        got = [root[np.abs(f - base * n) < max(1.5, base * n * 0.025)].max(initial=0) for n in range(1, 11) if base * n < 9000]
-        between = [root[np.abs(f - base * (n + 0.5)) < max(1.5, base * 0.05)].max(initial=0) for n in range(1, 10) if base * n < 8500]
-        return sum(got) / np.sqrt(len(got)) - 0.9 * sum(between) / np.sqrt(max(1, len(between)))
-
-    note = max(range(low, min(high, 110) + 1), key=score)
-    base, found = ms.hz(note), []
-    for n in range(1, 9):
-        near = np.abs(f - base * n) < base * n * 0.03
-        if base * n < 12000 and near.any():
-            found.append((m[near].max(), ms.midi(f[near][np.argmax(m[near])] / n)))
-    top = max(v for v, _ in found)
-    return float(np.median([p for v, p in found if v > top * 10 ** (-30 / 20)]))
-
-
 def cut(x: np.ndarray, first: int, held: bool, plucked: bool = False) -> tuple[list, list[str]]:
     """The notes of a run: [from, to (seconds), the pitch heard (half tones,
     to a hundredth)], and what is wrong with them.  A stretch shorter than
@@ -119,7 +91,7 @@ def cut(x: np.ndarray, first: int, held: bool, plucked: bool = False) -> tuple[l
         # a plucked string is heard in its first 0.4 s: later the open strings ringing with it are as loud
         # (a violin's G-string pizzicato was heard at 62.2, its open D, three times in one run)
         seg = x[a + int((0.15 if held else 0.02) * RATE):a + int(min(0.4 if plucked else 1.5, (b - a) / RATE) * RATE)]
-        out.append([round(begin / RATE, 3), round(end / RATE, 3), round(pitch_of(seg, first - 2, first + 40), 2)])
+        out.append([round(begin / RATE, 3), round(end / RATE, 3), round(ms.heard_pitch(seg, first - 2, first + 40), 2)])
     # a run goes up a half tone at a time: a note heard out of its place (the low E string's G#2 was heard at
     # 55.8, its partials an octave and more above where the run had got to) is left out, and said
     kept, last = [], first - 1

@@ -459,8 +459,8 @@ SOUNDS: dict[str, Is] = {
     "guitararchtop": Is(*[f"Sg:Samples/acoustic/*_vl{k}_rr[1-4]_1.wav" for k in (1, 2, 3, 4)], each=4, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
     "guitararchtoppickup": Is(*[f"Sg:Samples/electric/*_vl{k}_rr[1-4]_2.wav" for k in (1, 2, 3, 4)], each=4, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
     "guitarbass": Is(*[f"Gb:sustain/*_{k}_rr[1-4].wav" for k in ("pp", "p", "f", "ff")], each=4, long=3.5, release=0.15, loud=0.9, pitch="note"),
-    "guitarbassstaccato": Is("Gb:staccato/*_staccato_rr[1-5].wav", each=5, long=0.8, release=0.08, loud=0.9, pitch="note"),
-    "guitarbanjo": Is("Bj:Common/Banjo_Common - *.wav", each=4, long=3.0, release=0.2, loud=0.75, ring=1.0, pitch="note"),
+    # one take a note: its numbered takes lie 6 to 9 dB apart in colour (another string, or another place on it)
+    "guitarbanjo": Is("Bj:Common/Banjo_Common - *.wav", each=1, long=3.0, release=0.2, loud=0.75, ring=1.0, pitch="note"),
     "ukulele": Is("Uk:samples/[A-G]*.flac", each=1, long=3.0, release=0.2, loud=0.75, ring=1.0, pitch="note"),
 }
 
@@ -484,6 +484,15 @@ def low_cut(clip: np.ndarray, hz_: float) -> np.ndarray:
 # 3.4 dB, Sneakybass up to 3.7 dB in a band; FreePats' electric guitar, at most 1.4 dB, is left added).
 ONE_MIC = {"guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz", "violinsolotrem", "violinsolospiccato",
            "violinsolopizzsecond", "contrabassfinger", "contrabasspluck", "contrabassmute"}
+
+
+# Takes that sound like another instrument beside their own note's other takes (`tools/sound_alternation.py`,
+# third-octave colour more than 6 dB from them, where takes of one stroke lie 1 to 3.3 dB apart): left out.
+LEFT_OUT = {
+    "Eg:samples/bridge/G#5_s6_02.flac",             # 8.0 and 8.3 dB from its takes either side
+    "Sg:Samples/acoustic/eb5_vl2_rr1_1.wav",        # 6.1 to 7.2 dB from two of its three takes
+    "L:Samples/staccato/Eb1_mp_2.wav",              # 6.4 to 6.8 dB from both its neighbours
+}
 
 
 # A sound that is another at a different pitch.
@@ -748,6 +757,40 @@ def octave(clip: np.ndarray, label: int, how: str) -> tuple[int, float]:
     return best[1], midi(f0)
 
 
+def heard_pitch(seg: np.ndarray, low: int, high: int) -> float:
+    """The note whose partials stand out most, with what lies between them held
+    against it (an octave too high leaves the odd partials between); then how
+    high exactly, from where its partials lie (the middle of the first eight,
+    those within 30 dB of the strongest): Iowa's guitar is tuned 0.3 to 0.45
+    of a half tone flat on its low string."""
+    seg = seg * np.hanning(len(seg))
+    size = 1 << 19
+    f = np.fft.rfftfreq(size, 1 / RATE)
+    m = np.abs(np.fft.rfft(seg, size))
+    root = np.sqrt(m)
+
+    def score(p: float) -> float:
+        base = hz(p)
+        got = [root[np.abs(f - base * n) < max(1.5, base * n * 0.025)].max(initial=0) for n in range(1, 11) if base * n < 9000]
+        between = [root[np.abs(f - base * (n + 0.5)) < max(1.5, base * 0.05)].max(initial=0) for n in range(1, 10) if base * n < 8500]
+        return sum(got) / np.sqrt(len(got)) - 0.9 * sum(between) / np.sqrt(max(1, len(between)))
+
+    note = max(range(low, min(high, 110) + 1), key=score)
+    base, found = hz(note), []
+    for n in range(1, 9):
+        near = np.abs(f - base * n) < base * n * 0.03
+        if base * n < 12000 and near.any():
+            found.append((m[near].max(), midi(f[near][np.argmax(m[near])] / n)))
+    top = max(v for v, _ in found)
+    return float(np.median([p for v, p in found if v > top * 10 ** (-30 / 20)]))
+
+
+# Sounds whose every note is set to the pitch heard in its first half second (`heard_pitch`), not to its
+# name: the six-string banjo is tuned 0.44 of a half tone over its names (35 of 48 notes more than 0.35 off).
+# Not a low string: its partials lie sharp of whole multiples, and the bass guitar's E1 read 0.5 sharp.
+HEARD = {"guitarbanjo"}
+
+
 # A kettledrum rings as loud a fifth over its note as on it, so which is the
 # note is taken from the library's own mapping (its branch `sfz`, "Timpani 2 -
 # Scale" and "Timpani 1 - Roll"); how high exactly is measured there.
@@ -929,6 +972,8 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
         rooms = [(key, libraries[key].find(p)) for key, p in (one.split(":", 1) for one in others)]
         seen: dict = {}
         for n, (library, path) in enumerate(found):
+            if f"{library}:{path}" in LEFT_OUT:
+                continue
             key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
             if sound.pitch == "drum" and key not in KETTLES:
                 continue
@@ -959,7 +1004,7 @@ TAKES = {
     "bassrub": r"rub\d+",              # VCSL numbers its three rubs; used as three strengths
     "flexatone": r"flexatone\d",       # two takes
     # Iowa's runs: a file to a string and stretch of notes, and a note taken from one string only (`IowaRuns`)
-    **{name: r"sul ?[a-g] (?:[a-g]b?\d)+" for name in ("guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz")},
+    **{name: r"sul ?[a-g](?: (?:[a-g]b?\d)+)?" for name in ("guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz")},
     "contrabasssolo": r"\b(down|up)\b",  # down and up bow: takes of one stroke
     "guitarelectric": r"\bs\d\b",        # the string: each note was recorded on one string only
 }
@@ -1005,6 +1050,9 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
             off.append((f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}", octaves))
             pitch = (labelled(path), pitch)
+            if name in HEARD:
+                start = begins(raw, 0.05)
+                pitch = (labelled(path), heard_pitch(raw[start + int(0.02 * RATE):start + int(0.5 * RATE)].mean(axis=1), round(labelled(path)) - 2 + octaves * 12, round(labelled(path)) + 2 + octaves * 12))
         hiss = hiss_of(raw)
         clip = cleaned(trimmed(raw, sound, held, hiss), hiss)
         if not sound.stereo:
@@ -1032,7 +1080,9 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             label, there = c[4]
             fine = there - (label + whole[layer])
             # a name is believed but for its octave; a bar is as high as it is
-            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
+            if name in HEARD:       # what it was heard at, but for its octave (the vote above settles that)
+                fine = (fine + 6) % 12 - 6
+            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if (sound.pitch == "bar" or name in HEARD) and abs(fine) < 0.6 else 0)
         wrong = sum(o * 12 != whole[k] for k, o in off)
         said = ", ".join(f"{folder.rsplit('/', 1)[-1]} {w:+d}" for folder, w in sorted(whole.items()))
         print(f"    {name}: named {said} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
