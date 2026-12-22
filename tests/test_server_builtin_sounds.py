@@ -79,9 +79,12 @@ def test_the_sounds_are_apart_from_the_blobs_the_sweep_lets_go_of(signed_in):
 # ------------------------------------------------------------ sounds-upload
 
 def made(tmp_path, sounds: dict[str, bytes]) -> dict:
+    # a sound in one part, as `make_sounds.parted` writes a small one; its whole file is not sent
+    (tmp_path / "parts").mkdir(exist_ok=True)
     for name, data in sounds.items():
-        (tmp_path / f"{name}.flac").write_bytes(data)
-    return {"sounds": {name: {"sum": sha(data), "bytes": len(data)} for name, data in sounds.items()}}
+        (tmp_path / "parts" / f"{name}.0.flac").write_bytes(data)
+    return {"sounds": {name: {"sum": sha(b"whole " + data), "bytes": len(data) + 6, "parts": [[sha(data), len(data), [[0, 0.0]]]]}
+                       for name, data in sounds.items()}}
 
 
 def test_upload_sends_what_the_server_lacks_and_nothing_twice(signed_in, tmp_path, monkeypatch):
@@ -92,7 +95,7 @@ def test_upload_sends_what_the_server_lacks_and_nothing_twice(signed_in, tmp_pat
     files = sounds_upload.planned(tmp_path, index)
     said = []
     assert sounds_upload.send(signed_in, files, said.append) == (1, len(big))
-    assert said == [f"piano: {len(big) / 1e6:.1f} MB sent"]
+    assert said == [f"piano.0: {len(big) / 1e6:.2f} MB sent"]
     assert signed_in.get(f"/api/sounds/builtin/{sha(big)}").content == big
     assert sounds_upload.send(signed_in, files, said.append) == (0, 0)
 
@@ -108,15 +111,15 @@ def test_upload_carries_on_where_an_earlier_run_stopped(signed_in, tmp_path, mon
 
 def test_upload_refuses_a_folder_that_does_not_fit_the_index_before_sending_anything(tmp_path):
     index = made(tmp_path, {"piano": FLAC})
-    index["sounds"]["gong"] = {"sum": sha(b"gong"), "bytes": 4}
+    index["sounds"]["gong"] = {"sum": sha(b"gong"), "bytes": 4, "parts": [[sha(b"gong"), 4, [[0, 0.0]]]]}
     index["sounds"]["old"] = {"sum": "7e5c6744a3"}
-    (tmp_path / "piano.flac").write_bytes(FLAC + b"changed")
+    (tmp_path / "parts" / "piano.0.flac").write_bytes(FLAC + b"changed")
     with pytest.raises(ValueError) as why:
         sounds_upload.planned(tmp_path, index)
     said = str(why.value)
-    assert "piano: piano.flac has another sha256 than the index says" in said
+    assert "piano: piano.0.flac has another sha256 than the index says" in said
     assert "gong:" in said and "is not there" in said
-    assert "old: the index names it by an old sum" in said
+    assert "old: the index lists no parts of it" in said
 
 
 def test_the_command_signs_in_sends_and_lets_go_of_its_device(signed_in, tmp_path, monkeypatch):

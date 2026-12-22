@@ -1,10 +1,12 @@
 """`sheeets sounds-upload <folder> --server <address>`: the app's own sounds,
 as `tools/make_sounds.py` made them, sent to a server (`builtin_sounds.py`).
 
-Every sound the index names (`app/src/lib/sounds.json`, or `--index`) has to
-be `<folder>/<name>.flac` with the index's sha256; one that is not stops the
-whole run before anything is sent, so a server never holds half of a set that
-does not fit its index.  The server is asked which it has, and only the rest
+A device fetches a sound in parts (`make_sounds.parted`, 2026-12-23): every
+part the index names (`app/src/lib/sounds.json`, or `--index`) has to be
+`<folder>/parts/<name>.<n>.flac` with the index's sha256; one that is not stops
+the whole run before anything is sent, so a server never holds half of a set
+that does not fit its index.  The sounds' whole files are not sent: nothing
+fetches them.  The server is asked which it has, and only the rest
 are sent, in pieces, carrying on from where an earlier run stopped.
 
 It signs in as the account (`--name`, the password from `SHEEETS_PASSWORD` or
@@ -30,26 +32,30 @@ CHUNK = 8 * 2**20
 
 
 def planned(folder: Path, index: dict) -> list[tuple[str, Path, str, int]]:
-    """(name, file, sha256, bytes) for every sound of the index, checked
-    against the files.  Raises ValueError naming every one missing or not
-    the index's."""
+    """(name, file, sha256, bytes) for every part of every sound of the
+    index, checked against the files.  Raises ValueError naming every one
+    missing or not the index's."""
     out, wrong = [], []
     for name, one in index["sounds"].items():
-        path, sha = folder / f"{name}.flac", one.get("sum", "")
-        if len(sha) != 64:
-            wrong.append(f"{name}: the index names it by an old sum ({sha!r}); make the set again as FLAC")
+        if not one.get("parts"):
+            wrong.append(f"{name}: the index lists no parts of it; make the set again (tools/make_sounds.py)")
             continue
-        if not path.is_file():
-            wrong.append(f"{name}: {path} is not there")
-            continue
-        digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for block in iter(lambda: f.read(2**20), b""):
-                digest.update(block)
-        if digest.hexdigest() != sha:
-            wrong.append(f"{name}: {path.name} has another sha256 than the index says")
-            continue
-        out.append((name, path, sha, path.stat().st_size))
+        for n, (sha, size, _) in enumerate(one["parts"]):
+            path = folder / "parts" / f"{name}.{n}.flac"
+            if len(sha) != 64:
+                wrong.append(f"{name}: the index names part {n} by an old sum ({sha!r})")
+                continue
+            if not path.is_file():
+                wrong.append(f"{name}: {path} is not there")
+                continue
+            digest = hashlib.sha256()
+            with path.open("rb") as f:
+                for block in iter(lambda: f.read(2**20), b""):
+                    digest.update(block)
+            if digest.hexdigest() != sha:
+                wrong.append(f"{name}: {path.name} has another sha256 than the index says")
+                continue
+            out.append((f"{name}.{n}", path, sha, path.stat().st_size))
     if wrong:
         raise ValueError("\n".join(wrong))
     return out
@@ -83,7 +89,7 @@ def send(client: httpx.Client, files: list[tuple[str, Path, str, int]], say: Cal
                 if size == 0:
                     break
         sent += 1
-        say(f"{name}: {size / 1e6:.1f} MB sent")
+        say(f"{name}: {size / 1e6:.2f} MB sent")
     return sent, sent_bytes
 
 
@@ -110,7 +116,7 @@ def main(folder: Path, server: str, index_path: Path, name: str | None, token: s
         client.headers["Authorization"] = f"Bearer {token}"
         try:
             sent, size = send(client, files)
-            print(f"{sent} of {len(files)} sounds sent ({size / 1e6:.0f} MB); the server has all "
+            print(f"{sent} of {len(files)} parts sent ({size / 1e6:.0f} MB); the server has all "
                   f"{sum(s for *_, s in files) / 1e6:.0f} MB of them.")
         finally:
             if made:
