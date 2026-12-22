@@ -16,7 +16,7 @@
 //
 // What it costs is one class on one small element that is always there, a
 // layer of its own: nothing of the page is restyled, laid out or painted.
-import { SHOWN } from "../pressed";
+import { AFTER_LIFT, SHOWN } from "../pressed";
 import { TAP_FAR, TAP_MS } from "../viewer";
 
 export type Felt = "left" | "right" | "top" | "bottom" | "ring";
@@ -72,11 +72,11 @@ export function feels(box: HTMLElement, over: HTMLElement, what: (e: PointerEven
   const up = (e: PointerEvent) => {
     fingers.delete(e.pointerId);
     if (now?.id !== e.pointerId) return;
-    // (seen for a while however short the tap)
+    // (seen for a while however short the tap, and gone after the frame that shows what it did)
     const left = SHOWN - (performance.now() - now.at);
     now = null;
     clearTimeout(timer);
-    timer = setTimeout(drop, Math.max(0, left));
+    timer = setTimeout(drop, Math.max(AFTER_LIFT, left));
   };
   const cancel = (e: PointerEvent) => { fingers.delete(e.pointerId); if (now?.id === e.pointerId) drop(); };
   // (first: before the handlers that do what the press is for)

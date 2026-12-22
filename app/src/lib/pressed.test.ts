@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SHOWN, showPresses } from "./pressed";
+import { AFTER_LIFT, SHOWN, showPresses } from "./pressed";
 
 let stop = () => {};
 beforeEach(() => { vi.useFakeTimers(); document.body.innerHTML = `<a href="#x"><b id="in">Row</b></a><button id="off" disabled>No</button><p id="text">Text</p>`; stop = showPresses(); });
@@ -17,6 +17,13 @@ describe("a press", () => {
     send("in", "pointerdown"); send("in", "pointerup");
     expect(row()).toBe(true);
     vi.advanceTimersByTime(SHOWN);
+    expect(row()).toBe(false);
+  });
+  it("stays through the frame that shows what a long press did", () => {
+    send("in", "pointerdown"); vi.advanceTimersByTime(2 * SHOWN); send("in", "pointerup");
+    vi.advanceTimersByTime(AFTER_LIFT - 1);
+    expect(row()).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(row()).toBe(false);
   });
   it("is taken back at once where the finger was scrolling", () => {

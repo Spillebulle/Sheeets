@@ -7,6 +7,7 @@
 // Presses come 40 to 700 ms apart, so many land while the page is still being engraved.
 //
 //   node app/tools/edit-check.mjs <DevTools port> <piece id> [presses=200] [seed=1]
+//   FINGERS=1: most presses by touch, on the tools and on the staff, 20 to 270 ms long, some sliding off
 //   RELOAD=1: instead of undoing, load the app anew and compare where every note stands
 //
 // The tablet's port: `adb forward` as tablet.mjs makes it (9229).  Never on the owner's own music.
@@ -70,6 +71,30 @@ async function tapNote() {
   if (at) last.push(`tap ${at[2]}`);
   if (at) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
 }
+const TOOLS = { ArrowUp: "up", ArrowDown: "down", 3: "16th", 4: "eighth", 5: "quarter", 6: "half", ".": "dot", t: "tie", "+": "sharp", "-": "flat", "=": "natural", x: "head-x" };
+/** A finger on something for a while: laid ready as it lands, shown as it lifts, dropped if it slides off. */
+async function finger(at, slides = false) {
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at[0], y: at[1] }] });
+  await sleep(20 + rnd() * 250);
+  if (slides) { for (let k = 1; k < 5; k++) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at[0], y: at[1] - 30 * k }] }); }
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+/** The press made by touch: false where there is nothing to touch for it. */
+async function byFinger(what, ctrl, writing) {
+  if (process.env.FINGERS !== "1" || rnd() < 0.3) return false;
+  if (writing && /^[a-g]$/.test(what)) {
+    const at = await evaluate(`(() => { const all = [...${SHOWN}.querySelectorAll("g.measure g.staff")].map((s) => s.getBoundingClientRect()).filter((r) => r.top > 150 && r.bottom < innerHeight - 260 && r.left > 0 && r.right < innerWidth), r = all[Math.floor(${rnd()} * all.length)]; return r ? [r.left + r.width * (.15 + .75 * ${rnd()}), r.top + r.height * ${rnd()}] : null; })()`);
+    if (at) await finger(at);
+    return !!at;
+  }
+  const css = ctrl ? (what === "z" ? '.editor button[aria-label="Undo"]' : '.editor button[aria-label="Redo"]') : TOOLS[what] ? `[data-tool="${TOOLS[what]}"]` : null;
+  const at = css && await evaluate(`(() => { const b = document.querySelector(${JSON.stringify(css)}); if (!b || b.disabled) return null; b.scrollIntoView({ block: "nearest", inline: "nearest" }); const r = b.getBoundingClientRect(); return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()`);
+  if (!at) return false;
+  await finger(at, rnd() < 0.08);
+  fingers += 1;
+  return true;
+}
+let fingers = 0;
 const canUndo = () => evaluate(`!document.querySelector('.editor button[aria-label="Undo"]')?.disabled`);
 
 await setUp();
@@ -77,14 +102,14 @@ await settled();
 await evaluate("delete window.__began");
 const start = await version(), before = await file(start);
 let wrong = await compare("at the start"), done = 0, writing = false; const kinds = {};
-const KEYS = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "3", "4", "5", "6", ".", "t", "t", "Delete", "+", "-", "="];
+const KEYS = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "3", "4", "5", "6", ".", "t", "t", "Delete", "+", "-", "=", ...(process.env.FINGERS === "1" ? ["x"] : [])];
 while (done < +presses) {
   for (let k = 0; k < 14 && done < +presses; k++, done++) {
     if (rnd() < 0.3 && !writing) { await tapNote(); await sleep(120); }
     const r = rnd(); let what, ctrl = false;
     if (r < 0.14) { what = "z"; ctrl = true; } else if (r < 0.22) { what = "y"; ctrl = true; } else if (r < 0.27) { what = "n"; writing = !writing; } else what = writing && r < 0.75 ? pick([..."cdefgab"]) : pick(KEYS);
     kinds[ctrl ? `ctrl ${what}` : what] = (kinds[ctrl ? `ctrl ${what}` : what] ?? 0) + 1;
-    last.push(ctrl ? `^${what}` : what); await key(what, ctrl); await sleep(40 + rnd() * rnd() * 660);
+    last.push(ctrl ? `^${what}` : what); if (!(await byFinger(what, ctrl, writing))) await key(what, ctrl); await sleep(40 + rnd() * rnd() * 660);
   }
   if (writing) { await key("n"); writing = false; await sleep(200); }
   wrong += await compare(`${done} presses, saved`);
@@ -100,7 +125,7 @@ while (done < +presses) {
       await evaluate(`(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); return true; })()`); }
   }
 }
-console.log("pressed", JSON.stringify(kinds));
+console.log("pressed", JSON.stringify(kinds), `${fingers} by finger, ${await evaluate(`performance.getEntriesByName("press shown as laid").length`)} shown as laid`);
 // Loaded anew, from what is saved: the same page as is on the screen.
 const places = `JSON.stringify([...${SHOWN}.querySelectorAll('g.measure [id^="n-"]')].map((n) => { const h = n.querySelector(".notehead > *, use, [data-glyph]"); return n.id + " " + (h?.getAttribute("data-at") ?? h?.getAttribute("transform")); }).sort())`;
 const now = JSON.parse(await evaluate(places));

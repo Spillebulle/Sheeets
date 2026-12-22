@@ -67,6 +67,35 @@ const child = (el: Element, cls: string): Element | null => {
   for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.classList.contains(cls)) return c;
   return null;
 };
+const PLACES = { x: 0, cx: 0, x1: 0, x2: 0, y: 1, cy: 1, y1: 1, y2: 1 } as const;
+/** A thing copied from the page stands `dx` and `dy` further: by its own numbers, not by a `transform`, which is a layer's
+ *  business in Chromium: one more or one less and every layer of the page is worked out again, 3 to 7 ms of the press's
+ *  frame on the owner's tablet (2026-12-22).  By a `transform` still where its numbers cannot all be read. */
+function stand(el: Element, dx: number, dy: number): void {
+  const by = [dx, dy], sets: [Element, string, string][] = [], n = (v: number) => String(Math.round(v * 100) / 100);
+  const pairs = (text: string) => { let k = 0; return text.replace(/-?(?:\d+\.?\d*|\.\d+)/g, (t) => n(Number(t) + by[k++ % 2])); };
+  const read = (one: Element): boolean => {
+    if (one.hasAttribute("transform") || one.localName === "use" || (one.localName === "text" && !one.hasAttribute("x") && !one.querySelector("tspan[x]"))) return false;
+    for (const name of one.getAttributeNames()) {
+      const v = one.getAttribute(name)!;
+      if (name in PLACES) { if (!/^-?[\d.]+$/.test(v)) return false; sets.push([one, name, n(Number(v) + by[PLACES[name as keyof typeof PLACES]])]); }
+      else if (name === "points") sets.push([one, name, pairs(v)]);
+      else if (name === "data-at") sets.push([one, name, v.replace(/translate\([^)]*\)/, pairs)]);
+      else if (name === "d") {
+        // (what is told from the point before it moves with that)
+        const parts = v.match(/[a-zA-Z][^a-zA-Z]*/g) ?? [];
+        if (!/^M/.test(v.trim()) || parts.some((p) => !/^[MLCSQTZa-z]/.test(p))) return false;
+        sets.push([one, name, parts.map((p) => (/^[MLCSQT]/.test(p) ? pairs(p) : p)).join("")]);
+      }
+    }
+    return [...one.children].every(read);
+  };
+  if (read(el)) { for (const [one, name, v] of sets) one.setAttribute(name, v); return; }
+  const had = /translate\((-?[\d.]+)[,\s]+(-?[\d.]+)/.exec(el.getAttribute("transform") ?? "");
+  el.setAttribute("transform", `translate(${dx + Number(had?.[1] ?? 0)} ${dy + Number(had?.[2] ?? 0)})`);
+}
+/** What an element is: its name and its class, but for the page's own marks. */
+const kindOf = (el: Element): string => `${el.localName} ${[...el.classList].filter((c) => c !== "sel" && c !== "waiting" && c !== "fading").join(" ")}`;
 const headAt = (note: Element | undefined): Element | null => (note && child(note, "notehead")?.firstElementChild) ?? null;
 const make = (name: string, set: Record<string, string | number> = {}, ...inside: (Element | null)[]): SVGElement => {
   const el = document.createElementNS(NS, name);
@@ -450,7 +479,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
         const copy = c.cloneNode(true) as Element, y = at(c.querySelector(SIGN))?.y;
         const head = y === undefined ? undefined : was.find((h) => Math.abs(h - y) < 230);
         const dy = head === undefined ? 0 : (y! > head ? height(row, locs[0]) - Math.max(...was) : height(row, locs[locs.length - 1]) - Math.min(...was));
-        if (dx || dy) copy.setAttribute("transform", `translate(${dx} ${dy})`);
+        if (dx || dy) stand(copy, dx, dy);
         extras.push(copy);
       }
     }
@@ -472,7 +501,29 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   // ------------------------------------------------------------ put in
   // (everything is worked out but the ties, and what was read of the bar is of the past)
   STOOD.delete(measure);
-  const swap = (old: Element, next: Element) => change(() => old.replaceWith(next), () => next.replaceWith(old));
+  /** A note drawn again in place of what it was: what stands already is moved and only what is new is put in.  An element
+   *  put into the page is styled and laid out from nothing, five for each note under a beam, and that was a third of the
+   *  press's frame on the owner's tablet (2026-12-22).  (A rest is put in whole: its ledger line is read off the old one.) */
+  const swap = (old: Element, next: Element) => {
+    if (kindOf(old) === kindOf(next) && /^(note|chord)$/.test(kindOf(old).slice(2))) become(old, next);
+    else change(() => old.replaceWith(next), () => next.replaceWith(old));
+  };
+  function become(old: Element, next: Element): void {
+    // (its own marks and classes a group keeps: the selection's colour is put on and off by the page)
+    const group = old.localName === "g", names = group ? ["id", "transform"] : [...new Set([...old.getAttributeNames(), ...next.getAttributeNames()])];
+    for (const name of names) {
+      const had = old.getAttribute(name), to = next.getAttribute(name);
+      if (had === to || (name === "id" && to === null)) continue;
+      const set = (v: string | null) => (v === null ? old.removeAttribute(name) : old.setAttribute(name, v));
+      change(() => set(to), () => set(had));
+    }
+    const left = [...old.children];
+    for (const c of [...next.children]) {
+      const same = left.filter((o) => kindOf(o) === kindOf(c)), o = (c.id && same.find((o) => o.id === c.id)) || same[0];
+      if (o) { left.splice(left.indexOf(o), 1); become(o, c); } else put(old, c);
+    }
+    left.forEach(take);
+  }
   const take = (el: Element) => {
     const mark = document.createComment("");
     change(() => el.replaceWith(mark), () => mark.replaceWith(el));
@@ -500,22 +551,31 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     before.push({ ...s, el: layer });         // (the voice's own from here on)
     return layer;
   };
-  for (const { slots, el, polygons } of beams) {
+  const goesOn = new Set<Element>();
+  for (const { slots, el: whole, polygons } of beams) {
+    const el = whole ?? beamOf(slots);
     if (el) {
-      slots.forEach((s) => { used.add(s.was!); swap(s.was!.el!, elOf.get(s)!); });
+      goesOn.add(el);
+      for (const s of slots) if (s.was && !used.has(s.was) && s.was.el!.parentElement === el) { used.add(s.was); swap(s.was.el!, elOf.get(s)!); } else put(el, elOf.get(s)!);
       const old = [...el.children].filter((c) => c.tagName === "polygon");
-      old.forEach(take);
-      polygons.forEach((p) => change(() => el.prepend(p), () => p.remove()));
+      polygons.forEach((p, k) => (old[k] ? become(old[k], p) : change(() => el.prepend(p), () => p.remove())));
+      old.slice(polygons.length).forEach(take);
     } else put(holderOf(slots), make("g", { class: "beam" }, ...polygons, ...slots.map((s) => elOf.get(s)!)));
   }
   for (const s of alone) {
     if (s.was && !used.has(s.was) && !oldBeam.has(s.was)) { used.add(s.was); swap(s.was.el!, elOf.get(s)!); } else put(holderOf([s]), elOf.get(s)!);
   }
+  /** The beam on the page that notes under a new one stood under, where it can go on as theirs: none other has it, and no tuplet is near. */
+  function beamOf(slots: Slot[]): Element | null {
+    if (groups.length || held.length) return null;
+    const el = slots.map((s) => (s.was && oldBeam.has(s.was) ? s.was.el!.closest(".beam") : null)).find((b) => b && !goesOn.has(b) && !rebuilt.some((r) => r.el === b)) ?? null;
+    return el && el.parentElement === holderOf(slots) ? el : null;
+  }
   const emptied = new Set<Element>();
   for (const s of [...heldBy.values()]) {
     if (used.has(s) || !s.el!.parentNode) continue;
     const beam = oldBeam.has(s) ? s.el!.closest(".beam") : null;
-    if (beam) emptied.add(beam); else take(s.el!);
+    if (beam && !goesOn.has(beam)) emptied.add(beam); else take(s.el!);
     used.add(s);
   }
   for (const beam of emptied) take(beam);
@@ -528,8 +588,8 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       if (!lost && !dx && !gone) continue;
       if (!lost) take(c);
       if (gone) continue;
-      const copy = c.cloneNode(true) as Element, had = /translate\((-?[\d.]+)/.exec(c.getAttribute("transform") ?? "");
-      if (dx || had) copy.setAttribute("transform", `translate(${dx + Number(had?.[1] ?? 0)} 0)`);
+      const copy = c.cloneNode(true) as Element;
+      if (dx) stand(copy, dx, 0);
       put(lost ? layerOf(g.slots[0]) : g.el, copy);
     }
   }

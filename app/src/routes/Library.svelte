@@ -26,8 +26,11 @@
   import { playPaper, printPiece } from "../lib/printpdf";
   import { loadPrefs } from "../lib/prefstore";
   import type { AllPrefs } from "../lib/prefs";
-  import { following } from "../lib/after.svelte";
+  import { afterFrame, following } from "../lib/after.svelte";
   import { InSight } from "../lib/insight.svelte";
+  import { Pace } from "../lib/pace";
+  import { RowPictures, type Face } from "../lib/rowpics";
+  import { sheetOver, type Sheet } from "../lib/sheet";
   import type { Piece } from "../lib/types";
 
   if (!last || last.token !== session.token) { const all = takeCopy<Piece[]>("/api/pieces"); if (all) last = { token: session.token, pieces: listed(all) }; }
@@ -77,8 +80,54 @@
   // made in quiet time, all of them had to be taken down again as a piece was
   // opened (75 ms at x6 on the PC, 2026-12-22) and moved as the list was sorted.
   const FIRST = Math.max(6, Math.ceil(((typeof innerHeight === "number" ? innerHeight : 1280) - 180) / 74));
-  const rows = new InSight<string>({ ahead: 2, budget: 12 });
+  // None is made while a flick goes past it, where its picture is seen instead: making and painting them held
+  // the page and the graphics for all of the flick.
+  const pace = new Pace();
+  const rows = new InSight<string>({ ahead: 2, budget: 12, quiet: () => (beneath?.dataset.whole !== undefined && pace.fast() ? Infinity : -1) });
   $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
+  // Under the list lie small pictures of its rows (`lib/rowpics.ts`): a flick
+  // outruns what the browser paints, and rows are then seen that are not there yet.
+  const PICTURED = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && switched();
+  /** (off only to measure what they cost: `localStorage["sheeets.rowpictures"] = "off"`) */
+  function switched(): boolean { try { return localStorage.getItem("sheeets.rowpictures") !== "off"; } catch { return true; } }
+  let beneath: HTMLElement | undefined = $state(), pictures: RowPictures | null = null;
+  $effect(() => {
+    if (!list || !beneath) return;
+    const mine = pictures = new RowPictures(list, beneath, () => untrack(() => shown.map(faceOf)));
+    const again = () => mine.refresh();
+    // (a row folded open, the tablet turned, the theme changed, the letters' font come)
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(again) : null, theme = new MutationObserver(again), dark = matchMedia("(prefers-color-scheme: light)");
+    sizes?.observe(list);
+    theme.observe(document.documentElement, { attributes: true });
+    dark.addEventListener("change", again);
+    void document.fonts?.ready.then(() => { if (pictures === mine) again(); });
+    mine.begin();
+    return () => { sizes?.disconnect(); theme.disconnect(); dark.removeEventListener("change", again); mine.stop(); pictures = null; };
+  });
+  $effect(() => { void shown; pictures?.refresh(150); });
+
+  /** The buttons a piece's row has, in their order. */
+  function actsOf(piece: Piece): string[] {
+    const acts: string[] = [];
+    if ((piece.current_version_id || piece.uploads.length) && !piece.unsent) acts.push("open");
+    if (piece.current_version_id) { if (piece.uploads.length) acts.push("check"); acts.push("edit"); }
+    else if (piece.uploads.length && canRescan(piece) && !piece.unsent) acts.push("read");
+    return [...acts, "details", "rename", "duplicate", "settings", "delete"];
+  }
+  /** What a piece's row says of how far it is, where that is not simply read. */
+  function tagOf(piece: Piece): { text: string; kind?: string; title?: string } | null {
+    const state = piece.job?.state;
+    if (state === "queued" || state === "running") return { text: describe(piece.job!).label, kind: "caution" };
+    if (state === "failed" && !piece.current_version_id) return { text: "Could not be read", kind: "critical" };
+    if (piece.unsent) return { text: "On this device only, not sent yet", kind: "caution" };
+    if (piece.job?.mode === "front" && !piece.current_version_id) return { text: "Titles read", title: "Its title, names and movements were read from the original; its music can be read when you like." };
+    return !state && !piece.current_version_id ? { text: "Original only" } : null;
+  }
+  function faceOf(piece: Piece): Face {
+    const printed = offeredTitle(piece), from = source(piece);
+    return { id: piece.id, title: piece.title, sub: piece.subtitle ?? "", who: byline(piece) || "", offer: printed ? `The original prints “${printed}”` : "",
+      line: relative(piece.created) + (from ? ` · ${from}` : ""), tag: tagOf(piece)?.text ?? "", acts: actsOf(piece) };
+  }
   /** What was asked as the app started (`lib/early.ts`), the first time; else asked now. */
   function ask<T>(path: string): Promise<T> {
     const early = takeEarly<T>(path);
@@ -128,9 +177,14 @@
     const scroller = list?.closest("main");
     if (!scroller) return;
     const keep = () => { scrolled = scroller.scrollTop; top = topOf(scroller); savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled, top }); };
-    scroller.addEventListener("scroll", keep, { passive: true });
+    // (once it rests, or as a press begins that may leave the screen: asked at every step it was 9 to 29 ms of a flick's frames)
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const now = () => { if (wait !== undefined) { clearTimeout(wait); wait = undefined; keep(); } };
+    const moved = () => { pace.at(scroller.scrollTop); clearTimeout(wait); wait = setTimeout(now, 120); };
+    scroller.addEventListener("scroll", moved, { passive: true });
+    for (const press of ["pointerdown", "keydown"]) addEventListener(press, now, { capture: true, passive: true });
     const off = rows.scroller(scroller);
-    return () => { scroller.removeEventListener("scroll", keep); off(); };
+    return () => { clearTimeout(wait); scroller.removeEventListener("scroll", moved); for (const press of ["pointerdown", "keydown"]) removeEventListener(press, now, { capture: true }); off(); };
   });
   /** The row at the top of what is seen, and how far down its top is: a row
    *  not made yet has a height guessed for it, so the scroll alone is not the place. */
@@ -164,8 +218,9 @@
   if (place.open) void loadVersions(place.open);
 
   async function toggle(piece: Piece) {
-    unfold(open === piece.id ? null : piece.id);
-    if (open) await loadVersions(piece.id);
+    const id = open === piece.id ? null : piece.id;
+    under(`fold ${piece.id}`, [() => unfold(id)]);
+    if (id) await loadVersions(id);
   }
 
   async function loadVersions(id: string) {
@@ -178,7 +233,77 @@
     catch (e) { error = (e as Error).message; }
   }
 
-  function sortBy(next: Order) { order = next; saveOrder(next); }
+  // What a press on an order or on a row's arrow would show, laid over the
+  // list while the finger is down and shown as it lifts (`lib/sheet.ts`); the
+  // list itself follows under it.  `for` says which press it was made for.
+  let sheet: { for: string; on: Sheet; off: () => void; up: boolean } | null = null;
+  function noSheet() { const was = sheet; sheet = null; if (was) { was.off(); was.on.drop(); } }
+  $effect(() => noSheet);
+  function rowOf(p: Piece): HTMLElement | null {
+    if (!rows.has(p.id)) { rows.make([p.id]); flushSync(); }
+    return list?.querySelector<HTMLElement>(`:scope > [data-piece="${p.id}"]`) ?? null;
+  }
+  /** Copies of these rows, those not made yet all made with the first. */
+  const copiesOf = (all: Piece[]) => all.map((p) => () => {
+    if (!rows.has(p.id)) { rows.make(all.map((one) => one.id)); flushSync(); }
+    return rowOf(p)?.cloneNode(true) ?? null;
+  });
+  function lay(what: string, on: Sheet) {
+    noSheet();
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const lifted = () => { off(); wait = setTimeout(noSheet, 300); };
+    const off = () => { removeEventListener("pointerup", lifted); removeEventListener("pointercancel", noSheet); };
+    addEventListener("pointerup", lifted);
+    addEventListener("pointercancel", noSheet);
+    sheet = { for: what, on, off: () => { off(); clearTimeout(wait); }, up: false };
+  }
+  /** The sheet made for this press shown, and `steps` done under it a frame each; else `steps` at once. */
+  function under(what: string, steps: (() => void)[]) {
+    const over = sheet?.for === what && !sheet.up ? sheet : null;
+    if (!over?.on.show()) { noSheet(); for (const step of steps) step(); return; }
+    over.off();
+    over.up = true;
+    // (this frame shows the sheet and does nothing else; the steps mark the press, then `following` changes the
+    // list, and the sheet goes once the list has been drawn)
+    const then = (left: (() => void)[]) => { over.off = afterFrame(() => { left[0]?.(); if (left.length) then(left.slice(1)); else if (sheet === over) noSheet(); }); };
+    then([...steps, () => {}, () => {}]);
+  }
+  function sortAhead(next: Order) {
+    if (next === order || !list || open !== null) { noSheet(); return; }
+    lay(`order ${next}`, sheetOver(list, copiesOf(arrange(pieces, query, next).slice(0, FIRST))));
+  }
+  function sortBy(next: Order) { saveOrder(next); under(`order ${next}`, [() => { order = next; }]); }
+
+  // The same for a row unfolded or folded: from that row down.
+  let peek = $state.raw<Piece | null>(null), peeked: HTMLElement | undefined = $state();
+  let asked = 0;
+  async function foldAhead(piece: Piece) {
+    noSheet();
+    const mine = ++asked, closes = open === piece.id;
+    if (!list || (open !== null && !closes) || renaming) return;
+    let down = true;
+    const up = () => { down = false; };
+    addEventListener("pointerup", up, { once: true });
+    addEventListener("pointercancel", up, { once: true });
+    if (!closes && !latest[piece.id]) await loadVersions(piece.id);
+    if (!down || mine !== asked || (open === piece.id) !== closes || !list || (!closes && !latest[piece.id])) return;
+    const at = shown.findIndex((p) => p.id === piece.id), from = rowOf(piece);
+    if (at < 0 || !from) return;
+    const first = () => {
+      const row = from.cloneNode(true) as HTMLElement;
+      row.classList.toggle("open", !closes);
+      row.querySelector(".fold")?.setAttribute("aria-expanded", String(!closes));
+      if (closes) { row.querySelector(":scope > .versions")?.remove(); return row; }
+      peek = piece;
+      flushSync();
+      const below = peeked?.querySelector(".versions")?.cloneNode(true);
+      peek = null;
+      if (!below) return null;
+      row.append(below);
+      return row;
+    };
+    lay(`fold ${piece.id}`, sheetOver(list, [first, ...copiesOf(shown.slice(at + 1, at + FIRST))], { from }));
+  }
 
   function startRename(piece: Piece) { renaming = piece.id; title = piece.title; }
 
@@ -332,28 +457,66 @@
 <div class="find">
   <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title, composer, part or instrument" bind:value={query} aria-label="Search the library" /></label>
   <div class="seg" role="group" aria-label="Order">
-    <button class:on={order === "title"} onclick={() => sortBy("title")}>By title</button>
-    <button class:on={order === "recent"} onclick={() => sortBy("recent")}>Newest first</button>
-    <button class:on={order === "composer"} onclick={() => sortBy("composer")}>By composer</button>
-    <button class:on={order === "instrument"} onclick={() => sortBy("instrument")}>By instrument</button>
+    <button class:on={order === "title"} onpointerdown={() => sortAhead("title")} onclick={() => sortBy("title")}>By title</button>
+    <button class:on={order === "recent"} onpointerdown={() => sortAhead("recent")} onclick={() => sortBy("recent")}>Newest first</button>
+    <button class:on={order === "composer"} onpointerdown={() => sortAhead("composer")} onclick={() => sortBy("composer")}>By composer</button>
+    <button class:on={order === "instrument"} onpointerdown={() => sortAhead("instrument")} onclick={() => sortBy("instrument")}>By instrument</button>
   </div>
 </div>
 {#if error}<p class="error">{error}</p>{/if}
 {#if note}<p class="note" role="status">{note}</p>{/if}
 
+{#snippet below(piece: Piece)}
+  {@const known = latest[piece.id]}
+  <div class="versions">
+    {#if known?.current}
+      {@const row = known.current}
+      <div class="version" data-latest>
+        <div class="grow">
+          <div class="what">{row.what}<span class="badge good">Current</span></div>
+          <div class="meta"><span title={full(row.created)}>{relative(row.created)}</span> · {doubtsLine(row)}</div>
+        </div>
+        <button class="btn outline" disabled={busy} onclick={() => download(piece, row, "musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
+        <Dropdown class="other" disabled={busy} label="Download in another format" placeholder="Other format…" onpick={(name: string) => download(piece, row, name)} options={formatsOf(piece)} />
+      </div>
+      {#if known.total > 1}
+        <div class="version foot" data-older>
+          <span class="meta grow">{known.total - 1} older version{known.total === 2 ? " is" : "s are"} kept in the piece's history. To export one, duplicate the piece and make that version current in the copy.</span>
+          <a class="btn outline" href={`#/piece/${piece.id}/play/history`} title="Every change to this piece, newest first. A version opened from it can be made current."><History size={16} strokeWidth={1.5} />History</a>
+        </div>
+      {/if}
+    {:else}
+      <p class="empty">{!piece.current_version_id ? "This piece has not been read yet." : known ? "" : "…"}</p>
+    {/if}
+    <div class="version foot">
+      <span class="meta grow">Play it with other pieces, in order.</span>
+      <Dropdown class="other" label={`Add ${piece.title} to a set list`} placeholder="Add to a set list…" onpick={(id: string) => addTo(piece, id)}
+        options={[...byName(setlists).map((l) => ({ value: l.id, label: l.name })), { value: "new", label: "New set list…" }]} />
+    </div>
+    <div class="version foot">
+      <span class="meta grow">Corrected this piece in another program? Bring it back as a new version of its reading.</span>
+      <button class="btn outline" disabled={busy} onclick={() => choose(piece.id)}><FileInput size={16} strokeWidth={1.5} />Import corrected file</button>
+    </div>
+  </div>
+{/snippet}
+<div hidden bind:this={peeked}>{#if peek}{@render below(peek)}{/if}</div>
+
 {#if shown.length}
-  <div class="card list" bind:this={list}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a press on what the sheet still hides is dropped) -->
+  <div class="room" class:pictured={PICTURED} onclickcapture={(e) => { if (sheet?.up) { e.preventDefault(); e.stopPropagation(); } }}>
+    {#if PICTURED}<div class="pictures" bind:this={beneath} aria-hidden="true"></div>{/if}<div class="card list" bind:this={list}>
     {#each shown as piece (piece.id)}
       {@const made = rows.has(piece.id)}
-      <div class="piece" class:open={opened.has(piece.id)} data-piece={piece.id} class:unmade={!made} {@attach rows.place(piece.id)}>
+      {@const who = byline(piece)}
+      {@const printed = offeredTitle(piece)}
+      <div class="piece" class:open={opened.has(piece.id) && unfolded.now === piece.id} data-piece={piece.id} class:unmade={!made} class:named={!!who} class:offered={!!printed} {@attach rows.place(piece.id)}>
         {#if made}
-        {@const state = piece.job?.state}
-        {@const who = byline(piece)}
-        {@const printed = offeredTitle(piece)}
+        {@const tag = tagOf(piece)}
+        {@const acts = actsOf(piece)}
         <div class="row">
-          <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={opened.has(piece.id)}
+          <button data-act="fold" class="btn ghost fold" onpointerdown={() => foldAhead(piece)} onclick={() => toggle(piece)} aria-expanded={opened.has(piece.id)}
             aria-label={`Downloads of ${piece.title}`} title="Download, set lists and import">
-            {#if opened.has(piece.id)}<ChevronDown size={18} strokeWidth={1.5} />{:else}<ChevronRight size={18} strokeWidth={1.5} />{/if}
+            <ChevronRight size={18} strokeWidth={1.5} /><ChevronDown size={18} strokeWidth={1.5} />
           </button>
           <div class="grow">
             {#if renaming === piece.id}
@@ -372,67 +535,36 @@
             {/if}
             <div class="meta">
               <span title={full(piece.created)}>{relative(piece.created)}</span>{#if source(piece)} · {source(piece)}{/if}
-              {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
-              {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>
-              {:else if piece.unsent}<span class="badge caution">On this device only, not sent yet</span>
-              {:else if piece.job?.mode === "front" && !piece.current_version_id}<span class="badge" title="Its title, names and movements were read from the original; its music can be read when you like.">Titles read</span>
-              {:else if !state && !piece.current_version_id}<span class="badge">Original only</span>{/if}
+              {#if tag}<span class={["badge", tag.kind]} title={tag.title}>{tag.text}</span>{/if}
             </div>
           </div>
           <div class="acts">
-            {#if (piece.current_version_id || piece.uploads.length) && !piece.unsent}
-              <a class="btn primary" href={`#/piece/${piece.id}/play`} title="Open on the stand: play from it and draw on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
+            {#if acts.includes("open")}
+              <a data-act="open" class="btn primary" href={`#/piece/${piece.id}/play`} title="Open on the stand: play from it and draw on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
             {/if}
-            {#if piece.current_version_id}
-              {#if piece.uploads.length}<a class="btn outline" href={`#/piece/${piece.id}/check`} title="The reading beside the original, and its doubts"><ListChecks size={16} strokeWidth={1.5} />Check</a>{/if}
-              <a class="btn outline" href={`#/piece/${piece.id}/edit`} title="Write and change the notes of the reading"><FileMusic size={16} strokeWidth={1.5} />Edit</a>
-            {:else if piece.uploads.length && canRescan(piece) && !piece.unsent}
-              <button class="btn outline" onclick={() => readIt(piece)} title="Read the original into notation you can correct.">Read the music</button>
+            {#if acts.includes("check")}
+              <a data-act="check" class="btn outline" href={`#/piece/${piece.id}/check`} title="The reading beside the original, and its doubts"><ListChecks size={16} strokeWidth={1.5} />Check</a>
             {/if}
-            <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
-            <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><TextCursor size={16} strokeWidth={1.5} /></button>
-            <button class="btn ghost icon" disabled={!!whyNot(piece, link.online)} onclick={() => copyOf(piece)} title={whyNot(piece, link.online) || HOW} aria-label={`Duplicate ${piece.title}`} data-duplicate><CopyPlus size={16} strokeWidth={1.5} /></button>
-            <a class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
-            <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
+            {#if acts.includes("edit")}
+              <a data-act="edit" class="btn outline" href={`#/piece/${piece.id}/edit`} title="Write and change the notes of the reading"><FileMusic size={16} strokeWidth={1.5} />Edit</a>
+            {/if}
+            {#if acts.includes("read")}
+              <button data-act="read" class="btn outline" onclick={() => readIt(piece)} title="Read the original into notation you can correct.">Read the music</button>
+            {/if}
+            <button data-act="details" class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
+            <button data-act="rename" class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><TextCursor size={16} strokeWidth={1.5} /></button>
+            <button data-act="duplicate" class="btn ghost icon" disabled={!!whyNot(piece, link.online)} onclick={() => copyOf(piece)} title={whyNot(piece, link.online) || HOW} aria-label={`Duplicate ${piece.title}`} data-duplicate><CopyPlus size={16} strokeWidth={1.5} /></button>
+            <a data-act="settings" class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
+            <button data-act="delete" class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
         </div>
         {#if opened.has(piece.id) && unfolded.now === piece.id}
-          {@const known = latest[piece.id]}
-          <div class="versions">
-            {#if known?.current}
-              {@const row = known.current}
-              <div class="version" data-latest>
-                <div class="grow">
-                  <div class="what">{row.what}<span class="badge good">Current</span></div>
-                  <div class="meta"><span title={full(row.created)}>{relative(row.created)}</span> · {doubtsLine(row)}</div>
-                </div>
-                <button class="btn outline" disabled={busy} onclick={() => download(piece, row, "musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
-                <Dropdown class="other" disabled={busy} label="Download in another format" placeholder="Other format…" onpick={(name: string) => download(piece, row, name)} options={formatsOf(piece)} />
-              </div>
-              {#if known.total > 1}
-                <div class="version foot" data-older>
-                  <span class="meta grow">{known.total - 1} older version{known.total === 2 ? " is" : "s are"} kept in the piece's history. To export one, duplicate the piece and make that version current in the copy.</span>
-                  <a class="btn outline" href={`#/piece/${piece.id}/play/history`} title="Every change to this piece, newest first. A version opened from it can be made current."><History size={16} strokeWidth={1.5} />History</a>
-                </div>
-              {/if}
-            {:else}
-              <p class="empty">{!piece.current_version_id ? "This piece has not been read yet." : known ? "" : "…"}</p>
-            {/if}
-            <div class="version foot">
-              <span class="meta grow">Play it with other pieces, in order.</span>
-              <Dropdown class="other" label={`Add ${piece.title} to a set list`} placeholder="Add to a set list…" onpick={(id: string) => addTo(piece, id)}
-                options={[...byName(setlists).map((l) => ({ value: l.id, label: l.name })), { value: "new", label: "New set list…" }]} />
-            </div>
-            <div class="version foot">
-              <span class="meta grow">Corrected this piece in another program? Bring it back as a new version of its reading.</span>
-              <button class="btn outline" disabled={busy} onclick={() => choose(piece.id)}><FileInput size={16} strokeWidth={1.5} />Import corrected file</button>
-            </div>
-          </div>
+          {@render below(piece)}
         {/if}
         {:else}<div class="title bare">{piece.title}</div>{/if}
       </div>
     {/each}
-  </div>
+  </div></div>
 {:else if loaded}
   <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload an original, import a notation file, or begin a new piece."}</p>
 {/if}
@@ -445,7 +577,8 @@
   /* wide enough to be read: on a phone the buttons go under it */
   .grow { flex: 1 1 260px; min-width: 0; }
   .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
-  .find { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin-top: var(--s4); max-width: 1100px; }
+  /* (a layer of its own: a button marked is then all that is painted, not the rows on the screen with it) */
+  .find { will-change: transform; display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin-top: var(--s4); max-width: 1100px; }
   .search { position: relative; flex: 1; min-width: 220px; display: flex; align-items: center; color: var(--placeholder); }
   .search :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .search .field { padding-left: 34px; }
@@ -456,13 +589,33 @@
      that answers the press, 222 ms on the tablet (2026-12-21). */
   .piece { border-bottom: 1px solid var(--line-soft); contain-intrinsic-height: auto var(--row-about); }
   .list { --row-about: 74px; }                 /* about how tall a row is before it is made or laid out (measured) */
+  /* (nearer still by what it says, so that a row being made moves none after it, nor its picture) */
+  @media (min-width: 701px) {
+    .piece { --row-about: 58px; }
+    .piece.named { --row-about: 73.3px; }
+    .piece.offered { --row-about: 111.3px; }
+  }
+  @media (min-width: 701px) and (max-width: 1000px) { .piece.offered { --row-about: 134.2px; } }
+  /* The pictures (`lib/rowpics.ts`) lie exactly under the list, on its ground: the list has none, each row's
+     contents their own.  The filter changes nothing that is seen and has the browser keep all of them: without
+     it, those more than 4000 px away were not there in the flick they are for.  (Not clipped to its corners: a clip
+     round pictures is one as tall as the list.  The first and the last have theirs.) */
+  .pictures { position: absolute; inset: 0 auto 0 0; width: 100%; max-width: 1100px; border: 1px solid transparent; border-radius: var(--r-card); background: var(--chrome); filter: drop-shadow(0 0 0 transparent); pointer-events: none; }
+  .pictured .list:not(:global(.ahead)) { position: relative; background: transparent; }
+  .pictured .piece:not(.open) > .row { background: var(--chrome); }
+  .pictures:global([data-whole]) + .list .bare { color: transparent; }
   .unmade { min-height: var(--row-about); }
   .bare { padding: 12px var(--s3) 0 56px; }        /* (where the row's own title will be) */
   .piece:not(.open) { content-visibility: auto; }
+  .room { position: relative; }                /* (what a sheet of rows is laid over, `lib/sheet.ts`) */
+  .list:global(.ahead) .piece { content-visibility: visible; }
   .piece:last-child { border-bottom: 0; }
   .piece.open { background: var(--dock); }
   .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }
   .fold, .icon { padding: 0 8px; }
+  /* (both arrows are there and one is seen: a drawing put in or turned has the browser work out all its layers again) */
+  .fold :global(svg + svg) { position: absolute; }
+  .fold[aria-expanded="true"] :global(svg:first-child), .fold[aria-expanded="false"] :global(svg + svg) { visibility: hidden; }
   .title { color: var(--text-strong); font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { color: var(--text-muted); }
   .who { color: var(--text-muted); font-size: var(--text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

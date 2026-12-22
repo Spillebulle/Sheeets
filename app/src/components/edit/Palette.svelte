@@ -7,7 +7,7 @@
   import { following } from "../../lib/after.svelte";
   import StampArt from "../viewer/StampArt.svelte";
 
-  let { write, full, on, can, run, hint, drums = null, follow = null, groups = Infinity }: {
+  let { write, full, on, can, run, coming, hint, drums = null, follow = null, groups = Infinity }: {
     write: boolean; full: boolean;
     /** How many of the tab's groups are made yet, made ahead behind Play a few at a time. */
     groups?: number;
@@ -20,6 +20,8 @@
     on: Set<string>;
     can: { notes: boolean; writing: boolean; bar: boolean; range: boolean; kept: boolean };
     run: (cmd: Command) => void;
+    /** A finger landed on a tool: what it will do can be laid ready. */
+    coming?: (cmd: Command) => void;
     hint: string;
   } = $props();
 
@@ -52,7 +54,7 @@
 
 {#snippet button(tool: Tool)}
   <button class="tool" class:on={on.has(tool.id)} class:word={!!tool.word} data-tool={tool.id} disabled={off(tool)} title={tool.title} aria-label={tool.title}
-    aria-pressed={on.has(tool.id)} onclick={() => run(tool.cmd)}>
+    aria-pressed={on.has(tool.id)} onpointerdown={() => coming?.(tool.cmd)} onclick={() => run(tool.cmd)}>
     {#if tool.art}
       {@const s = size(tool)}
       <svg viewBox={tool.art.box.join(" ")} width={s.width} height={s.height} aria-hidden="true"><StampArt def={tool.art} /></svg>
@@ -124,7 +126,8 @@
   .tool svg { overflow: visible; display: block; }
   .tool.word { padding: 0 11px; border-color: var(--line); }
   :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
-  .tool.on { background: var(--control-active); color: var(--text-strong); }
+  /* (a hair short of opaque, as `.seg button.on`) */
+  .tool.on { background: color-mix(in srgb, var(--control-active) 99.5%, transparent); color: var(--text-strong); }
   .tool:disabled { opacity: .32; cursor: not-allowed; }
   .keep { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: var(--text-control); cursor: pointer; }
   .keep input { width: 20px; height: 20px; accent-color: var(--accent); }

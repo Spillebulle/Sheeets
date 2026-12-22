@@ -20991,3 +20991,116 @@ Traps: neither tool looks at which app is in front: with another one there the f
 app (`dumpsys window | grep mCurrentFocus` before believing a run). `turn-rate.mjs` with `SHEEETS_TABLET` set in the shell tapped the tablet while it was meant for a browser on the PC (it now takes the
 tablet on port 9229 alone); what the touches had written was looked up in the proxy's log: nothing. A score of 41 pages with nothing on
 the device can still outrun the server (one run of two: it answered nothing for 1.5 s, six pages said their number).
+
+## The press's own frame (frame-lean, 2026-12-22)
+
+What the browser does between a finger lifting and the frame that shows the result, on the owner's tablet in battery saver
+(45 Hz, a frame is 22 ms), traced with Android's own touches (`app/tools/press-trace.mjs`). ms from the lift to the end of that
+frame's work on the main thread; the finger is down 110 ms:
+
+| | before (beta.15): median (worst) | after: median (worst) | within 22 ms |
+|---|---|---|---|
+| page turn | 19.5 (20.4) n=16 | 19.9 (20.4) n=12 | 12 of 12 |
+| sort the library | 25-26 (26.9), its rows 106 ms after the lift | 21.1 (21.6) n=24, the rows in that frame | 24 of 24 |
+| unfold / fold a row | 29 (29.6) | 20.8 (22.0) / 20.6 (21.4) n=8 each | 7 / 8 of 8 |
+| pitch up / down | - | 19.3 (20.0) / 19.9 (23.6) n=3 each | 3 / 2 of 3 |
+| length, tie, notehead | - | 19.7 (19.8), 20.1 (20.8), 19.8 (20.2) n=3 each | 9 of 9 |
+| undo | - | 20.1 (20.8) n=15 | 15 of 15 |
+| choose a note | - | 21.2 (21.5) n=6 | 6 of 6 |
+| write a note | - | 22.8 (29.1) n=9 | 3 of 9 |
+| the first tap on a note after a start | 27.5 | 34.9 n=1 | 0 of 1 |
+| Play, Edit, Check from one to another | 21-23 n=8 | 22.2-24.0 (24.6) n=12 | 4 of 12 |
+
+(edits, undo and modes: beta.25, edits the same again in beta.37; turns: beta.22; library: beta.37, where a run of three before had one unfold of 27.6: 5.7 ms of work like the others, the rest waiting for the next frame. Edits had been measured by keys only before: up 24-27, down 24-31, delete 34-36 (45),
+length 43, undo 16-22 (42). By keys after, beta.16 and 20: up and down 17-24, delete 19-23.4, length 15-25, undo 16-17, redo 16-20.)
+
+**A finger has 4 ms of the 22.** The lift reaches the page about 5 ms after a tick of the screen, every time, so the next frame begins 17 to
+18.6 ms after it (16 taps of 16; a frame loop kept running while the finger is down changed nothing). What the handler does
+in that wait costs nothing; what the frame does is what counts. A turn made ready was already right (1.5 ms: only an animation
+is started); a bar drawn into the page was 8 to 17, a library row unfolded 9 and its contents a frame or two later, a sort's rows
+106 ms after the lift. (The 35 to 40 ms first given for turns were `tap-time.mjs`'s own: its observer and its loop run in the same
+frames. In the trace 12 of 13 quick turns in a row were 19.6 to 20.5, one 24.6.)
+
+What was in those frames, and what was done, each proved by switching it on and off or in a trace:
+
+- **The result is laid ready while the finger is down.** A tool in Edit, a place to write a note, an order of the library, a row's
+  arrow: as the finger lands, what it will do is drawn as a copy over the page, unseen (`Page.lay`, `lib/sheet.ts`), and the
+  lift plays an animation that stood ready. No style, layout, paint or layers in that frame. The page itself follows under it a
+  frame later, by the same code as a key press, and the copy goes. Not whole when the finger lifts, or the finger slid off: the
+  press goes the ordinary way. It is work for a press that is being made, never on the chance of one. A copy that does not
+  hide all of the list under it is not shown. `app/tools/laid-check.mjs` compares each copy with what the page then holds,
+  element by element: 0 missing in every library press at three sizes and every edit laid.
+- **Undo and redo** put a copy on by a style; now by such an animation: prepaint 0.5-6.6 and layers 2.2-5 ms to 0. The page before a
+  page laid out whole stays laid out (it restyled 3,940 elements).
+- **All layers worked out again** (3-7 ms) for: `opacity` on what fades, `transform` on what is shifted, the first or outermost thing of a line
+  replaced, a wholly opaque background coming or going, and Chromium's tap highlight on whatever is tapped. Now fill and stroke
+  opacity, coordinates written into the numbers, a clear sheet at the bottom of each line, 99.5 % backgrounds, no highlight.
+- **Elements put in.** A note or chord changed is now changed where it stands (`instant.ts` `become`): 132-224 elements styled in the frame
+  to 5-32. Same drawing as before in 39 of 40 cases compared; the other lost an empty group.
+- **Chromium's hit test**, 2-9 ms (18 at worst) about once a second in a frame that changed something: its detector of full-page advertisements asks
+  what is in the middle of the window and goes through the music. A clear pane over the page: 0.8. A tap on a rest or a lyric is
+  looked up when it is asked for (`drawnAt`), and not at all for a note written (5 ms).
+- **The pressed look and the ring under the finger** went 120 ms after landing, which is in the frame of the result after a tap of 100 ms: now 50 ms after the lift.
+
+Tried and not kept: a frame loop while the finger is down (no change); the library's rows ahead in groups of 8 or 5 (three whole frames of
+25 ms each; not ready after 110 ms in half the tries, in one go they are).
+
+- `edit-check.mjs` with `FINGERS=1` (new: presses by touch, some sliding off): 112 presses on the tablet and 84 on the PC, nothing shown
+  otherwise than the server holds, and the file the same to the letter after undoing it all.
+**Left.** A note written is laid ready in 3 of 9 only: where the reading ahead is not certain (`foresee`) it is not shown beforehand, and the
+frame then has 4 ms for 7. A change of mode is 0-2.6 ms over: style 3.8-6, layers 1.5-2.2, for a mode already made. The first tap on a note
+after a start has 15.6 ms of handler (code run for the first time). A key pressed lands anywhere in a frame: 8-15 ms of work and
+up to 22 of waiting for the next one.
+
+## Scrolling the library faster than it is painted (frame-lean, 2026-12-22)
+
+The owner: "scrolling in the library can be quite laggy and you can scroll faster than it can load icons and text". Measured on their tablet, in
+battery saver, on the real library (166 to 175 rows): six flicks of 45 ms down and four back, the screen recorded and every frame of it
+read for rows with no text or icons (`app/tools/flick.mjs`; the document cannot say it, a row can be in it and not painted).
+
+| ten flicks, beta | rows missing: frames, worst | frames lost with the list moving | longest |
+|---|---|---|---|
+| before (24, 26), all rows made or 42 of 175, also 1 s after a cold start | 15 to 76 of 50 to 104, 12 to 13 rows | 0 to 5 | 68 ms |
+| the last build with the pictures switched off (34), 2 and 2 cold | 21 to 76 of 56 to 106, 12 rows | 0, 1, 1, 0 | 45 ms |
+| with them (37), 6 cold and 3 | **0 in all nine** | 2, 6, 5, 4, 4, 5 and 2, 1, 6 | 111 ms |
+
+A frame counts as lost where the list went on over the gap; where a finger comes down on a flick nothing moves and none is due. **The beat did not
+get better, and may be a little worse** (about 3 lost of 100 against 1 to 2). In all runs with them, 35 flicks, two had three frames with one row's icons or
+title missing (betas 31 and 34).
+
+**Making the rows was not it.** With all 167 made beforehand, up to twelve rows, a whole screen, were empty in 20 to 47 of 76 to 100 frames. A flick
+does 450 px between two frames; the browser paints in tiles, asks for them at most 2000 px ahead and only once the flick has its speed,
+and a batch of them takes the graphics chip 20 to 45 ms in battery saver. Tried, all rows made, empty frames of about 95:
+
+| | empty frames |
+|---|---|
+| as it was | 41, 47 |
+| no `content-visibility` | 30-32 |
+| a layer for every row | 23-29 |
+| that, and icons as backgrounds | 19-26 |
+| nothing culled (a filter that does nothing, on the list) | 12, 14 |
+| that and a layer for every row | 14, 14 |
+| that and **nothing at all in the rows** | tiles missing in 19 frames, as many as with everything in them (15-22) |
+| pictures under the list | 0, 0, 0 |
+
+So no row is cheap enough. A canvas is not painted in tiles, its picture is on the graphics chip already: `lib/rowpics.ts` draws every
+row's text and icons once, at half size, on 12 canvases (167 rows) that lie under the list. A row that is there covers its picture; one not painted
+or not made yet is seen as its picture. Drawn from the pieces themselves, with sizes, fonts, colours and icons read off a made row,
+so nothing of a row's look is written down twice. `app/tools/pictures-check.mjs` lays the two over each other: 1.5-1.7 % of a row's ink has none
+in the picture within 3 px (the wider gap before a dot), in both themes, at two widths, after a rename and after a change of theme.
+
+- Drawn once the first rows are on the screen; about 220 ms of the tablet for all in the first version, 128 of it icons, which as SVG are worked out
+  anew each time they are put on, and 65 measuring titles that obviously fit. Now about a third (profile, beta.31), 6 ms at a time.
+- Drawn again for what changed only (14 rows to a canvas), when nothing has been pressed for 200 ms or scrolled for 300. In the first version a row found
+  to be 0.01 px taller than thought had them all drawn again in the middle of the flick. Rows not made yet now have their exact height.
+- No row is made while a flick goes past it (`lib/pace.ts`), and the place in the list is kept once it rests, not at every step.
+- They need a filter that does nothing: without it those more than 4000 px away are not there in the flick they are for.
+- Only on a touch screen wider than 700 px. A phone keeps what it had: its rows wrap, and it was not measured. At most 420 rows, those nearest.
+- `localStorage["sheeets.rowpictures"] = "off"` leaves them out, to measure. Cold start, 12 rounds each way in turns: first rows 1062-1075 ms with, 1064-1082
+  without. The rows after them, out of sight, 250 ms later; their pictures are there.
+- Memory, 12 pictures, two starts each way: graphics 21 MB with, 4.5 without; the page's own process 16 MB more. About 35 MB in all.
+- A clip round them with the list's corners was taken away as a mask as tall as the list: no difference was measured (3 runs each way).
+- Left: in the first flick after a start the graphics chip does 2.2 to 2.6 s of work against 1.5 without them, and paints 600 to 700 tiles against 380. Not found out why.
+
+**Set lists** have no need of it: the owner's is 1,589 px tall, within what is always painted, 1 frame of 45. **Check's list** is made by the same `InSight` and is painted
+in the same tiles, so a flick there will show the same; not measured on the tablet (the pieces that may be used for measuring have no doubts), not changed.
