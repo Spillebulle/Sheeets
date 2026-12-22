@@ -82,8 +82,7 @@ for (const file of pieces) {
     const one = await o.page.evaluate((s) => window.piece(s), sound), r1 = await o.settle();
     const two = await o.page.evaluate((s) => window.piece(s), sound);
     const mid = await o.page.evaluate((s) => window.piece(s, s.seconds / 2), sound);
-    console.log(`TABLET ${name} parts (after): ${two.held.parts} parts, ${MB(two.held.bytes)} MB decoded; first sound after ${one.first} ms fetched / ${two.first} ms kept`
-      + ` (${MB(two.atFirst.bytes)} MB by then), all in ${one.all} / ${two.all} ms; from the middle ${mid.first} ms; renderer ${empty} -> ${r1} MB`);
+    console.log(`TABLET ${name} parts (after): ${two.held.parts} parts, ${MB(two.held.bytes)} MB decoded; ready to start after ${one.first} ms fetched / ${two.first} ms kept on the device; from the middle ${mid.first} ms; renderer ${empty} -> ${r1} MB`);
     await closed(o);
   }
 }
@@ -91,7 +90,7 @@ for (const name of lives) {
   const o = await opened(), empty = await o.settle();
   const got = await o.page.evaluate((n) => window.live(n), name);
   console.log(`TABLET ${name} live: ${got.parts} parts, whole ${MB(got.whole)} MB; playable after ${got.ready} ms (${MB(got.atReady.bytes)} MB), ahead ${MB(got.ahead.bytes)} MB in ${got.aheadMs} ms,`
-    + ` every key at every touch ${MB(got.played.bytes)} MB in ${got.played.parts} parts; renderer ${empty} -> ${await o.settle()} MB`);
+    + ` every key at every touch ${MB(got.played.bytes)} MB in ${got.played.parts} parts; a key not decoded waits ${got.wait ? `${got.wait.median} ms (worst ${got.wait.worst}, ${got.wait.n} keys)` : "-"}; renderer ${empty} -> ${await o.settle()} MB`);
   await closed(o);
 }
 adb(`reverse --remove tcp:${PORT}`);

@@ -76,6 +76,15 @@ export async function keptShas(): Promise<Set<string>> {
   try { return new Set((await asked(d.transaction(FILES).objectStore(FILES).getAllKeys())).map(String)); } catch { return new Set(); }
 }
 
+/** Let go of some kept sounds (to free room: Settings, `soundpacks`). */
+export async function forget(shas: Iterable<string>): Promise<number> {
+  const d = await db();
+  if (!d) return 0;
+  let n = 0;
+  for (const sha of shas) { try { await asked(d.transaction(FILES, "readwrite").objectStore(FILES).delete(sha)); n++; } catch { /* next time */ } }
+  return n;
+}
+
 /** Let go of kept sounds the app's index no longer names (made again since). */
 export async function forgetOthers(current: Set<string>): Promise<number> {
   const d = await db();

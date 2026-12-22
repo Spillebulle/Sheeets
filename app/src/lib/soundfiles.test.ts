@@ -9,7 +9,7 @@ const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const FILE = new Uint8Array(Array.from({ length: 5000 }, (_, k) => k % 251)), SUM = sha(FILE);
 
 /** IndexedDB as far as `soundfiles.ts` uses it: one store, kept in a Map. */
-function fakeIndexedDB(store = new Map<string, Blob>()) {
+export function fakeIndexedDB(store = new Map<string, Blob>()) {
   const later = <T>(value: () => T) => {
     const r = { onsuccess: null as null | (() => void), onerror: null, result: undefined as T | undefined };
     setTimeout(() => { r.result = value(); r.onsuccess?.(); });

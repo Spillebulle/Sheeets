@@ -3,7 +3,7 @@
 // browser with the app's own `samples.ts` (the parts a piece's notes choose,
 // each clip as long as it is played) against the way before 2026-12-23 (every
 // sound the piece names decoded whole, from its one file).
-import { listed, prepare, prepareNames, holding, settled, forgetHeld, ask, partsOf, type Recordings } from "../src/lib/samples";
+import { listed, prepare, prepareNames, holding, settled, forgetHeld, whenPlaced, placeOf, partsOf, type Recordings } from "../src/lib/samples";
 import { forgetOpened } from "../src/lib/soundfiles";
 import type { Sound } from "../src/lib/player";
 
@@ -37,19 +37,26 @@ async function whole(sound: Sound) {
   return { all: ms(t), bytes, sounds: keys.length };
 }
 
-/** An instrument chosen to play live: until it may be played, what is decoded
- *  then and once all that is fetched ahead is, and after every key at every
- *  touch is asked for (`ask`, as presses do). */
+/** An instrument chosen to play live: until it may be played (all its parts
+ *  downloaded, the nearest decoded), what is decoded then and once what is
+ *  read ahead is, how long a key whose part is not decoded waits for it (each
+ *  such key in turn, median and worst), and after every key at every touch. */
 async function live(name: string) {
   forgetHeld();
   const t = performance.now();
   const all: Recordings = await prepareNames([name], RATE);
   const ready = ms(t), atReady = holding();
   await settled();
-  const ahead = holding(), aheadMs = ms(t), is = all.sounds[name];
-  for (const c of is.clips) ask(all, name, c, RATE);
-  await settled();
-  return { ready, atReady, aheadMs, ahead, played: holding(), whole: is.clips.reduce((a, c) => a + c[1], 0) * RATE * (is.channels ?? 1) * 4, parts: partsOf(is).length };
+  const ahead = holding(), aheadMs = ms(t), is = all.sounds[name], waits: number[] = [];
+  for (const c of is.clips) {
+    if (placeOf(all, name, c)) continue;
+    const s = performance.now();
+    await whenPlaced(all, name, c, RATE);
+    waits.push(performance.now() - s);
+  }
+  waits.sort((a, b) => a - b);
+  return { ready, atReady, aheadMs, ahead, played: holding(), whole: is.clips.reduce((a, c) => a + c[1], 0) * RATE * (is.channels ?? 1) * 4, parts: partsOf(is).length,
+    wait: waits.length ? { n: waits.length, median: Math.round(waits[waits.length >> 1]), worst: Math.round(waits[waits.length - 1]) } : null };
 }
 
 const w = window as unknown as Record<string, unknown>;

@@ -25,3 +25,8 @@ askEarly();
 // Edits kept on the device for a piece not open are sent without opening it.
 startSender();
 mount(App, { target: document.getElementById("app")! });
+// Sound packs chosen in Settings: a download that was going on carried on, new or changed sounds fetched
+// (`soundpacks.svelte.ts`); well after the start, and nothing of it loaded where nothing was chosen.
+if (/"(packs":\["|all":true)/.test(localStorage.getItem("sheeets.soundpacks") ?? "")) {
+  setTimeout(() => { void import("./lib/soundpacks.svelte").then((m) => m.startPacks()).catch(() => {}); }, 20_000);
+}

@@ -1,4 +1,15 @@
 <script lang="ts">
+  // new or changed sounds in the packs downloaded ahead and not kept up to date by themselves (`soundpacks.svelte.ts`)
+  let soundUpdate = $state("");
+  $effect(() => {
+    if (!/"(packs":\["|all":true)/.test(localStorage.getItem("sheeets.soundpacks") ?? "")) return;
+    void import("../lib/soundpacks.svelte").then(async (m) => {
+      if (m.packs.chosen.auto) return;
+      await m.look();
+      const u = m.updateOf(m.packs.list, m.packs.chosen, m.packs.kept);
+      if (u.sounds) soundUpdate = `${u.sounds} new or updated ${u.sounds === 1 ? "sound" : "sounds"} to download.`;
+    }).catch(() => {});
+  });
   import Downloading from "../components/Downloading.svelte";
   // The Instruments tab: every recording the app has, played from the keys on
   // the screen, a computer's keys or a MIDI keyboard.  How it is played, the
@@ -178,6 +189,7 @@
     {:else if chosen}
       <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
+    {#if soundUpdate}<p class="muted small" data-sound-update>{soundUpdate} <a href="#/settings">Update in Settings</a></p>{/if}
     {#if loading && play.having}<Downloading got={play.having.got} total={play.having.total} />
     {:else if loading}<p class="muted small" aria-live="polite">Getting the recordings ready…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
     {#if !loading && unhad}<p class="muted small">The recording is not downloaded yet. {unhad} Connect to the server to download it; nothing sounds until then.</p>{/if}
