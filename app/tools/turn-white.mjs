@@ -7,7 +7,8 @@
 //   SHEEETS_TABLET=<ip:port> node app/tools/turn-white.mjs <piece id> [turns=8] [gap=1500] [rest=3000] [--cold]
 //
 // --cold forgets the pages kept on the device first (its IndexedDB "sheeets-drawings"), as for a piece
-// never opened on this tablet.  --here makes the pages' pictures on the main thread, the old way, and
+// never opened on this tablet (stop the app first, `adb shell am force-stop`: `tablet.mjs start` only brings
+// a running app to the front, and a second forgetting in one run of the app never answers).  --here makes the pages' pictures on the main thread, the old way, and
 // --aside in the worker (`flatpic.ts`); either reloads the app first.  Nothing is written to the server.
 // Each turn also says the longest frame after it and the time frames over 50 ms took past 50 ms.
 import { execFileSync } from "node:child_process";
@@ -30,6 +31,8 @@ adb("forward", `tcp:${PORT}`, `localabstract:${sock}`);
 const target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page");
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((ok) => (ws.onopen = ok));
+// (a socket that closes answers nothing more: say so instead of waiting for ever)
+ws.onclose = (e) => { console.error(`the tablet's DevTools socket closed (${e.code} ${e.reason})`); process.exit(2); };
 let id = 0; const waiting = new Map();
 ws.onmessage = (e) => { const m = JSON.parse(e.data); const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } };
 const evaluate = (expression) => new Promise((ok, no) => {
@@ -42,9 +45,11 @@ if (pictures) {
   await new Promise((r) => setTimeout(r, 6000));
 }
 const script = `(async () => {
+  const at = (what) => { window.__white = what; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const end = performance.now() + ms; while (!f()) { if (performance.now() > end) return false; await sleep(20); } return true; };
-  if (${cold}) await new Promise((r) => { const q = indexedDB.deleteDatabase("sheeets-drawings"); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+  if (${cold}) await new Promise((r) => { const q = indexedDB.deleteDatabase("sheeets-drawings"); q.onsuccess = q.onerror = q.onblocked = () => r(); setTimeout(r, 3000); });
+  at("pages forgotten"); 
   location.hash = "#/settings"; await sleep(800);
   const white = () => [...document.querySelectorAll(".piece .spot.seen")].filter((s) =>
     s.querySelector(".paper.waiting") || s.querySelector(".page[data-drawn='0']") || s.querySelector(".paper .wait") ||
@@ -52,10 +57,12 @@ const script = `(async () => {
     (!s.querySelector(".page") && !s.querySelector("img, canvas, svg"))).length;
   const surface = () => document.querySelector(".piece .spot.seen .paper[data-leaf]") ? "original" : "reading";
   const where = () => document.querySelector(".viewer")?.dataset.where ?? "";
+  at("settings shown"); 
   const asked = performance.now();
   location.hash = "#/piece/${piece}/play";
   const opened = await until(() => document.querySelector(".piece .spot.seen") && !white(), 60000);
   const firstPage = Math.round(performance.now() - asked);
+  at("piece opened"); 
   // from the first page: a piece opens where it was left
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
   await sleep(${Number(rest)});
@@ -64,12 +71,14 @@ const script = `(async () => {
   const log = []; let on = true;
   const loop = () => { if (!on) return; log.push([performance.now(), white(), where()]); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
+  at("turning"); 
   const presses = [];
   for (let k = 0; k < ${Number(turns)}; k++) {
     presses.push(performance.now());
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await sleep(${Number(gap)});
   }
+  at("turned"); 
   on = false;
   const out = presses.map((t, k) => {
     const next = presses[k + 1] ?? Infinity;
