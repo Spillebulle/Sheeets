@@ -49,6 +49,8 @@ describe("the pictures of the library's rows", () => {
   });
   it("every row has its picture, those not made too, and one that says something new has a new one", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => pen()) as never);
+    // (jsdom has none)
+    Range.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 }) as DOMRect;
     const ids = Array.from({ length: 30 }, (_, k) => `p${k}`), { list, host } = library(ids.map((id, k) => row(id, k < 3)).join(""));
     let faces = ids.map((id) => face({ id }));
     const pictures = new RowPictures(list, host, () => faces);

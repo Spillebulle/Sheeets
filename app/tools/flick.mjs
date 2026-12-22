@@ -3,11 +3,12 @@
 // and its icons, and does the picture keep the screen's beat?  Read off the screen itself (a recording), not the page: a
 // row can be in the document and not painted yet.  Beside it the page's own count, and the frames drawn from a trace.
 //   ADB=<adb> SHEEETS_TABLET=<ip:port> node app/tools/flick.mjs <out dir> [--cold] [--flicks 6] [--label name] [--css "<style to try>"] [--js "<file run in the page first>"]
+// Another list: --at "#/piece/<id>/check" --box "<the scrolling element>": then only how long a stretch stood empty at its left.
 // A beta build started with tablet.mjs.  It only scrolls; nothing is opened.  Needs ffmpeg.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2), flag = (n) => { const k = args.indexOf(n); return k >= 0 && !!args.splice(k, 1); }, option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; };
-const cold = flag("--cold"), many = +option("--flicks", 6), label = option("--label", "flick"), css = option("--css", ""), js = option("--js", ""), out = args[0];
+const cold = flag("--cold"), many = +option("--flicks", 6), label = option("--label", "flick"), css = option("--css", ""), js = option("--js", ""), where = option("--at", ""), other = option("--box", ""), out = args[0];
 if (!out) throw new Error("node app/tools/flick.mjs <out dir>");
 mkdirSync(out, { recursive: true });
 const PKG = "io.github.spillebulle.sheeets", at = ["-s", process.env.SHEEETS_TABLET], sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -28,15 +29,16 @@ if (cold) {
   adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`); await sleep(300); await connect();
   for (let k = 0; k < 400 && !(await run(`!!document.querySelector("[data-piece] .row")`).catch(() => false)); k++) await sleep(25);
   await sleep(1000);
-} else { await connect(); await run(`location.hash = "#/";1`); await sleep(4000); }
+} else { await connect(); await run(`location.hash = ${JSON.stringify(where || "#/")};1`); await sleep(where ? 9000 : 4000); }
 await run(`(() => { document.getElementById("abx")?.remove(); const s = document.createElement("style"); s.id = "abx"; s.textContent = ${JSON.stringify(css)}; document.head.append(s); return 1; })()`);
 if (js) { console.log("  " + js + ":", await run(readFileSync(js, "utf8"))); await sleep(2000); }
-const box = `document.querySelector("[data-piece]").closest("main")`;
+const box = other ? `document.querySelector(${JSON.stringify(other)})` : `document.querySelector("[data-piece]").closest("main")`;
 if (!cold) { await run(`${box}.scrollTop = 0;1`); await sleep(1500); }
 const size = JSON.parse(await run(`JSON.stringify({ ratio: devicePixelRatio, top: ${box}.getBoundingClientRect().top + screen.height - innerHeight, bottom: ${box}.getBoundingClientRect().bottom + screen.height - innerHeight, height: ${box}.scrollHeight, rows: document.querySelectorAll("[data-piece]").length, made: document.querySelectorAll("[data-piece] > .row").length,
-  icon: (() => { const r = document.querySelector("[data-piece] .acts > :last-child").getBoundingClientRect(); return [r.left, r.right]; })(), title: document.querySelector("[data-piece] .title").getBoundingClientRect().left })`));
+  ...(${!!other} ? (() => { const r = ${box}.getBoundingClientRect(); return { x: r.left + r.width / 2, icon: [r.right - 60, r.right - 20], title: r.left + 14 }; })() : {
+  icon: (() => { const r = document.querySelector("[data-piece] .acts > :last-child").getBoundingClientRect(); return [r.left, r.right]; })(), title: document.querySelector("[data-piece] .title").getBoundingClientRect().left }) })`));
 // The screen recorded, then the flicks in one shell: down `many` times, back up as many less one (the page's heading is no row).
-const film = `/sdcard/sheeets-flick.mp4`, W = 1200, y0 = 1500, y1 = 420, x = 500;
+const film = `/sdcard/sheeets-flick.mp4`, y0 = Math.min(1500, Math.round((size.bottom - 20) * size.ratio)), y1 = Math.max(420, Math.round((size.top + 20) * size.ratio)), x = Math.round((size.x ?? 500 / size.ratio) * size.ratio);
 const recording = spawn(process.env.ADB, [...at, "shell", "screenrecord", "--bit-rate", "24000000", film]); await sleep(1200);
 const over = new Promise((ok) => (ended = ok));
 await send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["devtools.timeline", "cc", "viz", "benchmark", "toplevel"] } });
@@ -72,12 +74,13 @@ function missing(name, { frames }) {
   const calm = ordinary(frames.slice(-12)), gaps = frames.map(gap), pitch = 111;
   const moving = frames.map((f, k) => k > 0 && f.some((v, i) => v !== frames[k - 1][i]));
   // (from the first frame well under the heading)
-  const begin = gaps.findIndex((g, k) => moving[k] && k > 2 && gaps.slice(k, k + 3).every((n) => n < 260)), rest = gaps.slice(Math.max(0, begin)), lost = rest.map((g) => Math.max(0, Math.round((g - calm - 40) / pitch)));
+  const begin = gaps.findIndex((g, k) => other || moving[k] && k > 2 && gaps.slice(k, k + 3).every((n) => n < 260)), rest = gaps.slice(Math.max(0, begin)), lost = rest.map((g) => Math.max(0, Math.round((g - calm - 40) / pitch)));
   console.log(`  ${name}: ${lost.filter((n) => n > 0).length} of ${lost.length} frames with a row or more without, ${Math.max(0, ...lost)} rows at worst (longest empty stretch ${Math.max(...rest)} px, at rest ${calm})`);
   return { gaps, lost };
 }
 console.log(`${label}${cold ? " (1 s after a cold start)" : ""}: ${size.rows} rows, ${size.made} made before; to ${Math.round(far)} of ${size.height} px and back to ${Math.round(back)}`);
-missing("icons", icons); missing("titles", titles);
+if (!other) missing("icons", icons);
+missing("titles", titles);
 const names = new Map(events.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}.${e.tid}`, e.args.name]));
 const draws = events.filter((e) => e.name === "Display::DrawAndSwap" && e.ph !== "E").map((e) => e.ts / 1000).sort((a, b) => a - b);
 const between = draws.slice(1).map((t, k) => t - draws[k]).filter((g) => g < 400), beat = [...between].sort((a, b) => a - b)[between.length >> 1];
