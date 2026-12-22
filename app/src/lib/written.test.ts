@@ -32,7 +32,9 @@ describe("each pitched sound is read as its instrument is written", () => {
   it("says which sounds hold to no range (sounding as their keys say, as before)", () => {
     const free = pitched.filter((i) => !readingOf(i.key)!.range).map((i) => i.key).sort();
     expect(free).toEqual(["accordion", "balafon", "clarinet", "clarinetbass", "glasses", "harpsichord", "horn", "hornmute", "hornsecond", "kalimba",
-      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetmute", "tunedgong"].sort());
+      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetmute", "tunedgong",
+      "clarineteb", "clarinetsecond", "clarinetthird", "flutealto", "saxophonesoprano", "saxophonesopranovib", "saxophonesopranosecond",
+      "saxophonealtosecond", "saxophonealtothird", "saxophonetenorsecond"].sort());
   });
 
   it("has every recording inside the written range, but those listed", () => {

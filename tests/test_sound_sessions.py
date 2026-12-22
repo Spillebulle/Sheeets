@@ -86,6 +86,13 @@ TURNS_LET = {
     "bongohigh": "takes of one stroke",
     "bongolow": "takes of one stroke",
     "timpani": "two takes of one kettle at one tuning, their decay 1.1 octaves apart at most",
+    # winds of 2026-12-22: takes of one held note, one player, session and microphone, as loud as each other
+    # (median 0-1 dB apart).  Flagged on decay, which on a held note is how long it was held before the file
+    # ends; an oboe's reed also moves its colour up to 7 dB from take to take
+    "piccolo": "takes of one held note: decay is how long it was held",
+    "oboethird": "takes of one held note: decay is how long it was held, a reed's colour up to 7 dB",
+    "saxophonesopranosecond": "takes of one held note: decay is how long it was held",
+    "saxophonealtosecond": "Weresax's two takes of one held note, one microphone: decay is how long it was held",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer

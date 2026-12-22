@@ -89,6 +89,11 @@ TERMS = {
     "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
     "wind machine": ("Wind machine", "YleArkisto (Yleisradio), on Freesound; shortened and evened out here", "https://freesound.org/people/YleArkisto/sounds/455592/", "CC BY 4.0"),
+    # ---- 2026-12-22, winds (`tools/sound_winds.py`): notes cut out, put in tune and evened out here
+    "Gs": ("good-sounds", "Music Technology Group, Universitat Pompeu Fabra (Romaní Picas, Parra Rodriguez, Dabiri, Tokuda, Hariya, Oishi, Serra); notes put in tune and evened out here",
+           "https://doi.org/10.34810/DATA2314", "CC BY 4.0"),
+    "Ts": ("TinySOL", "IRCAM Studio On Line, by Cella, Ghisi, Lostanlen, Lévy, Fineberg and Maresz; notes put in tune and evened out here",
+           "https://zenodo.org/records/3685367", "CC BY 4.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -359,11 +364,14 @@ SOUNDS: dict[str, Is] = {
     "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
     "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
     "tuba": Is(rolls=[f"O:Brass/Tuba/sus/*_v{k}_rr1_Mid.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.9, thin=24000, pitch="note"),
-    "flute": Is(rolls=[f"O:Woodwinds/Flute/susNV/*_v{k}_1.*" for k in (1,)], held=2.6, release=0.1, loud=0.65, pitch="note"),
-    "oboe": Is(rolls=["O:Woodwinds/Oboe/Sus/*_v3_Main.*"], held=2.6, release=0.1, loud=0.65, pitch="note"),
-    "clarinet": Is(rolls=["O:Woodwinds/Clarinet/susLong/*_v2_rr1_sum.*"], held=2.6, release=0.1, loud=0.7, pitch="note"),
-    "bassoon": Is(rolls=["O:Woodwinds/Bassoon/sus/*_v2_1.*"], held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
-    "saxophone": Is(rolls=["V:Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_[A-F]*_vl3_rr1.*"], held=2.6, release=0.1, loud=0.75, pitch="note"),
+    # TinySOL's every note at pp, mf and ff, and good-sounds' tenor saxophone, two takes a note (2026-12-22, `tools/sound_winds.py`);
+    # until then VSCO's flute, oboe, clarinet and bassoon, a recording every three to five half tones at one strength,
+    # and VCSL's tenor saxophone (now `saxophonetenorsecond`)
+    "flute": Is(rolls=[f"Ts:Flute/Flute_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "oboe": Is(rolls=[f"Ts:Oboe/Oboe_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "clarinet": Is(rolls=[f"Ts:Clarinet/Clarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "bassoon": Is(rolls=[f"Ts:Bassoon/Bassoon_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="named"),
+    "saxophone": Is(rolls=["Gs:saxophonetenor/saxophonetenor_*_rr[12].wav"], each=2, held=2.6, release=0.1, loud=0.75, pitch="named"),
     "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.*"], held=3.5, release=0.25, loud=0.7, pitch="note"),
     "cellos": Is(rolls=["O:Strings/Cello Section/susvib/*_v3_1.*"], held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
@@ -392,11 +400,14 @@ SOUNDS: dict[str, Is] = {
     "contrabasstrem": Is(rolls=[f"O:Strings/Solo Contrabass/Trem/*_v{k}_rr1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.8, thin=24000, pitch="note"),
     "trumpetmute": Is(rolls=[f"O:Brass/Trumpet/straightM-sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.75, pitch="note"),
     "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
-    "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
-    "clarinetbass": Is(rolls=["I:BassClarinet.ff.*.stereo.aif"], held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
+    # good-sounds' piccolo, every note, three takes (VSCO's had five notes); Iowa's bass clarinet at pp, mf and ff from
+    # its first runs (its 2012 files are the ff takes alone)
+    "piccolo": Is(rolls=["Gs:piccolo/piccolo_*_rr[123].wav"], each=3, held=2.6, release=0.1, loud=0.6, pitch="named"),
+    "clarinetbass": Is(rolls=[f"Iw:BassClarinet/BassClarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="named"),
     "guitar": Is("G:samples/[CEG][1-6].* | G:samples/A#[1-5].*", each=1, long=3.0, release=0.2, loud=0.75, ring=1.5, thin=32000, pitch="note"),
     "accordion": Is(rolls=["A:Button Accordion HN *"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
-    "saxophonebaritone": Is(rolls=[f"X:Samples/[ceg][1-3]_looped_{k}.wav | X:Samples/bb[1-2]_looped_{k}.wav" for k in ("p", "f")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
+    # every note Bear Sax recorded (until 2026-12-22 one in three or four, stretched between)
+    "saxophonebaritone": Is(rolls=[f"X:Samples/*_looped_{k}.wav" for k in ("p", "f")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
     "cellosolo": Is(rolls=[f"L:Samples/sus/*_{k}_d.wav" for k in ("p", "f")], each=1, held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "chinastick": Is(*[f"I:19chinese.stick.normal.{k}.aif" for k in ("pp", "mf", "ff")], each=1, long=3.0, release=0.3, loud=0.75),
     "organrenaissance": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_[CE][1-5]_rr1.* | V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_G#[1-4]_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
@@ -410,8 +421,33 @@ SOUNDS: dict[str, Is] = {
                           each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
     "hornsecond": Is(rolls=["I:Horn.ff.*.stereo.aif"], each=1, held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
     "trombonesecond": Is(rolls=["I:TenorTrombone.ff.*.stereo.aif"], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
-    "bassoonsecond": Is(rolls=["I:Bassoon.ff.*.stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
-    "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
+    # Iowa's bassoon at pp, mf and ff from its first runs (2026-12-22; its 2012 files are the ff takes alone)
+    "bassoonsecond": Is(rolls=[f"Iw:Bassoon/Bassoon_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="named"),
+    # TinySOL's alto saxophone, every note at pp, mf and ff (2026-12-22; Weresax's is `saxophonealtosecond`)
+    "saxophonealto": Is(rolls=[f"Ts:AltoSax/AltoSax_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    # ---- 2026-12-22: more winds (`tools/sound_winds.py`).  Every note a source recorded, each cut out and put exactly in
+    # tune; one source, player and microphone to a sound, and a note's takes all of one session, chosen at random.
+    # Iowa's runs (anechoic, pp, mf and ff): what only Iowa has, and a second set of the others
+    "flutealto": Is(rolls=[f"Iw:AltoFlute/AltoFlute_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "flutebass": Is(rolls=[f"Iw:BassFlute/BassFlute_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "clarineteb": Is(rolls=[f"Iw:EbClarinet/EbClarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "saxophonesoprano": Is(rolls=[f"Iw:SopSaxNoVib/SopSaxNoVib_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "saxophonesopranovib": Is(rolls=[f"Iw:SopSaxVib/SopSaxVib_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "flutesecond": Is(rolls=[f"Iw:Flute/Flute_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "oboesecond": Is(rolls=[f"Iw:Oboe/Oboe_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "clarinetsecond": Is(rolls=[f"Iw:Clarinet/Clarinet_*_{k}.wav" for k in ("pp", "mf", "ff")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    # good-sounds (a studio at UPF, a Neumann close by): one strength, two or three takes of every note
+    "saxophonesopranosecond": Is(rolls=["Gs:saxophonesoprano/saxophonesoprano_*_rr[12].wav"], each=2, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "saxophonealtothird": Is(rolls=["Gs:saxophonealto/saxophonealto_*_rr[123].wav"], each=3, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    "oboethird": Is(rolls=["Gs:oboe/oboe_*_rr[12].wav"], each=2, held=2.6, release=0.1, loud=0.65, pitch="named"),
+    "clarinetthird": Is(rolls=[f"Gs:clarinet/clarinet_*_{k}_rr1.wav" for k in ("p", "mf", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="named"),
+    # Weresax (an alto, its condenser microphone; the other is never put between), every note, its two takes; and
+    # VCSL's tenor, the main tenor until good-sounds'
+    "saxophonealtosecond": Is(rolls=[f"W:Samples/alto/*_{k}_rr[12]_cnd.wav" for k in ("p", "f")], each=2, held=2.6, release=0.1, loud=0.7, pitch="note"),
+    "saxophonetenorsecond": Is(rolls=[f"V:Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_*_vl{k}_rr1.*" for k in (2, 3)], each=1, held=2.6, release=0.1, loud=0.75, pitch="note"),
+    # VCSL's baroque recorders, held without vibrato, a recording every whole tone
+    **{f"recorder{size}": Is(rolls=[f"V:Aerophones/Edge-blown Aerophones/Baroque {name} Recorder/Sustain/*"], each=1, held=2.6, release=0.1, loud=0.6, pitch="note")
+       for size, name in (("soprano", "Soprano"), ("", "Alto"), ("tenor", "Tenor"), ("bass", "Bass"))},
 }
 
 # A sound that is another at a different pitch.
@@ -1089,7 +1125,8 @@ def main() -> None:
     ask.add_argument("--list", action="store_true", help="say every recording")
     ask.add_argument("--even", action="store_true", help="only even out the loudness across the keys of what is made (`--only`, or all)")
     asked = ask.parse_args()
-    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
+    from sound_winds import libraries as winds
+    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache), **winds(asked.cache)}
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
         if (not asked.only or name in asked.only.split(",")) and (not asked.even or name in made):
