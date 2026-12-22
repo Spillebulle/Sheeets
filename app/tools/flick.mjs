@@ -15,7 +15,8 @@ const PKG = "io.github.spillebulle.sheeets", at = ["-s", process.env.SHEEETS_TAB
 const adb = (...a) => execFileSync(process.env.ADB, [...at, ...a], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "ignore"] });
 let send, run, events = [], ended;
 async function connect() {
-  const pid = adb("shell", "pidof", PKG).trim(), socket = adb("shell", "cat", "/proc/net/unix").match(/webview_devtools_remote_\d+/g).find((s) => s.endsWith("_" + pid));
+  let pid = ""; for (let k = 0; k < 40 && !pid; k++) { try { pid = adb("shell", "pidof", PKG).trim(); } catch { await sleep(100); } }
+  const socket = "webview_devtools_remote_" + pid;
   adb("forward", "tcp:9229", "localabstract:" + socket);
   let target; for (let k = 0; k < 100 && !target; k++) { try { target = (await (await fetch("http://127.0.0.1:9229/json/list")).json()).find((t) => t.type === "page"); } catch { /* not up yet */ } if (!target) await sleep(50); }
   const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((ok) => (ws.onopen = ok));
@@ -86,7 +87,9 @@ const draws = events.filter((e) => e.name === "Display::DrawAndSwap" && e.ph !==
 const between = draws.slice(1).map((t, k) => t - draws[k]).filter((g) => g < 400), beat = [...between].sort((a, b) => a - b)[between.length >> 1];
 // (a finger set down stops the flick: nothing moves until it goes on, so nothing is drawn, and that is no frame lost)
 const set = events.filter((e) => e.name === "EventDispatch" && e.args?.data?.type === "touchstart").map((e) => e.ts / 1000);
-const lost = draws.slice(1).map((t, k) => [draws[k], t]).filter(([a, b]) => b - a < 400 && b - a > 1.5 * beat && !set.some((t) => t > a - 1.5 * beat && t < b + beat / 2)).map(([a, b]) => b - a);
+// (and one is lost only where the list went on: after its last move nothing is drawn either)
+const places = events.filter((e) => e.name === "ScrollTree::SetScrollOffset" && e.ph !== "E" && e.args.y !== undefined).map((e) => [e.ts / 1000, e.args.y]).sort((a, b) => a[0] - b[0]), placeAt = (t) => { let y = places[0]?.[1] ?? 0; for (const [when, to] of places) { if (when > t) break; y = to; } return y; };
+const lost = draws.slice(1).map((t, k) => [draws[k], t]).filter(([a, b]) => b - a < 400 && b - a > 1.5 * beat && !set.some((t) => t > a - 1.5 * beat && t < b + beat / 2) && Math.abs(placeAt(b) - placeAt(a)) > 60).map(([a, b]) => b - a);
 const main = events.filter((e) => e.ph === "X" && names.get(`${e.pid}.${e.tid}`) === "CrRendererMain" && /RunTask/.test(e.name)).map((e) => e.dur / 1000);
 console.log(`  drawn: ${draws.length} frames, beat ${beat?.toFixed(1)} ms, ${between.reduce((n, g) => n + Math.max(0, Math.round(g / beat) - 1), 0)} dropped in all, longest wait ${Math.max(...between).toFixed(0)} ms; ${lost.reduce((n, g) => n + Math.round(g / beat) - 1, 0)} of them with the list moving${lost.length ? ` (longest ${Math.max(...lost).toFixed(0)} ms)` : ""}; page's thread: ${main.reduce((a, b) => a + b, 0).toFixed(0)} ms in all, longest task ${Math.max(...main).toFixed(0)} ms`);
 process.exit(0);

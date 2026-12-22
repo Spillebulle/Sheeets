@@ -27,6 +27,11 @@ describe("the pictures of the library's rows", () => {
     expect(fitting(g, "March", 50)).toBe("March");
     expect(fitting(g, "March of all", 60)).toBe("March…");
     expect(fitting(g, "March", 5)).toBe("");
+    // (short enough whatever its letters are: not measured)
+    const measured = vi.spyOn(g, "measureText");
+    g.font = "500 15px \"A Font 2\", sans-serif";
+    expect(fitting(g, "March", 75)).toBe("March");
+    expect(measured).not.toHaveBeenCalled();
   });
   it("the buttons stand from the right edge in the order they have in the row", () => {
     const g = pen();

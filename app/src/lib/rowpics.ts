@@ -21,19 +21,20 @@ export type Face = { id: string; title: string; sub: string; who: string; offer:
 
 type Style = { font: string; color: string };
 type Line = Style & { height: number };
-type Act = { left: number; width: number; height: number; ground: string; edge: string; round: number; label: string; at: number; style: Style; icon: { drawn: HTMLImageElement; x: number; size: number } | null };
+type Act = { left: number; width: number; height: number; ground: string; edge: string; round: number; label: string; at: number; style: Style; icon: { drawn: CanvasImageSource; x: number; size: number } | null };
 export type Look = { ground: string; rule: string; width: number; text: number; end: number; gap: number; between: number; lines: { title: Line; who: Line | null; offer: Line | null; line: Line }; sub: string; acts: Map<string, Act> };
 
 const PER = 14;            // rows to a picture: about a screen of the tablet, 1.2 MB
 const MOST = 30;           // pictures at a time, those nearest what is seen: 420 rows
+const REST = 300;          // ms without scrolling before anything is drawn again
 const NARROW = 700;        // (below it a row's buttons go under its text: no pictures)
 const CLEAR = /^(transparent|rgba\(.*, 0\))$/;
 
 const styleOf = (el: Element): Style => { const s = getComputedStyle(el); return { font: `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`, color: s.color }; };
 
-const drawings = new Map<string, Promise<HTMLImageElement | null>>();
-/** An icon as a picture, in the colour it has. */
-function iconOf(svg: Element, color: string): Promise<HTMLImageElement | null> {
+const drawings = new Map<string, Promise<CanvasImageSource | null>>();
+/** An icon as a picture, in the colour it has: in dots, as an SVG is worked out again each time it is put on (128 of the 220 ms all the rows took). */
+function iconOf(svg: Element, color: string): Promise<CanvasImageSource | null> {
   const key = color + svg.innerHTML;
   let drawn = drawings.get(key);
   if (!drawn) {
@@ -43,7 +44,12 @@ function iconOf(svg: Element, color: string): Promise<HTMLImageElement | null> {
     for (const side of ["width", "height"]) one.setAttribute(side, "36");
     const img = new Image();
     img.src = `data:image/svg+xml,${encodeURIComponent(one.outerHTML)}`;
-    drawings.set(key, (drawn = img.decode().then(() => img, () => null)));
+    drawings.set(key, (drawn = img.decode().then(() => {
+      const dots = document.createElement("canvas");
+      dots.width = dots.height = 36;
+      dots.getContext("2d")!.drawImage(img, 0, 0, 36, 36);
+      return dots;
+    }).catch(() => null)));
   }
   return drawn;
 }
@@ -80,9 +86,10 @@ export async function learn(list: HTMLElement, acts: Iterable<string>): Promise<
   return look;
 }
 
-/** `text` as much of it as fits, with a sign that there is more. */
-export function fitting(g: Pick<CanvasRenderingContext2D, "measureText">, text: string, width: number): string {
+/** `text` as much of it as fits, with a sign that there is more.  What fits whatever its letters are is not measured. */
+export function fitting(g: Pick<CanvasRenderingContext2D, "measureText" | "font">, text: string, width: number): string {
   if (width <= 0) return "";
+  if (text.length * (parseFloat(g.font.split(/ (?=[\d.]+px)/).pop()!) || Infinity) <= width) return text;
   if (g.measureText(text).width <= width) return text;
   let least = 0, most = text.length;
   while (least < most) { const mid = (least + most + 1) >> 1; if (g.measureText(text.slice(0, mid) + "…").width <= width) least = mid; else most = mid - 1; }
@@ -130,7 +137,8 @@ export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: 
   }
 }
 
-type Picture = { said: string; canvas: HTMLCanvasElement; top: number };
+type Row = { face: Face; top: number; height: number };
+type Picture = { said: string; rows: Row[]; canvas: HTMLCanvasElement; top: number };
 
 /** The pictures under one list, in `host`: a box that lies exactly under it. */
 export class RowPictures {
@@ -149,7 +157,10 @@ export class RowPictures {
   begin(): void {
     this.far = this.host.closest("main");
     this.far?.addEventListener("scrollend", this.moved);
-    void this.draw(-1);
+    this.far?.addEventListener("scroll", this.moving, { passive: true });
+    // (after the rows themselves are on the screen)
+    this.busy = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!this.over) void this.draw(-1); }, 0)));
   }
 
   /** Drawn again where something changed, once nothing has been pressed for a while. */
@@ -159,14 +170,20 @@ export class RowPictures {
     if (this.wait && this.due <= performance.now() + after) return;
     this.wait?.();
     this.due = performance.now() + after;
-    this.wait = whenQuiet(() => { this.wait = null; void this.draw(200); }, after, 200);
+    this.wait = whenQuiet(() => {
+      this.wait = null;
+      // (not in the flick the pictures are for)
+      if (performance.now() - this.scrolled < REST) this.refresh(REST); else void this.draw(200);
+    }, after, 200);
   }
 
   // (a library of more rows than there are pictures: those near where it came to rest)
+  private scrolled = -Infinity;
+  private moving = () => { this.scrolled = performance.now(); };
   private far: Element | null = null;
   private moved = () => { if (this.list.childElementCount > PER * MOST) this.refresh(100); };
 
-  stop(): void { this.over = true; this.far?.removeEventListener("scrollend", this.moved); this.wait?.(); this.wait = null; this.run?.stop(); this.clear(); }
+  stop(): void { this.over = true; this.far?.removeEventListener("scrollend", this.moved); this.far?.removeEventListener("scroll", this.moving); this.wait?.(); this.wait = null; this.run?.stop(); this.clear(); }
 
   private clear(): void { for (const k of [...this.pictures.keys()]) this.drop(k); delete this.host.dataset.whole; }
   private drop(k: number): void { const p = this.pictures.get(k); if (!p) return; this.pictures.delete(k); p.canvas.remove(); p.canvas.width = 0; }
@@ -192,7 +209,7 @@ export class RowPictures {
     const list = this.list.getBoundingClientRect(), from = list.top + this.list.clientTop, middle = innerHeight / 2;
     // (each row where it is: one folded open, or not laid out yet, has a height of its own)
     const box = new Map([...this.list.children].map((el) => { const r = el.getBoundingClientRect(); return [(el as HTMLElement).dataset.piece, { top: r.top - from, height: r.height }] as const; }));
-    const parts: { k: number; rows: { face: Face; top: number; height: number }[]; far: number }[] = [];
+    const parts: { k: number; rows: Row[]; far: number }[] = [];
     for (let k = 0; k * PER < faces.length; k++) {
       const rows = faces.slice(k * PER, (k + 1) * PER).flatMap((face) => { const b = box.get(face.id); return b ? [{ face, ...b }] : []; });
       if (rows.length) parts.push({ k, rows, far: Math.abs(from + rows[rows.length >> 1].top - middle) });
@@ -204,8 +221,9 @@ export class RowPictures {
     yield;
     for (const { k, rows } of parts) {
       const top = rows[0].top, last = rows[rows.length - 1], tall = last.top + last.height - top;
-      const said = plain + JSON.stringify(rows.map((r) => [r.face, r.top - top, r.height])), was = this.pictures.get(k);
-      if (was?.said === said) { if (was.top !== top) { was.top = top; was.canvas.style.top = `${top}px`; } continue; }
+      const said = plain + JSON.stringify(rows.map((r) => r.face)), was = this.pictures.get(k);
+      // (a row laid out is a hundredth of a px off what it was thought to be)
+      if (was?.said === said && rows.every((r, i) => Math.abs(r.top - top - (was.rows[i].top - was.rows[0].top)) < 1.5 && Math.abs(r.height - was.rows[i].height) < 1.5)) { if (Math.abs(was.top - top) > .3) { was.top = top; was.canvas.style.top = `${top}px`; } continue; }
       const canvas = document.createElement("canvas"), g = canvas.getContext("2d", { alpha: false });
       if (!g) return;
       canvas.width = Math.ceil(look.width * size);
@@ -217,7 +235,7 @@ export class RowPictures {
       for (const r of rows) { drawRow(g, r.face, look, r.top - top, r.height); yield; }
       this.drop(k);
       this.host.append(canvas);
-      this.pictures.set(k, { said, canvas, top });
+      this.pictures.set(k, { said, rows, canvas, top });
       yield;
     }
   }

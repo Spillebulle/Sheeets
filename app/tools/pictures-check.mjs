@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The library's row pictures (`src/lib/rowpics.ts`) held against the rows they stand for: every row made, its picture and
 // itself photographed, and how much ink of the one has none of the other within 3 px.  Also how long they took.
-//   node app/tools/pictures-check.mjs <base url> <token file> <out dir>       (a local server with pieces that are nobody's)
+//   node app/tools/pictures-check.mjs <base url> <token file> <out dir>       (a local server with pieces that are nobody's: one is renamed, and back)
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 const [base, tokenFile, out] = process.argv.slice(2);
@@ -25,6 +25,7 @@ for (const [theme, width] of [["dark", 800], ["light", 800], ["dark", 1280]]) {
     return off;
   });
   const shot = async (css, name) => { const s = await page.addStyleTag({ content: css }); await page.waitForTimeout(200); const b = await page.screenshot({ path: `${out}/${theme}-${width}-${name}.png` }); await s.evaluate((n) => n.remove()); return b.toString("base64"); };
+  const compare = async (when) => {
   const rows = await shot(".pictures canvas{visibility:hidden}", "rows"), pictures = await shot(".room .list{visibility:hidden}.room .list *{visibility:hidden!important}", "pictures");
   const said = await page.evaluate(async ([a, b]) => {
     const list = document.querySelector(".list").getBoundingClientRect(), ink = async (src) => {
@@ -38,7 +39,29 @@ for (const [theme, width] of [["dark", 800], ["light", 800], ["dark", 1280]]) {
   }, [rows, pictures]);
   const fine = said.rowOnly < .06 && said.pictureOnly < .06;
   if (!fine) bad++;
-  console.log(`${fine ? "ok " : "BAD"} ${theme} ${width}: ink of the rows with none in the pictures ${(100 * said.rowOnly).toFixed(1)} %, the other way ${(100 * said.pictureOnly).toFixed(1)} %`, heights);
+  console.log(`${fine ? "ok " : "BAD"} ${theme} ${width}${when}: ink of the rows with none in the pictures ${(100 * said.rowOnly).toFixed(1)} %, the other way ${(100 * said.pictureOnly).toFixed(1)} %`);
+  };
+  await compare("");
+  console.log("   ", heights);
+  // A piece called something else, the theme changed: its picture follows (and the name is put back).
+  const name = async (to) => {
+    const id = await page.evaluate(() => [...document.querySelectorAll("[data-piece] > .row")].find((e) => e.getBoundingClientRect().top > 400).parentElement.dataset.piece);
+    const was = await page.locator(`[data-piece="${id}"] .title`).evaluate((e) => e.firstChild.data);
+    await page.locator(`[data-piece="${id}"] [data-act="rename"]`).click();
+    await page.locator(`[data-piece="${id}"] input`).fill(to);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(2500);
+    return { id, was };
+  };
+  const { id, was } = await name("Quite Another Name For This One WWWW");
+  await compare(", renamed");
+  await page.evaluate((to) => document.documentElement.setAttribute("data-theme", to), theme === "dark" ? "light" : "dark");
+  await page.waitForTimeout(2500);
+  await compare(", the other theme");
+  await page.locator(`[data-piece="${id}"] [data-act="rename"]`).click();
+  await page.locator(`[data-piece="${id}"] input`).fill(was);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1000);
   await context.close();
 }
 await browser.close();
