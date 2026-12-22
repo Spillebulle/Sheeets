@@ -26,32 +26,44 @@ const done = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, re
   request.onerror = () => reject(request.error);
 });
 
+/** Opened before the app's code had come (`public/early.js`); null where it was not, or was not there yet. */
+async function openedEarly(name: string): Promise<IDBDatabase | null> {
+  const at = globalThis as { __shelf?: IDBOpenDBRequest }, early = at.__shelf;
+  delete at.__shelf;
+  if (!early || name !== "sheeets") return null;
+  try { return early.readyState === "done" ? early.result : await done(early); } catch { return null; }
+}
+
 export async function openShelf(name = "sheeets"): Promise<Shelf> {
-  const opening = indexedDB.open(name, 1);
-  opening.onupgradeneeded = () => { for (const store of STORES) opening.result.createObjectStore(store); };
-  const db = await done(opening);
+  let db = await openedEarly(name);
+  if (!db) {
+    const opening = indexedDB.open(name, 1);
+    opening.onupgradeneeded = () => { for (const store of STORES) opening.result.createObjectStore(store); };
+    db = await done(opening);
+  }
+  const held = db;
   // Another window wants a newer one: let go of this.
-  db.onversionchange = () => db.close();
+  held.onversionchange = () => held.close();
   // The transaction is begun at once, so that what is being written when the
   // app is put away is written.
   const write = (store: Store, work: (s: IDBObjectStore) => void): Promise<void> => new Promise((resolve, reject) => {
-    const tx = db.transaction(store, "readwrite");
+    const tx = held.transaction(store, "readwrite");
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("This device has no room left for it."));
     work(tx.objectStore(store));
   });
   return {
-    get: <T>(store: Store, key: string | number) => done(db.transaction(store).objectStore(store).get(key)) as Promise<T | undefined>,
+    get: <T>(store: Store, key: string | number) => done(held.transaction(store).objectStore(store).get(key)) as Promise<T | undefined>,
     put: (store, key, value) => write(store, (s) => s.put(value, key)),
     del: (store, key) => write(store, (s) => s.delete(key)),
     async first<T>(store: Store) {
-      const at = await done(db.transaction(store).objectStore(store).openCursor());
+      const at = await done(held.transaction(store).objectStore(store).openCursor());
       return at ? [at.key as string | number, at.value as T] as [string | number, T] : undefined;
     },
-    keys: (store) => done(db.transaction(store).objectStore(store).getAllKeys()) as Promise<(string | number)[]>,
+    keys: (store) => done(held.transaction(store).objectStore(store).getAllKeys()) as Promise<(string | number)[]>,
     clear: (store) => write(store, (s) => s.clear()),
     async all<T>(store: Store) {
-      const s = db.transaction(store).objectStore(store);
+      const s = held.transaction(store).objectStore(store);
       const [keys, values] = await Promise.all([done(s.getAllKeys()), done(s.getAll())]);
       return keys.map((key, i): [string | number, T] => [key as string | number, values[i] as T]);
     },

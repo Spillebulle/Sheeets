@@ -19,15 +19,26 @@ export function applyTheme(theme: Theme): void {
 
 /** In the app the page stops short of Android's status and navigation bars;
  *  what is behind them is painted as the page is.  Nothing anywhere else. */
-export async function paintBars(): Promise<void> {
-  if (!("__TAURI_INTERNALS__" in window) || !/Android/.test(navigator.userAgent)) return;
+//   After the frame, and once for all that ask before it: asked twice while
+// the first screen was made, it was 32 ms of that (the pixel read back from
+// the graphics processor; owner's tablet, 2026-12-22).
+let asked = false, painted = "";
+export function paintBars(): void {
+  if (asked || !("__TAURI_INTERNALS__" in window) || !/Android/.test(navigator.userAgent)) return;
+  asked = true;
+  requestAnimationFrame(() => setTimeout(() => { asked = false; void paint(); }, 0));
+}
+async function paint(): Promise<void> {
   try {
     // The colour as the screen has it: the style sheets give it as oklch().
-    const pen = document.createElement("canvas").getContext("2d")!;
-    pen.fillStyle = getComputedStyle(document.body).backgroundColor;
+    const colour = getComputedStyle(document.body).backgroundColor;
+    if (colour === painted) return;
+    const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    pen.fillStyle = colour;
     pen.fillRect(0, 0, 1, 1);
     const [red, green, blue] = pen.getImageData(0, 0, 1, 1).data;
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("bars", { red, green, blue });
+    painted = colour;
   } catch { /* they stay as they were */ }
 }
