@@ -152,7 +152,9 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
   };
 }
 
-const DRAWN_BY = "sheeets.drawn-by";
+// (".2": everything let go once more, 2026-12-22.  0.8.2-beta.9 to .11 could keep pages of a version that were of
+// another, after an undo past a save: `Desk.saved`)
+const DRAWN_BY = "sheeets.drawn-by.2";
 
 /** The kept pages let go where the device's editor draws differently from the
  *  code that drew them (all but those the server had already drawn that way

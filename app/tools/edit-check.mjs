@@ -25,6 +25,7 @@ const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id
 const evaluate = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (expr, ms = 60000) => { const end = Date.now() + ms; while (!(await evaluate(expr))) { if (Date.now() > end) throw new Error(`timed out: ${expr}`); await sleep(100); } };
+const last = [];
 let state = Number(seed); const rnd = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; }, pick = (list) => list[Math.floor(rnd() * list.length)];
 await send("Runtime.enable");
 
@@ -49,7 +50,7 @@ const READ = `(root) => { const nums = (t) => (t?.match(/-?[\\d.]+/g) ?? []).map
 const SHOWN = `document.querySelector(".spot.desk-row .ink:not(.off)")`;
 const version = () => evaluate(`__get("/api/pieces/${piece}").then((r) => r.json()).then((p) => p.current_version_id ?? p.versions.at(-1).id)`);
 const file = (v) => evaluate(`__get("/api/versions/${v}/files/score.musicxml").then((r) => r.text())`);
-const settled = async () => { await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 120000); await sleep(2500); await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 120000); };
+const settled = async () => { await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 600000); await sleep(2500); await until(`document.querySelector("[data-save-state]")?.dataset.saveState === "Saved" && document.querySelector(".editor")?.dataset.busy === "false"`, 600000); };
 /** Bars the app shows otherwise than the server draws them. */
 async function compare(what) {
   await settled();
@@ -59,12 +60,14 @@ async function compare(what) {
     const began = window.__began ??= mine, changed = Object.keys(mine).filter((m) => JSON.stringify(mine[m]) !== JSON.stringify(began[m])).length; const out = []; let notes = 0; for (const m in mine) { notes += Object.keys(mine[m].notes).length; if (!theirs[m]) { out.push(m + " is not in the server's drawing"); continue; } if (JSON.stringify(mine[m]) !== JSON.stringify(theirs[m])) { const n = [...new Set([...Object.keys(mine[m].notes), ...Object.keys(theirs[m].notes)])].filter((i) => String(mine[m].notes[i]) !== String(theirs[m].notes[i])).map((i) => i + ": shown " + mine[m].notes[i] + ", held " + theirs[m].notes[i]); out.push(m + " ties " + mine[m].ties + "/" + theirs[m].ties + " " + n.slice(0, 3).join("; ")); } }
     return { bars: Object.keys(mine).length, notes, out, changed }; })()`);
   console.log(`${what}: ${said.bars} bars, ${said.notes} notes shown, ${said.changed} bars changed since the start, ${said.out.length} otherwise than the server's`); for (const o of said.out.slice(0, 6)) console.log("   ", o);
+  if (said.out.length) console.log("    pages on the stand:", await evaluate(`JSON.stringify([...document.querySelectorAll(".spot.desk-row .ink")].map((e) => [e.className, getComputedStyle(e).opacity, e.querySelectorAll("g.measure").length]))`), "last presses:", last.slice(-20).join(" "));
   return said.out.length;
 }
 const CODE = { ArrowUp: 38, ArrowDown: 40, Delete: 46, Escape: 27 };
 const key = async (k, ctrl = false) => { const base = { key: k, code: k.length === 1 && /[a-z]/.test(k) ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: CODE[k] ?? k.toUpperCase().charCodeAt(0), modifiers: ctrl ? 2 : 0 }; await send("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(!ctrl && k.length === 1 ? { text: k } : {}) }); await send("Input.dispatchKeyEvent", { type: "keyUp", ...base }); };
 async function tapNote() {
-  const at = await evaluate(`(() => { const all = [...${SHOWN}.querySelectorAll(".notehead")].map((n) => n.getBoundingClientRect()).filter((r) => r.top > 90 && r.bottom < innerHeight - 90 && r.left > 20 && r.right < innerWidth - 20); const r = all[Math.floor(${rnd()} * all.length)]; return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`);
+  const at = await evaluate(`(() => { const all = [...${SHOWN}.querySelectorAll(".notehead")].map((n) => [n.getBoundingClientRect(), n.closest("[id^='n-']")?.id]).filter(([r]) => r.top > 90 && r.bottom < innerHeight - 90 && r.left > 20 && r.right < innerWidth - 20); const r = all[Math.floor(${rnd()} * all.length)]; return r ? [r[0].x + r[0].width / 2, r[0].y + r[0].height / 2, r[1]] : null; })()`);
+  if (at) last.push(`tap ${at[2]}`);
   if (at) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
 }
 const canUndo = () => evaluate(`!document.querySelector('.editor button[aria-label="Undo"]')?.disabled`);
@@ -81,10 +84,18 @@ while (done < +presses) {
     const r = rnd(); let what, ctrl = false;
     if (r < 0.14) { what = "z"; ctrl = true; } else if (r < 0.22) { what = "y"; ctrl = true; } else if (r < 0.27) { what = "n"; writing = !writing; } else what = writing && r < 0.75 ? pick([..."cdefgab"]) : pick(KEYS);
     kinds[ctrl ? `ctrl ${what}` : what] = (kinds[ctrl ? `ctrl ${what}` : what] ?? 0) + 1;
-    await key(what, ctrl); await sleep(40 + rnd() * rnd() * 660);
+    last.push(ctrl ? `^${what}` : what); await key(what, ctrl); await sleep(40 + rnd() * rnd() * 660);
   }
   if (writing) { await key("n"); writing = false; await sleep(200); }
   wrong += await compare(`${done} presses, saved`);
+  // Undone past the save, and the piece left and entered again: the versions the device's editor holds are then
+  // not the one it is on (with code that holds one it went on from the wrong one, 2026-12-22).
+  if (rnd() < 0.5) {
+    for (let k = 0; k < 12 && (await canUndo()); k++) { await key("z", true); await sleep(150); }
+    wrong += await compare("undone past the save");
+    if (rnd() < 0.7) { await evaluate(`location.hash = "#/settings"; true`); await sleep(1500); await evaluate(`location.hash = "#/piece/${piece}/edit"; true`); await sleep(5000);
+      await evaluate(`(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); return true; })()`); }
+  }
 }
 console.log("pressed", JSON.stringify(kinds));
 // Loaded anew, from what is saved: the same page as is on the screen.

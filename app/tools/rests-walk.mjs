@@ -41,7 +41,7 @@ await page.waitForTimeout(3000);           // kept for next time
 
 // What a device kept from the code before: its stamp is another, and its pages are marked.
 const marked = await page.evaluate(async () => {
-  localStorage.setItem("sheeets.drawn-by", "14.9");
+  localStorage.setItem("sheeets.drawn-by.2", "14.9");
   const db = await new Promise((ok, no) => { const r = indexedDB.open("sheeets-drawings", 1); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const tx = db.transaction("pages", "readwrite"), store = tx.objectStore("pages");
   const keys = await new Promise((ok) => { const r = store.getAllKeys(); r.onsuccess = () => ok(r.result); });
@@ -60,7 +60,7 @@ await page.waitForFunction(() => document.querySelectorAll("g.multiRest").length
 const sawStale = await stale(page);
 await page.waitForFunction(() => !document.querySelector("[data-stale-walk]"), null, { timeout: 60000 }).catch(() => {});
 check(await stale(page) === 0, `pages from the code before drawn again (shown at first: ${sawStale})`);
-check(await page.evaluate(() => localStorage.getItem("sheeets.drawn-by")) !== "14.9", "the device knows the code that draws now");
+check(await page.evaluate(() => localStorage.getItem("sheeets.drawn-by.2")) !== "14.9", "the device knows the code that draws now");
 
 // The signs, chosen for every piece.
 await call("PUT", "/api/viewer-settings/common", { restStyle: "signs" });

@@ -163,6 +163,25 @@ describe("where the editor's work is done", () => {
     // and each has the copy ready that the first press on it is made on
     expect(asked.filter((a) => a.endsWith(" ready_for")).slice(-2).sort()).toEqual(["draw ready_for", "edit ready_for"]);
   });
+  it("does not take what lies here for a version saved after an undo past the save before it", async () => {
+    // code that holds one version: "w" is "v" with an edit, and "x" is "v" without it again.  "x" was made of
+    // "w" with nothing more to do, and the app drew bars from it that the file did not have.
+    const told: unknown[] = [], more = { ...op, measure: 2 };
+    const { desk, went } = made({ saved: (asked: unknown) => { told.push(JSON.parse(String(asked))); return true; } });
+    await desk.open("v", {});
+    await desk.saved("v", [op], "w");
+    await desk.saved("v", [], "x");
+    expect(told).toHaveLength(2);                              // ("w", by each of the two workers)
+    expect(desk.ready("x", {})).toBe(false);
+    expect(await desk.quick("x", [op])).toBeNull();
+    // the edit made again and another with it: "w" and the other one
+    await desk.saved("v", [op, more], "y");
+    expect(told.slice(2)).toEqual([{ ops: [more], version: "y" }, { ops: [more], version: "y" }]);
+    const before = went.filter((p) => p.endsWith("/edit/desk")).length;
+    await desk.open("x", {});                                  // (its own file, from the server)
+    expect(went.filter((p) => p.endsWith("/edit/desk"))).toHaveLength(before + 1);
+    expect(desk.ready("x", {})).toBe(true);
+  });
   it("says which edit cannot be made of all there are, while it was saved in between", async () => {
     const { desk } = made({ saved: () => true, preview: () => '{"refused":"No.","op":0}' });
     await desk.open("v", {});

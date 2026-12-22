@@ -491,16 +491,20 @@ export class Desk {
 
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
     if (this.moving) await this.moving;
-    if (!this.ready(from)) return;
-    const versions = this.can.has("versions"), move = this.both<boolean>("saved", JSON.stringify({ ops, version: to, ...(versions ? { from } : {}) }));
+    // (saved after an undo past the save before: with code that holds one version, what lies here is that save,
+    // and none of it may be taken for this one.  It was: the app drew and answered from bars the file did not
+    // have, 2026-12-22, found by `tools/edit-check.mjs`)
+    const on = this.ready(from) ? this.onto(from, ops) : null;
+    if (!on) return;
+    const versions = this.can.has("versions"), move = this.both<boolean>("saved", JSON.stringify({ ops: on.ops, version: to, ...(versions ? { from: on.version } : {}) }));
     let moved: () => void = () => {};
     if (!versions) { this.moving = new Promise<void>((done) => { moved = done; }); this.gone = { from, ops, to }; }
     try {
       const [edit, draw] = await move;
       if (!edit || !draw) { if (!versions) this.holds = []; return; }
       for (const key of [...this.laid]) {
-        if (!key.startsWith(`${from} `)) continue;
-        this.laid.add(`${to}${key.slice(from.length)}`);
+        if (!key.startsWith(`${on.version} `)) continue;
+        this.laid.add(`${to}${key.slice(on.version.length)}`);
       }
       this.hold(to);
       // The copy the first press on it is made on, where the save had none
