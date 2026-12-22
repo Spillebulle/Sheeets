@@ -113,6 +113,7 @@ async function timed(what, press, { waitDrawn = true } = {}) {
       longest: long.length ? Math.max(...long) : 0,
       calls: t.calls.map((c) => c.lane + ":" + c.call + " " + (c.end ? Math.round(c.end - c.at) : "?") + " (+" + Math.round(c.at - t.press) + ")").join(", "),
       by: performance.getEntriesByType("measure").filter((m) => /^(desk|page|picture)/.test(m.name)).map((m) => m.name + " " + Math.round(m.duration)).join(", "),
+      why: performance.getEntriesByType("mark").filter((m) => /^page (not settled|settled)/.test(m.name) && m.startTime >= t.press - 2000).map((m) => m.name).join(", "),
       last: marks.filter(([name]) => ${DRAWN}.test(name)).map(([, end]) => end - t.press).at(-1) ?? null,
       exact: performance.getEntriesByType("mark").filter((m) => /^page exact/.test(m.name) && m.startTime >= t.press).map((m) => [m.name.slice(11), m.startTime - t.press])[0] ?? null }; })()`);
   rows.push({ what, ...t });
@@ -184,7 +185,7 @@ for (const what of [...new Set(rows.map((r) => r.what))]) {
   const col = (k) => `${show(median(mine.map((r) => r[k])))} (${show(Math.max(...mine.map((r) => r[k] ?? 0)))})`;
   console.log(`${what.padEnd(13)} ${col("first")} | ${col("frame")} | ${col("swap")} | ${col("longest")} | ${mine.filter((r) => r.real).length} of ${mine.length}`);
 }
-if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} painted ${show(r.frame)}  ahead ${show(r.ahead)}  drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.exact ? `exact page ${r.exact[0]} ${Math.round(r.exact[1])}  ` : ""}${r.by}\n                desk calls: ${r.calls}`);
+if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} painted ${show(r.frame)}  ahead ${show(r.ahead)}  drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.exact ? `exact page ${r.exact[0]} ${Math.round(r.exact[1])}  ` : ""}${r.by}\n                desk calls: ${r.calls}${r.why ? `\n                ${r.why}` : ""}`);
 // The page as the engraver makes it of the whole file: told by the line pressed ("settled") or drawn.
 const exact = rows.filter((r) => r.exact), lasts = rows.filter((r) => r.last !== null && !/undo|redo|pick/.test(r.what)).map((r) => r.last);
 if (lasts.length) console.log(`the last change to the page: ${lasts.length} edits, ${show(median(lasts))} ms (${show(Math.max(...lasts))})`);
