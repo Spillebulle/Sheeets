@@ -4,6 +4,16 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.9.0
+
+- Many more instruments, in new groups: Mallets and Keyboards each have their own. Six grand and upright pianos, a honky-tonk, a Rhodes and a Pianet, six harpsichords and more organ stops. Solo violin, viola, cello and double bass, electric, archtop and bass guitar, banjo and ukulele. Bass trombone, muted and second trumpets, trombone falls, more tubas. Alto and bass flute, Eb clarinet, soprano saxophone, recorders. Concert, deep and piccolo snares, a 40-inch bass drum, a tam-tam, six pairs of crash cymbals, triangles, log drums, hand bells, a toy glockenspiel, and four whole drum kits, one of them with brushes.
+- Trumpet, horn, trombone, tuba, flute, oboe, clarinet, bassoon, saxophones and piccolo now have a recording on every note, most at three strengths. The steel pan, xylophones, guitar, celesta and tubular bells are new recordings too.
+- Every sound is the original recording, lossless and in stereo where it was recorded so. A device downloads what it plays the first time and keeps it; Settings can download whole groups, or everything, ahead, and keeps them up to date.
+- Repeated notes take a recording at random instead of in turn, and every recording that took turns with another instrument or stroke is now an instrument of its own.
+- While a sound downloads, Play and the keys show "Downloading" with its progress, and never play another sound in its place.
+- A cornet, flugelhorn, tenor horn, baritone, euphonium, cor anglais and other instruments with no recording of their own say which instrument plays them.
+- Loud passages with many instruments no longer clip: playback, the keys and the metronome share one volume and one limiter. The server has to be updated to this release too.
+
 ## 0.8.1
 
 - An Instruments tab: every sound the app has, played from the keys on the screen, a computer's keys or a MIDI keyboard, with a metronome. A keyboard's knobs and pedals can be given what they do, and many keyboards are known by name.
