@@ -9,7 +9,7 @@ const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
 type Answers = Record<string, (...args: unknown[]) => unknown>;
 
 /** A desk whose workers answer with these, and a server that says "there". */
-function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" }))) {
+function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" })), laying: Promise<void> | null = null) {
   const asked: string[] = [], went: string[] = [];
   const bench = (lane: Lane): Bench => {
     const one: Bench = {
@@ -31,7 +31,7 @@ function made(answers: Answers = {}, server: (path: string) => Response = () => 
     went.push(path);
     if (path.endsWith(".zip")) return new Response(zip);
     if (path.endsWith("/edit/desk")) return new Response(JSON.stringify({ music: "<x/>", title: "A", spans: [] }));
-    if (path.includes("/view/")) return new Response("{}");
+    if (path.includes("/view/")) { await laying; return new Response("{}"); }
     return server(path);
   });
   return { desk: new Desk(api, bench), asked, went };
@@ -162,6 +162,19 @@ describe("where the editor's work is done", () => {
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
     // and each has the copy ready that the first press on it is made on
     expect(asked.filter((a) => a.endsWith(" ready_for")).slice(-2).sort()).toEqual(["draw ready_for", "edit ready_for"]);
+  });
+  it("takes in a version saved while the one before it is still being laid out, once it is", async () => {
+    // (saved before that, neither it nor any version after it was ever drawn here: the server took 9 to 13 s for each)
+    let lay: () => void = () => {};
+    const laying = new Promise<void>((done) => { lay = done; });
+    const { desk, asked } = made(newer, undefined, laying);
+    const opening = desk.open("v", {}), saving = desk.saved("v", [op], "w");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(asked.filter((a) => a.endsWith(" saved"))).toEqual([]);
+    lay();
+    await opening; await saving;
+    expect(asked.indexOf("edit saved")).toBeGreaterThan(asked.indexOf("draw laid"));
+    expect(desk.ready("w", {})).toBe(true);
   });
   it("does not take what lies here for a version saved after an undo past the save before it", async () => {
     // code that holds one version: "w" is "v" with an edit, and "x" is "v" without it again.  "x" was made of

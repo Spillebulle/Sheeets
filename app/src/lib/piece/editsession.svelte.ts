@@ -235,9 +235,22 @@ export class EditSession {
    *  onto it, the drawing named by what is still unsent (Task 7's carried
    *  minor: not by every operation).  Where the history no longer begins with
    *  what was posted, pages are drawn from the batch before or the base, and so is the drawing. */
-  async saved(versionId: string, posted: Op[]): Promise<void> {
+  //
+  // One batch after the other: the device takes one in once the version before
+  // it lies there, and until then pages are drawn from that one with every
+  // edit since, which the server too has laid out and a version a moment old not.
+  saved(versionId: string, posted: Op[]): Promise<void> {
+    const moves = this.moves, before = this.saving;
+    return this.saving = (async () => {
+      await before?.catch(() => {});
+      if (moves === this.moves) await this.taken(versionId, posted, moves);
+    })();
+  }
+  private saving: Promise<void> | null = null;
+  private async taken(versionId: string, posted: Op[], moves: number): Promise<void> {
     const on = this.batchUnder(posted);
     await this.desk.saved(on.version, posted.slice(on.ops.length), versionId);
+    if (moves !== this.moves) return;
     // (by code that knows of one version only, an undo past this save is counted from the base: its pages are laid
     // out already, and those of a version made a moment ago took the server 10 s, 2026-12-22)
     if (this.sentOps.length && this.desk.versions !== false) this.batches = [...this.batches, { version: this.previous, ops: this.sentOps }].slice(-2);

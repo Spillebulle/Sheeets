@@ -5,13 +5,15 @@
 // how long the two workers and the server were busy for it, and the main thread's share (patching and
 // measuring), and whether the last page put together was the one drawn whole (`EditSession.checkSoon`).
 //
+// BURST=8 GAP=180: that many presses that many ms apart, timed from the last one; the work is all of theirs.
+//
 //   node app/tools/redraw-time.mjs <http://127.0.0.1:port> <token file> <piece> [presses=40] [cpu=1] [seed=1] [page's bar, from 0]
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 
 const [base, tokenFile, piece, presses = "40", cpu = "1", seed = "1", bar = "0"] = process.argv.slice(2);
 if (!/localhost|127\.0\.0\.1/.test(base ?? "")) throw new Error("a local server only");
-const token = readFileSync(tokenFile, "utf8").trim(), GAP = Number(process.env.GAP ?? 0);
+const token = readFileSync(tokenFile, "utf8").trim(), BURST = Number(process.env.BURST ?? 1), GAP = Number(process.env.GAP ?? 180);
 const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, hasTouch: true });
 await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
@@ -46,9 +48,10 @@ for (let n = 0; n < Number(presses); n++) {
     const at = await page.evaluate((r) => { const all = [...document.querySelectorAll(".spot.desk-row .ink:not(.off) .notehead")].map((x) => x.getBoundingClientRect()).filter((b) => b.top > 100 && b.bottom < innerHeight - 100 && b.left > 20 && b.right < innerWidth - 20); const b = all[Math.floor(r * all.length)]; return b && [b.x + b.width / 2, b.y + b.height / 2]; }, rnd());
     if (at) { await page.mouse.click(at[0], at[1]); await page.waitForTimeout(150); }
   }
-  const key = pick(KEYS), from = await page.evaluate(() => { performance.clearMarks(); window.__r.events = []; window.__r.calls = []; return performance.now(); });
+  const key = pick(KEYS);
+  let from = await page.evaluate(() => { performance.clearMarks(); window.__r.events = []; window.__r.calls = []; return performance.now(); });
   await page.keyboard.press(key);
-  if (GAP) { await page.waitForTimeout(GAP); continue; }
+  for (let k = 1; k < BURST; k++) { await page.waitForTimeout(GAP); from = await page.evaluate(() => performance.now()); await page.keyboard.press(pick(KEYS)); }
   // The page is exact once it was taken: "page exact" (told or drawn), and then nothing is on its way.
   let got = null;
   for (let k = 0; k < 400 && !got; k++) {

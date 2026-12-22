@@ -45,6 +45,8 @@ const SLOW_MS = 300;
 const SERVER_LATE_MS = 800;
 const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
 
+/** How long a version saved waits for the one before it to be laid out here. */
+const LIES_MS = 30_000;
 /** How long the next question waits for an answer to the one before it. */
 const LOST_MS = 8000;
 
@@ -251,10 +253,14 @@ export class Desk {
   /** The last open of each version and print, for a drawing that could not
    *  reach the server to wait for. */
   private opens = new Map<string, Promise<void>>();
+  /** Those of them still on their way. */
+  private pending = new Set<Promise<void>>();
 
   open(version: string, view: Record<string, string>): Promise<void> {
-    const done = this.opening(version, view);
-    this.opens.set(`${version} ${JSON.stringify(view)}`, done);
+    const done = this.opening(version, view), key = `${version} ${JSON.stringify(view)}`;
+    this.opens.set(key, done);
+    this.pending.add(done);
+    void done.finally(() => this.pending.delete(done)).catch(() => {});
     return done;
   }
 
@@ -548,7 +554,23 @@ export class Desk {
   /** Whether an undo past a save can be counted from the version before it here. */
   get versions(): boolean { return this.can.has("versions"); }
 
+  /** Done with laying a version out here, or never going to: what is saved
+   *  from it is it with its edits, as it lies here.  Saved before it was, the
+   *  new version was never laid out on the device, nor any saved after it: the
+   *  server alone drew every page from then on, 9 to 13 s each for a version
+   *  a moment old (the owner's tablet, 2026-12-22). */
+  private async lies(version: string): Promise<void> {
+    const end = performance.now() + LIES_MS;
+    while (!this.broken && performance.now() < end) {
+      const opens = [...this.opens].filter(([key]) => key.startsWith(`${version} `)).map(([, done]) => done);
+      if (opens.length) { await Promise.race([Promise.all(opens), new Promise((done) => setTimeout(done, LIES_MS))]); return; }
+      if (this.holds.includes(version) || !this.near) return;
+      await new Promise((done) => setTimeout(done, 100));         // (Edit was just entered: it is opened soon)
+    }
+  }
+
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
+    if (!this.holds.includes(from) || [...this.opens].some(([key, done]) => key.startsWith(`${from} `) && this.pending.has(done))) await this.lies(from);
     if (this.moving) await this.moving;
     // (saved after an undo past the save before: with code that holds one version, what lies here is that save,
     // and none of it may be taken for this one.  It was: the app drew and answered from bars the file did not
