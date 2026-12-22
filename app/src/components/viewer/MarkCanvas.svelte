@@ -23,6 +23,12 @@
 
   /** As few as this are painted at once: less than putting it off costs. */
   const FEW = 12;
+  /** How long after a press a waiting page's go on: before the next turn of somebody turning four pages a second (at 400 ms
+   *  each such page came with its markings about 70 ms after its music, 2026-12-22). */
+  const SOON = 130;
+  let box: HTMLDivElement | undefined = $state();
+  /** Said on the page for `tools/turn-rate.mjs`: its markings are all there. */
+  const whole = (on: boolean) => { if (box) box.dataset.whole = on ? "1" : "0"; };
   let ink: HTMLCanvasElement | undefined = $state(), glow: HTMLCanvasElement | undefined = $state();
   // Painted again once the fonts the words are set in have come.
   let fontsIn = $state(0);
@@ -75,9 +81,11 @@
         yield* paint(canvases[0], "ink", all, now ? only : null);
         yield* paint(canvases[1], "highlight", all, now ? only : null);
         held = { how, items: all, glow: canvases[1] };
+        whole(true);
       })();
+      if (!only) whole(false);
       if (now) { for (const _ of steps) { /* now */ } return; }
-      const run = inSlices(steps, { quiet: () => (waiting ? 400 : -1) });
+      const run = inSlices(steps, { quiet: () => (waiting ? SOON : -1) });
       return () => run.stop();
     });
   });
@@ -93,7 +101,7 @@
 </script>
 
 <!-- (`marks`: what hides the markings' overlay hides this too, as Check does: PageStack) -->
-<div class="drawn marks" aria-hidden="true">
+<div class="drawn marks" aria-hidden="true" bind:this={box}>
   {#if highlights}<canvas class="glow" class:night bind:this={glow}></canvas>{/if}
   <canvas bind:this={ink}></canvas>
 </div>

@@ -47,6 +47,7 @@ const PAGE = `(() => {
       if (!p) { if (!s.firstElementChild) bad = bad || "nothing"; continue; }
       if (p.classList.contains("waiting")) bad = p.querySelector("canvas, img") ? bad || "small" : "placeholder";
       else if (p.dataset.drawn === "0") { if (p.querySelector('canvas.ink[width="200"]')) bad = bad || "small"; else bad = "blank"; }
+      if (p.querySelector('.drawn[data-whole="0"]')) o.unmarked = (o.unmarked ?? 0) + 1;
     } return [bad, page]; };
   const o = window.__rate = { frames: [], ups: [], long: [], on: true };
   const c = new MessageChannel();
@@ -112,7 +113,7 @@ frames.forEach((f, k) => { if (!f[1] || f[1] === "small") return; const last = r
 const small = frames.filter((f) => f[1] === "small").length, seen = []; for (const f of frames) if (f[2] !== seen.at(-1)) seen.push(f[2]);
 const gaps = ups.slice(1).map((t, k) => t - ups[k]).sort((a, b) => a - b), long = got.long.filter(([t]) => t >= from).map(([, d]) => d).sort((a, b) => a - b);
 console.log(`${tag ? tag + ": " : ""}first page ${opened} ms, then ${rest} ms rest; ${ups.length} taps, one every ${gaps[gaps.length >> 1]} ms (${gaps[0]}-${gaps.at(-1)}); ${frames.length} frames in ${frames.at(-1)[0] - frames[0][0]} ms`);
-console.log(`  not there yet: ${runs.reduce((n, r) => n + r.frames, 0)} frames, ${runs.length} times, ${runs.reduce((n, r) => n + r.ms, 0)} ms in all, longest ${Math.max(0, ...runs.map((r) => r.ms))} ms; ${small} frames with a small picture`);
+console.log(`  not there yet: ${runs.reduce((n, r) => n + r.frames, 0)} frames, ${runs.length} times, ${runs.reduce((n, r) => n + r.ms, 0)} ms in all, longest ${Math.max(0, ...runs.map((r) => r.ms))} ms; ${small} frames with a small picture; ${got.unmarked ?? 0} with markings still being painted`);
 console.log(`  long frames (over 50 ms): ${long.length}, longest ${long.at(-1) ?? 0} ms; ended on leaf ${frames.at(-1)[2]}; pages in order ${seen.join(" ")}`);
 if (verbose) for (const r of runs) console.log(`    leaf ${r.leaf}: ${r.what} for ${r.ms} ms, ${r.at - from} ms in`);
 if (recording) {
