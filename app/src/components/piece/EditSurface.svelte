@@ -662,23 +662,26 @@
   /** The other way to write, for a bar that was misread: the note goes in
    *  after the one it is put behind, and the bar is as long as that makes it. */
   function placeBetween(tap: Tap) {
+    const { ops, same } = betweenOps(tap);
+    if (ops || same) queue(() => (ops ? act(ops) : pick([same!])));
+  }
+  /** What a tap writes between the notes, or the note there already that it chooses. */
+  function betweenOps(tap: Tap): { ops?: Op[]; same?: string } {
     const { bar: b, staff } = tap.where!, position = drumPlace(b, staff, tap.where!.position), pitch = pitchOf(position);
     const voiceOf = picked.find((e) => findEvent([b], e.id))?.voice ?? b.events.find((e) => e.staff === staff)?.voice ?? "1";
     const heads = b.events.filter((e) => e.staff === staff && e.voice === voiceOf && !e.chord && !e.grace)
       .map((e) => { const r = tap.drawn.heads.get(e.id); return r ? { i: e.i, x: r.x + r.w / 2, w: r.w } : null; }).filter((h) => !!h);
     const spot = placeAt(tap.x, heads, Math.max(9, (heads[0]?.w ?? 12) * 0.75));
     const { type, dots, rest } = palette;
-    queue(() => {
-      if ("on" in spot) {
-        const ev = b.events[spot.on];
-        if (ev.whole_bar) return act([{ op: "insert", ...beside(b), after: ev.i, type, dots, rest, ...pitch }]);
-        if (ev.rest) return rest ? undefined : act([{ op: "note", ...beside(b), notes: [ev.i], ...pitch }]);
-        if (rest) return;
-        const same = b.events.slice(ev.i, chordEnd(b, ev.i) + 1).find((e) => e.position === position);
-        return same ? pick([same.id]) : act([{ op: "insert", ...beside(b), after: ev.i, chord: true, ...pitch }]);
-      }
-      return act([{ op: "insert", ...beside(b), after: spot.after < 0 ? -1 : chordEnd(b, spot.after), type, dots, rest, voice: voiceOf, ...pitch }]);
-    });
+    if ("on" in spot) {
+      const ev = b.events[spot.on];
+      if (ev.whole_bar) return { ops: [{ op: "insert", ...beside(b), after: ev.i, type, dots, rest, ...pitch }] };
+      if (ev.rest) return rest ? {} : { ops: [{ op: "note", ...beside(b), notes: [ev.i], ...pitch }] };
+      if (rest) return {};
+      const same = b.events.slice(ev.i, chordEnd(b, ev.i) + 1).find((e) => e.position === position);
+      return same ? { same: same.id } : { ops: [{ op: "insert", ...beside(b), after: ev.i, chord: true, ...pitch }] };
+    }
+    return { ops: [{ op: "insert", ...beside(b), after: spot.after < 0 ? -1 : chordEnd(b, spot.after), type, dots, rest, voice: voiceOf, ...pitch }] };
   }
 
   /** The pitch a letter means here: the nearest to the note selected. */
@@ -1109,9 +1112,10 @@
     layReady(step, !(full && (cmd.do === "delete" || cmd.do === "length" || cmd.do === "dot")));
   }
   function onwriting(tap: Tap) {
-    if (!active || !write || !full || extending || gathering || !tap.where) return;
+    if (!active || !write || extending || gathering || !tap.where) return;
     const { bar: b, staff, box } = tap.where, position = drumPlace(b, staff, tap.where.position), pitch = pitchOf(position);
     if (restAt(b.measure, b.p)?.joined) return;
+    if (!full) { layReady(betweenOps(tap).ops ?? null, false); return; }
     const at = writeAt(tap.drawn, bars, b, box, staff, palette.layer, tap.x, chosen);
     const there = b.events.filter((e) => e.staff === staff && e.layer === palette.layer && !e.grace && !e.rest && cmp(parse(e.onset), at) === 0);
     if (!there.length || palette.rest) layReady(putOps(b, staff, at, palette.rest ? null : pitch), false);

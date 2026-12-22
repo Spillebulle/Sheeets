@@ -1272,7 +1272,8 @@
     stack!.append(el);
     for (const n of out) n.style.willChange = "opacity";
     const mine: Laid = laid = { list, chosen: chosen.join(), layer, el, out, moves: [seen(el, 1), ...out.map((n) => seen(n, 0))], whole: false };
-    afterFrame(() => { mine.whole = true; });
+    // (from this frame on: nothing can come between a frame's beginning and its being painted)
+    requestAnimationFrame(() => { mine.whole = true; });
     return () => { if (laid === mine) unlay(); };
   }
   /** The press laid ready shown, and the page drawn once it is on the screen. */

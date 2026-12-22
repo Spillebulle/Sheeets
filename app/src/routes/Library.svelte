@@ -189,10 +189,9 @@
     if (!rows.has(p.id)) { rows.make([p.id]); flushSync(); }
     return list?.querySelector<HTMLElement>(`:scope > [data-piece="${p.id}"]`) ?? null;
   }
-  /** Copies of these rows, those not made yet made a few at a time (one by one, each had the whole list gone over again). */
-  const AT_ONCE = 5;
-  const copiesOf = (all: Piece[]) => all.map((p, k) => () => {
-    if (!rows.has(p.id)) { rows.make(all.slice(k, k + AT_ONCE - (k % AT_ONCE)).map((one) => one.id)); flushSync(); }
+  /** Copies of these rows, those not made yet all made with the first. */
+  const copiesOf = (all: Piece[]) => all.map((p) => () => {
+    if (!rows.has(p.id)) { rows.make(all.map((one) => one.id)); flushSync(); }
     return rowOf(p)?.cloneNode(true) ?? null;
   });
   function lay(what: string, on: Sheet) {
@@ -217,7 +216,7 @@
   }
   function sortAhead(next: Order) {
     if (next === order || !list || open !== null) { noSheet(); return; }
-    lay(`order ${next}`, sheetOver(list, copiesOf(arrange(pieces, query, next).slice(0, FIRST)), { group: AT_ONCE }));
+    lay(`order ${next}`, sheetOver(list, copiesOf(arrange(pieces, query, next).slice(0, FIRST))));
   }
   function sortBy(next: Order) { saveOrder(next); under(`order ${next}`, [() => { order = next; }]); }
 
@@ -249,7 +248,7 @@
       row.append(below);
       return row;
     };
-    lay(`fold ${piece.id}`, sheetOver(list, [first, ...copiesOf(shown.slice(at + 1, at + FIRST))], { from, group: AT_ONCE + 1 }));
+    lay(`fold ${piece.id}`, sheetOver(list, [first, ...copiesOf(shown.slice(at + 1, at + FIRST))], { from }));
   }
 
   function startRename(piece: Piece) { renaming = piece.id; title = piece.title; }

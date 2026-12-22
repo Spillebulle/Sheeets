@@ -24,12 +24,14 @@ const HOLD_MS = 1000;
 type Options = {
   /** The row the sheet begins at, where that is not the first: the rows above it stay as they are. */
   from?: HTMLElement;
-  /** How many rows are put on in one frame. */
+  /** How many rows are put on in one frame, where not all at once.  Few at a
+   *  time took longer: each group had the page styled, laid out and painted
+   *  again, 25 ms of the owner's tablet, and a tap of 110 ms was over first. */
   group?: number;
 };
 
 /** A sheet over `list` (its nearest box with a position) with copies of `rows`, a few a frame. */
-export function sheetOver(list: HTMLElement, rows: (() => Node | null)[], { from, group = 8 }: Options = {}): Sheet {
+export function sheetOver(list: HTMLElement, rows: (() => Node | null)[], { from, group = Infinity }: Options = {}): Sheet {
   const el = document.createElement("div"), left = [...rows];
   // (measured, not `offsetTop`: a row begins at a fraction of a pixel, and all under it would move by that)
   const room = (list.offsetParent ?? list).getBoundingClientRect(), box = list.getBoundingClientRect(), top = (from ?? list).getBoundingClientRect().top - room.top;
@@ -54,8 +56,8 @@ export function sheetOver(list: HTMLElement, rows: (() => Node | null)[], { from
       move = el.animate([{ opacity: 0, offset: 0 }, { opacity: 1, offset: 0.0001 }, { opacity: 1, offset: 1 }], { duration: HOLD_MS, fill: "both" });
       move.pause();
     }
-    // (once the last rows have been painted)
-    soon(() => { whole = !gone && covers(el, list); });
+    // (from this frame on: nothing can come between a frame's beginning and its being painted)
+    frame = requestAnimationFrame(() => { whole = !gone && covers(el, list); });
   };
   const drop = () => { gone = true; whole = false; cancelAnimationFrame(frame); clearTimeout(timer); move?.cancel(); el.remove(); };
   soon(put);
