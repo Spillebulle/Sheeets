@@ -20022,7 +20022,8 @@ full scale in every case at 96 and 48 kHz; single notes and chords of
 organ/strings left nearly untouched (-40 to -72 dB added), the pedal mash
 -22 to -26 dB (the limiter riding 240 notes).  Single notes are about 3.5 dB
 quieter than before by design (the old make-up gain); the volume knob is there.
-Score playback keeps its chain (`player.ts`, untouched).
+Score playback kept its chain then (`player.ts`); since 2026-12-22 it shares
+live's (`audio.overall`, "The way out, shared").
 
 **Touch was not flattened by the chain**: piano v30→v127 20.3 dB under the
 normal curve before, 21.2 after; soft 12, hard 33.  The owner's keyboard was
@@ -20307,3 +20308,124 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Lossless sounds on demand, random takes, and the way out shared (sound-delivery, 2026-12-22)
+
+The owner, 2026-12-22: takes of one note "Fully random"; "I prefer real
+recordings in full lossless quality. And make sure the sound quality we
+output, bitrate, stacking instruments etc. is the best we possibly can";
+delivery "On demand, kept" (the app ships small, each instrument's lossless
+file fetched the first time and kept; the offline copy fetches what the
+library's pieces use; no lossy fallback bundled).
+
+**Takes at random.**  `Voices.take` replaces the strict round robin
+(`next1`) everywhere it was used: strokes, notes, held notes, rolls and live
+keys; a brought-in library's round robin too (`sampler/play.ts` `anyTake`).
+The random source is `Voices.random` (Math.random), so the trace tests'
+fixed Math.random keeps them deterministic: dumped before and after, the
+same 3,056 lines, differing only in which take starts, its gain, and a
+stroke's detune drawn one later.  `tools/sound_alternation.py` now compares
+every two takes of a stroke, as any may follow any.
+
+**Lossless files.**  `make_sounds.py` writes FLAC, 48 kHz, 24 bits (mono or
+stereo as `Is.stereo` says), to `--out` outside the repository; the index
+keeps each file's full sha256, its bytes and channels, and no `thin`.  The
+same samples give the same bytes (no metadata, bitexact).  A round trip
+(`tests/test_sound_files.py`) is within 2^-23 of what was made.  Five sounds
+made so (`--only snare,ride,marimba,glockenspiel,piano`): piano 13.4 MB
+(193 s mono; Opus was 1.7 MB), ride 5.2 MB (32 s stereo), marimba 0.8 MB,
+glockenspiel 1.4 MB, snare 1.7 MB: 4 to 14 times their Opus files, 8.6 times
+in all, so the set of 59 MB is roughly 0.5 GB, more as sounds are added.  Opus at 64-96 kbps
+also overshot: the piano's peak 0.966 against the 0.95 it was made at.
+
+Edge 160 decodes 24-bit FLAC with `decodeAudioData` (48 kHz, its channels,
+sample for sample), and faster than Opus: piano 222-231 ms against 407-419,
+ride 63-69 against 101-107 (3 runs each, OfflineAudioContext at 48 kHz).
+Android's WebView is the same Chromium; not tried on the tablet.  The
+five, played through `Live` in Edge from the files by their sha256, come out
+within 0.2 dB of the Opus ones' peaks (piano single -8.43 / -8.60 dBFS).
+Decoded memory does not depend on the codec (float32 either way); without
+`thin`, the whole set decoded is 1,199 MB against 990 (marimbasoft 53 MB,
+vibraphonebow 50, piano 37).  `samples.ts` `MOST` (180 MB of sounds not in
+use kept decoded) is unchanged: on the tablet more are let go and decoded
+again from the device's copy when next needed.
+
+**Delivery.**  The server keeps the set in `<data>/builtin-sounds/<sha>.flac`
+(`server/builtin_sounds.py`; apart from `blobs/`, whose sweep lets go of what
+no row names), serves it to a signed-in device (`GET
+/api/sounds/builtin/<sha>`, immutable) and takes it in 8 MB pieces, kept only
+when the sha256 matches and the file begins `fLaC`, at most
+`SHEEETS_BUILTIN_SOUNDS_GB` (5).  `sheeets sounds-upload <folder> --server
+<address> --name <account>` checks every file against the index before
+sending anything, sends only what the server lacks, carries on where a run
+stopped, and lets go of the device it signed in as (`docker/README.md`).
+Nothing was sent to the owner's server.  On a device `soundfiles.ts` fetches
+a sound once however many ask, checks its sha256 (crypto.subtle, or the JS
+one where the page is not https), keeps it as a Blob in an IndexedDB of its
+own that signing out does not clear, and tells its progress; the offline
+copy's answer store keeps out of it (`local.ts` AROUND), or every sound
+would be kept twice.  `offline/keep.ts`, after the pieces, fetches the sounds
+they are played with, one at a time, each after `calm`; which sounds a piece
+uses is remembered with it (fact `sounds`), so an unchanged piece is asked
+for its sound once, not every start; a sound the server lacks leaves the copy
+not whole.  Kept sounds the app's index no longer names are let go.  The
+Instruments tab says "downloading, 3.1 of 13 MB; kept on this device after",
+and where a sound could not be had, why, and that a stand-in sounds.
+
+What is not done: the whole set is not yet made as FLAC (the sounds of
+another branch, sound-takes, change the table), so `sounds.json` still holds
+the Opus sums and `test_every_sound_in_the_index_is_named_by_the_sha256_of_
+its_flac_file` fails until it is; until then every built-in sound plays its
+stand-in.  The Opus files are out of the repository.
+
+**The way out, shared.**  Measured with `app/tools/mix-check.mjs` (score
+playback, `Player` itself, into an OfflineAudioContext in Edge at 48 kHz:
+`tutti` 18 parts ff, 8 loud chords with bass drum and crash; `quartet` four
+parts mf; `solo` a piano; `drums` a kit with mallets; `along` the tutti with
+ten-note piano chords on the keys at once) and `sound-check.mjs` (live keys),
+each against the same with every compressor and waveshaper a plain gain
+(`tools/sound_check.py against`, lined up for the limiter's 6 ms look-ahead
+and the edge's 2.7 ms; 50 ms windows within 40 dB of the loudest).  "Swing":
+5th to 95th percentile of the gain mapping plain onto the output; "added":
+what no gain explains, against the whole.  The 0.8 Opus files, before and
+after.
+
+| | before: peak dBFS, samples >= 0 dBFS, swing dB, added dB | after |
+|---|---|---|
+| tutti | +0.64, 28, 5.8, -26.9 | -0.63, 0, 6.1, -26.0 |
+| drums | -2.19, 0, 3.5, -27.0 | -1.43, 0, 2.4, -30.2 |
+| quartet | -4.92, 0, 1.4, -36.1 | -2.97, 0, 0.0, -46.4 |
+| solo | -3.43, 0, 1.6, -33.3 | -1.98, 0, 0.7, -38.5 |
+| live piano 10-note chord | -1.40, 0, 2.6, -31.8 | -1.89, 0, 3.5, -37.5 |
+| live piano pedal mash | -1.10, 0, 3.8, -23.9 | -1.23, 0, 4.3, -27.5 |
+| live marimba 10-note chord | -0.84, 0, 4.1, -27.4 | -1.07, 0, 5.1, -35.4 |
+| live marimba pedal mash | -0.81, 0, 6.7, -24.7 | -0.90, 0, 7.1, -29.1 |
+| live trombone 10-note chord | -0.89, 0, 4.3, -27.0 | -0.96, 0, 4.2, -29.6 |
+| playing along (tutti + keys) | +3.00, 271, -, - | -0.64, 0, 6.2, -25.8 |
+
+Score playback went master 1.8 -> the browser's DynamicsCompressor as it
+comes: it rode every note of a quiet quartet (its make-up gain +3 dB) and
+still let the tutti over full scale.  Live and playback each had their own
+limiter and were summed after them, so playing along reached +3.0 dBFS
+(the two outputs added; 271 samples a device clips).  Now `audio.overall` is
+the context's one way out: volume, then limiter, then rounded edge, for live
+keys, playback and the metronome alike.  Typical playback is as loud as
+before (quartet -18.8 -> -18.2, solo -18.8 -> -18.3 dB K-weighted): master
+1.8 into the limiter's own +3.4 dB make-up does what the old compressor's
+make-up did.
+
+The limiter's settings, each against the others on tutti, drums, and piano
+and marimba chords and pedal mash: release 0.25 -> 0.6 s took 3-8 dB off
+what is added on live chords (marimba ten-note -27.5 -> -35.5, piano pedal
+-23.9 -> -27.5, tutti -24.3 -> -26.0) for a little more swing; 1.0 s bought
+1-2 dB more and ducked longer.  Attack 1 ms added more (-23.1 on the piano
+pedal); 10 ms let more past (1,311 samples over -1 dBFS on the marimba pedal
+against 7).  The rounded edge starting at 0.85 instead of 0.7 changed what is
+added by 0.1 dB and let peaks 0.3 dB higher: kept at 0.7.  What is still
+added on dense chords is the limiter riding the gain inside 50 ms, not
+clipping; only less limiting (more headroom, a quieter app) takes it off.
+
+Trap: a measurement run in the background while `git stash` swapped the
+files Vite served rendered the stashed code for half its cases (gains of
+-36 dB that meant nothing). Do not stash while a render runs.
+
