@@ -155,7 +155,7 @@ export function foretold(page: HTMLElement, ops: { op: string; notes?: number[];
         el.classList.add("waiting"); back.push(() => el.classList.remove("waiting"));
         continue;
       }
-      if (!moves) { el.style.opacity = "0.25"; back.push(() => { el.style.opacity = ""; }); continue; }
+      if (!moves) { el.classList.add("fading"); back.push(() => el.classList.remove("fading")); continue; }
       const half = halfStep(el);
       if (half === null) { el.classList.add("waiting"); back.push(() => el.classList.remove("waiting")); continue; }
       el.setAttribute("transform", `translate(0 ${-(op.steps as number) * half})`);

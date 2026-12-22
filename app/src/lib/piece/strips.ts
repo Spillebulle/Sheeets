@@ -26,6 +26,22 @@ function overOf(system: Element): Element[] | null {
 /** What stands in the stack for a system: its strip, or itself in a drawing not cut. */
 export const standing = (system: Element): Element => system.closest("svg.strip") ?? system;
 
+/** A clear sheet the size of the page at the bottom of a strip, so that the
+ *  strip reaches as far whatever is drawn in it, and begins with the same thing.
+ *  Without it a note that was the highest or the first of its line, moved or
+ *  taken away, had Chromium work out every layer of the page again: 3 to 7 ms
+ *  of the frame of a delete, a length or a dot on the owner's tablet
+ *  (2026-12-22).  Nothing is painted for it. */
+function sheetOf(system: Element): Element | null {
+  const box = overOf(system)![1]?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  if (box?.length !== 4 || box.some((n) => !Number.isFinite(n))) return null;
+  const sheet = system.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "rect");
+  sheet.setAttribute("class", "sheet");
+  ["x", "y", "width", "height"].forEach((name, k) => sheet.setAttribute(name, String(box[k])));
+  sheet.setAttribute("style", "fill:transparent;stroke:none;pointer-events:none");
+  return sheet;
+}
+
 /** A strip like those of a system's drawing, with these nodes in it. */
 export function stripOf(system: Element, nodes: Iterable<Node>): Element {
   let at: Element | null = null, out: Element | null = null;
@@ -35,6 +51,8 @@ export function stripOf(system: Element, nodes: Iterable<Node>): Element {
     if (at) at.append(copy); else out = copy;
     at = copy;
   }
+  const sheet = sheetOf(system);
+  if (sheet) at!.append(sheet);
   at!.append(...nodes);
   out!.classList.add("strip");
   return out!;

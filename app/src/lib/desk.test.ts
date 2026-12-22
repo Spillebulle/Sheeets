@@ -269,7 +269,7 @@ it("moves a note at once by the steps it will move, and back if it cannot", () =
   const page = document.querySelector("div")!, note = page.querySelector("#n-0-3-1")!, gone = page.querySelector<SVGGElement>("#n-0-3-2")!;
   const back = foretold(page, [{ op: "move", notes: [1], steps: 2 }, { op: "delete", notes: [2] }], (_op, n) => `n-0-3-${n}`);
   expect(note.getAttribute("transform")).toBe("translate(0 -180)");
-  expect(gone.style.opacity).toBe("0.25");
+  expect(gone.classList.contains("fading")).toBe(true);
   back();
   expect(note.hasAttribute("transform")).toBe(false);
   expect(gone.style.opacity).toBe("");

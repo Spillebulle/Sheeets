@@ -255,11 +255,15 @@
       if (parts) { build(layer, parts.rest, parts.measures, whole); if (!(ahead && !edit && !needsPlaces)) hurry(layer); }
       if (kind === "dom") performance.mark?.(parts ? "page laid out in parts" : "page laid out whole");
     }
+    const before = current;
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
     const keep = edit ? 4 : 1;
     while (layers.length > keep) { letGo(layers.shift()!); }
-    for (const l of layers) { l.el.classList.toggle("off", l !== layer); l.cover?.classList.toggle("off", l !== layer); }
+    // (the page as laid out just before stays where it is and is only not seen: put away, its 4,000 elements were
+    // styled anew to be laid over again for the undo that shows it, 33 ms on the owner's tablet, 2026-12-22)
+    const last = layers[layers.length - 2], next = edit && last?.kind === "dom" && last.page === page && !last.building && (last === before || last.el.classList.contains("kept")) ? last : null;
+    for (const l of layers) { l.el.classList.toggle("off", l !== layer); l.el.classList.toggle("kept", l === next); l.cover?.classList.toggle("off", l !== layer); }
     current = layer;
     ghosts = [];
     // (nothing on a picture is where a laid-out drawing measured it: carried from Task 8)
@@ -847,9 +851,10 @@
     // On a head, hollow or not, the head is meant; near one, it is meant
     // unless a sign is nearer still; a whole-bar rest is meant where it is drawn.
     const on = headUnder(drawn, x, y, was.kind === "mouse" ? 1 : 3);
-    const target = on ? null : (e.target as Element).closest?.("g.rest, g.mRest");
+    const under = on ? null : drawnAt(e.clientX, e.clientY);
+    const target = under?.closest("g.rest, g.mRest") ?? null;
     // A syllable is its note's: its words are changed at the note.
-    const sung = on || target ? null : (e.target as Element).closest?.("g.verse")?.closest("g.note, g.chord");
+    const sung = target ? null : under?.closest("g.verse")?.closest("g.note, g.chord");
     const lyric = sung ? [sung, ...sung.querySelectorAll("g.note")].find((n) => drawn.heads.has(n.id))?.id ?? null : null;
     const direct = on ?? (target && drawn.heads.has(target.id) ? target.id : null) ?? lyric;
     const near = reach(was.kind);
@@ -859,6 +864,12 @@
     // note is written (a drum a space above a drum is a chord).
     const onHead = !!headUnder(drawn, x, y, 0, (id) => rests.has(id));
     ontap({ x, y, shift: was.shift, ctrl: was.ctrl, note, onHead, sign: found ? heldBy(drawn.signs, found, bars) : null, where: staffAt(drawn, bars, rows, x, y), drawn });
+  }
+  /** What of the music is drawn at a point of the window: looked for only when
+   *  asked, under the pane that keeps the browser from doing it (the style). */
+  function drawnAt(x: number, y: number): Element | null {
+    if (current?.kind !== "dom" || !document.elementsFromPoint) return null;
+    return document.elementsFromPoint(x, y).find((el) => el instanceof SVGElement && el.localName !== "svg" && current!.el.contains(el)) ?? null;
   }
   export function cancel(e: PointerEvent) {
     if (!press || e.pointerId !== press.id) return;
@@ -1026,9 +1037,9 @@
     const copy = copies.find((c) => c.svg === p.svg && c.whole);
     if (near?.layer.svg === p.svg && near.whole) {
       // (the page as laid out before or after this one: `present` then makes it the one shown)
-      const other = near.layer.el;
-      other.style.opacity = "1"; layer.el.style.opacity = "0";
-      pending.push(() => { other.style.opacity = ""; layer.el.style.opacity = ""; });
+      const back = play(near.moves);
+      near = null;
+      pending.push(back);
       said();
       return true;
     }
@@ -1037,10 +1048,11 @@
     // there are, which is all the press's frame does.  The lines themselves
     // change places after it (`landed`), and the copies go a frame later.
     copies = copies.filter((c) => c !== copy);
-    copy.el.style.opacity = "1";
-    for (const one of copy.out) one.style.opacity = "0";
+    const back = play(copy.moves);
+    copy.moves = [];
     pending.push(() => {
-      for (const one of copy.out) one.style.opacity = "";
+      back();
+      for (const one of copy.out) one.style.willChange = "";
       if (!gone) turnedTo(layer, p.svg);
       afterFrame(() => copy.el.remove());
     });
@@ -1053,20 +1065,40 @@
   // in battery saver.  So a copy of the lines the next one would show is laid
   // over the page beforehand, in a quiet moment and unseen (`opacity: 0`),
   // where all it takes to be seen is that one number.
-  type Copy = { svg: string; el: HTMLElement; out: SVGElement[]; whole: boolean };
+  // The number itself stands ready as an animation at its beginning: only
+  // started, the compositor shows it with no style, paint or layers worked out
+  // on this thread (5 to 14 ms of an undo's frame, 2026-12-22), as a turn's is
+  // (`PageStack.prepareTurns`).
+  type Copy = { svg: string; el: HTMLElement; out: SVGElement[]; whole: boolean; moves: Seen[] };
+  type Seen = { el: HTMLElement | SVGElement; to: 0 | 1; move: Animation | null };
+  const STEP_MS = 1000;
+  /** `el` to be shown or not at once, made ready. */
+  function seen(el: HTMLElement | SVGElement, to: 0 | 1): Seen {
+    if (typeof el.animate !== "function") return { el, to, move: null };
+    const move = el.animate([{ opacity: 1 - to, offset: 0 }, { opacity: to, offset: 0.0001 }, { opacity: to, offset: 1 }], { duration: STEP_MS, fill: "both" });
+    move.pause();
+    return { el, to, move };
+  }
+  /** Shown now; what is returned lets go of it, for what then stands on the page to say. */
+  function play(moves: Seen[]): () => void {
+    for (const { el, to, move } of moves) if (move) { move.currentTime = STEP_MS / 2; move.play(); } else el.style.opacity = String(to);
+    return () => { for (const { el, move } of moves) if (move) move.cancel(); else el.style.opacity = ""; };
+  }
   let copies: Copy[] = [];
   /** The page laid out before this one or, gone back, after it, where a press had the whole page laid out: on the page too, unseen. */
-  let near: { layer: Layer; whole: boolean } | null = null;
+  let near: { layer: Layer; whole: boolean; moves: Seen[] } | null = null;
   let copying: (() => void) | null = null;
   function noCopies(which: (c: Copy) => boolean) {
     copying?.(); copying = null;
-    for (const c of copies.filter(which)) { c.el.remove(); for (const one of c.out) one.style.willChange = ""; }
+    for (const c of copies.filter(which)) { for (const m of c.moves) m.move?.cancel(); c.el.remove(); for (const one of c.out) one.style.willChange = ""; }
     copies = copies.filter((c) => !which(c));
   }
   function besideSoon() {
     noCopies(() => true);
-    if (near) { near.layer.el.classList.remove("near"); for (const one of near.layer.el.children) (one as SVGElement).style.contentVisibility = ""; near = null; }
-    if (current) current.el.style.willChange = "";
+    if (near) for (const m of near.moves) m.move?.cancel();
+    near = null;
+    // (the one shown is no longer beside any other)
+    for (const l of layers) { l.el.classList.remove("near"); l.el.style.willChange = ""; }
     if (!edit || current?.kind !== "dom") return;
     const steps = (function* () {
       const layer = current!;
@@ -1078,29 +1110,29 @@
         const el = document.createElement("div");
         el.className = "ink copy";
         el.setAttribute("aria-hidden", "true");
-        const copy: Copy = { svg: one.svg, el, out: out as SVGElement[], whole: false };
+        const copy: Copy = { svg: one.svg, el, out: out as SVGElement[], whole: false, moves: [] };
         copies.push(copy);
         stack!.append(el);
         for (const make of made) {
           const line = make();
           for (const n of [line, ...line.querySelectorAll("[id]")]) n.removeAttribute("id");
-          for (const n of line.querySelectorAll(".sel, .waiting")) n.classList.remove("sel", "waiting");
+          for (const n of line.querySelectorAll(".sel, .waiting, .fading")) n.classList.remove("sel", "waiting", "fading");
           el.append(line);
           yield;
         }
         for (const n of copy.out) n.style.willChange = "opacity";
+        copy.moves = [seen(el, 1), ...copy.out.map((n) => seen(n, 0))];
         copy.whole = true;
         yield;
       }
       const other = layers[layers.length - 2];
       if (!other || other.kind !== "dom" || other.building || other.page !== layer.page || other.el.children.length < 2) return;
-      const lines = [...other.el.children] as SVGElement[];
-      near = { layer: other, whole: false };
-      for (const one of lines) one.style.contentVisibility = "hidden";
-      other.el.classList.add("near");
-      for (const one of lines) { yield; one.style.contentVisibility = ""; }
+      if (!other.el.classList.contains("kept")) return;
+      near = { layer: other, whole: false, moves: [] };
+      other.el.classList.add("near");           // (painted, unseen)
       yield;
       layer.el.style.willChange = "opacity";
+      near.moves = [seen(other.el, 1), seen(layer.el, 0)];
       near.whole = true;
     })();
     copying = inSlices(steps, { quiet: 300, budget: 1 }).stop;
@@ -1120,8 +1152,8 @@
     const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
     ghosts = [...ghosts, ...seen.ghosts];
     const faded = seen.over.map((id) => layer.el.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
-    for (const el of faded) el.style.opacity = "0.25";
-    const back = () => { undo(); for (const el of faded) el.style.opacity = ""; };
+    for (const el of faded) el.classList.add("fading");
+    const back = () => { undo(); for (const el of faded) el.classList.remove("fading"); };
     undos.push({ ops, undo: back });
     return () => { if (presents !== at) return; back(); ghosts = had; };
   }
@@ -1330,16 +1362,20 @@
   .paper.writing { cursor: crosshair; }
   .paper.taps { cursor: pointer; }
   .stack { position: absolute; inset: 0; }
+  /* A clear pane over the music, for the browser to find when it asks what lies there.  Chromium asks it of itself, of the
+     middle of the screen, about once a second in a frame that changed something (it looks for advertisements laid over
+     a page), and went through every sign of the page for it: 2 to 9 ms on the owner's tablet, 0.8 with the pane (2026-12-22). */
+  .stack::after { content: ""; position: absolute; inset: 0; }
   .night :global(.ink) { filter: invert(1) hue-rotate(180deg); }
   .warm :global(canvas.ink) { mix-blend-mode: multiply; }
   .night :global(canvas.ink) { mix-blend-mode: screen; }
   .stack :global(.ink) { position: absolute; inset: 0; color: #000; }
   .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
-  .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
+  .stack :global(.ink.off:not(.kept)) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
+  /* (nothing here that what is in it takes over from it: each such thing changed styled its every element) */
+  .stack :global(.ink.kept) { opacity: 0; }
   .stack :global(.ink.under) { opacity: 0; }
-  .stack :global(.ink.off.near) { content-visibility: visible; visibility: visible; }
-  .stack :global(.ink.copy), .stack :global(.ink.near) { opacity: 0; will-change: opacity; pointer-events: none; }
-  .stack :global(.ink:is(.copy, .near) *) { pointer-events: none; }
+  .stack :global(.ink.copy), .stack :global(.ink.near) { opacity: 0; will-change: opacity; }
   .stack :global(.ink.aside) { visibility: hidden; pointer-events: none; }
   .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
   /* (a line of music in a drawing of its own over the page: each is painted by itself) */
@@ -1354,7 +1390,9 @@
   .stack :global(.ink g.cursor.chord) { fill: limegreen; color: limegreen; }
   .stack :global(.ink g.placeholder) { visibility: hidden; }
   .stack :global(.ink g.sel) { color: var(--accent); fill: var(--accent); }
-  .stack :global(.ink g.waiting) { color: var(--accent); fill: var(--accent); opacity: .55; }
+  .stack :global(.ink g.waiting) { color: var(--accent); fill: var(--accent); fill-opacity: .55; stroke-opacity: .55; }
+  /* (not `opacity`: a layer's business in Chromium, one more and all the page's are worked out again in the press's frame) */
+  .stack :global(.ink g.fading) { fill-opacity: .25; stroke-opacity: .25; }
 
   /* Play: markings, doubtful bars and the bar heard, in page fractions */
   .marks, .tones { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; pointer-events: none; }
