@@ -21092,7 +21092,7 @@ in the picture within 3 px (the wider gap before a dot), in both themes, at two 
 - Drawn once the first rows are on the screen; about 220 ms of the tablet for all in the first version, 128 of it icons, which as SVG are worked out
   anew each time they are put on, and 65 measuring titles that obviously fit. Now about a third (profile, beta.31), 6 ms at a time.
 - Drawn again for what changed only (14 rows to a canvas), when nothing has been pressed for 200 ms or scrolled for 300. In the first version a row found
-  to be 0.01 px taller than thought had them all drawn again in the middle of the flick. Rows not made yet now have their exact height.
+  to be 0.01 px taller than thought had them all drawn again in the middle of the flick. (Since 2026-12-23 every row has the same height: next section.)
 - No row is made while a flick goes past it (`lib/pace.ts`), and the place in the list is kept once it rests, not at every step.
 - They need a filter that does nothing: without it those more than 4000 px away are not there in the flick they are for.
 - Only on a touch screen wider than 700 px. A phone keeps what it had: its rows wrap, and it was not measured. At most 420 rows, those nearest.
@@ -21104,3 +21104,40 @@ in the picture within 3 px (the wider gap before a dot), in both themes, at two 
 
 **Set lists** have no need of it: the owner's is 1,589 px tall, within what is always painted, 1 frame of 45. **Check's list** is made by the same `InSight` and is painted
 in the same tiles, so a flick there will show the same; not measured on the tablet (the pieces that may be used for measuring have no doubts), not changed.
+
+### They could still outrun it: just after the start, and just back from a piece (frame-lean, 2026-12-23)
+
+The owner on beta.40, with the pictures: "I can still scroll faster than it loads", and rows without a composer or instrument "are vertically shorter,
+can we make them all the same size". Six flicks on a list that had been standing for a while had shown nothing missing. `flick.mjs --do` now flicks the
+way a person comes to it: `start` (as soon as the first rows are there), `back` (as the library is back from a piece), `sort`, `search`, `many` (22 flicks, each
+finger landing on the moving list), `drag` (one finger up and down without letting go, a move every 11 ms; before beta.46 the tool waited for an answer to each, which made it a slow drag), `slow`. On the owner's tablet, battery saver, 167 rows, one run each;
+frames with a row's icons missing, and the most rows missing at once:
+
+| | beta.41 | beta.43 | beta.46 | beta.49 |
+|---|---|---|---|---|
+| right after the start | **41 of 117, 12 rows** | 21 of 114, 12 | 17 of 114, 12 | **0 of 119** |
+| back from a piece | **51 of 134, 12 rows** | 0 of 118 | 0 of 103 | **0 of 126** |
+| after a new order | 0 of 95 | 0 of 96 | | 0 of 95 |
+| a search | 0 of 102 | | | 0 of 76 |
+| 22 flicks | 0 of 116 | 0 of 95 | 0 of 95 | 0 of 87 |
+| a drag (slow in the first two) | 0 of 389 | 0 of 388 | 0 of 219 | 0 of 223 |
+| flicks of 90 ms | 0 of 115 | | | 0 of 117 |
+
+What was seen in those two: first only titles, then nothing at all for some ten frames, then titles again for half a second. **The pictures were not there
+yet**: the library drew them anew every time it came on the screen, 6 ms at a time and only with no finger down.
+
+- Every folded row is as tall as any other: 76 px, 118 at 561-700 px, 160 on a phone. The line for composer and instrument keeps its room when empty, all is on
+  one line each, and a title the original prints otherwise is a badge there; the choice is in the unfolded row. So where a row lies is a multiplication, and
+  a title standing in for a row not made is exactly where the row's will be (it was 6 px off, and seen double over its picture).
+- The pictures are kept as the library is left (`kept`) and put back before its first frame, those whose rows still say the same.
+- A new order or a search is put together from the rows drawn before, all at once.
+- Drawing them faster was not enough after a start: with 40 ms between two frames instead of 12 the page still did not get to it, its thread being full with the
+  flick's own frames, and the whole list has gone by 0.6 s after the first flick. So they are on the device too (`lib/rowkeep.ts`, one record in IndexedDB, WebP, written
+  4 s after the last press, deleted at signing out) and are only decoded at the next start (all there 53 to 83 ms after the first rows on the PC, no text written again; the tablet: the table). Nothing is shown from it whose rows say something else now;
+  such a picture is drawn as before. The first start after an update that changes how a row looks draws all of them once. **Raise `DRAWN` there when `drawRow` changes.**
+- Cost: graphics memory 48 MB against 4 with no pictures (21 before this), the app's processes about 55 MB more in all. Cold start, 6 rounds: first rows after 675 to 798 ms (not measured the same day without). Presses in the library, 40: sort 20.8 ms at the median, fold 20.9, unfold 21.2, 37 within 22 ms, 22.7 at worst.
+- Still so: a drag at full speed loses frames (39 of 223 with the list moving, 80 ms at worst): rows are made under the finger. Nothing is missing in them.
+- `input swipe` short of time sends a finger down and up with no move between, which is a **press** wherever it began. With the flicks over the buttons that opened
+  two pieces. They now go over the titles and no press on a row is let through; the tool says how many there were (one in about every third run).
+- `pictures-check.mjs` takes two and a half minutes. Under `timeout` it ends as "Target crashed", which looks like the app and is not.
+
