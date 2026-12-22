@@ -6,6 +6,7 @@
   import { Metronome, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
   import { GLYPHS } from "../../lib/glyphs";
   import { Player, rateWithin, startOf, tempoAt, type Sound } from "../../lib/player";
+  import { soundName } from "../../lib/catalogue";
 
   let { load, from, onbar, onfail, onclose, small = false, onmore, onplaying }: {
     /** `small`: only the button, over the music; `onmore` asks for the rest. */
@@ -142,6 +143,7 @@
         {#each sound.parts as p, k}
           <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}</button>
             <button class="btn ghost" onclick={() => alone(k)}>Alone</button></div>
+          {#if p.standin}<p class="sent" data-standin={k}>No {p.standin} recording: played with the {soundName(p.sound).toLowerCase()}.</p>{/if}
           {#if offered.length}
             <select class="field sound" aria-label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onchange={(e) => give(p.sound, e.currentTarget.value)} data-part-sound={k}>
               <option value="">As written</option>
