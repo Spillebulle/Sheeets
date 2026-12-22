@@ -184,8 +184,25 @@ _PITCHED = [(re.compile(word), sound) for word, sound in (
     (r"alto ?sax|altsax", "saxophonealto"), (r"bari\w* ?sax|barysax", "saxophonebaritone"), (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"solo ?(violon)?cello|(violon)?cello solo", "cellosolo"), (r"cello", "cellos"),
     (r"viola|bratsj", "violas"), (r"violin|string|fiolin", "violins"),
     (r"voice|sopran(?!o cornet|o sax)|\balto\b(?! (horn|sax))|tenor(?! (horn|sax|tromb))|baritone voice|bass voice|choir", "voice"),
-    (r"cornet|trumpet|flug|kornett|trompet", "trumpet"), (r"tromb|posaune", "trombone"), (r"tuba|sousa|\bbass in\b|\b(e ?b|b ?b|e♭|b♭|eb|bb) bass", "tuba"),
+    (r"cornet|trumpet|flug|kornett|trompet", "trumpet"), (r"bass ?tromb|bassposaune", "trombonebass"), (r"tromb|posaune", "trombone"),
+    (r"tuba|sousa|\bbass in\b|\b(e ?b|b ?b|e♭|b♭|eb|bb) bass", "tuba"),
     (r"horn|euph|bariton|brass", "horn"))]
+# Brass band instruments no free recording was found of (2026-12-22, NOTES.md "Brass"): played with the nearest
+# real one above, and said so where the parts are listed.  Their colour measured beside IRCAM's: a flugelhorn's
+# (harmonic centroid 2.4 at G4) lies between the trumpet's pp and mf (1.7, 3.3), a euphonium's (2.0 at F3) on the
+# horn's mf (2.0); the trombone's mf is brighter (2.5).
+_STAND_IN = [(re.compile(word), what) for word, what in (
+    (r"cornet|kornett", "cornet"), (r"flug", "flugelhorn"), (r"(tenor|alto) ?horn|althorn", "tenor horn"), (r"euph", "euphonium"),
+    (r"bariton(?!e? ?sax|e voice)", "baritone"), (r"sousa", "sousaphone"), (r"\b(e ?b|b ?b|e♭|b♭|eb|bb) bass|\bbass in\b", "brass band bass"))]
+
+
+def stand_in(name: str) -> str | None:
+    """The instrument a part is of that has no recording of its own, where its
+    sound is another's (`_STAND_IN`)."""
+    if _pitched_of(name) not in ("trumpet", "horn", "trombone", "trombonebass", "tuba"):
+        return None
+    said = _plain(name)
+    return next((what for word, what in _STAND_IN if word.search(said)), None)
 # What a percussionist is asked to play that is no percussion; another of
 # those over a percussion staff is a cue.
 _KEYS = ("piano", "harp", "organ", "harpsichord")
@@ -705,7 +722,8 @@ def sound(tree: ET.ElementTree) -> dict:
         name = " ".join(((listed.findtext("part-name") if listed is not None else "") or "").split())
         shown, name = name, _player(name, front_matter.plays(listed))
         drums = all(c[0] == "percussion" for f in made[p][:1] for c in (f.clefs or {1: ("G", 2, 0)}).values())
-        out["parts"].append({"name": shown, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano"})
+        out["parts"].append({"name": shown, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano",
+                             **({} if drums or not stand_in(name) else {"standin": stand_in(name)})})
         levels = _levels(part, [music[p][k].length if k < len(music[p]) else Fraction(4) for k in range(count)])
         starts, total = [], ZERO
         for bar in music[p]:

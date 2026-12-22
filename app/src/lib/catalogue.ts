@@ -110,7 +110,7 @@ const NAMES: Record<string, [string, string]> = {
   saxophonebaritone: ["Baritone saxophone", "Woodwind"],
   // Notes once put between other sounds' own, now sounds of their own (one recording session to a sound)
   xylophonesecond: ["Xylophone, second set", "Mallets and keyboards"], hornsecond: ["Horn, second set (loud)", "Brass"],
-  trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
+  trombonesecond: ["Trombone, second set", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
   // A library's other strokes, ways or mallets: sounds of their own, so that touch is only how loud (2026-12-21)
   glockenspielsoftstroke: ["Glockenspiel, soft stroke", "Mallets and keyboards"], glockenspielloudstroke: ["Glockenspiel, loud stroke", "Mallets and keyboards"],
   marimbasoftstroke: ["Marimba, soft stroke", "Mallets and keyboards"], marimbaloudstroke: ["Marimba, loud stroke", "Mallets and keyboards"],
@@ -140,6 +140,11 @@ const NAMES: Record<string, [string, string]> = {
   guitarelectric: ["Electric guitar, clean", "Strings"], guitararchtop: ["Archtop guitar", "Strings"],
   guitararchtoppickup: ["Archtop guitar, pickup", "Strings"], guitarbass: ["Bass guitar", "Strings"],
   guitarbanjo: ["Banjo (six-string)", "Strings"], ukulele: ["Ukulele", "Strings"],
+  // Brass (2026-12-22): one instrument, one way of playing and one room to a sound
+  trumpetsecond: ["Trumpet, second set", "Brass"], trumpetvibrato: ["Trumpet, second set, vibrato", "Brass"], trumpetthird: ["Trumpet, third set", "Brass"],
+  trumpetharmon: ["Trumpet, harmon mute", "Brass"], trombonebass: ["Bass trombone", "Brass"], tromboneold: ["Trombone, old instrument", "Brass"],
+  trombonefall: ["Trombone, falls", "Brass"], trombonebuzz: ["Trombone, buzzed", "Brass"], tubasecond: ["Tuba, second set", "Brass"],
+  tubastreet: ["Tuba, street band", "Brass"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
@@ -155,6 +160,9 @@ function own(key: string): [string, string] {
   const one = PERCUSSION.find((p) => p.heard.length === 1 && p.heard[0] === key) ?? PERCUSSION.find((p) => p.key === key);
   return one ? [one.name, one.family] : [key.charAt(0).toUpperCase() + key.slice(1), "Other"];
 }
+
+/** What a recording is called. */
+export const soundName = (key: string): string => own(key)[0];
 
 /** Every recording as an instrument, grouped in `FAMILIES` order, by name within. */
 export function catalogue(all: Recordings): Instrument[] {

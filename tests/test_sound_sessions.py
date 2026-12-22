@@ -97,10 +97,13 @@ TURNS_LET = {
     "guitarelectric": "four takes of one stroke; C#4's soft takes 3 and 4 lie 6.1 dB apart in colour",
     "guitararchtop": "four takes of one stroke",
     "guitarbass": "four takes of one stroke; Gb3's f takes 3 and 4 lie 6.7 to 7.3 dB apart in colour, each within 6 of the other two",
+    "tromboneold": "takes of one held note at one strength, held for different lengths: loudness within 1 dB and colour 2.4 dB, "
+                   "only the decay differs (VSCO's old trombone, 2026-12-22)",
+    "trombonefall": "two or three falls from one note, each a gesture (6.2-7.5 dB apart in colour, loudness within 0.7 dB)",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer
-JUMP_LET = {"horn": "its soft layer was recorded 14 half tones apart (67 and 81): the gain is per recording, not per key"}
+JUMP_LET: dict[str, str] = {}
 
 
 def _of(name: str, src: str) -> str:

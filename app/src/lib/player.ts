@@ -18,7 +18,8 @@ export type PartChange = {
 export type Sound = {
   seconds: number;
   bars: [measure: number, start: number, end: number, beats: number][];      // in the order they are played
-  parts: { name: string; sound: string }[];
+  /** `standin`: what the part is that has no recording of its own (a cornet): `sound` stands in for it. */
+  parts: { name: string; sound: string; standin?: string }[];
   /** How fast it goes from a second on: how many a minute of what is counted,
    *  and in what ("quarter", "quarter."), as the page says it. */
   tempos: [start: number, count: number, unit: string][];

@@ -57,6 +57,7 @@ export const READINGS: [RegExp, Reading][] = [
   [/^flute/, { shift: 0, range: [60, 96], source: `C4 to C7, ${ORCH}` }],
   [/^oboe/, { shift: 0, range: [58, 93], source: `Bb3 to A6, ${ORCH}` }],
   [/^bassoon/, { shift: 0, range: [34, 76], source: `Bb1 to E5, ${ORCH}` }],
+  [/^trombonebass/, { shift: 0, range: [24, 70], source: "C1 (pedal) to Bb4, a bass trombone with two valves (Iowa recorded it to Ab4)" }],
   [/^trombone/, { shift: 0, range: [34, 77], source: `Bb1 (pedal) to F5, ${ORCH}` }],
   [/^tuba/, { shift: 0, range: [26, 65], source: `D1 to F4, ${ORCH}` }],
   // sounding what the key says, the recordings' reach as before (no whole-octave
