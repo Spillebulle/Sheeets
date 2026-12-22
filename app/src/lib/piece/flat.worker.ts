@@ -60,12 +60,15 @@ async function drawn(svg: string, width: number, height: number): Promise<Offscr
 const packed = async (canvas: OffscreenCanvas) => (await canvas.convertToBlob({ type: "image/webp", quality: 1 })).arrayBuffer();
 const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes]));
 
-/** The picture compressed, and small. */
+/** A canvas done with: its 9 MB given back now, not when the worker next collects its garbage (which, idle, it does not). */
+const letGo = (canvas: OffscreenCanvas) => { canvas.width = canvas.height = 0; };
+
+/** The picture compressed, and small; the canvas is given up. */
 async function shotOf(canvas: OffscreenCanvas): Promise<Shot> {
   const small = new OffscreenCanvas(SMALL, Math.max(1, Math.round((SMALL * canvas.height) / canvas.width))), ctx = small.getContext("2d")!;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(canvas, 0, 0, small.width, small.height);
-  return { small: await packed(small), full: await packed(canvas) };
+  try { return { small: await packed(small), full: await packed(canvas) }; } finally { letGo(small); letGo(canvas); }
 }
 
 /** Pictures asked for now and not answered: getting others ready waits for them. */
@@ -97,7 +100,8 @@ async function picture({ id, svg, width, height }: Ask) {
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
   // (a page drawn is about 9 MB until it is compressed: two wait at most, others are drawn again when they are got ready)
-  if (!made || !name || unshot >= 2) return;
+  if (!made) return;
+  if (!name || unshot >= 2) { if (shelf) letGo(made); return; }
   unshot += 1;
   try { await free(); await shelf!.put(name, await shotOf(made)); } catch { /* drawn again next time */ } finally { unshot -= 1; }
 }

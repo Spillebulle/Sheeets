@@ -13,8 +13,8 @@ describe("which pages are got ready beyond a turn's reach", () => {
     const on = plan([15], 5), back = plan([15], 9, -1);
     expect(on.near.map((n) => n.leaf)).toEqual([7, 8, 3, 9, 10, 11, 2]);
     expect(back.near.slice(0, 2).map((n) => n.leaf)).toEqual([7, 6]);
-    for (const p of [on, back]) expect(p.near.filter((n) => n.picture).length + p.ready.length).toBeLessThanOrEqual(8);
-    expect(on.near.filter((n) => n.picture).map((n) => n.leaf)).toEqual([7, 8, 3, 9, 10]);
+    for (const p of [on, back]) expect(p.near.filter((n) => n.picture).length + p.ready.length).toBeLessThanOrEqual(6);
+    expect(on.near.filter((n) => n.picture).map((n) => n.leaf)).toEqual([7, 8, 3]);
   });
   it("two pages a screen: the whole next screen's", () => {
     const p = plan([20], 8, 1, true);

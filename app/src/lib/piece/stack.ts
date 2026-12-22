@@ -230,8 +230,10 @@ export function spannedOf(boxes: PageIndex["boxes"], through: number, unit: numb
 
 /** Pages past the ones a turn reaches whose drawings are held, ahead and behind. */
 const AHEAD = 5, BEHIND = 2;
-/** Of those, pictures finished: with the pages a turn reaches, `pictures.KEPT` in all. */
-const PICTURED = 8;
+/** Pictures finished, with those of the pages a turn reaches: as many as
+ *  `pictures.KEPT_BYTES` holds of whole pages, and of pages two to a screen,
+ *  which are under half the size. */
+const PICTURED = 6, PICTURED_TWO = 10;
 /** Pages got ready whatever pieces they are of: a set list of one-page pieces. */
 const FAR_AHEAD = 12, FAR_BEHIND = 8;
 /** At most, over all (`pictures.SMALLS`). */
@@ -255,7 +257,7 @@ export function aheadPages(list: number[][], all: Leaf[], screen: number, way: 1
   };
   const on = walk(way, AHEAD), back = walk(way === 1 ? -1 : 1, BEHIND);
   // One behind is pictured as well, for a turn back and back again; the rest of the room is ahead's.
-  const room = Math.max(0, PICTURED - held), behind = back.length && room > 1 ? 1 : 0;
+  const room = Math.max(0, ((list[screen]?.length ?? 1) > 1 ? PICTURED_TWO : PICTURED) - held), behind = back.length && room > 1 ? 1 : 0;
   const near = [...on.slice(0, 2).map((leaf, k) => ({ leaf, picture: k < room - behind })), ...back.slice(0, 1).map((leaf) => ({ leaf, picture: behind === 1 })),
     ...on.slice(2).map((leaf, k) => ({ leaf, picture: k + 2 < room - behind })), ...back.slice(1).map((leaf) => ({ leaf, picture: false }))];
 

@@ -9,7 +9,7 @@
 //
 //   near: the next screens the way the pages are being turned, and one behind:
 //         their drawings held, their pictures finished and uncompressed (9 MB
-//         a page: as many as `KEPT` leaves room for).  Not put off by a press:
+//         a page: as many as `KEPT_BYTES` leaves room for).  Not put off by a press:
 //         it is what the next presses need.  The work is the worker's.
 //   far:  every other page of the piece, the piece before and the piece after:
 //         the picture compressed (about 0.1 MB), in the worker's memory and on

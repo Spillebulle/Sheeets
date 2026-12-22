@@ -11,10 +11,13 @@
 
 /** About 9 MB each at 1200 x 1920: the page shown, those a turn reaches, the
  *  next few the way the pages are being turned and one behind (`nearby.ts`).
- *  Every other page of the piece is kept compressed, in the worker. */
-export const KEPT = 8;
+ *  Six at least, whatever their size (a large screen's are larger).  Every
+ *  other page of the piece is kept compressed, in the worker. */
+export const KEPT_BYTES = 6 * 1200 * 1920 * 4;
 
 const kept = new Map<string, Map<string, ImageBitmap>>();
+let held = 0;
+const bytes = (b: ImageBitmap) => (b.width || 0) * (b.height || 0) * 4;
 const order: [string, string][] = [];        // the one used longest ago first
 
 function touch(svg: string, size: string) {
@@ -54,13 +57,16 @@ export function keepBitmap(svg: string, width: number, height: number, bitmap: I
   const size = `${width}x${height}`;
   const sizes = kept.get(svg) ?? new Map<string, ImageBitmap>();
   const had = sizes.get(size);
+  if (had) held -= bytes(had);
   if (had && had !== bitmap) had.close();
   sizes.set(size, bitmap);
   kept.set(svg, sizes);
   touch(svg, size);
-  while (order.length > KEPT) {
-    const [s, z] = order.shift()!, of = kept.get(s);
-    of?.get(z)?.close(); of?.delete(z);
+  held += bytes(bitmap);
+  while (held > KEPT_BYTES && order.length > 6) {
+    const [s, z] = order.shift()!, of = kept.get(s), old = of?.get(z);
+    if (old) { held -= bytes(old); old.close(); }
+    of?.delete(z);
     if (of && !of.size) kept.delete(s);
   }
 }
@@ -94,5 +100,6 @@ export function forgetPictures(): void {
   for (const sizes of kept.values()) for (const bitmap of sizes.values()) bitmap.close();
   kept.clear();
   order.length = 0;
+  held = 0;
   forgetSmalls();
 }
