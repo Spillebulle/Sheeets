@@ -3,8 +3,9 @@
 // Opens a piece in Edit, picks a note with a tap, and presses each edit's key a few times: pitch,
 // length, accidental, dot, tie, delete, writing notes, undo and redo, and a burst of notes typed
 // fast.  For each press: when the page first shows it (a faded note, the caret, anything on the
-// page), the frame that is in, when the page drawn again lands, and the longest frame between the
-// press and then (from the browser's own long-animation-frame records).  Every change made is
+// page), when the frame that is in has been painted, how many of the presses had their real result in
+// that frame (the bar drawn ahead, or the page itself: not a faded note), when the page drawn again
+// lands, and the longest frame between the press and then (the browser's long-animation-frame records).  Every change made is
 // undone at the end.  Use the measuring run's own pieces, never the owner's music.
 //
 //   SHEEETS_TABLET=<ip:port> node app/tools/edit-time.mjs <piece id> [presses=4]
@@ -15,6 +16,7 @@ const PKG = "io.github.spillebulle.sheeets";
 const PORT = Number(process.env.SHEEETS_TABLET_CDP ?? 9229);
 const S = process.env.SHEEETS_TABLET;
 const [piece, presses = "4"] = process.argv.slice(2);
+const DRAWN = "/^(page patched|page laid|page turned back)/";     // the page drawn again, by the app's own marks
 if (!S || !piece) throw new Error("SHEEETS_TABLET=<ip:port> node edit-time.mjs <piece> [presses]");
 const adb = (...a) => execFileSync(ADB, ["-s", S, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
@@ -66,7 +68,7 @@ await evaluate(`(() => {
     if (!t.press) return;
     const now = performance.now();
     if (list.some((m) => m.attributeName === "data-drawn" || (m.type === "childList" && m.target instanceof Element && m.target.classList.contains("ink")))) t.swap ||= now;
-    if (!t.first) { t.first = now; requestAnimationFrame(() => { t.frame = performance.now(); }); }
+    if (!t.first) { t.first = now; const press = t.press; requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (t.press === press) t.frame = performance.now(); }; c.port2.postMessage(0); }); }
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1", "data-drawn"] });
   return true;
 })()`);
@@ -92,7 +94,11 @@ async function timed(what, press, { waitDrawn = true } = {}) {
   await idle();
   const t = await evaluate(`(() => { const t = window.__edit; const upto = (t.swap || t.frame || performance.now()) + 100;
     const long = t.frames.filter(([s]) => s >= t.press - 5 && s <= upto).map(([, d]) => d);
-    return { first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null,
+    const marks = performance.getEntriesByType("measure").map((m) => [m.name, m.startTime + m.duration]).filter(([, end]) => end >= t.press);
+    const ahead = marks.find(([name]) => name === "bar drawn ahead"), drawn = marks.find(([name]) => ${DRAWN}.test(name));
+    const real = Math.min(ahead?.[1] ?? Infinity, drawn?.[1] ?? Infinity);
+    if (drawn) t.swap = drawn[1];
+    return { real: t.frame && real <= t.frame ? 1 : 0, ahead: ahead ? ahead[1] - t.press : null, first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null,
       longest: long.length ? Math.max(...long) : 0,
       calls: t.calls.map((c) => c.lane + ":" + c.call + " " + (c.end ? Math.round(c.end - c.at) : "?") + " (+" + Math.round(c.at - t.press) + ")").join(", "),
       by: performance.getEntriesByType("measure").filter((m) => /^(desk|page|picture)/.test(m.name)).map((m) => m.name + " " + Math.round(m.duration)).join(", ") }; })()`);
@@ -135,7 +141,7 @@ for (let k = 0; k < n; k++) {
 // Typed as fast as a person types: a key every 80 ms; each note should show at once and the page come once.
 const burst = await evaluate(`(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const ghosts = () => document.querySelectorAll("[data-ghost]").length;
+  const ghosts = () => document.querySelectorAll("[data-ghost]").length + performance.getEntriesByName("bar drawn ahead").length;
   const out = [];
   for (const k of "cdefg") {
     const before = ghosts(), at = performance.now();
@@ -160,13 +166,13 @@ const left = await evaluate(`!document.querySelector('.editor button[aria-label=
 
 const show = (v) => (v === null || v === undefined ? "    -" : String(Math.round(v)).padStart(5));
 const median = (list) => { const s = list.filter((v) => v !== null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
-console.log(`piece ${piece}; ms after the press, median (worst): first shown | its frame | page drawn again | longest frame`);
+console.log(`piece ${piece}; ms after the press, median (worst): first shown | painted | page drawn again | longest frame | real result in the first frame`);
 for (const what of [...new Set(rows.map((r) => r.what))]) {
   const mine = rows.filter((r) => r.what === what);
   const col = (k) => `${show(median(mine.map((r) => r[k])))} (${show(Math.max(...mine.map((r) => r[k] ?? 0)))})`;
-  console.log(`${what.padEnd(13)} ${col("first")} | ${col("frame")} | ${col("swap")} | ${col("longest")}   n=${mine.length}`);
+  console.log(`${what.padEnd(13)} ${col("first")} | ${col("frame")} | ${col("swap")} | ${col("longest")} | ${mine.filter((r) => r.real).length} of ${mine.length}`);
 }
-if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.by}\n                desk calls: ${r.calls}`);
+if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} painted ${show(r.frame)}  ahead ${show(r.ahead)}  drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.by}\n                desk calls: ${r.calls}`);
 console.log(`five notes typed 80 ms apart: each shown after ${burst.map((v) => v ?? "-").join(", ")} ms`);
 console.log(left ? "WARNING: changes are left to undo" : "every change undone");
 ws.close();
