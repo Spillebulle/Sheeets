@@ -10,8 +10,9 @@ export function cases(): Case[] {
   const whole = <T extends Bar | null>(b: T): T => (b ? { ...b, events: b.events.map((e) => ({ ...usual, ...e })) } : b);
   return cases.map((c) => ({ ...c, bar: whole(c.bar), after: whole(c.after), beside: [whole(c.beside[0]), whole(c.beside[1])], others: c.others?.map(whole) }));
 }
-/** Ties over a barline: `next` is the bar after once tied, `wasNext` and `nowNext` its drawing before and after. */
-export type Over = Case & { next: Bar; wasNext: string; nowNext: string };
+/** Ties over a barline: `next` is the bar after once tied, `wasNext` and `nowNext` its drawing before and after
+ *  (`wasHalf`, `nowHalf`: where it begins a line, the ends of ties that hang from the line itself). */
+export type Over = Case & { next: Bar; wasNext: string; nowNext: string; wasHalf: string; nowHalf: string };
 export function overs(): Over[] {
   const { usual, over } = fixture as unknown as { usual: object; over: Over[] };
   const whole = <T extends Bar | null>(b: T): T => (b ? { ...b, events: b.events.map((e) => ({ ...usual, ...e })) } : b);

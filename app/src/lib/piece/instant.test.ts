@@ -68,7 +68,8 @@ describe("a bar drawn in the press's own frame", () => {
     }
   });
 
-  const curves = (measure: Element) => [...measure.querySelectorAll(".tie path")].map((p) => numbers(p.getAttribute("d")));
+  // (what hangs from the line itself too)
+  const curves = (measure: Element) => [...measure.parentElement!.querySelectorAll(".tie path")].map((p) => numbers(p.getAttribute("d")));
   it("has a new tie where the engraver has it, in the bar and over the barline", () => {
     let seen = 0;
     const alike = (got: number[][], want: number[][], what: string) => {
@@ -80,13 +81,13 @@ describe("a bar drawn in the press's own frame", () => {
     for (const c of overs()) {
       const both = foreseeOver(c.bar, c.op, c.beside[1]);
       if (!both) continue;
-      const measure = group(c.was!), next = group(c.wasNext!), on = c.line![1], before = measure.outerHTML;
-      const got = drawBar(measure, c.bar, both[0], c.row!, "x", { others: c.others, around: [c.line![0] ? c.beside[0] : null, on ? c.beside[1] : null], after: { bar: both[1].bar, el: on ? next : null } });
+      const measure = group(c.was!), next = group(c.wasNext + c.wasHalf), after = group(c.nowNext + c.nowHalf), on = c.line![1], before = measure.outerHTML;
+      const got = drawBar(measure, c.bar, both[0], c.row!, "x", { others: c.others, around: [c.line![0] ? c.beside[0] : null, on ? c.beside[1] : null], after: { bar: both[1].bar, el: c.wasNext ? next : null, below: !on } });
       if (!got) { expect(measure.outerHTML, said(c)).toBe(before); continue; }
       seen += 1;
       alike(curves(measure), curves(group(c.now!)), said(c));
       expect(drawBar(next, c.beside[1]!, both[1], c.row!, "x", { previous: on ? measure : null, around: [on ? both[0].bar : null, null] }), said(c)).not.toBeNull();
-      alike(curves(next), curves(group(c.nowNext!)), said(c));
+      alike(curves(next), curves(after), said(c));
       alike(curves(measure), curves(group(c.now!)), said(c));
       got.undo();
       expect(measure.outerHTML, said(c)).toBe(before);

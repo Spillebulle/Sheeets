@@ -47,13 +47,14 @@ def press(rng, bar, what):
 
 
 def drawn(tree):
-    """Every bar of a piece as drawn: {number: (system, group)}."""
+    """Every bar of a piece as drawn: {number: (system, group, what of ties from the line before hangs from its line)}."""
     out = {}
     for page in viewer.Print.of(profile="page").pages(edits.finish(copy.deepcopy(tree)), "T"):
         for system in ET.fromstring(page).iter(f"{SVG}g"):
             for g in system if system.get("class") == "system" else ():
                 if (g.get("id") or "").startswith("m-0-"):
-                    out[int(g.get("id")[4:])] = (system.get("id"), g)
+                    halves = [t for t in system if "tie" in (t.get("class") or "").split()]
+                    out[int(g.get("id")[4:])] = (system.get("id"), g, "".join(text(t) for t in halves))
     return out
 
 
@@ -125,7 +126,8 @@ def ties_over(each=3):
                                 "row": sum(b["staves"] for b in before.values() if b["measure"] == m and b["p"] < bar["p"]),
                                 "others": [b for b in before.values() if b["measure"] == m and b["p"] != bar["p"]],
                                 "line": [(m - 1) in da and da[m - 1][0] == da[m][0], on],
-                                "was": text(da[m][1]), "now": text(db[m][1]), "wasNext": text(da[m + 1][1]) if m + 1 in da else None, "nowNext": text(db[m + 1][1]) if m + 1 in db else None})
+                                "was": text(da[m][1]), "now": text(db[m][1]), "wasNext": text(da[m + 1][1]) if m + 1 in da else None, "nowNext": text(db[m + 1][1]) if m + 1 in db else None,
+                                "wasHalf": "" if on or m + 1 not in da else da[m + 1][2], "nowHalf": "" if on or m + 1 not in db else db[m + 1][2]})
     return out
 
 

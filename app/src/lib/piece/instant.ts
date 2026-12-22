@@ -119,11 +119,14 @@ function together(slot: Slot, all: Slot[]): boolean {
   return all.some((o) => o.row !== slot.row && o.events[0].staff === slot.events[0].staff && cmp(o.at, end) < 0 && cmp(slot.at, add(o.at, parse(o.events[0].length))) < 0);
 }
 
+/** From where a clef, a sharp or a flat stands to where a tie from the line before begins (Verovio 6, 2026-12-22). */
+const CLEAR: Record<string, number> = { E050: 555, E062: 591, E069: 324, E262: 231, E260: 232 };
+
 /** What is beside the bar: the group of the bar before on its line, for ties that
  *  end in this one; the same bar in the parts beside it; the bars before and after on its line. */
 export type Near = { previous?: Element | null; others?: Bar[]; around?: [Bar | null, Bar | null];
-  /** The bar after, for a tie into it: its group too, null where it begins another line. */
-  after?: { bar: Bar; el: Element | null } | null };
+  /** The bar after, for a tie into it: its group too (null: not on this page), and whether it is on another line. */
+  after?: { bar: Bar; el: Element | null; below: boolean } | null };
 
 type Staff = { y0: number; lines: number; left: number; right: number; el: Element; top: number };
 /** The bar as it stands on the page, read off its drawing. */
@@ -582,7 +585,8 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     const here = curves(measure), reaches = (by: number) => [45, 112, 135, 202].some((d) => Math.abs(Math.abs(by) - d) < 12);     // (a dotted note's tie goes over its dot, a short one begins over the head)
     // (two the file ties and the page does not: left as the page has them)
     before.forEach((s, k) => s.events.forEach((e) => { if (e.tie_start && before.slice(k + 1).find((o) => o.row === s.row)?.events.some((o) => o.tie_stop && o.position === e.position)) plain.add(e.i); }));
-    for (const tie of [...here, ...curves(previous)]) {
+    // (the second half of one over a line's end hangs from the line, not from a bar)
+    for (const tie of [...here, ...curves(previous ?? measure.parentElement)]) {
       const path = tie.querySelector("path"), d = path?.getAttribute("d") ?? "", all = (d.match(/-?[\d.]+/g) ?? []).map(Number);
       if (!path || all.length < 14) continue;
       const [x1, y1, x2, y2] = [all[0], all[1], all[6], all[7]];
@@ -624,12 +628,13 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     /** Over the barline, to the first note of its voice there. */
     function over(s: Slot, e: Ev): boolean {
       if (!onward) return false;
-      const { bar, el } = onward, from = headX(s, e), row = rowOf(s);
+      const { bar, el, below } = onward, from = headX(s, e), row = rowOf(s);
       const all = heard(bar).events.filter((o) => o.staff === e.staff && o.voice === e.voice && !o.grace), first = all.filter((o, k) => !k || (o.chord && o.onset === all[0].onset));
       const to = first.find((o) => o.tie_stop && o.position === e.position);
       if (!to) return false;
-      if (el) {
-        const head = at(headAt(el.querySelector(`[id="${to.id}"]`) ?? undefined));
+      const there = el?.querySelector(`[id="${to.id}"]`) ?? undefined, head = at(headAt(there));
+      if (el && !head) return false;
+      if (el && !below) {
         return !!head && into(s, e, head.x, to, first);
       }
       // (a new clef, key or time is told at the end of the line before it, and the tie goes to that)
@@ -637,7 +642,14 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       if (is(bar) !== is(was)) return false;
       const room = row.right - from - 135 * e.dots, near = room < 565;
       if (room > 565 && room < 690) return false;        // (which of the two it is has not been seen in between)
-      return curve(s, e, from + 135 * e.dots * (near ? 0 : 1), near, row.right - 71);
+      if (!el) return curve(s, e, from + 135 * e.dots * (near ? 0 : 1), near, row.right - 71);
+      // Its second half, before the first head of the line below.
+      const holder = there!.parentElement!.classList.contains("chord") ? there!.parentElement! : there!, line = ends(child(holder, "stem")?.firstElementChild ?? null);
+      if (first.length > 1 || s.events.length > 1 || !line || line[1] === line[3] || line[3] < line[1] !== stemOf(s) || !curve(s, e, from + 135 * e.dots * (near ? 0 : 1), near, row.right - 71)) return false;
+      const up = beside(s, after) ? !stemOf(s) : stemOf(s), begins = clear(el);
+      if (begins === null) return false;
+      put(el, bow(begins, head!.x + 113, head!.y + (up ? 135 : -135), up));
+      return true;
     }
     /** To a head at `x`.  One with an accidental of its own is gone round, as high as that takes: only the engraver knows. */
     function into(s: Slot, e: Ev, x: number, to: Ev, mates: Ev[]): boolean {
@@ -649,19 +661,34 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       const at = mates.map((o) => o.position!).sort((a, b) => a - b);
       return at.some((p, k) => k > 0 && p - at[k - 1] < 2);
     }
+    function stemOf(s: Slot): boolean { return kept.has(s) && s.was!.up !== null ? s.was!.up : wayOf(s, beamsAfter.get(s.events[0].beam ?? "") ?? null); }
     /** Away from the stem; in a chord the upper ones up and the lower ones down; with two voices on the staff to its own side. */
     function curve(slot: Slot, e: Ev, from: number, near: boolean, x2: number): boolean {
-      const loc = locOf(slot, e), stem = kept.has(slot) && slot.was!.up !== null ? slot.was!.up : wayOf(slot, beamsAfter.get(slot.events[0].beam ?? "") ?? null);
+      const loc = locOf(slot, e), stem = stemOf(slot);
       const paired = beside(slot, after), upper = paired && slot.events[0].layer === Math.min(...after.filter((o) => o.events[0].staff === e.staff).map((o) => o.events[0].layer));
       const under = slot.events.filter((o) => o.position! < e.position!).length * 2 + 1 - slot.events.length;
       if ((paired || slot.events.length > 1) && (near || (e.dots && slot.events.length > 1) || (paired && (slot.events.length > 1 || stem !== upper))) || tight(slot.events)) return false;
       const up = paired ? !upper : under ? under < 0 : stem, s = up ? 1 : -1;
-      const x1 = from + (near ? 113 : 271), wide = Math.max(60, x2 - x1), online = loc % 2 === 0;
-      const y = height(rowOf(slot), loc) + s * (near ? 135 : !e.dots ? 45 : online ? (up && !paired ? 45 : 202) : 112), [out, back] = [Math.max(20, wide * 0.25 - 13), wide * 0.25 + 14].map(Math.round);
-      const [go, far, come, close] = up ? [back, 107, out, 154] : [out, 153, back, 106];       // (its upper edge first)
-      put(measure, make("g", { class: "tie" }, make("path", { "stroke-width": 9, "stroke-linecap": "round", "stroke-linejoin": "round",
-        d: `M${x1},${y} C${x1 + go},${y + s * far} ${x2 - go},${y + s * far} ${x2},${y} C${x2 - come},${y + s * close} ${x1 + come},${y + s * close} ${x1},${y}` })));
+      const online = loc % 2 === 0;
+      put(measure, bow(from + (near ? 113 : 271), x2, height(rowOf(slot), loc) + s * (near ? 135 : !e.dots ? 45 : online ? (up && !paired ? 45 : 202) : 112), up));
       return true;
+    }
+    /** Where a line's clefs and keys are past, and what comes over from the line before begins; null where that is not known. */
+    function clear(el: Element): number | null {
+      let to: number | null = null;
+      for (const staff of el.children) if (staff.classList.contains("staff")) {
+        const last = [...staff.querySelectorAll(":scope > .keySig use, :scope > .keySig [data-glyph]")].at(-1) ?? staff.querySelector(":scope > .clef use, :scope > .clef [data-glyph]");
+        const here = at(last), wide = CLEAR[(last?.getAttribute("data-glyph") ?? last?.getAttribute("xlink:href") ?? "").replace("#", "").slice(0, 4)];
+        if (!here || !wide) return null;
+        to = Math.max(to ?? 0, here.x + wide);
+      }
+      return to;
+    }
+    function bow(x1: number, x2: number, y: number, up: boolean): Element {
+      const wide = Math.max(60, x2 - x1), s = up ? 1 : -1, [out, back] = [Math.max(20, wide * 0.25 - 13), wide * 0.25 + 14].map(Math.round);
+      const [go, far, come, close] = up ? [back, 107, out, 154] : [out, 153, back, 106];       // (its upper edge first)
+      return make("g", { class: "tie" }, make("path", { "stroke-width": 9, "stroke-linecap": "round", "stroke-linejoin": "round",
+        d: `M${x1},${y} C${x1 + go},${y + s * far} ${x2 - go},${y + s * far} ${x2},${y} C${x2 - come},${y + s * close} ${x1 + come},${y + s * close} ${x1},${y}` }));
     }
   }
 }
