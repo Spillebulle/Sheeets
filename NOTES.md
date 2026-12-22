@@ -20824,3 +20824,64 @@ Traps:
 Open: the editor keeps 12 states of the piece in each worker, 6-9 MB each on the PC, so a long session of edits grew to about 900 MB there.
 A piece not kept on the device was not timed. The one 12.3 s of three had the editor up at 2.3 s like the others and waited for the
 layout; it was the first after the app was updated, and why was not traced.
+
+## Pages turned four a second (2026-12-22)
+
+The owner, on a real part: "turning pages quickly still gets me placeholder text (Page 5) while it loads". Play kept the screen shown and one
+either side; the page after had still to be read (or fetched), unpacked, parsed and drawn, 100-440 ms, one at a time.
+
+Measured with `app/tools/turn-rate.mjs`: Android's own touches, 4.1 a second (one every 240-246 ms), from the first page to the last and back,
+begun 2 s after the first page was shown; after every frame each page in sight is asked whether it is a placeholder or has nothing drawn on
+it. Battery saver on (45 Hz), on the charger. Before is beta.26. All made-up music.
+
+| pages not there yet: frames (times, ms in all) | before | after |
+|---|---|---|
+| part of 15 pages, on the device | 0, 0 | @KEPT@ |
+| the same, its finished pictures forgotten (a first opening) | - | @FORGOT@ |
+| the same, nothing of it on the device | 74 (10, 1,643) | @NONE@ |
+| score of 41 pages, some or none on the device | 149 (28, 2,994), then all kept: 0 | @SCORE@ |
+| set list of 8 pieces of 1-2 pages, not on the device | 9 pages in a row, one for 1,542 ms | @SET@ |
+
+So on this server's made-up part the fault was the pages that were not on the device yet: they were fetched one at a time with half a second to
+3 s between them, and `DRAWN_BY` ".2" had let every kept page go once. A page kept was drawn in time already, at this rate on this part.
+
+What Play does now:
+
+- **`nearby.ts`**: after a turn's frame, the drawings of the next five pages the way the pages are turned and of two behind are held, those
+  not on the device fetched together; the pictures of the next two and one behind are finished. Then, once nothing has been pressed for 400 ms,
+  every page of the piece, of the piece before and of the piece after, and at least twelve pages ahead and eight behind whatever pieces
+  they are of (`stack.aheadPages`, counted in pages: a set list of one-page pieces), eighty at most, is got ready: its picture compressed and the
+  page small. Each once; with all ready nothing runs.
+- **`picshelf.ts`, inside the picture worker**: finished pictures as lossless WebP, 32 MB in memory while the piece is open and 128 MB on the
+  device (IndexedDB "sheeets-pictures"), the one used longest ago let go first. A page is about 0.16 MB, so 200 pages in memory and 800 on the
+  device; a longer part's are read from the device. A picture is **named by the SHA-256 of the drawing's whole text, its size in device
+  pixels and the code that drew it** (a hash of `flat.ts` and `flat.worker.ts` made at the build, and the browser's version): no version, page number or
+  date is in the name, so an edit, another print or a release cannot bring back an old picture. Held against pages drawn anew on the PC: 5
+  pixels of 2.3 million one or two shades off, which two drawings of one page also differ by; WebP and PNG gave back every byte.
+- **The page small** (200 px across, 0.23 MB, eighty at most) stands where a page is turned to before its picture is there: a jump far off. It is named as the
+  device names the drawing (version with the edits not sent, print, page) and let go when that page is drawn anew. Only a page of which the device
+  has nothing still says "Page 5".
+- **`Drawing.fill`** goes on page after page once the piece has been quiet, a press stops it for 3 s as before. **A set list opened** has the pages the
+  device lacks fetched, the piece played first, then the next, the one before and the rest, before the library's own filling.
+
+Measured before it was built (tablet, a page of 1200 x 1914): drawn in the worker 85-210 ms; read from the device 2-4, unpacked 7-26, parsed 3-6;
+WebP at quality 1 230-330 ms to make, 35-60 to decode, 154-160 KB; PNG 311-314 KB, 40-59 to decode, and 4.1 s to make on the main thread, where
+Chromium waits for idle time (in a worker it does not). A finished picture comes back in half the time of drawing it, or a third.
+
+Tried and changed:
+
+- Eight finished pictures held instead of six: the page's process stood at 218 MB in Play, 245 after turning through the part and back. With six (by
+  bytes: ten of pages two to a screen) and each drawing canvas emptied when it is done with: @MEM@.
+- A page drawn was compressed straight after it: 330 ms in which the next page waited. One page of a first opening came 38 ms late. Now
+  the pages drawn wait, two at most, until none has been asked for 600 ms.
+- The markings of a waiting page were painted only after 400 ms with no press, so of somebody turning quickly they came about 70 ms after the
+  music (seen in the screen's own recording). 130 ms now.
+
+@TAPS@
+
+Not measured: battery (all of it on the charger, where the tablet keeps battery saver and 45 Hz), the owner's own pieces, two pages a screen and
+half turns on the tablet (on the PC: none missing at 4 a second, and none at 8 for one page).
+
+Traps: `turn-rate.mjs` with `SHEEETS_TABLET` set in the shell tapped the tablet while it was meant for a browser on the PC (it now takes the
+tablet on port 9229 alone); what the touches had written was looked up in the proxy's log: nothing. A score of 41 pages with nothing on
+the device can still outrun the server (one run of two: it answered nothing for 1.5 s, six pages said their number).
