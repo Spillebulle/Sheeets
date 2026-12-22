@@ -4,6 +4,7 @@
   // licence says are shown before anything is kept; then its instruments are
   // kept on this device, in the list with the app's own, and sent to the
   // account on the server for its other devices (`sampler/sync.ts`).
+  import { over } from "../../lib/over";
   import { FileArchive, FolderOpen, PackagePlus, Trash2, X } from "@lucide/svelte";
   import { onDestroy, onMount } from "svelte";
   import type { Look } from "../../lib/sampler/bring";
@@ -14,7 +15,6 @@
 
   let { onclose, onchanged }: { onclose: () => void; onchanged: () => void } = $props();
 
-  let box: HTMLDialogElement | undefined = $state();
   let folder: HTMLInputElement | undefined = $state();
   let file: HTMLInputElement | undefined = $state();
   let looked = $state.raw<Look | null>(null);
@@ -34,7 +34,7 @@
   const told = (sent: number, total: number, what: string) => { sending = sent < total ? `Sending ${what} to the server: ${size(sent)} of ${size(total)}` : ""; };
   let listening = false;
 
-  onMount(() => { box?.showModal(); refresh().then(sync); });
+  onMount(() => { refresh().then(sync); });
   onDestroy(() => { if (listening) import("../../lib/sampler/sync").then((s) => s.listeners.delete(told)); });
 
   async function refresh() {
@@ -116,11 +116,11 @@
   const lone = $derived(!!looked && looked.definitions.length === 1 && /\.sfz$/i.test(looked.definitions[0]) && looked.files.size === 1);
 </script>
 
-<!-- keys stay in the dialog: the tab behind it plays a note for a letter -->
-<dialog bind:this={box} onclose={onclose} onkeydown={(e) => e.stopPropagation()} onkeyup={(e) => e.stopPropagation()} aria-labelledby="bring-title" data-bring-in>
+<div class="over-all" data-closes use:over={onclose}>
+<dialog open aria-labelledby="bring-title" data-bring-in>
   <div class="head">
     <h2 id="bring-title">Sample libraries</h2>
-    <button class="btn ghost close" type="button" aria-label="Close" title="Close" onclick={() => box?.close()}><X size={18} strokeWidth={1.5} /></button>
+    <button class="btn ghost close" type="button" aria-label="Close" title="Close" onclick={onclose}><X size={18} strokeWidth={1.5} /></button>
   </div>
   <div class="body">
     <p class="hint">Bring in a sample library, free or bought, as instruments to play here and to give parts in score playback: SFZ and Decent Sampler libraries (choose the folder, or its zip), soundfonts (SF2, SF3), or a folder of plain recordings (WAV, AIFF, FLAC), laid out by their names. Kontakt libraries are locked to Kontakt: play them through it with MIDI out. The sounds are kept on this device and in your account on the server, where only you can reach them: your other devices fetch an instrument's recordings the first time it is played.</p>
@@ -194,10 +194,10 @@
     {#if room && room.quota}<p class="hint">This app keeps {size(room.used)} on this device, of {size(room.quota)} it may.</p>{/if}
   </div>
 </dialog>
+</div>
 
 <style>
   dialog { width: min(640px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--line-popover); border-radius: var(--r-modal); background: var(--chrome); color: var(--text); box-shadow: var(--shadow-modal); }
-  dialog::backdrop { background: color-mix(in oklab, var(--backdrop) 60%, transparent); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line-soft); }
   .head h2 { margin: 0; font-size: var(--text-page); font-weight: 600; color: var(--text-strong); }
   .body { padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); overflow-y: auto; max-height: calc(88vh - 60px); }

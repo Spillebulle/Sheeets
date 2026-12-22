@@ -41,13 +41,13 @@
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
-  import { keepBitmap, keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { anyPicture, keepBitmap, keepPicture, keptPicture } from "../../lib/piece/pictures";
   import { flatPicture } from "../../lib/piece/flatpic";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import { putIn } from "../../lib/piece/putin";
   import { inParts } from "../../lib/piece/inparts";
-  import { AFTER_PRESS, inSlices, pictureMaking, type Slices } from "../../lib/quiet";
+  import { AFTER_PRESS, inSlices, pictureMaking, whenQuiet, type Slices } from "../../lib/quiet";
   import MarkArt from "../viewer/MarkArt.svelte";
   import MarkCanvas from "../viewer/MarkCanvas.svelte";
 
@@ -73,19 +73,19 @@
     /** A finger swept sideways over a page that cannot move sideways. */
     onturn?: (by: 1 | -1) => void;
   };
-  export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null;
-    /** Nothing is being marked (no tool in hand): the markings may be one picture (`MarkCanvas`). */
-    still?: boolean };
+  export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null; };
   /** Check's colours on the bars, by the page's own (drawn) bars: what is said
    *  of a span of them, and the bar chosen (up to `chosenTo` where several
    *  are selected together).  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, waiting = false }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
     ahead?: boolean;
+    /** Beside the stand, waiting to be turned to. */
+    waiting?: boolean;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
     onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
@@ -115,7 +115,10 @@
 
   // ------------------------------------------------------------- drawings
 
-  type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
+  type Layer = { svg: string;
+    /** The page of the part it is a drawing of. */
+    page: number;
+    kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
     /** The screen density its picture was painted at. */
     dense?: number;
     /** The width and density of a picture being made for it, while one is. */
@@ -126,6 +129,10 @@
     boxes?: { boxes: PageIndex["boxes"]; unit: number };
     /** Its systems still being put in, a few at a time behind Play (`inParts`). */
     building?: Slices | null;
+    /** It is wanted on the screen: put in a few systems a frame, not behind Play in quiet moments. */
+    hurried?: boolean;
+    /** The page's picture, over it until the last system is in. */
+    cover?: HTMLElement | null;
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
   let layers: Layer[] = [];
@@ -144,6 +151,8 @@
   let gone = false;
   $effect(() => () => {
     gone = true;
+    due?.(); due = null;
+    dropped?.();
     clearTimeout(hold);
     cancelAnimationFrame(going);
     going = 0;
@@ -156,8 +165,33 @@
   $effect(() => {
     const text = svg, kind = presentation;
     if (!stack || !root) return;
-    untrack(() => present(text, kind));
+    untrack(() => {
+      due?.();
+      due = null;
+      // The desk's page under Play and Check is put in once nothing is pressed:
+      // it follows every turn, and taking the old page out and the first of the
+      // new one in was 60-100 ms at x6 in the frame that answered the turn.
+      if (kind === "dom" && ahead && !edit && !needsPlaces && current?.kind === "dom" && current.svg !== text) {
+        due = whenQuiet(() => { due = null; present(svg, presentation); }, 300, AFTER_PRESS);
+        return;
+      }
+      present(text, kind);
+    });
   });
+  /** A drawing waiting for a quiet moment to be put in: calls it off. */
+  let due: (() => void) | null = null;
+  /** Layers no longer shown, taken out once nothing is pressed (2,500 elements: 34 ms at x6). */
+  let dropped: (() => void) | null = null;
+  let old: HTMLElement[] = [];
+  function letGo(layer: Layer) {
+    layer.building?.stop();
+    layer.cover?.remove();
+    if (layer.kind === "picture") { layer.el.remove(); return; }
+    layer.el.classList.add("off");
+    old.push(layer.el);
+    dropped?.();
+    dropped = whenQuiet(() => { dropped = null; for (const el of old) el.remove(); old = []; }, 300, AFTER_PRESS);
+  }
 
   function present(text: string, kind: "dom" | "picture") {
     presents += 1;
@@ -166,7 +200,10 @@
     let layer = layers.find((l) => l.svg === text && l.kind === kind);
     // The drawing shown put right in place where only some of its bars differ
     // (`patch.ts`): parsing and styling a whole page was most of a write.
-    if (!layer && kind === "dom" && current?.kind === "dom" && patched(current, text)) layer = current;
+    // (only the same page: the desk's page after a turn is another page, and
+    // finding that out by comparing the two took 24-60 ms of the tablet, 2026-12-21)
+    const page = preview.page;
+    if (!layer && kind === "dom" && current?.kind === "dom" && current.page === page && patched(current, text)) layer = current;
     if (!layer) {
       let el: HTMLElement, name: string | undefined, parts: ReturnType<typeof inParts> = null, whole = "";
       if (kind === "picture") el = document.createElement("canvas");
@@ -178,24 +215,27 @@
         const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
         const plain = text.replace(OWN_STYLE, "");
         const named = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
-        // The desk's page resting under Play is put in a system at a time,
-        // in slices that give way to a turn (`inParts`); wanted at once (Edit,
-        // a mode that needs its places), the rest goes in there and then.
-        parts = ahead && !edit && !needsPlaces ? inParts(named) : null;
+        // Put in a system at a time (`inParts`): resting under Play in slices
+        // that give way to a turn; wanted on the screen (Edit opened, its page
+        // turned) a few a frame, behind the page's picture where there is one.
+        // In one go it was a frame of 280 ms at x6, 900 with Edit opening.
+        // (the page being edited, drawn again whole: at once, or what was
+        // written would go and come back)
+        parts = ahead && !edit && !needsPlaces || current?.kind !== "dom" || current.page !== page ? inParts(named) : null;
         el.innerHTML = parts ? parts.first : named;
         if (parts) whole = named;
       }
       el.className = "ink";
       stack!.append(el);
-      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
-      if (parts) build(layer, parts.rest, parts.measures, whole);
+      layer = { svg: text, page, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
+      if (parts) { build(layer, parts.rest, parts.measures, whole); if (!(ahead && !edit && !needsPlaces)) hurry(layer); }
       if (kind === "dom") performance.mark?.(parts ? "page laid out in parts" : "page laid out whole");
     }
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
     const keep = edit ? 4 : 1;
-    while (layers.length > keep) { const gone = layers.shift()!; gone.building?.stop(); gone.el.remove(); }
-    for (const l of layers) l.el.classList.toggle("off", l !== layer);
+    while (layers.length > keep) { letGo(layers.shift()!); }
+    for (const l of layers) { l.el.classList.toggle("off", l !== layer); l.cover?.classList.toggle("off", l !== layer); }
     current = layer;
     ghosts = [];
     // (nothing on a picture is where a laid-out drawing measured it: carried from Task 8)
@@ -209,6 +249,7 @@
     // (the first drawing the page shows has nothing before it to stand in: measured now, as it was)
     if (layer.geo) base = { geo: layer.geo, at: layer.at };
     else if (!needsPlaces) base = null;
+    else if (layer.building) base = null;      // (another page: measured when it is whole, `build`)
     else if (base) later(layer);
     else placesNow();
     shown += 1;
@@ -232,17 +273,42 @@
         console.warn("The desk's page was put in again whole: its parts did not make the drawing.");
         layer.el.innerHTML = text;
       }
+      layer.cover?.remove();
+      layer.cover = null;
+      layer.el.classList.remove("under");
       performance.measure?.("page built in parts", { start: began, detail: rest.length + 1 });
+      if (gone || current !== layer) return;
+      shown += 1;                              // (what reads the page's elements reads them again)
+      if (needsPlaces) later(layer);
     })();
-    layer.building = inSlices(steps, { quiet: AFTER_PRESS });
+    layer.building = inSlices(steps, { quiet: () => (layer.hurried ? -1 : AFTER_PRESS) });
+  }
+  /** A layer still being put in is wanted on the screen: a few systems a frame
+   *  from now on, with the page's picture shown for it meanwhile. */
+  function hurry(layer: Layer | null) {
+    if (!layer?.building || layer.hurried) return;
+    layer.hurried = true;
+    const picture = anyPicture(layer.svg);
+    if (!picture || !stack) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = picture.width; canvas.height = picture.height;
+    canvas.getContext("2d")?.drawImage(picture, 0, 0);
+    canvas.className = "ink";
+    stack.append(canvas);
+    layer.cover = canvas;
+    layer.el.classList.add("under");
   }
   /** A layer whole now, if it is still being put in. */
   function wholeNow(layer: Layer | null) { layer?.building?.finish(); }
-  // Shown (the desk in Edit) or worked on: whole before the frame that shows it.
+  // Shown (the desk in Edit): the drawing that waited for a quiet moment is put
+  // in, and one still being put in is hurried.
   $effect.pre(() => {
     if (ahead && !edit && !needsPlaces) return;
     void shown;
-    untrack(() => wholeNow(current));
+    untrack(() => {
+      if (due) { due(); due = null; present(svg, presentation); }
+      hurry(current);
+    });
   });
 
   /** The drawing a laid-out layer holds made into `text` in place, where
@@ -301,7 +367,7 @@
   $effect(() => {
     if (!needsPlaces || base) return;
     let later: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => { later = setTimeout(() => untrack(placesNow), 0); });
+    const frame = requestAnimationFrame(() => { later = setTimeout(() => { if (!current?.building) untrack(placesNow); }, 0); });
     return () => { cancelAnimationFrame(frame); clearTimeout(later); };
   });
   // Laid out ahead (the desk's page under Play): measured in idle time too,
@@ -318,7 +384,8 @@
   let laidOnce = false;
   $effect(() => {
     void shown;
-    if (!ahead || needsPlaces || base || !current || current.kind !== "dom") return;
+    // (one still being put in: again when it is whole.  Measuring it finished it in one task, 250 ms at x6)
+    if (!ahead || needsPlaces || base || !current || current.kind !== "dom" || current.building) return;
     const layer = current;
     const work = () => { if (!gone && current === layer && !layer.geo) { measure(layer); laidOnce = true; } };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
@@ -439,7 +506,8 @@
     void shown;
     const ids = edit?.selection ?? [], el = current?.kind === "dom" ? current.el : null;
     if (!el) return;
-    if (ids.length) wholeNow(current);
+    // (still being put in: marked once it is whole, which `shown` says)
+    if (current?.building) return;
     el.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
     for (const id of ids) el.querySelector(`#${CSS.escape(id)}`)?.classList.add("sel");
   });
@@ -497,9 +565,9 @@
   }).filter((t) => t !== null) : []);
 
   const K = 1000;
-  /** The markings as a picture: on a page shown as a picture with nothing
-   *  being marked (`lib/markcanvas.ts`); laid out sharp, or marked, as SVG. */
-  const markPicture = $derived(!!marks && marks.still === true && !marks.hide && presentation === "picture" && marks.items.length > 0);
+  /** The markings as a picture: on a page shown as a picture, drawn on
+   *  or not (`lib/markcanvas.ts`); laid out sharp, as SVG. */
+  const markPicture = $derived(!!marks && presentation === "picture" && marks.items.length > 0);
   const handle = $derived(w > 0 ? (11 / w) * K : 10);
 
   /** The bar (its span, and the staff) under a point of the screen. */
@@ -849,7 +917,7 @@
   style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 
-  {#if markPicture && marks}<MarkCanvas items={marks.items} {night} {paper} {K} {aspect} />{/if}
+  {#if markPicture && marks}<MarkCanvas items={marks.items} {night} {paper} {K} {aspect} {waiting} hide={marks.hide} width={w} height={h} />{/if}
   {#if marks || doubts.length || heard}
     <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
       {#each doubts as r}
@@ -934,6 +1002,7 @@
   .stack :global(.ink) { position: absolute; inset: 0; color: #000; }
   .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
   .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
+  .stack :global(.ink.under) { opacity: 0; }
   .stack :global(.ink.aside) { visibility: hidden; pointer-events: none; }
   .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
   /* Verovio's rules, taken out of each drawing (above) */

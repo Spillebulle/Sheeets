@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Action } from "./history";
 import { Markings, type Keeper, type Kept, type Op, type Pulled, type Said, type Seen } from "./markstore";
 import type { Marking, Stamp } from "./marks";
@@ -412,5 +412,33 @@ describe("the app, which keeps what it has seen", () => {
     await later.sync(async (_, after) => { asked.push(after); return { cursor: after, added: [], removed: [] }; });
     expect(asked[0]).toBe(first.cursor);
     expect([...new Markings("p", k).pending]).toEqual([]);
+  });
+
+  it("is not told again what it already has, and always what is new or was sent from here", async () => {
+    const k = keeper(), keep = vi.spyOn(k, "keep"), nothing = async (_: unknown, after: number) => ({ cursor: after, added: [], removed: [], maps: { v: [0, 1] } });
+    const first = new Markings("p", k);
+    await first.sync(async () => ({ cursor: 3, added: [mark("other")], removed: [], maps: { v: [0, 1] } }));
+    expect(keep).toHaveBeenCalledTimes(1);
+    const later = new Markings("p", k);
+    await later.recalled();
+    await later.sync(nothing);
+    expect(keep).toHaveBeenCalledTimes(1);
+    // one drawn here is written even where the server's answer says nothing new
+    later.act({ added: [mark("mine")], removed: [] }, said());
+    await later.sync(nothing);
+    expect(keep).toHaveBeenCalledTimes(2);
+    expect(k.seen.p.live.map((m) => m.id).sort()).toEqual(["mine", "other"]);
+    await later.sync(async () => ({ cursor: 9, added: [], removed: ["other"] }));
+    expect(k.seen.p.live.map((m) => m.id)).toEqual(["mine"]);
+  });
+
+  it("is told what was still waiting when the app closed, once that is sent", async () => {
+    const k = keeper(), first = new Markings("p", k);
+    await first.sync(async () => ({ cursor: 3, added: [mark("other")], removed: [] }));
+    first.act({ added: [mark("mine")], removed: [] }, said());
+    const later = new Markings("p", k);
+    await later.recalled();
+    await later.sync(async (_, after) => ({ cursor: after, added: [], removed: [] }));
+    expect(k.seen.p.live.map((m) => m.id).sort()).toEqual(["mine", "other"]);
   });
 });

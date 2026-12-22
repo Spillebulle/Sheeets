@@ -32,7 +32,13 @@
     const l = limits();
     now = Math.round(measure()); low = l.min; high = Math.max(l.min, l.max);
   }
-  $effect(() => { const f = requestAnimationFrame(refresh); return () => cancelAnimationFrame(f); });
+  // (after the frame that lays the panel out, not in it: read before, the whole
+  // screen was laid out for these three numbers, 60 ms at x6 on the PC)
+  $effect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const f = requestAnimationFrame(() => { t = setTimeout(refresh, 0); });
+    return () => { cancelAnimationFrame(f); clearTimeout(t); };
+  });
 
   let drag: { id: number; x: number; y: number; from: number; size: number; min: number; max: number } | null = null;
 
@@ -43,7 +49,9 @@
     handle.setPointerCapture(e.pointerId);
     if (e.pointerType === "mouse") handle.focus({ preventScroll: true });   // (so that Escape cancels; a finger has no Escape)
     handle.classList.add("dragging");
-    document.documentElement.classList.add(vertical ? "sizing" : "sizing-v");
+    // (the cursor and the selection are a mouse's: on a touch screen the class on the whole
+    // document restyled every element of the music in the frame the finger landed)
+    if (e.pointerType === "mouse") document.documentElement.classList.add(vertical ? "sizing" : "sizing-v");
     e.preventDefault();
   }
   function move(e: PointerEvent) {

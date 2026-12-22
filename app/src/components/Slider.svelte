@@ -73,6 +73,9 @@
   input::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc((3px - var(--thumb)) / 2);
     border: 0; border-radius: 50%; background: var(--knob); box-shadow: var(--shadow-knob); }
   input::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: 0; border-radius: 50%; background: var(--knob); box-shadow: var(--shadow-knob); }
+  /* Held down: round the knob, not the whole control (app.css has the look). */
+  input:global(.pressed) { box-shadow: none; }
+  input:global(.pressed)::-webkit-slider-thumb { box-shadow: var(--shadow-knob), 0 0 0 7px color-mix(in srgb, var(--text) 18%, transparent); }
   /* The ring is round the knob, not the whole control, which would take in the built-in value's name. */
   input:focus-visible { outline: none; }
   input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }

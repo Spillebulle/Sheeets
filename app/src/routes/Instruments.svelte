@@ -16,6 +16,7 @@
   import Toggle from "../components/Toggle.svelte";
   import Tabs from "../components/Tabs.svelte";
   import ResizeHandle from "../components/ResizeHandle.svelte";
+  import { following } from "../lib/after.svelte";
   import { shell } from "../lib/client.svelte";
   import { KIT } from "../lib/catalogue";
   import { bindings, HID_ROLES, isDawPort, ROLES } from "../lib/controllers";
@@ -44,6 +45,8 @@
   const knobsOf = play.knobsOf, profileOf = play.profileOf;
 
   let tab = $state<"sound" | "edit" | "keyboard" | "monitor">("sound");
+  /** The page shown: a frame behind its tab, which is marked at once. */
+  const page = following(() => tab);
   // the variants are the account's: kept here, and sent to the server a moment after a change
   let syncedAs = JSON.stringify(loadKept()), pushing: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -184,7 +187,7 @@
     <Tabs id="instrument-tabs" label="Instrument settings" value={tab} onpick={(t) => (tab = t)}
       tabs={[{ id: "sound", name: "Sound" }, { id: "edit", name: "Edit" }, { id: "keyboard", name: "MIDI" }, { id: "monitor", name: "Monitor" }]} />
     <div class="panel" id="instrument-tabs-panel" role="tabpanel">
-      {#if tab === "sound"}
+      {#if page.now === "sound"}
         <h2 class="pane">Sound</h2>
         <div class="rows">
           <div class="row2"><span class="label" id="touch-label">Touch</span>
@@ -232,7 +235,7 @@
           {/each}
           <p class="hint" data-latency>{#if latency}Delay after a key: {ms(latency.base + latency.output + (handled ?? 0))} (the sound's buffer {ms(latency.base)}, the device {ms(latency.output)}{#if handled !== null}, taking in the key {ms(handled)}{/if}).{:else}The delay after a key is shown once the sound has started.{/if}</p>
         </div>
-      {:else if tab === "edit"}
+      {:else if page.now === "edit"}
         {#if chosen && chosen.key !== KIT}
           <EditSound instrument={chosen} {kept}
             onkept={(k) => { play.kept = k; play.hearing = null; }} onhear={(v) => (play.hearing = v)} />
@@ -240,7 +243,7 @@
           <h2 class="pane">Edit</h2>
           <p class="hint">The drum kit of General MIDI is many instruments: choose one of its drums in the list to change it.</p>
         {/if}
-      {:else if tab === "keyboard"}
+      {:else if page.now === "keyboard"}
         <h2 class="pane">MIDI keyboard</h2>
         {#if hub.status === "idle" || hub.status === "asking"}
           <p class="hint">Plug in a MIDI keyboard or controller and connect to it. The browser may ask whether this site may use MIDI devices.</p>

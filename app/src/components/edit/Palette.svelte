@@ -4,10 +4,13 @@
   import { untrack } from "svelte";
   import { ChevronDown, ChevronUp } from "@lucide/svelte";
   import { TABS, WRITING, type Command, type Tool } from "../../lib/tools";
+  import { following } from "../../lib/after.svelte";
   import StampArt from "../viewer/StampArt.svelte";
 
-  let { write, full, on, can, run, hint, drums = null, follow = null }: {
+  let { write, full, on, can, run, hint, drums = null, follow = null, groups = Infinity }: {
     write: boolean; full: boolean;
+    /** How many of the tab's groups are made yet, made ahead behind Play a few at a time. */
+    groups?: number;
     /** The drums of a drum kit, top to bottom: one chosen is what a tap on a
      *  drum staff writes. */
     drums?: { at: number; name: string }[] | null;
@@ -23,7 +26,10 @@
   const kept = (() => { try { return sessionStorage.getItem("sheeets.palette"); } catch { return null; } })();
   let tab = $state(TABS.some((t) => t.id === kept) ? kept! : "notes");
   let open = $state(true);
-  const now = $derived(TABS.find((t) => t.id === tab)!);
+  /** The tab whose tools are shown: a frame behind the tab itself, which is
+   *  marked at once (its forty buttons are 100 ms at x6 on the PC). */
+  const shown = following(() => tab);
+  const now = $derived(TABS.find((t) => t.id === shown.now)!);
   function pick(id: string) {
     open = !(open && tab === id);
     tab = id;
@@ -83,13 +89,13 @@
       {#if open}<ChevronDown size={20} strokeWidth={1.75} />{:else}<ChevronUp size={20} strokeWidth={1.75} />{/if}</button>
   </div>
   {#if open}
-    <div class="tools" data-tools={tab}>
-      {#each now.groups as group (group.label)}
+    <div class="tools" data-tools={shown.now}>
+      {#each now.groups.slice(0, groups) as group (group.label)}
         <div class="group" role="group" aria-label={group.label}>
           {#each group.tools as tool (tool.id)}{@render button(tool)}{/each}
         </div>
       {/each}
-      {#if tab === "notes"}
+      {#if shown.now === "notes"}
         <label class="keep" title="On: a note written or made longer takes the place of what is there, and a note taken out leaves a rest. Off: notes go in between the others and a bar may come to hold too much or too little, as when putting a misread bar right.">
           <input type="checkbox" checked={full} onchange={() => run({ do: "full" })} />Keep bars full</label>
       {/if}

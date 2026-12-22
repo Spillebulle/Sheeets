@@ -2,6 +2,7 @@
   import { ArrowLeft } from "@lucide/svelte";
   import { api, leaveServer, server, shell, signOut, way } from "../lib/client.svelte";
   import { bytes, leaving, link, lookNow, refusalsSeen, setKeeping } from "../lib/offline/link.svelte";
+  import { following } from "../lib/after.svelte";
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
   import Measure from "../components/settings/Measure.svelte";
@@ -50,6 +51,8 @@
   // where it is not).  The tab is remembered on the device, so a measuring
   // run that opens a piece comes back to Performance.
   let tab = $state<PageTab>(loadTab(PAGE_TAB_KEY, PAGE_TAB_IDS, "viewer"));
+  /** The page shown: a frame behind its tab, which is marked at once. */
+  const page = following(() => tab);
   function pickTab(id: PageTab) { tab = id; saveTab(PAGE_TAB_KEY, id); }
   // `#/settings/measure?actions=mode&start=1`: the measuring run asked for by
   // an address (`Measure.svelte`, `measure.svelte.ts` `parseOptions`), shown
@@ -134,14 +137,14 @@
      segmented rows. -->
 <h2 class="panehead">{PAGE_TABS.find((t) => t.id === tab)?.name}</h2>
 
-{#if tab === "viewer"}
+{#if page.now === "viewer"}
 <section class="wide" id="viewer">
   <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
     (from the set list's page, a piece's row in the Library, or the settings inside the viewer), and what they do not set follows these.
     Each row says Chosen where it was set here, and Built-in where it never was or was put back; Reset beside Chosen puts it back.</p>
   <PrefsEditor scope={{ level: "common" }} />
 </section>
-{:else if tab === "device"}
+{:else if page.now === "device"}
 <section>
   <div class="eyebrow">Appearance</div>
   <div class="setting">
@@ -217,7 +220,7 @@
   <div class="eyebrow">Performance</div>
   <Measure ask={measuring} />
 </section>
-{:else if tab === "signed"}
+{:else if page.now === "signed"}
 <section>
   <div class="eyebrow">Signed-in devices</div>
   <div class="list card">

@@ -574,12 +574,12 @@
           {:else if ex.scan}
             <ScanLeaf leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} {paper}
               items={marks?.items ?? NONE} hide={marks?.hide ?? null} ghost={marks?.ghost ?? NONE} live={marks?.live ?? null}
-              picked={marks?.picked ?? null} still={(marks?.still ?? false) && !(rested && sharpLeaves.has(r.leaf))} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
+              picked={marks?.picked ?? null} still={!(rested && sharpLeaves.has(r.leaf))} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
-                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} />
             {:else}
               <!-- (says which page was turned to while its music is not here: never a bare white page) -->
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if at.visible}<span class="which">Page {r.page}</span>{/if}</div>

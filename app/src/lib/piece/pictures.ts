@@ -28,6 +28,13 @@ export function keptPicture(svg: string, width: number, height: number): ImageBi
   return got;
 }
 
+/** A picture kept for this drawing at any size, the last one used: shown for
+ *  the page itself while that is being laid out behind it (`Page.svelte`). */
+export function anyPicture(svg: string): ImageBitmap | null {
+  const all = kept.get(svg);
+  return all?.size ? [...all.values()].at(-1)! : null;
+}
+
 /** Keep a picture just painted; the one used longest ago goes. */
 export function keepPicture(svg: string, width: number, height: number, from: CanvasImageSource): void {
   if (typeof createImageBitmap !== "function") return;

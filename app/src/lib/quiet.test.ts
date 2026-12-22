@@ -31,7 +31,7 @@ describe("work run when the person has stopped pressing", () => {
   it("a touch or a wheel counts as a press", () => {
     const work = vi.fn();
     whenQuiet(work, 600, 1000);
-    vi.advanceTimersByTime(500); dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(500); dispatchEvent(new Event("pointerdown")); dispatchEvent(new Event("pointerup"));
     vi.advanceTimersByTime(900); dispatchEvent(new Event("wheel"));
     vi.advanceTimersByTime(900);
     expect(work).not.toHaveBeenCalled();
@@ -107,6 +107,41 @@ describe("work behind Play in slices that give way", () => {
     done();
     vi.advanceTimersByTime(60);
     expect(ran.length).toBeGreaterThan(0);
+  });
+
+  it("work that comes into sight waits for neither the press that brought it nor another page's picture", () => {
+    const { ran, steps } = counted(3);
+    let seen = false;
+    const made = pictureMaking();
+    inSlices(steps, { quiet: () => (seen ? -1 : 400), budget: 0 });
+    vi.advanceTimersByTime(1000);
+    expect(ran).toEqual([]);
+    dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    seen = true;
+    vi.advanceTimersByTime(200);
+    expect(ran).toEqual([0, 1, 2]);
+    made();
+  });
+
+  it("nothing is begun while a finger is down, whatever the work is for; one never lifted is forgotten", () => {
+    const { ran, steps } = counted(2);
+    const work = vi.fn();
+    dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 7 }));
+    inSlices(steps, { quiet: -1, budget: 0 });
+    whenQuiet(work, 0, 100);
+    vi.advanceTimersByTime(1000);
+    expect(ran).toEqual([]);
+    expect(work).not.toHaveBeenCalled();
+    dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 7 }));
+    vi.advanceTimersByTime(200);
+    expect(ran).toEqual([0, 1]);
+    expect(work).toHaveBeenCalledTimes(1);
+    const more = counted(1);
+    dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 8 }));
+    inSlices(more.steps, { quiet: -1, budget: 0 });
+    vi.advanceTimersByTime(4000);
+    expect(more.ran).toEqual([0]);
+    dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 8 }));
   });
 
   it("finished, every step left runs at once; it is then done", async () => {

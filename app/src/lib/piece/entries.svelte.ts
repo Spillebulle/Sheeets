@@ -363,9 +363,10 @@ export class Entries {
       if (here) this.prefsAsked = prefsCome.catch(() => null).then((now) => this.opened.then(() => this.prefsCame(now)));
       keptOnce();
       // Pages kept from a drawing code that drew differently are let go, and
-      // those on screen drawn again, once the device's editor says how it draws.
-      void desk.drawnBy().then(async (by) => {
-        if (by && await renewed(await keptOnce(), by)) for (const d of drawingsOf(this.list)) void d.redraw();
+      // those on screen drawn again, once the device's editor says how it draws
+      // (it is not started for this: `Desk.openSoon`).
+      void desk.drawnByOnceUp().then(async (by) => {
+        if (by && !this.closed && await renewed(await keptOnce(), by)) for (const d of drawingsOf(this.list)) void d.redraw();
       }).catch(() => {});
       // The screen first: the pages are drawn in its shape.
       step("open: asked");
