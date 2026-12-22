@@ -201,6 +201,7 @@ const NAMES: Record<string, [string, string]> = {
   saxophonesoprano: ["Soprano saxophone", "Woodwind"], saxophonesopranovib: ["Soprano saxophone, vibrato", "Woodwind"],
   flutesecond: ["Flute, second set (dry)", "Woodwind"], oboesecond: ["Oboe, second set (dry)", "Woodwind"], clarinetsecond: ["Clarinet, second set (dry)", "Woodwind"],
   saxophonealtothird: ["Alto saxophone, third set (takes)", "Woodwind"], clarinetthird: ["Clarinet, third set", "Woodwind"],
+  saxophonesopranosecond: ["Soprano saxophone, second set (takes)", "Woodwind"], oboethird: ["Oboe, third set (takes)", "Woodwind"],
   saxophonealtosecond: ["Alto saxophone, second set (takes)", "Woodwind"], saxophonetenorsecond: ["Tenor saxophone, second set", "Woodwind"],
   recordersoprano: ["Recorder, soprano", "Woodwind"], recorder: ["Recorder, alto", "Woodwind"], recordertenor: ["Recorder, tenor", "Woodwind"],
   recorderbass: ["Recorder, bass", "Woodwind"],
@@ -223,9 +224,13 @@ const NAMES: Record<string, [string, string]> = {
   snaredeeprim: ["Snare drum, 14×8, on the rim", "Drums"], snaredeepcross: ["Snare drum, 14×8, cross stick", "Drums"], snaredeepoff: ["Snare drum, 14×8, snares off", "Drums"],
   snaredeeploose: ["Snare drum, 14×8, loose snares", "Drums"], snaredeeplow: ["Snare drum, 14×8, tuned low", "Drums"],
   snarepiccolo: ["Piccolo snare drum, 13×3", "Drums"], snarepiccolorimshot: ["Piccolo snare drum, 13×3, rim shot", "Drums"],
+  snarepiccolooff: ["Piccolo snare drum, 13×3, snares off", "Drums"],
   bassconcert: ["Bass drum, 40-inch", "Drums"], tamtam28: ["Tam-tam, 28-inch", "Cymbals and gongs"], clashmarching: ["Crash cymbals, marching", "Cymbals and gongs"],
   handbells: ["Hand bells", "Mallets"], glockenspieltoy: ["Glockenspiel, toy", "Mallets"], chimessoftstroke: ["Tubular bells, soft stroke", "Mallets"],
   cabasaback: ["Cabasa, turned back", "Shaken and scraped"],
+  // pjcohen's udu (2026-12-23): its four strokes
+  udulow: ["Udu, low", "Skins played by hand"], uduhigh: ["Udu, high", "Skins played by hand"], udubend: ["Udu, bent", "Skins played by hand"],
+  udushell: ["Udu, on the shell", "Skins played by hand"],
   // Strokes or rolls of another session, once under a sound's own: sounds of their own (2026-12-22)
   timpanisecond: ["Timpani, second set", "Drums"], crashstick: ["Crash cymbal 18\", sticks", "Cymbals and gongs"],
   sleighsecond: ["Sleigh bells, second set", "Metal"], shakerup: ["Shaker, upward stroke", "Shaken and scraped"],
