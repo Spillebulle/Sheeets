@@ -455,12 +455,16 @@
 "D:Samples/perc/mid/shaker/LShaker_Shake1U_rr2_Mid.wav"
 ],
 "cabasa": [
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v1_rr1_Mid.wav",
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v1_rr2_Mid.wav",
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v1_rr3_Mid.wav",
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v2_rr1_Mid.wav",
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v2_rr2_Mid.wav",
-"D:Samples/perc/mid/cabasa/Cabasa1_Rub_v2_rr3_Mid.wav"
+"K:Dim Cabasa Samples/fw_rr1_02.flac",
+"K:Dim Cabasa Samples/fw_rr2_02.flac",
+"K:Dim Cabasa Samples/fw_rr3_02.flac",
+"K:Dim Cabasa Samples/fw_rr4_02.flac",
+"K:Dim Cabasa Samples/fw_rr5_02.flac",
+"K:Dim Cabasa Samples/fw_rr1_23.flac",
+"K:Dim Cabasa Samples/fw_rr2_23.flac",
+"K:Dim Cabasa Samples/fw_rr3_23.flac",
+"K:Dim Cabasa Samples/fw_rr4_23.flac",
+"K:Dim Cabasa Samples/fw_rr5_23.flac"
 ],
 "maracas": [
 "O:VSCO 1 Percussion/varWood/maraca1.wav",
@@ -757,15 +761,24 @@
 "V:Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_G3_v1_rr1_Main.wav"
 ],
 "chimes": [
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_A#3_ff_rr1.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_C3_f_rr1.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_C4_ff_rr2.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D3_ff_rr1.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D4_ff_rr2.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_E3_ff_rr2.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_E4_ff_rr2.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_F#3_fff_rr1.wav",
-"V:Idiophones/Struck Idiophones/Tubular Bells 1/chimes_G#3_ff_rr1.wav"
+"F:12231/chimes_c3_f_1.wav@0=48",
+"F:12231/chimes_c#3_ff_1.wav@0=49",
+"F:12231/chimes_d3_f_1.wav@0=50",
+"F:12231/chimes_d#3_f_1.wav@0=51",
+"F:12231/chimes_e3_ff_1.wav@0=52",
+"F:12231/chimes_f3_ff_1.wav@0=53",
+"F:12231/chimes_f#3_ff_1.wav@0=54",
+"F:12231/chimes_g3_fff_1.wav@0=55",
+"F:12231/chimes_g#3_f_1.wav@0=56",
+"F:12231/chimes_a3_ff_1.wav@0=57",
+"F:12231/chimes_a#3_ff_1.wav@0=58",
+"F:12231/chimes_b3_fff_1.wav@0=59",
+"F:12231/chimes_c4_ff_1.wav@0=60",
+"F:12231/chimes_c#4_f_1.wav@0=61",
+"F:12231/chimes_d4_ff_1.wav@0=62",
+"F:12231/chimes_d#4_ff_1.wav@0=63",
+"F:12231/chimes_e4_ff_1.wav@0=64",
+"F:12231/chimes_f4_ff_1.wav@0=65"
 ],
 "tabor": [
 "V:Membranophones/Struck Membranophones/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl1_rr2.wav",
@@ -1034,8 +1047,8 @@
 "I:thaigong.ff.Gb4.stereo.aif"
 ],
 "thunder": [
-"F:512925_11243724",
-"F:512925_11243724"
+"F:512925",
+"F:512925"
 ],
 "trianglehigh": [
 "I:6triangle.ff.stereo.aif",
@@ -1054,11 +1067,11 @@
 "I:tambourine1.thumbroll.ff.stereo.aif"
 ],
 "tambourinebare": [
-"F:352294_5450487",
-"F:352293_5450487",
-"F:352292_5450487",
-"F:352296_5450487",
-"F:352285_5450487",
+"F:352294",
+"F:352293",
+"F:352292",
+"F:352296",
+"F:352285",
 "P:samples/Tambourine/fast_03.wav",
 "P:samples/Tambourine/fast_04.wav",
 "P:samples/Tambourine/fast_05.wav",
@@ -1186,10 +1199,10 @@
 "V:Idiophones/Struck Idiophones/Cabasa/Cabasa1_Hit_rr2_Mid.wav"
 ],
 "rainstick": [
-"F:671913_14490715@4.2"
+"F:671913@4.2"
 ],
 "windmachine": [
-"F:455592_4415905@6"
+"F:455592@6"
 ],
 "windchimes": [
 "E:Ethan Winer Collection/Samples/wind_chimes/Wind Chime 1.flac"
@@ -1265,19 +1278,19 @@
 "I:Crotale.ff.Gb7.stereo.aif"
 ],
 "crotalesbow": [
-"F:254346_2727906@0=84",
-"F:254346_2727906@14.5=85",
-"F:254346_2727906@32=86",
-"F:254346_2727906@56=87",
-"F:254346_2727906@77=88",
-"F:254346_2727906@92.5=89",
-"F:254346_2727906@108=90",
-"F:254346_2727906@125.5=91",
-"F:254346_2727906@143=92",
-"F:254346_2727906@153=93",
-"F:254346_2727906@166=94",
-"F:254346_2727906@180=95",
-"F:254346_2727906@190=96"
+"F:254346@0=84",
+"F:254346@14.5=85",
+"F:254346@32=86",
+"F:254346@56=87",
+"F:254346@77=88",
+"F:254346@92.5=89",
+"F:254346@108=90",
+"F:254346@125.5=91",
+"F:254346@143=92",
+"F:254346@153=93",
+"F:254346@166=94",
+"F:254346@180=95",
+"F:254346@190=96"
 ],
 "vibraphonebow": [
 "I:Vibraphone.bow.A3.stereo.aif",
@@ -4066,7 +4079,7 @@
 "C:samples/108_C8.wav"
 ],
 "timpanisuperball": [
-"F:24798_164315"
+"F:24798"
 ],
 "xylophonesecond": [
 "IO:xylophone.rosewood.ff.C5B5.aif@0.055:2.625=72",
@@ -11862,5 +11875,193 @@
 "NK:Wilkinson Audio/Naked Drums/Samples/OH_D3_30_three-7CJF.flac",
 "NK:Wilkinson Audio/Naked Drums/Samples/OH_D3_30_four-OJX0.flac",
 "NK:Wilkinson Audio/Naked Drums/Samples/OH_D3_30_five-ADM7.flac"
+],
+"snaredeep": [
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v01.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v04.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v07.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v10.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v13.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdC-v16.wav"
+],
+"snaredeepedge": [
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v01.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v04.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v07.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v10.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v13.wav",
+"F:8843/SD14x08Tama-MHP,TSn-HdE-v16.wav"
+],
+"snaredeeprimshot": [
+"F:8843/SD14x08Tama-MHP,TSn-RS-v01.wav",
+"F:8843/SD14x08Tama-MHP,TSn-RS-v04.wav",
+"F:8843/SD14x08Tama-MHP,TSn-RS-v07.wav",
+"F:8843/SD14x08Tama-MHP,TSn-RS-v10.wav",
+"F:8843/SD14x08Tama-MHP,TSn-RS-v13.wav",
+"F:8843/SD14x08Tama-MHP,TSn-RS-v16.wav"
+],
+"snaredeeprim": [
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v01.wav",
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v04.wav",
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v07.wav",
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v10.wav",
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v13.wav",
+"F:8843/SD14x08Tama-MHP,TSn-Rm-v16.wav"
+],
+"snaredeepcross": [
+"F:8843/SD14x08Tama-MHP,TSn-CS-v01.wav",
+"F:8843/SD14x08Tama-MHP,TSn-CS-v04.wav",
+"F:8843/SD14x08Tama-MHP,TSn-CS-v07.wav",
+"F:8843/SD14x08Tama-MHP,TSn-CS-v10.wav",
+"F:8843/SD14x08Tama-MHP,TSn-CS-v13.wav",
+"F:8843/SD14x08Tama-MHP,TSn-CS-v16.wav"
+],
+"snaredeepoff": [
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v01.wav",
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v04.wav",
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v07.wav",
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v10.wav",
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v13.wav",
+"F:8843/SD14x08Tama-MHP,0Sn-HdC-v16.wav"
+],
+"snaredeeploose": [
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v01.wav",
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v04.wav",
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v07.wav",
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v10.wav",
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v13.wav",
+"F:8843/SD14x08Tama-MHP,LSn-HdC-v16.wav"
+],
+"snaredeeplow": [
+"F:8866/SD14x08Tama-LP,TSn-HdC-v01.wav",
+"F:8866/SD14x08Tama-LP,TSn-HdC-v04.wav",
+"F:8866/SD14x08Tama-LP,TSn-HdC-v07.wav",
+"F:8866/SD14x08Tama-LP,TSn-HdC-v10.wav",
+"F:8866/SD14x08Tama-LP,TSn-HdC-v13.wav",
+"F:8866/SD14x08Tama-LP,TSn-HdC-v16.wav"
+],
+"snarepiccolo": [
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v01.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v04.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v07.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v10.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v13.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-HdC-v16.wav"
+],
+"snarepiccolorimshot": [
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v01.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v04.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v07.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v10.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v13.wav",
+"F:9034/SD13x03-Pearl-HP,TSn-RS-v16.wav"
+],
+"bassconcert": [
+"F:23109/Symphonic_Concert_Bass_Drum_Vel01.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel02.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel03.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel07.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel11.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel20.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel26.wav",
+"F:23109/Symphonic_Concert_Bass_Drum_Vel30.wav"
+],
+"tamtam28": [
+"F:23301/Orchestral_Concert_TamTam_Gong_01.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_04.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_05.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_06.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_07.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_08.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_09.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_10.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_11.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_12.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_13.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_14.wav",
+"F:23301/Orchestral_Concert_TamTam_Gong_15.wav"
+],
+"clashmarching": [
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_01.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_03.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_05.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_08.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_12.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_16.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_20.wav",
+"F:27665/Marching_Hand_Cymbal_Pair_Volume_24.wav"
+],
+"handbells": [
+"F:20825/chromatic handbells 12 tones c1.wav@0=84",
+"F:20825/chromatic handbells 12 tones c#1.wav@0=85",
+"F:20825/chromatic handbells 12 tones d1.wav@0=86",
+"F:20825/chromatic handbells 12 tones d#1.wav@0=87",
+"F:20825/chromatic handbells 12 tones e1.wav@0=88",
+"F:20825/chromatic handbells 12 tones f1.wav@0=89",
+"F:20825/chromatic handbells 12 tones f#1.wav@0=90",
+"F:20825/chromatic handbells 12 tones g1.wav@0=91",
+"F:20825/chromatic handbells 12 tones g#1.wav@0=92",
+"F:20825/chromatic handbells 12 tones a1.wav@0=93",
+"F:20825/chromatic handbells 12 tones a#1.wav@0=94",
+"F:20825/chromatic handbells 12 tones b1.wav@0=95",
+"F:20825/chromatic handbells 12 tones c2.wav@0=96"
+],
+"glockenspieltoy": [
+"F:18254/TOY_GLOCK-01.wav@0=79",
+"F:18254/TOY_GLOCK-02.wav@0=80",
+"F:18254/TOY_GLOCK-03.wav@0=81",
+"F:18254/TOY_GLOCK-04.wav@0=82",
+"F:18254/TOY_GLOCK-05.wav@0=83",
+"F:18254/TOY_GLOCK-06.wav@0=84",
+"F:18254/TOY_GLOCK-07.wav@0=85",
+"F:18254/TOY_GLOCK-08.wav@0=86",
+"F:18254/TOY_GLOCK-09.wav@0=87",
+"F:18254/TOY_GLOCK-10.wav@0=88",
+"F:18254/TOY_GLOCK-11.wav@0=89",
+"F:18254/TOY_GLOCK-12.wav@0=90",
+"F:18254/TOY_GLOCK-13.wav@0=91",
+"F:18254/TOY_GLOCK-14.wav@0=92",
+"F:18254/TOY_GLOCK-15.wav@0=93",
+"F:18254/TOY_GLOCK-16.wav@0=94",
+"F:18254/TOY_GLOCK-17.wav@0=95",
+"F:18254/TOY_GLOCK-18.wav@0=96",
+"F:18254/TOY_GLOCK-19.wav@0=97",
+"F:18254/TOY_GLOCK-20.wav@0=98",
+"F:18254/TOY_GLOCK-21.wav@0=99",
+"F:18254/TOY_GLOCK-22.wav@0=100",
+"F:18254/TOY_GLOCK-23.wav@0=101",
+"F:18254/TOY_GLOCK-24.wav@0=102",
+"F:18254/TOY_GLOCK-25.wav@0=103"
+],
+"chimessoftstroke": [
+"F:12231/chimes_c#3_pp_1.wav@0=49",
+"F:12231/chimes_d3_pp_1.wav@0=50",
+"F:12231/chimes_d#3_pp_1.wav@0=51",
+"F:12231/chimes_e3_p_1.wav@0=52",
+"F:12231/chimes_f3_p_1.wav@0=53",
+"F:12231/chimes_f#3_p_1.wav@0=54",
+"F:12231/chimes_g3_pp_1.wav@0=55",
+"F:12231/chimes_g#3_p_1.wav@0=56",
+"F:12231/chimes_a3_p_1.wav@0=57",
+"F:12231/chimes_a#3_p_1.wav@0=58",
+"F:12231/chimes_b3_p_1.wav@0=59",
+"F:12231/chimes_c4_p_1.wav@0=60",
+"F:12231/chimes_c#4_p_1.wav@0=61",
+"F:12231/chimes_d4_p_1.wav@0=62",
+"F:12231/chimes_d#4_pp_1.wav@0=63",
+"F:12231/chimes_e4_pp_1.wav@0=64",
+"F:12231/chimes_f4_pp_1.wav@0=65"
+],
+"cabasaback": [
+"K:Dim Cabasa Samples/bw_rr1_02.flac",
+"K:Dim Cabasa Samples/bw_rr2_02.flac",
+"K:Dim Cabasa Samples/bw_rr3_02.flac",
+"K:Dim Cabasa Samples/bw_rr4_02.flac",
+"K:Dim Cabasa Samples/bw_rr5_02.flac",
+"K:Dim Cabasa Samples/bw_rr1_23.flac",
+"K:Dim Cabasa Samples/bw_rr2_23.flac",
+"K:Dim Cabasa Samples/bw_rr3_23.flac",
+"K:Dim Cabasa Samples/bw_rr4_23.flac",
+"K:Dim Cabasa Samples/bw_rr5_23.flac"
 ]
 }

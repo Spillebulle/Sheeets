@@ -45,6 +45,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -96,6 +98,7 @@ SOURCES = {
     "DG": ("sfzinstruments/DrumGizmo.DRSKit", "b01448990a31f722542f1812e56159a97a6a2a82"),
     "UD": ("sfzinstruments/karoryfer.unruly-drums", "9bf75c2a1392f190cd1c264645653629f0b3a097"),
     "NK": ("sfzinstruments/WilkinsonAudio.NakedDrums", "407732a548606ac715ad8f3fbac63d9f4df77c0d"),
+    "K": ("sfzinstruments/kinwie.dim-cabasa", "016457e51a3e6558ab49676789260b54ff52ff1b"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -145,6 +148,14 @@ TERMS = {
            "microphones mixed and evened out here", "https://drumgizmo.org/wiki/doku.php?id=kits:drskit", "CC BY 4.0"),
     "UD": ("Unruly Drums", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.unruly-drums", "CC0 1.0"),
     "NK": ("Naked Drums", "Wilkinson Audio; SFZ by kinwie; microphones mixed and evened out here", "https://github.com/sfzinstruments/WilkinsonAudio.NakedDrums", "CC BY 4.0"),
+    # 2026-12-22, the originals through Freesound's API: each pack by its author, cut, cleaned of hiss and evened out here
+    "chimes": ("Orchestral Chimes Samples", "sgossner (Versilian Studios), on Freesound", "https://freesound.org/people/sgossner/packs/12231/", "CC BY 4.0"),
+    "snare 14x8": ("Snaredrum 14x08 inch Tama, medium-high and low pitch", "quartertone, on Freesound", "https://freesound.org/people/quartertone/packs/8843/", "CC BY 4.0"),
+    "snare 13x3": ("Snaredrum 13x03 inch Pearl, high pitch", "quartertone, on Freesound", "https://freesound.org/people/quartertone/packs/9034/", "CC BY 4.0"),
+    "pjcohen": ("Concert Bass Drum, Orchestral Tam-Tam and Marching Hand Cymbals", "pjcohen, on Freesound", "https://freesound.org/people/pjcohen/packs/", "CC BY 4.0"),
+    "handbells": ("Chromatic handbells 12 tones", "radwoc, on Freesound", "https://freesound.org/people/radwoc/packs/20825/", "CC0 1.0"),
+    "toy glockenspiel": ("Toy glockenspiel", "kilo one nine, on Freesound", "https://freesound.org/people/kilo%20one%20nine/packs/18254/", "CC BY 4.0"),
+    "K": ("Dim Cabasa", "kinwie", "https://github.com/sfzinstruments/kinwie.dim-cabasa", "CC BY 4.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -288,7 +299,8 @@ SOUNDS: dict[str, Is] = {
     "guiro": Is(f"{DP}/guiro/Guiro_Fast_rr[1-3]_*", rolls=[f"{DP}/guiro/Guiro_Med_rr[12]_*"], each=3, long=0.7, held=1.2, loud=0.7, swells=True),
     "vibraslap": Is(f"{DP}/vibraslap/Vibraslap1_1_Hit_1_70_rr[12]_*", f"{DP}/vibraslap/Vibraslap1_1_Hit_71_127_rr[12]_*", long=2.2, loud=0.7),
     "shaker": Is(f"{DP}/shaker/LShaker_Shake1[DU]_rr[12]_*", each=4, long=0.35, loud=0.5),
-    "cabasa": Is(f"{DP}/cabasa/Cabasa1_Rub_v1_rr[123]_*", f"{DP}/cabasa/Cabasa1_Rub_v2_rr[123]_*", each=3, long=0.4, loud=0.55),
+    # kinwie's Dim Cabasa turned forwards, five takes of each strength (`cabasaback` the other way)
+    "cabasa": Is(*[f"K:Dim Cabasa Samples/fw_rr[1-5]_{k:02}.flac" for k in (2, 23)], each=5, long=0.4, loud=0.55),
     "maracas": Is(f"{OP}/varWood/maraca[1-5].*", rolls=[f"{OP}/varWood/maraca_shake.*"], each=5, long=0.3, held=2.0, loud=0.5),
     # ---- played with the hands
     "bongohigh": Is(*[f"{DP}/bongoh/BongoH_Hit1_v{k}_rr[123]_*" for k in (1, 2, 3)], rolls=[f"{VM}/Bongos/BongoH_Roll_v{k}_*" for k in (2, 3)], each=3, long=0.6, held=2.5, loud=0.85),
@@ -329,7 +341,9 @@ SOUNDS: dict[str, Is] = {
     "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
     "vibraphonesoftstroke": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
     # (its nine loud files alone vote 5 to 4 for an octave above what the eighteen of both layers said, C4-E5: kept)
-    "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),
+    # sgossner's whole session (Freesound pack 12231), every half tone C3-F4 as named; VCSL's Tubular Bells 1 is 9 notes of it
+    "chimes": Is(" | ".join(f"F:12231/chimes_{n}{3 + k // 12}_f*_1.wav@0={48 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c c# d d# e f".split())),
+                 each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),
     # ---- more drums
     "tabor": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
     "fieldhigh": Is(*[f"{VM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.0, release=0.1),
@@ -371,14 +385,14 @@ SOUNDS: dict[str, Is] = {
     "tamtamscrape": Is(f"{VI}/Gong 1/gong_scrape_mf.*", each=1, long=5.0, release=1.0, loud=0.7, stereo=True),
     "windgong": Is("I:20windgong.ff.stereo.aif", each=1, long=6.0, release=1.0, loud=0.75, stereo=True),
     "tunedgong": Is("I:thaigong.ff.*.stereo.aif", each=1, long=5.0, release=1.0, loud=0.9, ring=3, pitch="named"),
-    "thunder": Is("F:512925_11243724", rolls=["F:512925_11243724"], each=1, long=9.0, held=12.0, release=1.5, loud=0.9, swells=True),
+    "thunder": Is("F:512925", rolls=["F:512925"], each=1, long=9.0, held=12.0, release=1.5, loud=0.9, swells=True),
     "trianglehigh": Is("I:6triangle.ff.stereo.aif", rolls=["I:6triangle.roll.ff.stereo.aif"], each=1, long=5.0, held=6.0, release=0.5, loud=0.5, stereo=True),
     # ---- tambourines: the head struck, the edge, a thumb along it, none at all
     # one tambourine of Iowa's three: in turn they were three instruments
     "tambourineedge": Is("I:tambourine1.fingerroll.ff.stereo.aif", each=1, long=0.35, loud=0.6),
     "tambourineshake": Is(f"{VI}/Tambourine 1/Tamb1_Shake_*", rolls=["I:tambourine1.shakeroll.ff.stereo.aif"], long=0.6, held=3.2, loud=0.7),
     "tambourinethumb": Is("I:tambourine1.normal.ff.stereo.aif", rolls=["I:tambourine1.thumbroll.ff.stereo.aif"], each=1, long=0.7, held=2.3, loud=0.7),
-    "tambourinebare": Is("F:352294_5450487 | F:352293_5450487 | F:352292_5450487 | F:352296_5450487 | F:352285_5450487", rolls=["P:samples/Tambourine/fast_0*"],
+    "tambourinebare": Is("F:352294 | F:352293 | F:352292 | F:352296 | F:352285", rolls=["P:samples/Tambourine/fast_0*"],
                          each=5, long=0.7, held=2.0, loud=0.7),
     # ---- more of wood, stone and seeds
     **{f"temple{n}": Is(*[f"{EW}/temple_blocks/Temple Block {n} {k}.*" for k in ("p", "mp", "mf", "f")], each=1, long=0.7, loud=0.8) for n in (1, 2, 3, 4, 5)},
@@ -393,8 +407,8 @@ SOUNDS: dict[str, Is] = {
     "shakersmall": Is("V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_*_rr[12]*", rolls=["V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_*"],
                       each=4, long=0.35, held=2.0, loud=0.45),
     "cabasahit": Is(f"{VI}/Cabasa/Cabasa1_Hit_*", each=3, long=0.4, loud=0.55),
-    "rainstick": Is(rolls=["F:671913_14490715@4.2"], each=1, held=7.6, release=0.6, loud=0.5, swells=True),
-    "windmachine": Is(rolls=["F:455592_4415905@6"], each=1, held=12.0, release=0.8, loud=0.7, thin=32000, swells=True),
+    "rainstick": Is(rolls=["F:671913@4.2"], each=1, held=7.6, release=0.6, loud=0.5, swells=True),
+    "windmachine": Is(rolls=["F:455592@6"], each=1, held=12.0, release=0.8, loud=0.7, thin=32000, swells=True),
     "windchimes": Is(f"{EW}/wind_chimes/Wind Chime 1.*", each=1, long=4.0, release=0.5, loud=0.55, stereo=True),
     "sleighlarge": Is(f"{EW}/sleigh_bells/SBO Hit mp.*", f"{EW}/sleigh_bells/SBO Hit f.*", rolls=[f"{EW}/sleigh_bells/SBO Shake fast.*"], each=1, long=1.2, held=2.0, loud=0.6),
     "slidewhistle": Is(f"{EW}/slide_whistle/Up fast.*", rolls=[f"{EW}/slide_whistle/Up slow.*"], each=1, long=1.0, held=1.5, loud=0.6, swells=True),
@@ -406,7 +420,7 @@ SOUNDS: dict[str, Is] = {
     # ---- more mallets, and other ways of playing them
     # Iowa's 2012 set only: the pp layer was the 2008 set, another session, with its hiss 50 dB higher
     "crotales": Is("I:Crotale.ff.*.stereo.aif", each=1, long=5.0, release=0.8, loud=0.68, ring=4, pitch="named"),
-    "crotalesbow": Is(rolls=[" | ".join(f"F:254346_2727906@{at}={pitch}" for at, pitch in zip(
+    "crotalesbow": Is(rolls=[" | ".join(f"F:254346@{at}={pitch}" for at, pitch in zip(
         (0, 14.5, 32, 56, 77, 92.5, 108, 125.5, 143, 153, 166, 180, 190), range(84, 97)))], each=1, held=8.0, release=1.2, loud=0.5, ring=3, pitch="named"),
     "vibraphonebow": Is(rolls=["I:Vibraphone.bow.*.stereo.aif"], each=1, held=7.0, release=1.0, loud=0.6, ring=1, thin=32000, pitch="named"),
     "vibraphonehard": Is(f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*", each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
@@ -489,7 +503,7 @@ SOUNDS: dict[str, Is] = {
     "glockenspielglissup": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_up_chromatic_fast_*", each=3, long=4.0, release=0.5, loud=0.7),
     "glockenspielglissdown": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_fast_*", each=3, long=4.0, release=0.5, loud=0.7),
     "celesta": Is("C:samples/*", each=1, long=2.2, release=0.3, loud=0.7, ring=1.5, thin=32000, pitch="named"),
-    "timpanisuperball": Is(rolls=["F:24798_164315"], each=1, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
+    "timpanisuperball": Is(rolls=["F:24798"], each=1, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
     # ---- the second sets: Iowa's notes that were put between the sounds above (only ff was recorded)
     "xylophonesecond": Is("IO:xylophone.rosewood.ff.*",
                           rolls=["I:Xylophone.rosewood.roll.ff.*.stereo.aif"], mic=0,   # the pair summed lost 0.1-4.6 dB, key to key
@@ -628,6 +642,35 @@ SOUNDS: dict[str, Is] = {
     "snare2off": Is(*[f"{VM}/Legacy Snares/drum1/snare1_nosnare_{k}_rr*" for k in ("ppp", "pp", "mp", "mf", "f", "ff", "fff")], long=1.0, release=0.1),
     # VSCO's log drum: four tongues, three strengths, three or four takes of each
     **{f"logdrum{n + 1}": Is(*[f"{OP}/varWood/log_drum/slitdrum{n}_{k}_?.*" for k in ("p*", "mp", "ff")], each=4, long=1.2, loud=0.85) for n in range(4)},
+    "trombonesecond": Is(rolls=["I:TenorTrombone.ff.*.stereo.aif"], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
+    "bassoonsecond": Is(rolls=["I:Bassoon.ff.*.stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
+    "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
+    # ---- 2026-12-22: Freesound originals (`Freesound`, credited in `TERMS`); NOTES.md, "Freesound originals"
+    # quartertone's snares are each file normalised to its peak, so strengths cannot be heard apart by
+    # loudness: six of the sixteen, evenly by their numbers (v01 the softest, as the uploader numbers them)
+    **{f"snaredeep{way}": Is(*[f"F:8843/SD14x08Tama-MHP,{state}-{stroke}-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=long, release=0.06, loud=loud)
+       for way, state, stroke, long, loud in (("", "TSn", "HdC", 1.0, 1.0), ("edge", "TSn", "HdE", 1.0, 1.0), ("rimshot", "TSn", "RS", 1.0, 1.0),
+                                              ("rim", "TSn", "Rm", 0.6, 0.8), ("cross", "TSn", "CS", 0.6, 0.8), ("off", "0Sn", "HdC", 1.0, 1.0),
+                                              ("loose", "LSn", "HdC", 1.0, 1.0))},
+    "snaredeeplow": Is(*[f"F:8866/SD14x08Tama-LP,TSn-HdC-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=1.0),
+    **{f"snarepiccolo{way}": Is(*[f"F:9034/SD13x03-Pearl-HP,{state}-{stroke}-v{k:02}.wav" for k in (1, 4, 7, 10, 13, 16)], long=1.0, release=0.06, loud=loud)
+       for way, state, stroke, loud in (("", "TSn", "HdC", 1.0), ("rimshot", "TSn", "RS", 1.0))},
+    # a Ludwig 40" by pjcohen: eight of its 42 levels, about 4 dB apart as measured (Vel07 and 08, 33 and 35
+    # are one stroke at two gains); VCSL's `bass` stays the bass drum, with its takes and its rolls
+    "bassconcert": Is(*[f"F:23109/Symphonic_Concert_Bass_Drum_Vel{k:02}.wav" for k in (1, 2, 3, 7, 11, 20, 26, 30)], long=3.2, release=0.5, loud=1.15),
+    # pjcohen's 28" tam-tam: its fifteen levels are four strengths as measured (01-03 are one stroke at three gains)
+    "tamtam28": Is(*[" | ".join(f"F:23301/Orchestral_Concert_TamTam_Gong_{k:02}.wav" for k in ks) for ks in ((1, 4, 5, 6, 7), (8, 9, 10), (11, 12, 13), (14, 15))],
+                   each=5, long=9.0, release=1.2, loud=1.0, stereo=True),
+    # pjcohen's marching hand cymbals: one recording of each loudness (many of its 25 are one crash at several gains)
+    "clashmarching": Is(*[f"F:27665/Marching_Hand_Cymbal_Pair_Volume_{k:02}.wav" for k in (1, 3, 5, 8, 12, 16, 20, 24)], each=1, long=4.5, release=0.25, loud=0.95, stereo=True),
+    # radwoc's 13 bells, measured C6-C7 (named c1-c2)
+    "handbells": Is(" | ".join(f"F:20825/chromatic handbells 12 tones {n}{1 + k // 12}.wav@0={84 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c".split())),
+                    each=1, long=5.0, release=0.5, loud=0.75, ring=0.5, pitch="bar"),
+    # kilo one nine's toy glockenspiel, its 25 files measured G5-G7, a half tone apart
+    "glockenspieltoy": Is(" | ".join(f"F:18254/TOY_GLOCK-{n:02}.wav@0={78 + n}" for n in range(1, 26)), each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
+    "chimessoftstroke": Is(" | ".join(f"F:12231/chimes_{n}{3 + k // 12}_p*_1.wav@0={48 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c c# d d# e f".split()) if k),
+                           each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),   # its C3 is near silence (-68 dB)
+    "cabasaback": Is(*[f"K:Dim Cabasa Samples/bw_rr[1-5]_{k:02}.flac" for k in (2, 23)], each=5, long=0.4, loud=0.55),
 }
 
 # Hz under which a sound's recordings are cut away before anything is measured: rumble under the lowest
@@ -649,7 +692,10 @@ def low_cut(clip: np.ndarray, hz_: float) -> np.ndarray:
 # 4.0 dB in all and 3 to 8 dB in an octave band, its guitar up to 8 dB in a band, VSCO's solo violin up to
 # 3.4 dB, Sneakybass up to 3.7 dB in a band; FreePats' electric guitar, at most 1.4 dB, is left added).
 ONE_MIC = {"guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz", "violinsolotrem", "violinsolospiccato",
-           "violinsolopizzsecond", "contrabassfinger", "contrabasspluck", "contrabassmute"}
+           "violinsolopizzsecond", "contrabassfinger", "contrabasspluck", "contrabassmute",
+           # sgossner's chimes: left and right correlate about 0; radwoc's handbells' A-B pair jumped 3.3 dB key to key;
+           # pjcohen's celesta from +0.99 to -0.98 across its keys
+           "chimes", "chimessoftstroke", "bassconcert", "handbells"}
 
 
 # Takes that sound like another instrument beside their own note's other takes (`tools/sound_alternation.py`,
@@ -858,13 +904,101 @@ class Iowa(Pages):
 
 
 class Freesound(Pages):
-    """Single recordings from freesound.org, in the form it plays them."""
+    """Recordings on freesound.org as they were uploaded (the originals, WAV,
+    FLAC or AIFF where the uploader gave one), through its API with the
+    owner's OAuth2 login: an API key alone gets only the lossy previews.
+
+    A path is a sound's id ("512925"), or a pack's id and a sound's name in it
+    ("12231/chimes_c3_f_1.wav"); a pattern may use wildcards in the name.
+    Every sound used is held to its licence, read from the API one by one
+    (`ALLOWED`: CC0 and CC BY, whose authors `TERMS` names), and to the hash
+    written down the first time it was fetched (`Pages`).
+
+    The login is read at run time from `~/.secrets/freesound.env` (client id
+    and secret) and `~/.secrets/freesound.token.json` (refreshed here when it
+    has run out); see the `freesound-api` skill for logging in again.
+    Freesound answers 429 to fast requests: `_open` keeps 2 s between calls."""
+
+    API = "https://freesound.org/apiv2"
+    FIELDS = "id,name,license,type,samplerate,bitdepth,channels,duration,filesize,username,pack"
+    ALLOWED = ("creativecommons.org/publicdomain/zero/1.0/", "creativecommons.org/licenses/by/3.0/", "creativecommons.org/licenses/by/4.0/")
+    SECRETS = Path.home() / ".secrets"
+    _last = 0.0
 
     def find(self, pattern: str) -> list[str]:
-        return [pattern]
+        pattern, at = (pattern.split("@", 1) + [""])[:2]
+        at = "@" + at if at else ""             # "@0=60": from 0 s, at pitch 60 (a name in small letters says no note)
+        if "/" not in pattern:
+            return [pattern + at]
+        pack, name = pattern.split("/", 1)
+        return _in_order(f"{pack}/{s['name']}{at}" for s in self.pack(pack) if fnmatch.fnmatchcase(s["name"], name))
 
-    def url(self, path: str) -> str:
-        return f"https://cdn.freesound.org/previews/{int(path.split('_')[0]) // 1000}/{path}-hq.ogg"
+    def about(self, path: str) -> dict:
+        """What the API says of a path's sound: id, licence, format, author."""
+        if "/" in path:
+            pack, name = path.split("/", 1)
+            return next(s for s in self.pack(pack) if s["name"] == name)
+        listed = self.cache / f"sound{path}.json"
+        if not listed.exists():
+            listed.write_text(json.dumps(json.load(self._open(f"{self.API}/sounds/{path}/?fields={self.FIELDS}")), indent=1), encoding="utf8")
+        return json.loads(listed.read_text(encoding="utf8"))
+
+    def pack(self, pack: str) -> list[dict]:
+        listed = self.cache / f"pack{pack}.json"
+        if not listed.exists():
+            found, url = [], f"{self.API}/packs/{pack}/sounds/?fields={self.FIELDS}&page_size=150"
+            while url:
+                page = json.load(self._open(url))
+                found += page["results"]
+                url = page.get("next")
+            listed.write_text(json.dumps(found, indent=1), encoding="utf8")
+        return json.loads(listed.read_text(encoding="utf8"))
+
+    def get(self, path: str) -> Path:
+        sound = self.about(path)
+        if not any(sound["license"].split("://", 1)[-1].startswith(ok) for ok in self.ALLOWED):
+            raise SystemExit(f"F:{path} is under {sound['license']}: only CC0 and CC BY may be used")
+        here = self.cache / f"{sound['id']}.{sound['type']}"
+        if not here.exists():
+            data = self._open(f"{self.API}/sounds/{sound['id']}/download/").read()
+            if sound.get("filesize") and len(data) != sound["filesize"]:
+                raise SystemExit(f"F:{path}: {len(data)} bytes came, the API said {sound['filesize']}")
+            here.write_bytes(data)
+        got = hashlib.sha256(here.read_bytes()).hexdigest()
+        if self.sums.setdefault(f"{self.key}:{path}", got) != got:
+            raise SystemExit(f"F:{path} is not the file it was")
+        return here
+
+    def _token(self) -> str:
+        path = self.SECRETS / "freesound.token.json"
+        if not path.exists():
+            raise SystemExit("no Freesound login here (~/.secrets/freesound.token.json): its originals need one")
+        held = json.loads(path.read_text())
+        if time.time() > held["obtained"] + held["expires_in"] - 600:
+            env = dict(line.strip().split("=", 1) for line in (self.SECRETS / "freesound.env").read_text().splitlines() if "=" in line)
+            data = dict(client_id=env["FREESOUND_CLIENT_ID"], client_secret=env.get("FREESOUND_CLIENT_SECRET", ""),
+                        grant_type="refresh_token", refresh_token=held["refresh_token"])
+            req = urllib.request.Request(f"{self.API}/oauth2/access_token/", urllib.parse.urlencode(data).encode())
+            held = json.load(urllib.request.urlopen(req, timeout=60))
+            held["obtained"] = int(time.time())
+            path.write_text(json.dumps(held))
+        return held["access_token"]
+
+    def _open(self, url: str):
+        for attempt in range(5):
+            wait = 2.0 - (time.time() - Freesound._last)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                Freesound._last = time.time()
+                return urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": "Bearer " + self._token()}), timeout=300)
+            except urllib.error.HTTPError as e:
+                said = e.read().decode("utf8", "replace") if e.code == 429 else ""
+                if "/day" in said:          # 500 downloads a day an account (2026-12-22): wait for tomorrow
+                    raise SystemExit(f"Freesound: {said}")
+                if e.code != 429 or attempt == 4:
+                    raise
+                time.sleep(10 * (attempt + 1))
 
 
 class Archive(Pages):
@@ -1036,48 +1170,23 @@ class IowaScales(Pages):
         return self.at[path]
 
 
-class FreesoundOriginals(Pages):
-    """Files as their makers put them on freesound.org (lossless), which only a
-    logged-in account may fetch: the owner's, by OAuth2 (`~/.secrets/freesound.env`
-    and `freesound.token.json`, the freesound-api skill).  Named here
-    "<set>_<strength>_<note>_<id>.wav" (`ORIGINALS`); each file is held to its
-    sum like any page."""
+class FreesoundOriginals(Freesound):
+    """Freesound originals listed under names of their own ("<set>_<strength>_<note>_<id>.wav",
+    `ORIGINALS`) instead of by pack, where the uploader's names do not say the strength: good-sounds'
+    trumpet.  Fetched as `Freesound` fetches (the owner's login, the licence held to CC0 and CC BY, 2 s
+    between calls, the day's limit said); a file already here under its old name is held to its sum."""
 
-    def listed(self):
-        return ORIGINALS
+    def find(self, pattern: str) -> list[str]:
+        return _in_order(p for p in ORIGINALS if fnmatch.fnmatchcase(p, pattern))
 
     def get(self, path: str) -> Path:
         here = self.cache / (hashlib.sha256(path.encode()).hexdigest()[:20] + Path(path).suffix)
         if not here.exists():
-            here.write_bytes(self._original(int(path.rsplit("_", 1)[1].split(".")[0])))
+            return super().get(path.rsplit("_", 1)[1].split(".")[0])
         got = hashlib.sha256(here.read_bytes()).hexdigest()
         if self.sums.setdefault(f"{self.key}:{path}", got) != got:
             raise SystemExit(f"{path} is not the file it was")
         return here
-
-    @staticmethod
-    def _original(sound: int) -> bytes:
-        import time
-        secrets = Path.home() / ".secrets"
-        kept = json.loads((secrets / "freesound.token.json").read_text(encoding="utf8"))
-        if time.time() > kept.get("obtained", 0) + kept.get("expires_in", 0) - 300:
-            env = dict(line.split("=", 1) for line in (secrets / "freesound.env").read_text(encoding="utf8").split() if "=" in line)
-            form = urllib.parse.urlencode({"client_id": env["FREESOUND_CLIENT_ID"], "client_secret": env["FREESOUND_CLIENT_SECRET"],
-                                           "grant_type": "refresh_token", "refresh_token": kept["refresh_token"]}).encode()
-            with urllib.request.urlopen(urllib.request.Request("https://freesound.org/apiv2/oauth2/access_token/", data=form), timeout=60) as got:
-                kept = {**json.loads(got.read()), "obtained": time.time()}
-            (secrets / "freesound.token.json").write_text(json.dumps(kept), encoding="utf8")
-        asked = urllib.request.Request(f"https://freesound.org/apiv2/sounds/{sound}/download/",
-                                       headers={"Authorization": f"Bearer {kept['access_token']}", "User-Agent": "python"})
-        for wait in (2, 15, 60, 120, 300):     # Freesound answers fast requests with 429
-            time.sleep(wait)
-            try:
-                with urllib.request.urlopen(asked, timeout=300) as got:
-                    return got.read()
-            except urllib.error.HTTPError as why:
-                if why.code != 429:
-                    raise
-        raise SystemExit(f"freesound.org would not give sound {sound}")
 
 
 _LETTERS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -1597,6 +1706,7 @@ TAKES = {
     **{name: r" (n|t\d+[ud])( r\d+[ud])?$" for name in ("trumpet", "horn", "trombone", "tuba")},
     **{name: r" (?:[a-g]b?\d){1,2}$" for name in ("trumpetsecond", "trumpetvibrato", "trombonesecond", "trombonebass", "tubasecond")},
     "steelpan": r"[a-g]?[#b]?\d+v\d",  # "A#4v1": note and strength in one word (what of the note is left)
+    "bassconcert": r"vel\d+",           # pjcohen's levels
 }
 # Naked Drums names a take by a word and a code of its own ("_one-H2DR"; `naked`)
 TAKES.update(dict.fromkeys([name for name in SOUNDS if name.startswith("naked")], r"\b(one|two|three|four|five|six|seven|eight|nine|ten)( [a-z0-9]{1,4})?\b"))
