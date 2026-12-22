@@ -32,7 +32,7 @@ for (const [size, width, height, touch] of [["wide", 1440, 900, false], ["tablet
   const press = (l) => (touch ? l.tap() : l.click());
   /** All that are in sight now. */
   async function each(where) {
-    const written = () => page.evaluate(() => document.querySelectorAll(".spot.desk-row.seen .ink:not(.off) g.note").length);
+    const written = () => page.evaluate(() => document.querySelectorAll(".spot.desk-row.seen .ink:not(.off) #m-0-4 g.note").length);          // (in the bar pressed: the tap that chose bar 2 wrote a note there, drawn when it is drawn)
     const all = page.locator(".dropdown:visible"), n = await all.count();
     if (!n) { wrong++; console.log("NONE", where, size, scheme); }
     for (let k = 0; k < n; k++) {
