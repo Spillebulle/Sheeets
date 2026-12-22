@@ -18,13 +18,14 @@ import { add, cmp, num, parse, ZERO } from "../select";
 import { beamOver, dotLocs, HALF, stemEnd, stemUp, type Beamed } from "./beams";
 import glyphs from "./engraved.json";
 import { ACCIDENTALS, alters, FLAGS, tuplets, type Foreseen } from "./foresee";
+import { outlineAt } from "./glyphs";
 import { restLoc } from "./rests";
 
 /** Where a note stands on the drawing, in its own units. */
 export type Box = { x: number; y: number; w: number; h: number };
 export type Drawn = { undo: () => void; boxes: Map<string, Box> };
 
-const NS = "http://www.w3.org/2000/svg", LINK = "http://www.w3.org/1999/xlink";
+const NS = "http://www.w3.org/2000/svg";
 const SCALE = 0.72;
 /** From a head's left edge to the middle of a stem down, and what is between two heads side by side in a chord. */
 const DOWN = 9, FLIP = 208;
@@ -48,8 +49,11 @@ const REST: Record<string, string> = { breve: "E4E2", whole: "E4E3", half: "E4E4
 /** How wide a rest is, for the place of its dots and to stand whole bars' rests in the middle. */
 const REST_W: Record<string, number> = { breve: 120, whole: 216, half: 216, quarter: 220, eighth: 199, "16th": 234, "32nd": 287, "64th": 346 };
 
+/** What a sign says of its place: on the page as an outline (`glyphs.ts`), or as Verovio's own `<use>`. */
+const placed = (el: Element | null | undefined): string => el?.getAttribute("data-at") ?? el?.getAttribute("transform") ?? "";
+const SIGN = "[data-at], use";
 const at = (el: Element | null): { x: number; y: number } | null => {
-  const met = /translate\((-?[\d.]+)[,\s]+(-?[\d.]+)\)/.exec(el?.getAttribute("transform") ?? "");
+  const met = /translate\((-?[\d.]+)[,\s]+(-?[\d.]+)\)/.exec(placed(el));
   return met ? { x: Number(met[1]), y: Number(met[2]) } : null;
 };
 const LINE = /^\s*M\s*(-?[\d.]+)[,\s]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[,\s]+(-?[\d.]+)\s*$/;
@@ -57,7 +61,10 @@ const ends = (el: Element | null): [number, number, number, number] | null => {
   const met = LINE.exec(el?.getAttribute("d") ?? "");
   return met ? [Number(met[1]), Number(met[2]), Number(met[3]), Number(met[4])] : null;
 };
-const child = (el: Element, cls: string): Element | null => [...el.children].find((c) => c.classList.contains(cls)) ?? null;
+const child = (el: Element, cls: string): Element | null => {
+  for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.classList.contains(cls)) return c;
+  return null;
+};
 const headAt = (note: Element | undefined): Element | null => (note && child(note, "notehead")?.firstElementChild) ?? null;
 const make = (name: string, set: Record<string, string | number> = {}, ...inside: (Element | null)[]): SVGElement => {
   const el = document.createElementNS(NS, name);
@@ -69,7 +76,11 @@ const straight = (x: number, y1: number, y2: number) => make("path", { d: `M${x}
 
 type Slot = { events: Ev[]; from: (number | null)[]; at: ReturnType<typeof parse>; row: string; was: Slot | null;
   /** On the page: what holds it, where its heads begin, its stem, and what it hangs from. */
-  el: Element | null; x: number | null; up: boolean | null };
+  el: Element | null; x: number | null; up: boolean | null;
+  /** Another voice plays while it does (`beside`), once asked. */
+  paired?: boolean;
+  /** Which way its stem would go by itself (`autoUp`), once asked: for the bar as it was. */
+  auto?: boolean };
 
 function slotsOf(bar: Bar, from: (number | null)[]): Slot[] {
   const out: Slot[] = [];
@@ -99,6 +110,9 @@ function heard(bar: Bar): Bar {
 
 /** Whether another voice of its staff plays while it does: stems then go apart. */
 function beside(slot: Slot, all: Slot[]): boolean {
+  return slot.paired ??= together(slot, all);
+}
+function together(slot: Slot, all: Slot[]): boolean {
   const end = add(slot.at, parse(slot.events[0].length));
   return all.some((o) => o.row !== slot.row && o.events[0].staff === slot.events[0].staff && cmp(o.at, end) < 0 && cmp(slot.at, add(o.at, parse(o.events[0].length))) < 0);
 }
@@ -107,21 +121,52 @@ function beside(slot: Slot, all: Slot[]): boolean {
  *  end in this one; the same bar in the parts beside it; the bars before and after on its line. */
 export type Near = { previous?: Element | null; others?: Bar[]; around?: [Bar | null, Bar | null] };
 
-/**
- * Draw the bar `now` over `was`, which `measure` (its group on the page) holds.
- * `first`: which of the group's staves is the part's first.  `name`: what the
- * page's glyphs are called after.
- */
-export function drawBar(measure: Element, old: Bar, made: Foreseen, first: number, name: string, near: Near = {}): Drawn | null {
-  const was = heard(old), now = { ...made, bar: heard(made.bar) }, { previous = null, others = [], around = [null, null] } = near;
+type Staff = { y0: number; lines: number; left: number; right: number; el: Element; top: number };
+/** The bar as it stands on the page, read off its drawing. */
+type Stood = { old: Bar; first: number; was: Bar; staves: Element[]; byId: Map<string, Element>; before: Slot[]; heldBy: Map<number, Slot>;
+  beamsBefore: Map<string, Slot[]>; oldBeam: Map<Slot, Slot[]>; rows: Staff[] };
+
+/** A whole bar's rest stands in the middle of its bar and in no column. */
+const bare = (s: Slot): boolean => s.events[0].rest && (s.events[0].whole_bar || !s.events[0].type);
+/** Beams, as lists of what is under each. */
+const runs = (slots: Slot[]): Map<string, Slot[]> => {
+  const out = new Map<string, Slot[]>();
+  for (const s of slots) if (s.events[0].beam) out.set(s.events[0].beam, [...(out.get(s.events[0].beam) ?? []), s]);
+  return out;
+};
+const locIn = (row: Staff, e: Ev) => e.position! - row.top + 2 * (row.lines - 1);
+/** Which way a stem goes by the notes alone. */
+function stemWay(s: Slot, all: Slot[], run: Slot[] | null, row: Staff, x: (s: Slot) => number): boolean {
+  const locs = (o: Slot) => o.events.map((e) => locIn(row, e)).sort((a, b) => a - b);
+  if (beside(s, all)) return s.events[0].layer === Math.min(...all.filter((o) => o.events[0].staff === s.events[0].staff).map((o) => o.events[0].layer));
+  return run ? beamOver(run.map((r) => ({ x: x(r), locs: r.events[0].rest ? [] : locs(r), level: FLAGS[r.events[0].type ?? ""] ?? 1, rest: r.events[0].rest })), row.lines, null).up
+    : stemUp(locs(s), row.lines);
+}
+
+// Half of a press's work was reading the bar as it stands, which is known
+// before it is pressed: read when the bar is selected (`prepare`, after the
+// frame that shows it) and used by the press after.  A reading is of one
+// drawing of one bar, and is used once: what is drawn changes both.
+const STOOD = new WeakMap<Element, Stood>();
+const readBar = (measure: Element, old: Bar, first: number): Stood | null => {
+  const had = STOOD.get(measure);
+  return had?.old === old && had.first === first ? had : stands(measure, old, first);
+};
+/** The bar read off the page ahead of a press on it (`drawBar`). */
+export function prepare(measure: Element, old: Bar, first: number): void {
+  const got = readBar(measure, old, first);
+  if (!got || STOOD.get(measure) === got) return;
+  for (const s of got.before) if (!s.events[0].rest) s.auto ??= stemWay(s, got.before, got.oldBeam.get(s) ?? null, got.rows[s.events[0].staff - 1], (r) => r.x ?? 0);
+  STOOD.set(measure, got);
+}
+
+function stands(measure: Element, old: Bar, first: number): Stood | null {
+  const was = heard(old);
   const staves = [...measure.children].filter((c) => c.classList.contains("staff")).slice(first, first + was.staves);
   if (staves.length !== was.staves) return null;
   const byId = new Map<string, Element>();
   for (const staff of staves) for (const el of staff.querySelectorAll('[id^="n-"]')) byId.set(el.id, el);
-  const before = slotsOf(was, was.events.map((e) => e.i)), after = slotsOf(now.bar, now.from);
-
-  /** A whole bar's rest stands in the middle of its bar and in no column. */
-  const bare = (s: Slot): boolean => s.events[0].rest && (s.events[0].whole_bar || !s.events[0].type);
+  const before = slotsOf(was, was.events.map((e) => e.i));
 
   // Where everything is.
   for (const slot of before) {
@@ -130,32 +175,18 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     const chord = slot.events.length > 1 ? head.parentElement : null;
     if (chord && !chord.classList.contains("chord")) return null;
     slot.el = chord ?? head;
-    if (slot.events[0].rest) { slot.x = slot.events[0].whole_bar || !slot.events[0].type ? null : at(head.querySelector("use"))?.x ?? null; continue; }
+    if (slot.events[0].rest) { slot.x = slot.events[0].whole_bar || !slot.events[0].type ? null : at(head.querySelector(SIGN))?.x ?? null; continue; }
     const heads = slot.events.map((e) => at(headAt(byId.get(e.id)))), stem = ends(child(slot.el, "stem")?.firstElementChild ?? null);
     if (heads.some((h) => !h)) return null;
     slot.up = stem && stem[1] !== stem[3] ? stem[3] < stem[1] : null;
     const xs = heads.map((h) => h!.x);
     slot.x = slot.up === false ? Math.max(...xs) : Math.min(...xs);
-    if (!/scale\(0\.72[,\s)]/.test(headAt(head)?.getAttribute("transform") ?? "")) return null;    // a small staff or a cue
+    if (!/scale\(0\.72[,\s)]/.test(placed(headAt(head)))) return null;    // a small staff or a cue
   }
   const heldBy = new Map<number, Slot>();
   for (const slot of before) for (const e of slot.events) heldBy.set(e.i, slot);
-  for (const slot of after) {
-    const first = slot.from.find((i) => i !== null);
-    slot.was = first === undefined || first === null ? null : heldBy.get(first) ?? null;
-  }
-
-  // Beams, as lists of what is under each.
-  const runs = (slots: Slot[]): Map<string, Slot[]> => {
-    const out = new Map<string, Slot[]>();
-    for (const s of slots) if (s.events[0].beam) out.set(s.events[0].beam, [...(out.get(s.events[0].beam) ?? []), s]);
-    return out;
-  };
-  const beamsBefore = runs(before), beamsAfter = runs(after);
-  const same = (s: Slot): boolean => !!s.was && s.was.events.length === s.events.length && s.from.every((i, k) => i === s.was!.events[k].i && look(s.was!.events[k]) === look(s.events[k]))
-    && beside(s, after) === beside(s.was, before) && (!s.events[0].rest || restAt(s, after) === restAt(s.was, before));
-
-  type Staff = { y0: number; lines: number; left: number; right: number; el: Element; top: number };
+  const beamsBefore = runs(before), oldBeam = new Map<Slot, Slot[]>();
+  for (const run of beamsBefore.values()) for (const s of run) oldBeam.set(s, run);
   const rows: Staff[] = [];
   for (let k = 0; k < staves.length; k++) {
     const lines = [...staves[k].children].filter((c) => c.tagName === "path").map(ends);
@@ -165,8 +196,30 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     if (lines.length !== n) return null;
     rows.push({ y0: lines[0]![1], lines: n, left: lines[0]![0], right: lines[0]![2], el: staves[k], top: was.tops[String(k + 1)] ?? 38 });
   }
+  return { old, first, was, staves, byId, before, heldBy, beamsBefore, oldBeam, rows };
+}
+
+/**
+ * Draw the bar `now` over `was`, which `measure` (its group on the page) holds.
+ * `first`: which of the group's staves is the part's first.  `name`: what the
+ * page's glyphs are called after.
+ */
+export function drawBar(measure: Element, old: Bar, made: Foreseen, first: number, name: string, near: Near = {}): Drawn | null {
+  const stood = readBar(measure, old, first), now = { ...made, bar: heard(made.bar) }, { previous = null, others = [], around = [null, null] } = near;
+  if (!stood) return null;
+  const { was, staves, byId, before, heldBy, beamsBefore, oldBeam, rows } = stood;
+  const after = slotsOf(now.bar, now.from);
+  for (const slot of after) {
+    const first = slot.from.find((i) => i !== null);
+    slot.was = first === undefined || first === null ? null : heldBy.get(first) ?? null;
+  }
+
+  const beamsAfter = runs(after);
+  const same = (s: Slot): boolean => !!s.was && s.was.events.length === s.events.length && s.from.every((i, k) => i === s.was!.events[k].i && look(s.was!.events[k]) === look(s.events[k]))
+    && beside(s, after) === beside(s.was, before) && (!s.events[0].rest || restAt(s, after) === restAt(s.was, before));
+
   const rowOf = (s: Slot) => rows[s.events[0].staff - 1];
-  const locOf = (s: Slot, e: Ev) => e.position! - rowOf(s).top + 2 * (rowOf(s).lines - 1);
+  const locOf = (s: Slot, e: Ev) => locIn(rowOf(s), e);
   const height = (row: Staff, loc: number) => row.y0 + (2 * (row.lines - 1) - loc) * HALF;
   const over = (row: Staff, up: number) => row.y0 + (row.lines - 1) * 2 * HALF - up;       // from heights that go up from the bottom line
 
@@ -198,7 +251,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   // how wide the bar is only the engraving of the whole line can say.  Beside
   // other parts the columns they have stay, and the new ones go in between.
   const total = (bar: Bar): number => { const [l, f] = [parse(bar.length), parse(bar.expected)]; return num(cmp(l, f) > 0 || !bar.adds_up && cmp(l, ZERO) > 0 ? l : f); };
-  const wholeRest = before.find((s) => bare(s)), rest = wholeRest && at(wholeRest.el!.querySelector("use"));
+  const wholeRest = before.find((s) => bare(s)), rest = wholeRest && at(wholeRest.el!.querySelector(SIGN));
   const inner = rest ? 2 * (rest.x + 121) - rows[0].right : rows[0].left, right = rows[0].right;
   const seen = new Map<number, number>(), older = new Map<number, number>();
   for (const s of before) if (s.x !== null) { const t = num(s.at), x = Math.min(older.get(t) ?? Infinity, s.x); older.set(t, x); seen.set(t, x); }
@@ -206,7 +259,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   for (const bar of alongside ? others : []) for (const e of bar.events) {
     if (e.grace || e.whole_bar || seen.has(num(parse(e.onset)))) continue;
     const el = [...measure.children].flatMap((c) => (c.classList.contains("staff") && !staves.includes(c) ? [c.querySelector(`[id="${e.id}"]`)] : [])).find(Boolean);
-    const x = at(el ? headAt(el) ?? el.querySelector("use") : null)?.x;
+    const x = at(el ? headAt(el) ?? el.querySelector(SIGN) : null)?.x;
     if (x !== undefined) seen.set(num(parse(e.onset)), x);
   }
   const columns = [...new Set(after.filter((s) => !bare(s)).map((s) => num(s.at)))].sort((a, b) => a - b), end = Math.max(total(now.bar), (columns[columns.length - 1] ?? 0) + 1 / 16);
@@ -263,8 +316,6 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
 
   const still = (s: Slot): boolean => same(s) && (bare(s) || xs.get(s) === s.was!.x);
   const kept = new Set<Slot>(), rebuilt: { slots: Slot[]; el: Element | null }[] = [], alone: Slot[] = [];
-  const oldBeam = new Map<Slot, Slot[]>();
-  for (const run of beamsBefore.values()) for (const s of run) oldBeam.set(s, run);
   const inRun = new Set<Slot>();
   for (const run of beamsAfter.values()) {
     run.forEach((s) => inRun.add(s));
@@ -300,43 +351,22 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   };
 
   // ------------------------------------------------------------ drawn
-  const defs = (measure.closest("svg:not(.definition-scale)") ?? measure.closest("svg"))?.querySelector("defs") ?? null;
   const undos: (() => void)[] = [];
-  const glyph = (code: string, x: number, y: number): Element => {
-    const id = `${code}-${name}`;
-    if (defs && !had.has(id)) {
-      had.add(id);
-      if (![...defs.children].some((c) => c.id === id)) {
-        // (left there: the page's own drawing asks for it by the same name)
-        defs.append(make("g", { id }, make("path", { transform: "scale(1,-1)", d: (glyphs as Record<string, string>)[code] })));
-      }
-    }
-    const use = make("use", { transform: `translate(${x}, ${y}) scale(${SCALE}, ${SCALE})` });
-    use.setAttributeNS(LINK, "xlink:href", `#${id}`);
-    return use;
-  };
-  const had = new Set<string>();
+  const glyph = (code: string, x: number, y: number): Element =>
+    make("path", { "data-glyph": `${code}-${name}`, "data-at": `translate(${x}, ${y}) scale(${SCALE}, ${SCALE})`, "stroke-width": SCALE,
+      d: outlineAt((glyphs as Record<string, string>)[code], x, y, SCALE, SCALE)! });
   const boxes = new Map<string, Box>();
   const dot = (x: number, y: number) => make("ellipse", { cx: x, cy: y, rx: 36, ry: 36 });
   const headOf = (e: Ev) => HEADS[e.head] ?? HEADS.normal;
   const long = (e: Ev) => e.type === "whole" || e.type === "breve";
-  const autoUp = (s: Slot, all: Slot[], run: Slot[] | null): boolean => {
-    const locs = (x: Slot) => x.events.map((e) => locOf(x, e)).sort((a, b) => a - b);
-    if (beside(s, all)) {
-      const others = all.filter((o) => o.events[0].staff === s.events[0].staff).map((o) => o.events[0].layer);
-      return s.events[0].layer === Math.min(...others);
-    }
-    return run ? beamOver(run.map((r) => ({ x: xs.get(r) ?? r.x ?? 0, locs: r.events[0].rest ? [] : locs(r), level: FLAGS[r.events[0].type ?? ""] ?? 1, rest: r.events[0].rest })), rowOf(s).lines, null).up
-      : stemUp(locs(s), rowOf(s).lines);
-  };
   /** A stem the file itself turns is turned the same way after: told by its not going as the notes say. */
   const wayOf = (s: Slot, run: Slot[] | null): boolean => {
     const old = s.was, drawnUp = old?.up ?? null;
     if (old && drawnUp !== null && !old.events[0].rest) {
       const oldRun = oldBeam.get(old) ?? null;
-      if (beside(old, before) === beside(s, after) && autoUp(old, before, oldRun) !== drawnUp) return drawnUp;
+      if (beside(old, before) === beside(s, after) && (old.auto ??= stemWay(old, before, oldRun, rowOf(old), (r) => r.x ?? 0)) !== drawnUp) return drawnUp;
     }
-    return autoUp(s, after, run);
+    return stemWay(s, after, run, rowOf(s), (r) => xs.get(r) ?? r.x ?? 0);
   };
 
   const beamX = (s: Slot, up: boolean) => xs.get(s)! + (up ? headOf(s.events[0]).w - DOWN : DOWN);
@@ -348,7 +378,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       const whole = ev.whole_bar || !ev.type, type = whole ? "whole" : ev.type!, w = REST_W[type], loc = restAt(s, after);
       const x = whole ? Math.round((inner + row.right) / 2) - 121 : xs.get(s)!;
       // (one the file itself places stays at its height)
-      const old = s.was && s.was.events[0].rest && s.was.events[0].type === ev.type ? at(s.was.el!.querySelector("use")) : null;
+      const old = s.was && s.was.events[0].rest && s.was.events[0].type === ev.type ? at(s.was.el!.querySelector(SIGN)) : null;
       const y = old && Math.abs(old.y - height(row, restAt(s.was!, before))) > 5 ? old.y : height(row, loc);
       const dots = ev.dots ? make("g", { class: "dots" }, ...Array.from({ length: ev.dots }, (_, k) => dot(x + w + (type === "half" || type === "whole" ? 99 : 89) + k * 135, y - HALF))) : null;
       boxes.set(ev.id, { x, y: y - 150, w, h: 300 });
@@ -406,7 +436,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       const holders = [old.el!, ...(old.events.length > 1 ? old.events.map((e) => byId.get(e.id)!) : [])];
       for (const holder of holders) for (const c of holder.children) {
         if (["note", "notehead", "stem", "dots", "accid"].some((k) => c.classList.contains(k)) || !c.classList.length) continue;
-        const copy = c.cloneNode(true) as Element, y = at(c.querySelector("use"))?.y;
+        const copy = c.cloneNode(true) as Element, y = at(c.querySelector(SIGN))?.y;
         const head = y === undefined ? undefined : was.find((h) => Math.abs(h - y) < 230);
         const dy = head === undefined ? 0 : (y! > head ? height(row, locs[0]) - Math.max(...was) : height(row, locs[locs.length - 1]) - Math.min(...was));
         if (dx || dy) copy.setAttribute("transform", `translate(${dx} ${dy})`);
@@ -429,7 +459,8 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   }
 
   // ------------------------------------------------------------ put in
-  // (everything is worked out: from here on nothing can fail)
+  // (everything is worked out: from here on nothing can fail, and what was read of the bar is of the past)
+  STOOD.delete(measure);
   const swap = (old: Element, next: Element) => { old.replaceWith(next); undos.push(() => next.replaceWith(old)); };
   const take = (el: Element) => {
     const mark = document.createComment("");
@@ -493,7 +524,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
 
   ledgers();
   tied();
-  return { undo: () => { while (undos.length) undos.pop()!(); }, boxes };
+  return { undo: () => { STOOD.delete(measure); while (undos.length) undos.pop()!(); }, boxes };
 
   /** Ledger lines of the heads that went, taken out, and of those that came, put in. */
   function ledgers(): void {
@@ -501,7 +532,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       const row = rowOf(s), out: [Staff, number, number][] = [];
       if (s.events[0].rest) {
         // (a half or whole rest outside the staff hangs from a line of its own)
-        const here = at(el.querySelector("use")), loc = here ? 2 * (row.lines - 1) - (here.y - row.y0) / HALF : 0;
+        const here = at(el.querySelector(SIGN)), loc = here ? 2 * (row.lines - 1) - (here.y - row.y0) / HALF : 0;
         return here && (bare(s) || ["half", "whole"].includes(s.events[0].type!)) && (loc < 0 || loc > 2 * (row.lines - 1)) ? [[row, loc, here.x]] : [];
       }
       for (const e of s.events) {

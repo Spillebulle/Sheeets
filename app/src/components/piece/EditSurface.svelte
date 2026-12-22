@@ -74,7 +74,8 @@
     /** The entry's live drawing: the page Edit opens on, and the pages turned to, are its. */
     drawing: Drawing;
     /** The desk's page (`PageStack.sheet()`), to foretell an edit on and bring a bar into sight. */
-    sheet: () => { foretell(ops: Op[], ahead?: Ahead[] | null): () => void; takeBack(ops?: Op[]): boolean; show(measure: number): void } | null;
+    sheet: () => { foretell(ops: Op[]): () => void; sketch(ops: Op[], ahead: Ahead[], chosen: string[]): boolean; mark(chosen: string[]): boolean;
+      turnTo(p: Preview): boolean; landed(): void; takeBack(ops?: Op[]): boolean; show(measure: number): void } | null;
     /** The page to open on when Edit is entered (`handover.deskPage`). */
     page: number;
     /** Where to open: the number of a doubt, or a bar and which instrument's, "b12.0". */
@@ -267,7 +268,9 @@
   // in time does not (`byPlace`), so that notes typed fast are each drawn in
   // their own press's frame.
   const queue = (work: () => unknown, byPlace = false): Promise<unknown> =>
-    session.queue(!byPlace ? async () => { if (session.unsettled) await session.settled(); return work(); } : work);
+    session.queue(!byPlace || choosing ? async () => { while (choosing) await choosing; if (!byPlace && session.unsettled) await session.settled(); return work(); } : work);
+  /** A note tapped whose selection waits for the tap's frame (`choose1`). */
+  let choosing: Promise<void> | null = null;
   const refresh = async (where: Where | null, changed = false): Promise<Preview | null> => session.refresh(where, changed);
   const quickly = async (after?: Promise<unknown>): Promise<Preview | null | false> => session.quickly(after);
   /** What a page is drawn from now: a version, and the edits on it. */
@@ -295,30 +298,53 @@
     if (!step.length) return false;
     timed("edit: asked");
     note = ""; session.note = "";
+    const no = session.refusal(step);
+    if (no) { note = no; return false; }
+    // Worked out here, the bar is drawn into the page and nothing else is done
+    // until it is on the screen: a frame is 22 ms on the owner's tablet in
+    // battery saver, and the toolbar, the history and the questions to the
+    // desk were as much work as the bar (2026-12-22).
     const ahead = session.foreseen(step);
+    if (ahead && sheet()?.sketch(step, ahead, how.keep ? pickedIds : ahead[0].now.select)) {
+      await session.held(painted());
+      sheet()?.landed();
+      session.push(step);
+      return taken(goOn(ahead), how);
+    }
     session.push(step);
-    const undone = sheet()?.foretell(step, ahead);
-    // What is drawn ahead is put on the screen before anything else is done:
+    const undone = sheet()?.foretell(step);
+    // What is shown ahead is put on the screen before anything else is done:
     // the answer to a press coming back first, and worked through, held its
     // frame back to 100-150 ms with the processor slowed six times.  So the
     // answers are taken only after that frame (`shown`), but the questions
     // are put now: the workers answer while the frame is made, which they
     // sat idle through until Task 21 (posted at 60-90 ms at x6).
     const shown = painted();
+    if (ahead) return taken(goOn(ahead, shown), how);
     // The page is drawn by the other worker at the same time as the bars are
     // told; where the page has to come first it is asked for again, and is
     // then drawn already (`desk.Desk.drawn` keeps it).
-    const ready = desk.ready(target().version);
-    if (ready) session.drawSoon(shown);
-    // Worked out here: the editor goes on with it, and the desk's answer is
-    // checked against it behind.  Not up yet (it is started once Edit is
-    // entered), it is the server's page that is waited for, behind too.
-    const quick = ahead ? session.ahead(ahead) : await quickly(shown);
-    if (ahead) check(shown, ready);
+    if (desk.ready(target().version)) session.drawSoon(shown);
+    const quick = await quickly(shown);
     timed(quick ? "edit: answered quickly" : "edit: no quick answer");
     const got = quick === false ? null : quick ?? await refresh(null, true);
     timed("edit: answer taken");
     if (!got) { undone?.(); return false; }
+    return taken(got, how);
+  }
+  /** A press worked out here is in the history: the editor goes on with it, the
+   *  page is drawn behind, and the desk's answer is checked against it.  Where
+   *  the desk is not up yet (it is started once Edit is entered), it is the
+   *  server's page that is waited for, behind too. */
+  function goOn(ahead: Ahead[], shown?: Promise<unknown>): Preview {
+    const ready = desk.ready(target().version);
+    if (ready) session.drawSoon(shown);
+    const got = session.ahead(ahead);
+    check(shown, ready);
+    return got;
+  }
+  /** What is selected after a step, and its bar in sight. */
+  async function taken(got: Preview, how: { keep?: boolean; then?: (got: Preview) => void }): Promise<true> {
     if (how.then) how.then(got);
     else if (!how.keep) {
       range = null; sign = null;
@@ -343,7 +369,9 @@
     note = "";
     const at = barAt;
     timed("undo: asked");
-    const off = !!sheet()?.takeBack(history.done[history.done.length - 1]);
+    // (on the screen first, as a press is: `act`)
+    const off = !!sheet()?.takeBack(history.done[history.done.length - 1]), back = off ? null : session.snapBeside(-1);
+    if (off || (back && sheet()?.turnTo(back))) { await session.held(painted()); sheet()?.landed(); }
     await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null, off);
     if (off) check();
     mend();
@@ -351,6 +379,15 @@
   async function stepAgain() {
     if (!history.undone.length) return;
     note = "";
+    const on = session.snapBeside(1), step = history.undone[history.undone.length - 1], ahead = on ? null : session.foreseen(step);
+    if (ahead && sheet()?.sketch(step, ahead, ahead[0].now.select)) {
+      await session.held(painted());
+      sheet()?.landed();
+      session.again();
+      await taken(goOn(ahead), {});
+      return;
+    }
+    if (on && sheet()?.turnTo(on)) { await session.held(painted()); sheet()?.landed(); }
     const got = await session.stepAgain();
     if (got?.select.length) { range = null; sign = null; ids = got.select; }
     mend();
@@ -424,6 +461,14 @@
     cursor = { row: range.top, measure: range.measure, at: range.at };
   }
 
+  /** One note chosen by a tap: in the selection's colour in the tap's own
+   *  frame, and the tools for it in the next.  A key pressed at once after it
+   *  is for this note (`queue`). */
+  function choose1(id: string) {
+    if (!sheet()?.mark([id])) { pick([id]); return; }
+    const mine = choosing = painted().then(() => { if (choosing === mine) choosing = null; if (findEvent(all, id)) pick([id]); });
+  }
+
   function tapped(tap: Tap) {
     const { where } = tap;
     if (tap.ctrl || gathering) {
@@ -443,7 +488,7 @@
     if (tap.note) {
       const ev = findEvent(all, tap.note)?.ev;
       if (ev?.whole_bar && where) pickRange(barHere());
-      else pick([tap.note]);
+      else choose1(tap.note);
       return;
     }
     if (where) pickRange(barHere());
@@ -1052,6 +1097,7 @@
         const to = none ? from : neighbour(all, from, cmd.by);
         if (to === from && !none) return cmd.extend ? undefined : goBar(cmd.by);
         if (cmd.extend && anchor) return pick(between(all, anchor, neighbour(all, ids[0] === anchor ? ids[ids.length - 1] : ids[0], cmd.by)), anchor);
+        if (sheet()?.mark([to])) await painted();
         return pick([to]);
       }
       case "move": {

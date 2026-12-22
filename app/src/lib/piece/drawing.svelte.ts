@@ -31,20 +31,24 @@ const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
-export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead" | "openSoon" | "line" | "warm">>;
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "versions" | "ahead" | "openSoon" | "line" | "warm">>;
 
 /** How long nothing has been pressed before another page of the open piece is
  *  asked for, to be kept.  Longer once edits have made a version here: each
  *  batch makes another, whose pages are other pages. */
 export const FILL_QUIET = 3000;
 export const FILL_QUIET_EDITING = 15_000;
+/** How long after a press the pages beside its own are drawn again: the
+ *  device's worker is busy for a second with each, and the page of a press made
+ *  meanwhile waited for it (2.6 s on the owner's tablet, 2026-12-22). */
+export const AGAIN_QUIET = 1200;
 
 /** `opens`: lay the version out in the device's editor now.  Only the piece
  *  being played does: a neighbour in a set list is drawn by the server or
  *  from what was kept, until `focus`. */
 type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string>; opens?: boolean;
   /** Keep the piece's other pages on the device too: the app. */
-  fills?: boolean; fillQuiet?: number };
+  fills?: boolean; fillQuiet?: number; againQuiet?: number };
 type Asked = { page: number; kept: boolean };
 
 /** The bars of page `p` (from 1): first, and the first after it. */
@@ -85,6 +89,8 @@ export class Drawing {
   private refused = "";                         // a state the server would not draw ahead
   private stopWaiting: () => void = () => {};
   private over = false;
+  private againQuiet: number;
+  private notAgain: () => void = () => {};
 
   constructor(deps: Deps) {
     this.desk = deps.desk;
@@ -98,6 +104,7 @@ export class Drawing {
     this.mine = deps.opens !== false;
     this.fills = !!deps.fills;
     this.fillQuiet = deps.fillQuiet ?? FILL_QUIET;
+    this.againQuiet = deps.againQuiet ?? AGAIN_QUIET;
     live.add(this);
     this.open();
   }
@@ -126,6 +133,7 @@ export class Drawing {
     live.delete(this);
     this.over = true;
     this.stopWaiting();
+    this.notAgain();
     this.notOpen();
     this.ready = []; this.queue = []; this.order = []; this.used.clear();
     this.shown = new Map();
@@ -217,8 +225,11 @@ export class Drawing {
     this.shown = held;
     this.touch(got.page);
     Drawing.makeRoom(this, got.page);
-    const again = this.ready.filter((p) => !held.has(p));
-    if (again.length) void this.enqueue(again.map((page) => ({ page, kept: false })));
+    this.notAgain();
+    if (this.ready.some((p) => !held.has(p))) this.notAgain = whenQuiet(() => {
+      const again = this.ready.filter((p) => !this.fresh(p));
+      if (again.length) void this.enqueue(again.map((page) => ({ page, kept: false })));
+    }, this.againQuiet, this.againQuiet);
   }
 
   /** The edits were saved as a new version: the same drawing under the new

@@ -104,12 +104,12 @@
 </div>
 
 <style>
-  .palette { flex: none; background: var(--chrome); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 11; }
+  .palette { flex: none; background: var(--chrome); border-top: 1px solid var(--line); padding-bottom: var(--safe-bottom); z-index: 11; }
   /* one row, which scrolls sideways where it does not fit: the music keeps its room */
   .writing { display: flex; align-items: center; gap: 14px; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); overflow-x: auto; scrollbar-width: thin; }
   .writing .group { flex: none; flex-wrap: nowrap; }
   .drums .tool.word { padding: 0 10px; font-size: var(--text-small); white-space: nowrap; }
-  .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+  .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, var(--safe-right)) 6px max(8px, var(--safe-left)); }
   .names { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .tab { flex: none; height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: 500 var(--text-control) var(--font-ui); cursor: pointer; }
   :global(:where(html:not(.tablet))) .tab:hover { color: var(--text); }

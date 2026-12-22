@@ -19,7 +19,7 @@ import { printAddress } from "../desk";
 import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
 import type { Version } from "../types";
 import type { DeskLike, Drawing } from "./drawing.svelte";
-import { foresee, type Foreseen } from "./foresee";
+import { foresee, refusal, type Foreseen } from "./foresee";
 import { stateKey } from "./kept";
 import { lineOf, withLine, type Line } from "./line";
 
@@ -151,7 +151,7 @@ export class EditSession {
   /** Work done in the order it was asked for, so that typing faster than the page is drawn loses nothing. */
   queue(work: () => unknown): Promise<unknown> {
     this.queued++;
-    this.waiting = this.waiting.then(work).catch((e) => { this.error = (e as Error).message; }).finally(() => { this.queued--; });
+    this.waiting = this.waiting.then(work).catch((e) => { this.error = (e as Error).message; }).finally(() => { this.queued--; this.mid = null; });
     return this.waiting;
   }
 
@@ -163,16 +163,27 @@ export class EditSession {
     }
   }
 
+  // What a press draws is on the screen before the session has it: its frame
+  // has no room for more.  Until then a page drawn for the presses before it
+  // is not shown (it would take the press off the screen for a moment).
+  private mid: Promise<unknown> | null = null;
+  /** A press is on its way: drawn already, and pushed once `until` has come. */
+  async held(until: Promise<unknown>): Promise<void> { this.mid = until; await until; }
+  /** The history is no longer what it was, or is about to be another. */
+  private past(h: History): boolean { return !!this.mid || h !== this.history; }
+
   // ------------------------------------------------------------ the history
 
   /** A press: into the history, and handed on at once. */
   push(step: Op[]): void {
-    for (const o of step) {
-      const bars = barsOf(o);
-      if (bars) for (const m of bars) this.unshown?.add(m);
-      else this.unshown = null;
-    }
+    for (const o of step) this.waits(o);
     this.setHistory(push(this.history, step));
+  }
+  /** The bars an operation changes are not on the page shown yet. */
+  private waits(o: Op): void {
+    const bars = barsOf(o);
+    if (bars) for (const m of bars) this.unshown?.add(m);
+    else this.unshown = null;
   }
 
   /** The operations not in a version yet: after those the last batch sent,
@@ -206,7 +217,9 @@ export class EditSession {
   async saved(versionId: string, posted: Op[]): Promise<void> {
     const on = this.batchUnder(posted);
     await this.desk.saved(on.version, posted.slice(on.ops.length), versionId);
-    if (this.sentOps.length) this.batches = [...this.batches, { version: this.previous, ops: this.sentOps }].slice(-2);
+    // (by code that knows of one version only, an undo past this save is counted from the base: its pages are laid
+    // out already, and those of a version made a moment ago took the server 10 s, 2026-12-22)
+    if (this.sentOps.length && this.desk.versions !== false) this.batches = [...this.batches, { version: this.previous, ops: this.sentOps }].slice(-2);
     this.previous = versionId;
     this.sentOps = posted;
     if (!this.drawing) return;
@@ -277,6 +290,17 @@ export class EditSession {
     return this.fromSnap() ?? await this.refresh(where ?? { page: this.preview?.page ?? 1 }, true);
   }
 
+  /** The page an undo goes back to, or a redo on to, where it is drawn already. */
+  snapBeside(by: -1 | 1): Preview | null {
+    const h = by < 0 ? undo(this.history) : redo(this.history), snap = h === this.history ? undefined : this.snaps.get(this.stateOf(h));
+    return snap?.view === JSON.stringify(this.view) ? snap.preview : null;
+  }
+  /** The last step undone taken again, its bars worked out here (`foreseen`): `ahead` follows, as after a press. */
+  again(): void {
+    for (const o of this.history.undone[this.history.undone.length - 1] ?? []) this.waits(o);
+    this.setHistory(redo(this.history));
+  }
+
   async stepAgain(): Promise<Preview | null> {
     if (!this.history.undone.length) return null;
     this.setHistory(redo(this.history)); this.note = "";
@@ -284,6 +308,18 @@ export class EditSession {
   }
 
   // ------------------------------------------------------------ ahead of the desk
+
+  /** Why a press cannot be made, where that is certain here (`foresee.refusal`): it is then nobody's question. */
+  refusal(step: Op[]): string | null {
+    const seen = new Set<string>();
+    for (const op of step) {
+      const at = `${op.part} ${op.measure}`, bar = seen.has(at) ? undefined : [...this.known.values()].find((b) => b.part === op.part && b.measure === op.measure);
+      seen.add(at);                                // (an operation before it in the same bar may have made it possible)
+      const no = bar ? refusal(bar, op) : null;
+      if (no) return no;
+    }
+    return null;
+  }
 
   /** The bars a press makes, worked out here at once; null where one of its
    *  operations is not certain here, and the press waits for the desk's answer. */
@@ -340,7 +376,7 @@ export class EditSession {
       for (let gate = after; this.untold; gate = undefined) {
         const now = this.history, got = await this.quickly(gate);
         if (got === false) { this.sure(); return false; }
-        if (now !== this.history) continue;
+        if (this.past(now)) { await this.mid; continue; }
         // (up by now: the page is still to be drawn)
         if (got && !drawing && !this.redrawing) this.drawSoon();
         // (no answer: the page drawn behind tells the bars)
@@ -348,8 +384,11 @@ export class EditSession {
           const refused = this.refusals;
           await this.refresh({ page: this.preview?.page ?? 1 }, true, true);
           if (refused !== this.refusals) { this.sure(); return false; }
+          if (this.past(now)) { await this.mid; continue; }
         }
-        if (got || !this.redrawing) { if (now === this.history) this.sure(); } else await new Promise((done) => setTimeout(done, 20));
+        if (got || !this.redrawing) { if (now === this.history) this.sure(); }
+        // (the page on its way tells it: asked again only for another press.  Asked every 20 ms, a tie put 60 questions to it.)
+        else while (this.redrawing && this.untold && now === this.history) await new Promise((done) => setTimeout(done, 20));
       }
       return true;
     };
@@ -393,7 +432,7 @@ export class EditSession {
       // the base moved meanwhile: a page of the old one is neither shown nor kept
       if (moves !== this.moves) return null;
       this.keepSnap(of, got, how);
-      if (behind && of !== this.history) return null;
+      if (behind && this.past(of)) return null;
       this.known = new Map([...(changed ? [] : this.known), ...got.bars.map((b) => [b.id, b] as const)]);
       this.whole(got);
       if (of === this.history) this.toDrawing(of, got);
@@ -431,7 +470,7 @@ export class EditSession {
       skipped = from;
       const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops).finally(() => after);
       const now = this.preview;
-      if (!got || !now || moves !== this.moves || of !== this.history) return null;
+      if (!got || !now || moves !== this.moves || this.past(of)) return null;
       const fresh = new Map(got.bars.filter((b) => !this.untold || !alike(this.known.get(b.id), b)).map((b) => [b.id, b] as const));
       // (worked out ahead and right: nothing on the screen has to be gone through again)
       if (this.untold && !fresh.size && alike([now.select, now.flags, now.measures, now.said], [got.select, got.flags, got.measures, got.said])) return now;
@@ -478,7 +517,7 @@ export class EditSession {
           if (!on || !where) continue;
           const { version, ops } = this.target(), drawn = [...bars!];
           const got = await this.desk.line!<Line<Bar>>(version, ops, this.view, where).finally(() => after);
-          if (!got || now !== this.history || at !== this.asked || moves !== this.moves || this.preview?.svg !== on.svg) continue;
+          if (!got || this.past(now) || at !== this.asked || moves !== this.moves || this.preview?.svg !== on.svg) continue;
           const svg = withLine(on.svg, got, where);
           if (!svg) continue;
           const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
@@ -508,7 +547,7 @@ export class EditSession {
           const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view }, gate ? { after: gate } : undefined).finally(() => gate);
           if (moves === this.moves) this.keepSnap(now, got, how);
           // Pressed again meanwhile, or another page asked for: not this one.
-          if (this.pressedAgain || now !== this.history || at !== this.asked || moves !== this.moves) continue;
+          if (this.pressedAgain || this.past(now) || at !== this.asked || moves !== this.moves) continue;
           this.known = new Map([...this.known, ...got.bars.map((b) => [b.id, b] as const)]);
           this.whole(got);
           this.toDrawing(now, got);
@@ -522,6 +561,7 @@ export class EditSession {
 
   private setHistory(h: History): void {
     const was = this.target().version;
+    this.mid = null;
     this.history = h;
     // an undo back past a batch, or a redo forward over it again: the drawing's version is the other one
     if (this.drawing && this.sentOps.length && was !== this.target().version) void this.drawing.reload(this.target().version);

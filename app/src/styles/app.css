@@ -8,6 +8,12 @@
   font-display: swap;
 }
 
+/* How far the screen's own edges reach in.  Asked for here and nowhere else:
+   with `padding-bottom: env(safe-area-inset-bottom)` on anything drawn, the
+   tablet's WebView goes over the whole document at every change of any style,
+   3 ms of each frame with a page of music in it (2026-12-22). */
+:root { --safe-top: env(safe-area-inset-top); --safe-right: env(safe-area-inset-right); --safe-bottom: env(safe-area-inset-bottom); --safe-left: env(safe-area-inset-left); }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {

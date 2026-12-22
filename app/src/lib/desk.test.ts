@@ -110,19 +110,33 @@ describe("where the editor's work is done", () => {
     expect(went.length - before).toBeLessThan(2);
   });
   it("goes on in the version it was saved as, with nothing fetched", async () => {
-    const { desk, went, asked } = made({ saved: () => true });
+    const told: unknown[] = [], more = { ...op, steps: 2 };
+    const { desk, went, asked } = made({ saved: () => true, quick: (body) => { told.push(JSON.parse(body as string).ops); return "{}"; } });
     await desk.open("v", {});
     const before = went.length;
     const saving = desk.saved("v", [op], "w");
-    // a press meanwhile is the server's: the workers would count it from "w"
-    expect(desk.ready("v", {}) || desk.ready("w", {})).toBe(false);
+    // a press meanwhile waits for the move, and is counted from "w" without the edits it was saved with
+    expect(desk.ready("v", {})).toBe(true);
+    const press = desk.quick("v", [op, more]);
+    await new Promise((r) => setTimeout(r, 0));
     await saving;
+    await press;
+    expect(asked.indexOf("edit quick")).toBeGreaterThan(asked.indexOf("draw saved"));
+    expect(told).toEqual([[more]]);
+    expect(await desk.quick("v", [more])).toBeNull();          // (an undo past the save: not to be counted from "w")
     await desk.open("w", {});
     expect(desk.ready("w", {})).toBe(true);
     expect(went.length).toBe(before);
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
     // and each has the copy ready that the first press on it is made on
-    expect(asked.filter((a) => a.endsWith(" ready_for"))).toEqual(["edit ready_for", "draw ready_for"]);
+    expect(asked.filter((a) => a.endsWith(" ready_for")).slice(-2).sort()).toEqual(["draw ready_for", "edit ready_for"]);
+  });
+  it("says which edit cannot be made of all there are, while it was saved in between", async () => {
+    const { desk } = made({ saved: () => true, preview: () => '{"refused":"No.","op":0}' });
+    await desk.open("v", {});
+    await desk.saved("v", [op, op], "w");
+    const error = await desk.post("v", "preview", { ops: [op, op, { ...op }], view: {} }).catch((e) => e) as ApiError;
+    expect((error.detail as { op: number }).op).toBe(2);
   });
   it("lays a version out once when it is opened twice at once", async () => {
     // the live drawing and the edit session may both open it

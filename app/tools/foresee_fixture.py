@@ -86,7 +86,7 @@ def pieces():
 def main(to):
     ET.register_namespace("", SVG[1:-1])
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-    rng, cases, had = random.Random(5), [], {}
+    rng, cases, had, no = random.Random(5), [], {}, []
     trees = [edits.begin(t) for t in pieces()]
     for turn in range(900):
         k, what = turn % len(trees), WHAT[turn // len(trees) % len(WHAT)]
@@ -99,7 +99,9 @@ def main(to):
         op, new = press(rng, bar, what), copy.deepcopy(trees[k])
         try:
             done = edits.apply(new, op)
-        except edits.Refused:
+        except edits.Refused as error:
+            if what in ("accidental", "tie") and len(no) < 24:
+                no.append({"bar": bar, "op": op, "said": str(error)})
             continue
         after = {b["id"]: b for b in edits.model(new)}
         count = had[what] = had.get(what, 0) + 1
@@ -127,10 +129,10 @@ def main(to):
         if isinstance(value, dict):
             return {f: small(v) for f, v in value.items()}
         return [small(v) for v in value] if isinstance(value, list) else value
-    lines = ",\n".join(json.dumps(small(c), separators=(",", ":")) for c in cases)
+    lines, refused = (",\n".join(json.dumps(small(c), separators=(",", ":")) for c in some) for some in (cases, no))
     with open(to, "w", encoding="utf-8", newline="\n") as f:
-        f.write(f'{{"usual":{json.dumps(usual, separators=(",", ":"))},\n"cases":[\n{lines}\n]}}\n')
-    print(len(cases), "cases", had)
+        f.write(f'{{"usual":{json.dumps(usual, separators=(",", ":"))},\n"cases":[\n{lines}\n],\n"refused":[\n{refused}\n]}}\n')
+    print(len(cases), "cases", had, len(no), "refused")
 
 
 if __name__ == "__main__":

@@ -340,6 +340,22 @@ type Beside = (by: -1 | 1) => Bar | null | undefined;
 
 const placeOf = (op: Op): number => STEPS.indexOf(op.step as string) + 7 * (op.octave as number);
 
+/** Why `op` cannot be made, in the Python code's words, where that is certain
+ *  here: said in the press's own frame, and nothing asked.  Null otherwise. */
+export function refusal(bar: Bar, op: Op): string | null {
+  if (op.op !== "accidental" && op.op !== "tie") return null;
+  if (op.part !== bar.part || op.measure !== bar.measure) return null;
+  const picked = (op.notes ?? (typeof op.note === "number" ? [op.note] : [])) as number[], notes = picked.map((i) => bar.events[i]);
+  if (!notes.length || notes.some((ev) => !ev || ev.grace)) return null;
+  if (op.op === "accidental") return notes.some((ev) => ev.rest || ev.unpitched) ? "Only a note with a pitch takes an accidental; a percussion note has a place on the staff and no pitch." : null;
+  if (notes.some((ev) => ev.rest)) return notes[0].rest ? "A rest cannot be tied." : null;
+  if (op.on !== undefined && !op.on) return null;
+  const list = [...(read(bar)?.values() ?? [])].find((slots) => slots.some((s) => s.notes.some((n) => n.from === notes[0].i)));
+  const at = list?.findIndex((s) => s.notes.some((n) => n.from === notes[0].i)) ?? -1, next = list?.[at + 1];
+  // (to the next bar's first note it is the Python code that sees)
+  return next && !next.notes.some((n) => n.ev.spelled === notes[0].spelled) ? "A tie needs the same note straight after it in the same voice, and there is none." : null;
+}
+
 /** What `op` makes of its bar; null where that is not certain here.
  *  `voiceOf`: what the file calls a staff's first or second voice, where this
  *  bar has none of it (any bar of the part that has says).  `beside`: the
@@ -455,7 +471,9 @@ export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number
           if (slot.graces.some(chosen)) return null;
           const notes = slot.notes.filter((n) => !chosen(n));
           if (notes.length === slot.notes.length) { left.push(slot); continue; }
-          if (slot.notes.some((n) => spans(n) || ties(n) || n.ev.marks.length || n.ev.fermata || n.ev.tremolo || n.ev.sticking || Object.keys(n.ev.lyrics).length)) return null;
+          if (slot.notes.some((n) => spans(n) || ties(n))) return null;
+          // (what stands on a chord may go with the note taken out of it; on a note alone it does)
+          if (notes.length && slot.notes.some((n) => n.ev.marks.length || n.ev.fermata || n.ev.tremolo || n.ev.sticking || Object.keys(n.ev.lyrics).length)) return null;
           if (notes.length) { slot.notes = notes; left.push(slot); continue; }
           if (slot.graces.length || inTuplet(slot)) return null;
           shift = add(shift, slot.length);

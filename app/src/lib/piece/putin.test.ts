@@ -2,7 +2,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { engraver, SCREEN, type Engraver } from "./drawings.fixture";
 import { compared, drawingId, patchOf, shifted, splitSystems, type Patch } from "./patch";
-import { putIn } from "./putin";
+import { putIn, type Turn } from "./putin";
+import { asOutlines, outlinesIn } from "./glyphs";
+import { cut } from "./strips";
 
 // A patch is right only if the page it leaves in the document is the page
 // laid out whole: checked here on drawings made by the engraver itself
@@ -10,9 +12,9 @@ import { putIn } from "./putin";
 // left out of the comparison, as `patchOf` leaves them out.
 
 /** A drawing laid out as `Page.svelte` lays it out: its name made unique. */
-function laid(svg: string, name: string): HTMLElement {
-  const el = document.createElement("div");
-  el.innerHTML = svg.replaceAll(drawingId(svg)!, name);
+function laid(svg: string, name: string, signs = false): HTMLElement {
+  const el = document.createElement("div"), text = svg.replaceAll(drawingId(svg)!, name), outlines = outlinesIn(text);
+  el.innerHTML = signs ? asOutlines(text, (id) => outlines.get(id)) : text;
   return el;
 }
 /** A page in the document as compared: a glyph added is appended to the
@@ -24,6 +26,46 @@ function asText(html: string, name: string): string {
   const text = compared(html, name);
   return text.replace(/<defs>([\s\S]*?)<\/defs>/, (_, inside: string) => `<defs>${[...inside.matchAll(/<g id="([^"]*)">[\s\S]*?<\/g>/g)]
     .filter((m) => text.includes(`"#${m[1]}"`)).map((m) => m[0]).sort().join("")}</defs>`);
+}
+
+/** The same patch put into the page as the app lays it out, cut in strips (`strips.ts`), a line of
+ *  music in each, and its signs as outlines (`glyphs.ts`): what it leaves is the new page cut the same, and it turns back and on as the whole one does. */
+function inStrips(pages: string[]): void {
+  const el = laid(pages[0], "shown-1", true), whole = laid(pages.at(-1)!, "whole-2", true);
+  expect(el.querySelector("use")).toBeNull();
+  expect(cut(el)).toBe(true);
+  expect(cut(whole)).toBe(true);
+  const strips = () => [...el.children].map((one) => stripText(one)), had = strips().join("\n"), turns: Turn[] = [];
+  for (let k = 1; k < pages.length; k++) {
+    const p = patchOf(pages[k - 1], pages[k]);
+    const turn = p && putIn(el, p, drawingId(pages[k - 1])!, "shown-1");
+    expect(turn).toBeTruthy();
+    turns.push(turn as Turn);
+  }
+  const now = strips();
+  expect(el.querySelectorAll("svg.strip g.system")).toHaveLength(el.querySelectorAll("g.system").length);
+  expect(now.slice(1).map((t) => asText(t, "shown-1"))).toEqual([...whole.children].slice(1).map((one) => asText(stripText(one), "whole-2")));
+  // (what a turn would show, copied without turning, is what it then shows)
+  const turned = (turn: Turn) => {
+    const { out, copies } = turn.beside(), before = [...el.children], shown = strips(), stay = before.filter((one) => !out.includes(one)).map(stripText);
+    const said = copies.map((make) => stripText(make()));
+    expect(strips()).toEqual(shown);
+    turn();
+    expect([...said, ...stay].sort()).toEqual(strips().sort());
+  };
+  for (const turn of [...turns].reverse()) turned(turn);
+  expect(strips().join("\n").replace(/<defs>[\s\S]*?<\/defs>/, "")).toBe(had.replace(/<defs>[\s\S]*?<\/defs>/, ""));
+  for (const turn of turns) turned(turn);
+  expect(strips()).toEqual(now);
+}
+/** A strip as text, its system written where a move puts it. */
+function stripText(one: Element): string {
+  const t = /<g\b[^>]*?class="system"[^>]*?\stransform="translate\(0 (-?[\d.]+)\)"/.exec(one.outerHTML), text = one.outerHTML.replace(/\n(?=<\/g>)/g, "")
+    // (an outline as the use it was made from: `shifted` moves those, and the outline follows from its place)
+    .replace(/<path data-glyph="([^"]+)" data-at="([^"]+)"[^>]*><\/path>/g, '<use xlink:href="#$1" transform="$2"></use>');
+  if (!t) return text;
+  const at = text.indexOf("<g", text.indexOf("page-margin")), end = text.lastIndexOf("</g></svg></svg>");
+  return text.slice(0, at) + shifted(text.slice(at, end).replace(` transform="translate(0 ${t[1]})"`, ""), Number(t[1]))! + text.slice(end);
 }
 
 /** The page shown made into `now` by its patch, and the same page laid out whole. */
@@ -39,6 +81,7 @@ function both(was: string, now: string): { patch: Patch | null; patched: string;
     expect(flat(el, "shown-1")).toBe(now);
     expect([...el.querySelectorAll("g.measure")].every((b, k) => b === bars[k])).toBe(true);
   }
+  if (put) inStrips([was, now]);
   return { patch, put, el, patched: flat(el, "shown-1"), whole: asLaid(laid(now, "whole-2"), "whole-2") };
 }
 
@@ -143,6 +186,7 @@ describe("a patch that moves systems kept", () => {
       patches.push(p);
       put &&= !!p && !!putIn(el, p, drawingId(pages[k - 1])!, "shown-1");
     }
+    if (put) inStrips(pages);
     return { el, patches, put, patched: flat(el, "shown-1"), whole: asLaid(laid(pages.at(-1)!, "whole-2"), "whole-2") };
   }
 

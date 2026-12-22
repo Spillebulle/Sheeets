@@ -10,6 +10,11 @@ export function cases(): Case[] {
   const whole = <T extends Bar | null>(b: T): T => (b ? { ...b, events: b.events.map((e) => ({ ...usual, ...e })) } : b);
   return cases.map((c) => ({ ...c, bar: whole(c.bar), after: whole(c.after), beside: [whole(c.beside[0]), whole(c.beside[1])], others: c.others?.map(whole) }));
 }
+/** Presses the Python code refuses, with what it says. */
+export function refusals(): { bar: Bar; op: Op; said: string }[] {
+  const { usual, refused } = fixture as unknown as { usual: object; refused: { bar: Bar; op: Op; said: string }[] };
+  return refused.map((c) => ({ ...c, bar: { ...c.bar, events: c.bar.events.map((e) => ({ ...usual, ...e })) } }));
+}
 export const voiceOf = (c: Case) => (staff: number, layer: number) => c.voices[`${staff} ${layer}`] ?? null;
 export const besideOf = (c: Case) => (by: -1 | 1) => c.beside[by < 0 ? 0 : 1];
 export const said = (c: Case) => `${JSON.stringify(c.op)} on ${c.bar.events.map((e) => `${e.onset}:${e.spelled}:${e.type}${".".repeat(e.dots)}`).join(" ")}`;

@@ -87,6 +87,8 @@ class Worktop {
   private idle(): void {
     if (!this.waiting.size) this.later.shift()?.go();
   }
+  /** What waits asked now, in its order: the version it is counted from goes. */
+  asks(): void { for (const one of this.later.splice(0)) if (one.call !== "ready_for") one.go(); }
   stop(): void {
     this.bench.terminate();
     this.later = [];
@@ -113,6 +115,8 @@ export class Desk {
   }
   /** The same call to both workers, which keep the same edits. */
   private both<T>(call: string, ...args: unknown[]): Promise<[T, T]> {
+    // (code that knows of one version only is asked in the order things happen)
+    if (!this.can.has("versions") && (call === "put" || call === "saved")) for (const top of Object.values(this.lanes!)) top.asks();
     return Promise.all([this.ask<T>("edit", call, ...args), this.ask<T>("draw", call, ...args)]);
   }
 
@@ -353,7 +357,8 @@ export class Desk {
   }
 
   ready(version: string, view?: Record<string, string>): boolean {
-    return !this.broken && !this.moving && this.holds.includes(version) && (view === undefined || this.laid.has(`${version} ${JSON.stringify(view)}`));
+    const on = this.holds.includes(version) ? version : this.gone?.from === version ? this.gone.to : null;
+    return !this.broken && on !== null && this.holds.includes(on) && (view === undefined || this.laid.has(`${on} ${JSON.stringify(view)}`));
   }
 
   /** What one more press changed, before its page is drawn: the bars it
@@ -362,14 +367,16 @@ export class Desk {
   async quick<T>(version: string, ops: unknown[]): Promise<T | null> {
     if (!this.ready(version)) return null;
     const began = performance.now();
+    if (this.moving) await this.moving;
+    const on = this.onto(version, ops);
+    if (!on) return null;
     let got: (T & { refused?: string; op?: number }) | null;
     try {
-      got = JSON.parse(await this.ask<string>("edit", "quick", this.counted(version, { ops })));
+      got = JSON.parse(await this.ask<string>("edit", "quick", this.counted(on.version, { ops: on.ops })));
     } catch { return null; }
     performance.measure?.("desk quick", { start: began });
-    const copy = this.counted(version, { ops }), edit = this.lanes?.edit;
-    (this.can.has("versions") ? edit?.askLater("ready_for", copy) : edit?.ask("ready_for", copy))?.catch(() => {});
-    if (got && typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
+    this.lanes?.edit.askLater("ready_for", this.counted(on.version, { ops: on.ops })).catch(() => {});
+    if (got && typeof got.refused === "string") throw refusal(got.refused, got.op, on.skipped);
     return got;
   }
 
@@ -438,14 +445,13 @@ export class Desk {
   }
 
   private async here<T>(version: string, work: Work, body: Body, later = false): Promise<T> {
-    const lane = LANES[work];
-    const asked = this.counted(version, body), top = this.lanes![lane];
-    // (code that knows of one version only is asked in the order things happen)
-    const waits = this.can.has("versions");
-    const got = JSON.parse(await (later && waits ? top.askLater<string>(CALLS[work], asked) : top.ask<string>(CALLS[work], asked))) as T & { refused?: string; op?: number };
-    const copy = this.counted(version, { ops: body.ops });
-    (waits ? top.askLater("ready_for", copy) : top.ask("ready_for", copy)).catch(() => {});
-    if (typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
+    if (this.moving) await this.moving;
+    const on = this.onto(version, body.ops);
+    if (!on) throw new Error("This version is no longer the one on this device.");
+    const asked = this.counted(on.version, { ...body, ops: on.ops }), top = this.lanes![LANES[work]];
+    const got = JSON.parse(await (later ? top.askLater<string>(CALLS[work], asked) : top.ask<string>(CALLS[work], asked))) as T & { refused?: string; op?: number };
+    top.askLater("ready_for", this.counted(on.version, { ops: on.ops })).catch(() => {});
+    if (typeof got.refused === "string") throw refusal(got.refused, got.op, on.skipped);
     return got;
   }
 
@@ -455,18 +461,33 @@ export class Desk {
   // past the save, and to answer the presses made until the workers have moved
   // (`versions`).
   //
-  // Of code that knows of one version only: while the workers move onto a saved version, a press is the server's: the
-  // workers do not know which version a press is counted from, and one sent
-  // meanwhile reached them after the move with its edits counted from the old
-  // one, the saved edits made twice (2026-12-11).
-  private moving = false;
+  // Code that knows of one version only does not know which version a press is
+  // counted from: one sent while the workers move onto a saved version
+  // reached them after the move with its edits counted from the old one, the
+  // saved edits made twice (2026-12-11).  So a press counted from the version
+  // that is gone waits for the move, and is counted from the new one: the
+  // edits saved are taken off its list (`onto`).  It was the server's alone
+  // until 2026-12-22, whose first page of a version just saved took 10 s.
+  private moving: Promise<unknown> | null = null;
+  private gone: { from: string; ops: unknown[]; to: string } | null = null;
+  /** The version lying here that these edits can be counted from, and how many of them it holds already. */
+  private onto(version: string, ops: unknown[]): { version: string; ops: unknown[]; skipped: number } | null {
+    if (this.holds.includes(version)) return { version, ops, skipped: 0 };
+    const gone = this.gone;
+    if (gone?.from !== version || !this.holds.includes(gone.to) || !gone.ops.every((o, k) => ops[k] === o)) return null;
+    return { version: gone.to, ops: ops.slice(gone.ops.length), skipped: gone.ops.length };
+  }
+  /** Whether an undo past a save can be counted from the version before it here. */
+  get versions(): boolean { return this.can.has("versions"); }
 
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
+    if (this.moving) await this.moving;
     if (!this.ready(from)) return;
-    const versions = this.can.has("versions");
-    this.moving = !versions;
+    const versions = this.can.has("versions"), move = this.both<boolean>("saved", JSON.stringify({ ops, version: to, ...(versions ? { from } : {}) }));
+    let moved: () => void = () => {};
+    if (!versions) { this.moving = new Promise<void>((done) => { moved = done; }); this.gone = { from, ops, to }; }
     try {
-      const [edit, draw] = await this.both<boolean>("saved", JSON.stringify({ ops, version: to, ...(versions ? { from } : {}) }));
+      const [edit, draw] = await move;
       if (!edit || !draw) { if (!versions) this.holds = []; return; }
       for (const key of [...this.laid]) {
         if (!key.startsWith(`${from} `)) continue;
@@ -476,11 +497,14 @@ export class Desk {
       // The copy the first press on it is made on, where the save had none
       // to carry over (a draw worker that had not drawn the last press).
       const ready = this.counted(to, { ops: [] });
-      if (!versions) void this.both("ready_for", ready).catch(() => {});
-      else for (const top of [this.lanes?.edit, this.lanes?.draw]) top?.askLater("ready_for", ready).catch(() => {});
-    } catch { if (!versions) this.holds = []; } finally { this.moving = false; }
+      for (const top of [this.lanes?.edit, this.lanes?.draw]) top?.askLater("ready_for", ready).catch(() => {});
+    } catch { if (!versions) this.holds = []; } finally { if (!versions) { this.moving = null; moved(); } }
   }
 }
+
+/** An edit that cannot be made, as the server says it: which one, of all that were asked. */
+const refusal = (said: string, op: number | undefined, skipped: number) =>
+  new ApiError(said, 409, { message: said, op: op === undefined ? op : op + skipped });
 
 function workbench(): Bench | null {
   if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") return null;

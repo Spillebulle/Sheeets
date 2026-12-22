@@ -127,7 +127,7 @@
   .stuck { display: flex; flex-direction: column; align-items: center; gap: var(--s3); text-align: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-dim); overflow-wrap: anywhere; }
   .actions { display: flex; gap: var(--s2); }
-  .over { position: fixed; inset: 0 0 auto 0; z-index: 5; padding-top: env(safe-area-inset-top); }
+  .over { position: fixed; inset: 0 0 auto 0; z-index: 5; padding-top: var(--safe-top); }
   .shell { height: 100%; display: flex; flex-direction: column; }
   .body { flex: 1; display: flex; min-height: 0; }
   /* --stick-top: where a sticky head inside sticks, over the padding, so

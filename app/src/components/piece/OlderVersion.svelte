@@ -73,12 +73,12 @@
 <style>
   .older { position: absolute; inset: 0; z-index: 35; background: var(--backdrop); --strip: 60px; }
   .strip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 12; min-height: var(--strip); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
-    padding: 6px max(12px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    padding: 6px max(12px, var(--safe-right)) calc(6px + var(--safe-bottom)) max(12px, var(--safe-left));
     background: var(--chrome); border-top: 1px solid var(--line); color: var(--text-strong); font: var(--text-control) var(--font-ui); box-sizing: border-box; }
   .what { flex: 1 1 260px; min-width: 0; }
   .why { color: var(--caution); }
   .acts { display: flex; gap: 6px; flex-wrap: wrap; }
-  .aside { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 12; margin: 0; padding: 4px 10px;
+  .aside { position: absolute; left: max(10px, var(--safe-left)); bottom: calc(10px + var(--safe-bottom)); z-index: 12; margin: 0; padding: 4px 10px;
     border-radius: 999px; border: 1px solid var(--line-popover); background: var(--popover); color: var(--text-muted); font-size: var(--text-small); pointer-events: none; }
   /* What the stand says at the foot of its page stands above the strip while it shows. */
   :global(.older:has([data-older-strip]) .viewer .pill:not(.quiet)) { bottom: calc(60px + 14px); }

@@ -17,9 +17,15 @@ export function frac(n: number, d = 1): Frac {
   const by = gcd(n, d) * (d < 0 ? -1 : 1);
   return [n / by, d / by];
 }
+// (the same few hundred texts are read over and over, a thousand times in one press; a fraction is never changed)
+const read = new Map<string | number, Frac>();
 export function parse(text: string | number): Frac {
-  const [n, d] = String(text).split("/");
-  return frac(Number(n) || 0, Number(d ?? 1) || 1);
+  const had = read.get(text);
+  if (had) return had;
+  const [n, d] = String(text).split("/"), got = frac(Number(n) || 0, Number(d ?? 1) || 1);
+  if (read.size > 4000) read.clear();
+  read.set(text, got);
+  return got;
 }
 export const str = ([n, d]: Frac): string => (d === 1 ? String(n) : `${n}/${d}`);
 export const add = (a: Frac, b: Frac): Frac => frac(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);

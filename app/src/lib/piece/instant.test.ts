@@ -21,8 +21,8 @@ const group = (text: string): Element => {
 const numbers = (text: string | null | undefined) => (text?.match(/-?[\d.]+/g) ?? []).map(Number);
 const inside = (el: Element, cls: string) => [...el.children].find((c) => c.classList.contains(cls));
 const glyph = (el: Element | null | undefined) => {
-  const [, x, y] = /translate\((-?[\d.]+)[,\s]+(-?[\d.]+)\)/.exec(el?.getAttribute("transform") ?? "") ?? [];
-  return el ? { is: (el.getAttribute("xlink:href") ?? el.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? "a path").slice(0, 5), x: Number(x), y: Number(y) } : null;
+  const [, x, y] = /translate\((-?[\d.]+)[,\s]+(-?[\d.]+)\)/.exec(el?.getAttribute("data-at") ?? el?.getAttribute("transform") ?? "") ?? [];
+  return el ? { is: ((el.hasAttribute("data-glyph") ? `#${el.getAttribute("data-glyph")}` : null) ?? el.getAttribute("xlink:href") ?? el.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? "a path").slice(0, 5), x: Number(x), y: Number(y) } : null;
 };
 
 /** What stands in a bar, each note's things from its own head and all heights from its staff's top line. */
@@ -32,9 +32,9 @@ function read(measure: Element, c: Case, bar: Bar) {
   const notes = bar.events.map((e) => {
     const el = [...measure.querySelectorAll('[id^="n-"]')].filter((n) => n.id === e.id), top = tops[e.staff - 1];
     if (el.length !== 1) return { drawn: el.length };
-    const head = glyph(inside(el[0], "notehead")?.firstElementChild ?? el[0].querySelector("use"))!;
+    const head = glyph(inside(el[0], "notehead")?.firstElementChild ?? el[0].querySelector("use, [data-glyph]"))!;
     const holder = el[0].parentElement!.classList.contains("chord") ? el[0].parentElement! : el[0], stem = inside(holder, "stem");
-    const line = numbers(stem?.querySelector("path")?.getAttribute("d")), flag = glyph(stem?.querySelector(".flag use")), sign = glyph(inside(el[0], "accid")?.querySelector("use"));
+    const line = numbers(stem?.querySelector("path")?.getAttribute("d")), flag = glyph(stem?.querySelector(".flag use, .flag [data-glyph]")), sign = glyph(inside(el[0], "accid")?.querySelector("use, [data-glyph]"));
     return { is: head.is, y: Math.round(head.y - top), sign: sign?.is ?? null, flag: flag ? [flag.is, Math.round((flag.x - head.x) / 10)] : null,
       stem: line.length && line[1] !== line[3] ? { x: Math.round((line[0] - head.x) / 4), from: line[1] - top, to: line[3] - top } : null,
       dots: [...(inside(holder, "dots")?.children ?? [])].map((d) => Math.round((Number(d.getAttribute("cy")) - top) / 4)).sort((a, b) => a - b) };

@@ -356,6 +356,20 @@ describe("an undo back past a save", () => {
   });
 });
 
+// Code that holds one version only has to be given an earlier one again, which the server first lays out:
+// 10 s for a version made a moment ago (the owner's tablet, 2026-12-22).  The base it has long laid out.
+describe("an undo back past a save, with an older server", () => {
+  it("is drawn from the base", async () => {
+    const s = session();
+    (desk as { versions?: boolean }).versions = false;
+    const [a, b] = [op("write", { onset: "0" }), op("write", { onset: "1" })];
+    s.push([a]); await s.saved("v2", [a]);
+    s.push([b]); await s.saved("v3", [a, b]);
+    await s.stepBack();
+    expect(s.target()).toEqual({ version: "v1", ops: [a], from: 0 });
+  });
+});
+
 // Presses worked out here before the desk answers (`foresee.ts`): the bar is
 // drawn in the press's frame, and the desk's word is taken when it comes.
 describe("presses taken ahead of the desk", () => {
@@ -407,6 +421,22 @@ describe("presses taken ahead of the desk", () => {
     expect(asked.map((q) => q.ops.length)).toEqual([1, 2]);
     asked[1].answer({ bars: [], said: [], select: [], flags: [], measures: 30 });
     expect(await Promise.all([one, two])).toEqual([true, true]);
+  });
+
+  it("is not asked again and again where only the page can tell it", async () => {
+    const s = await entered();
+    let land: (got: Preview) => void = () => {};
+    desk.post = () => new Promise((done) => { land = done; });
+    press(s, [c.op]);
+    s.drawSoon();
+    const told = s.told();
+    await settle();
+    asked[0].answer(null);
+    await new Promise((done) => setTimeout(done, 120));
+    expect(asked).toHaveLength(1);
+    land({ ...pageOf(1), bars: [c.bar] });
+    expect(await told).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 
   it("an answer for a history there is no longer changes nothing on the screen", async () => {

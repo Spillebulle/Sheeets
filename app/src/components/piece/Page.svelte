@@ -38,6 +38,7 @@
   import type { Bar, Op, Preview } from "../../lib/editor";
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
+  import { afterFrame } from "../../lib/after.svelte";
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
@@ -45,8 +46,10 @@
   import { flatPicture } from "../../lib/piece/flatpic";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
-  import { putIn } from "../../lib/piece/putin";
-  import { drawBar } from "../../lib/piece/instant";
+  import { putIn, type Turn } from "../../lib/piece/putin";
+  import { asOutlines, outlinesIn } from "../../lib/piece/glyphs";
+  import { cut, standing, stripOf } from "../../lib/piece/strips";
+  import { drawBar, prepare } from "../../lib/piece/instant";
   import type { Ahead } from "../../lib/piece/editsession.svelte";
   import { inParts } from "../../lib/piece/inparts";
   import { AFTER_PRESS, inSlices, pictureMaking, whenQuiet, type Slices } from "../../lib/quiet";
@@ -129,6 +132,8 @@
     name?: string;
     /** Its staves in page widths, once asked for (`staffBoxes`). */
     boxes?: { boxes: PageIndex["boxes"]; unit: number };
+    /** Its bars' groups by number, found once (`barEl`). */
+    bars?: Map<number, Element>;
     /** Its systems still being put in, a few at a time behind Play (`inParts`). */
     building?: Slices | null;
     /** The drawings it was before and, gone back, after this one: each with the way there (`putIn`'s turn), nearest last. */
@@ -139,7 +144,7 @@
     cover?: HTMLElement | null;
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
-  type Turned = { svg: string; geo: Drawn | null; at: number; turn: () => void };
+  type Turned = { svg: string; geo: Drawn | null; at: number; turn: Turn };
   let layers: Layer[] = [];
   let current: Layer | null = null;
   /** Counts the bars drawn ahead (`drawnAhead`), for what marks notes on the page. */
@@ -160,6 +165,7 @@
     gone = true;
     due?.(); due = null;
     dropped?.();
+    copying?.();
     clearTimeout(hold);
     cancelAnimationFrame(going);
     going = 0;
@@ -204,6 +210,7 @@
     presents += 1;
     for (const one of undos.reverse()) one.undo();
     undos = [];
+    landed();
     behind = new Set();
     let layer = layers.find((l) => l.svg === text && l.kind === kind);
     // The drawing shown put right in place where only some of its bars differ
@@ -222,7 +229,9 @@
         // from a glyph in a page that is hidden.
         const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
         const plain = text.replace(OWN_STYLE, "");
-        const named = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
+        const called = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
+        // (its signs as outlines where they stand: a `<use>` each was most of every frame, `glyphs.ts`)
+        const outlines = outlinesIn(called), named = asOutlines(called, (one) => outlines.get(one));
         // Put in a system at a time (`inParts`): resting under Play in slices
         // that give way to a turn; wanted on the screen (Edit opened, its page
         // turned) a few a frame, behind the page's picture where there is one.
@@ -232,6 +241,7 @@
         parts = ahead && !edit && !needsPlaces || current?.kind !== "dom" || current.page !== page ? inParts(named) : null;
         el.innerHTML = parts ? parts.first : named;
         if (parts) whole = named;
+        cut(el);                               // (each line of music painted by itself: `strips.ts`)
       }
       el.className = "ink";
       stack!.append(el);
@@ -255,6 +265,7 @@
     // before, and anything that reads where things are measures first
     // (`fresh`): a press in between is never placed by the drawing before.
     // (the first drawing the page shows has nothing before it to stand in: measured now, as it was)
+    besideSoon();
     if (layer.geo) base = { geo: layer.geo, at: layer.at };
     else if (!needsPlaces) base = null;
     else if (layer.building) base = null;      // (another page: measured when it is whole, `build`)
@@ -273,13 +284,15 @@
       for (const piece of rest) {
         if (!last) break;
         holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${piece}</svg>`;
-        last.before(...holder.firstElementChild!.childNodes);
+        const nodes = [...holder.firstElementChild!.childNodes], at = standing(last);
+        at.before(...(at === last ? nodes : [stripOf(last, nodes)]));
         yield;
       }
       layer.building = null;
       if (!last || layer.el.querySelectorAll('g[class="measure"]').length !== measures) {
         console.warn("The desk's page was put in again whole: its parts did not make the drawing.");
         layer.el.innerHTML = text;
+        cut(layer.el);
       }
       layer.cover?.remove();
       layer.cover = null;
@@ -372,6 +385,7 @@
   }
   /** The drawing shown measured, if it is not yet: before anything reads where things are on it. */
   function fresh() {
+    landed();
     if (current?.kind === "dom" && !current.geo && needsPlaces) placesNow();
   }
 
@@ -539,8 +553,10 @@
     if (!el) return;
     // (still being put in: marked once it is whole, which `shown` says)
     if (current?.building) return;
-    el.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
-    for (const id of ids) el.querySelector(`#${CSS.escape(id)}`)?.classList.add("sel");
+    const now = ids.map((id) => el.querySelector(`#${CSS.escape(id)}`)).filter((n) => !!n);
+    for (const n of el.querySelectorAll(".sel")) if (!now.includes(n)) n.classList.remove("sel");
+    for (const n of now) n.classList.add("sel");
+    marked = now;
   });
 
   // ------------------------------------------------------------- overlays
@@ -903,9 +919,145 @@
     return () => clearTimeout(later);
   });
 
+  /** A bar's group on a page laid out: looked for once, as one search of the page was 0.5 ms of a press. */
+  function barEl(layer: Layer, measure: number): Element | null {
+    const had = layer.bars?.get(measure);
+    if (had && layer.el.contains(had)) return had;
+    layer.bars = new Map([...layer.el.querySelectorAll("g.measure")].map((el) => [Number(/^m-0-(\d+)$/.exec(el.id)?.[1] ?? NaN), el]));
+    return layer.bars.get(measure) ?? null;
+  }
+  // The bars the next press will most likely change read off the page after
+  // the frame that shows what is selected, or where the next note goes.
+  $effect(() => {
+    void shown; void redrawn;
+    const ids = edit?.selection, caret = edit?.caret, list = bars;
+    if (!ids || presentation !== "dom") return;
+    const want = new Set(ids.slice(0, 40).map((id) => /^n-(\d+-\d+)-/.exec(id)?.[1]));
+    if (caret && rows[caret.row]) want.add(`${rows[caret.row].p}-${caret.measure}`);
+    const soon = list.filter((b) => want.has(`${b.p}-${b.measure}`)).slice(0, 4);
+    if (!soon.length) return;
+    return afterFrame(() => untrack(() => {
+      const layer = current;
+      if (gone || layer?.kind !== "dom" || layer.building || behind.size) return;
+      for (const b of soon) { const el = barEl(layer, b.measure), row = rows.findIndex((r) => r.p === b.p); if (el && row >= 0) prepare(el, b, row); }
+    }));
+  });
+
+  // A press's own frame has room for the drawing of its bar and for little
+  // else (22 ms on the owner's tablet in battery saver, 2026-12-22): what is
+  // only worked out from it (the places, the overlays, the marks gone over)
+  // waits in `pending` until `landed`, or until something asks where things are.
+  let pending: (() => void)[] = [];
+  /** The press drawn by `sketch`, `takeBack`, `turnTo` or `mark` is on the screen: what follows from it. */
+  export function landed(): void { for (const one of pending.splice(0)) one(); }
+  /** The bars a press makes drawn into the page at once, with these notes in
+   *  the selection's colour; false, and nothing touched, where one cannot be. */
+  export function sketch(ops: Op[], ahead: Ahead[], chosen: string[]): boolean {
+    if (!drawnAhead(ops, ahead)) return false;
+    mark(chosen);
+    return true;
+  }
+  /** What is in the selection's colour now. */
+  let marked: Element[] = [];
+  /** These notes in the selection's colour, ahead of the selection itself. */
+  export function mark(chosen: string[]): boolean {
+    const el = current?.kind === "dom" && !current.building ? current.el : null;
+    if (!el) return false;
+    for (const n of marked) n.classList.remove("sel");
+    marked = chosen.map((id) => {
+      const [, , m] = id.split("-");                 // (looked for in its bar, not in the whole page)
+      return barEl(current!, Number(m))?.querySelector(`[id="${id}"]`);
+    }).filter((n) => !!n);
+    for (const n of marked) n.classList.add("sel");
+    return true;
+  }
+  /** The page of an undo or a redo put back, where the page shown was made from it or it from this one. */
+  export function turnTo(p: Preview): boolean {
+    const layer = current;
+    if (layer?.kind !== "dom" || layer.building || layer.page !== p.page || layer.svg !== svg || undos.length || ghosts.length) return false;
+    const copy = copies.find((c) => c.svg === p.svg && c.whole);
+    if (near?.layer.svg === p.svg && near.whole) {
+      // (the page as laid out before or after this one: `present` then makes it the one shown)
+      const other = near.layer.el;
+      other.style.opacity = "1"; layer.el.style.opacity = "0";
+      pending.push(() => { other.style.opacity = ""; layer.el.style.opacity = ""; });
+      return true;
+    }
+    if (!copy) return turnedTo(layer, p.svg);
+    // Its lines of music are on the page already, unseen: shown for those
+    // there are, which is all the press's frame does.  The lines themselves
+    // change places after it (`landed`), and the copies go a frame later.
+    copies = copies.filter((c) => c !== copy);
+    copy.el.style.opacity = "1";
+    for (const one of copy.out) one.style.opacity = "0";
+    pending.push(() => {
+      for (const one of copy.out) one.style.opacity = "";
+      if (!gone) turnedTo(layer, p.svg);
+      afterFrame(() => copy.el.remove());
+    });
+    return true;
+  }
+
+  // What an undo or a redo shows is a line of music or more: 500 drawn things
+  // each, 20-35 ms of a frame to put back into the page on the owner's tablet
+  // in battery saver.  So a copy of the lines the next one would show is laid
+  // over the page beforehand, in a quiet moment and unseen (`opacity: 0`),
+  // where all it takes to be seen is that one number.
+  type Copy = { svg: string; el: HTMLElement; out: SVGElement[]; whole: boolean };
+  let copies: Copy[] = [];
+  /** The page laid out before this one or, gone back, after it, where a press had the whole page laid out: on the page too, unseen. */
+  let near: { layer: Layer; whole: boolean } | null = null;
+  let copying: (() => void) | null = null;
+  function noCopies(which: (c: Copy) => boolean) {
+    copying?.(); copying = null;
+    for (const c of copies.filter(which)) { c.el.remove(); for (const one of c.out) one.style.willChange = ""; }
+    copies = copies.filter((c) => !which(c));
+  }
+  function besideSoon() {
+    noCopies(() => true);
+    if (near) { near.layer.el.classList.remove("near"); for (const one of near.layer.el.children) (one as SVGElement).style.contentVisibility = ""; near = null; }
+    if (current) current.el.style.willChange = "";
+    if (!edit || current?.kind !== "dom") return;
+    const steps = (function* () {
+      const layer = current!;
+      for (const list of [layer.back, layer.on]) {
+        const one = list?.[list.length - 1];
+        if (!one || layer.building || undos.length) continue;
+        const { out, copies: made } = one.turn.beside();
+        if (!made.length) continue;
+        const el = document.createElement("div");
+        el.className = "ink copy";
+        el.setAttribute("aria-hidden", "true");
+        const copy: Copy = { svg: one.svg, el, out: out as SVGElement[], whole: false };
+        copies.push(copy);
+        stack!.append(el);
+        for (const make of made) {
+          const line = make();
+          for (const n of [line, ...line.querySelectorAll("[id]")]) n.removeAttribute("id");
+          for (const n of line.querySelectorAll(".sel, .waiting")) n.classList.remove("sel", "waiting");
+          el.append(line);
+          yield;
+        }
+        for (const n of copy.out) n.style.willChange = "opacity";
+        copy.whole = true;
+        yield;
+      }
+      const other = layers[layers.length - 2];
+      if (!other || other.kind !== "dom" || other.building || other.page !== layer.page || other.el.children.length < 2) return;
+      const lines = [...other.el.children] as SVGElement[];
+      near = { layer: other, whole: false };
+      for (const one of lines) one.style.contentVisibility = "hidden";
+      other.el.classList.add("near");
+      for (const one of lines) { yield; one.style.contentVisibility = ""; }
+      yield;
+      layer.el.style.willChange = "opacity";
+      near.whole = true;
+    })();
+    copying = inSlices(steps, { quiet: 300, budget: 1 }).stop;
+  }
+
   /** Show at once what these edits will do; what is returned takes it back. */
-  export function foretell(ops: Op[], ahead: Ahead[] | null = null): () => void {
-    if (ahead && drawnAhead(ops, ahead)) return () => { takeBack(ops); };
+  export function foretell(ops: Op[]): () => void {
     for (const op of ops) if (typeof op.measure === "number") behind.add(op.measure); else behind.add(-1);
     fresh();
     const layer = current, at = presents;
@@ -927,7 +1079,7 @@
    *  page as it was put there: false where it is not (the page was drawn
    *  since, or another press came after).  With no press named, all of it. */
   export function takeBack(ops?: Op[]): boolean {
-    if (!ops) { for (const one of undos.reverse()) one.undo(); undos = []; ghosts = []; behind = new Set(); return true; }
+    if (!ops) { for (const one of undos.reverse()) one.undo(); undos = []; ghosts = []; behind = new Set(); landed(); return true; }
     if (undos[undos.length - 1]?.ops !== ops || behind.size) return false;
     undos.pop()!.undo();
     return true;
@@ -941,22 +1093,29 @@
     const layer = current;
     if (!layer || layer.kind !== "dom" || !layer.name || behind.has(-1)) return false;
     wholeNow(layer);
+    noCopies((c) => !c.whole);                 // (one still being made would have this press in it)
     const began = performance.now(), done: Placed2[] = [];
     // (a note pulled by hand was only moved: it is drawn properly now)
     if (undos.length && !undos[undos.length - 1].ops.length) undos.pop()!.undo();
     for (const { was, now, others, around } of list) {
-      const el = behind.has(was.measure) ? null : layer.el.querySelector(`[id="m-0-${was.measure}"]`);
-      const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => el?.parentElement?.querySelector(`:scope > [id="m-0-${was.measure + by}"]`) ?? null;
+      const el = behind.has(was.measure) ? null : barEl(layer, was.measure);
+      const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => { const next = el && barEl(layer, was.measure + by); return next?.parentElement === el?.parentElement ? next : null; };
       const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]] }) : null;
       if (!got) { for (const d of done.reverse()) d.undo(); return false; }
       done.push({ ...got, el: el!, row, was });
     }
-    const geo = layer.geo, held = base;
-    undos.push({ ops, undo: () => { for (const d of done.reverse()) d.undo(); layer.geo = geo; base = held; redrawn += 1; } });
+    let geo: Drawn | null = null, held: typeof base = null, laid = false;
+    undos.push({ ops, undo: () => {
+      for (const d of done.reverse()) d.undo();
+      pending.push(() => { if (laid) { layer.geo = geo; base = held; } redrawn += 1; if (!copies.length && !undos.length) besideSoon(); });
+    } });
     // Where they stand now, from the drawing's own numbers: measuring would lay the page out in the press.
-    if (base) base = { geo: placed(base.geo, done), at: base.at };
-    if (layer.geo) layer.geo = base?.geo ?? null;
-    redrawn += 1;
+    pending.push(() => {
+      geo = layer.geo; held = base; laid = true;
+      if (base) base = { geo: placed(base.geo, done), at: base.at };
+      if (layer.geo) layer.geo = base?.geo ?? null;
+      redrawn += 1;
+    });
     performance.measure?.("bar drawn ahead", { start: began });
     return true;
   }
@@ -1087,8 +1246,14 @@
   .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
   .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
   .stack :global(.ink.under) { opacity: 0; }
+  .stack :global(.ink.off.near) { content-visibility: visible; visibility: visible; }
+  .stack :global(.ink.copy), .stack :global(.ink.near) { opacity: 0; will-change: opacity; pointer-events: none; }
+  .stack :global(.ink:is(.copy, .near) *) { pointer-events: none; }
   .stack :global(.ink.aside) { visibility: hidden; pointer-events: none; }
   .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
+  /* (a line of music in a drawing of its own over the page: each is painted by itself) */
+  .stack :global(.ink > svg.strip) { position: absolute; inset: 0; pointer-events: none; }
+  .stack :global(.ink > svg.strip > svg) { pointer-events: auto; }
   /* Verovio's rules, taken out of each drawing (above) */
   .stack :global(.ink g.ending), .stack :global(.ink g.fing), .stack :global(.ink g.reh), .stack :global(.ink g.tempo) { font-weight: bold; }
   .stack :global(.ink g.dir), .stack :global(.ink g.dynam), .stack :global(.ink g.mNum) { font-style: italic; }

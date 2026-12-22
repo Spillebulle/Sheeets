@@ -15,7 +15,7 @@
   .bottombar {
     display: none; height: var(--h-bottomnav); flex: none; background: var(--chrome);
     border-top: 1px solid var(--line); justify-content: space-around; align-items: center;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
   .item {
     display: flex; flex-direction: column; align-items: center; gap: 2px;

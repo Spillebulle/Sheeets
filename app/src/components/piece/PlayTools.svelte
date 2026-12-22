@@ -151,7 +151,7 @@
   /* An upright tablet has room for the tools and the page buttons and no more. */
   @media (max-width: 900px) { .tray .tools .sep, .tray .tools .lbl { display: none; } }
   .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;
-    padding-bottom: env(safe-area-inset-bottom); z-index: 11; max-height: 70%; }
+    padding-bottom: var(--safe-bottom); z-index: 11; max-height: 70%; }
   .tray.over { position: absolute; left: 0; right: 0; bottom: 0; }
   .tray.resting { position: absolute; left: 0; right: 0; bottom: 0; translate: 0 -300vh; }
   .stamps { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); max-height: 44vh; display: flex; min-height: 0; }

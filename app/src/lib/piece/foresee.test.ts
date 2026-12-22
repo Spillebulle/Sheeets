@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { foresee } from "./foresee";
-import { besideOf, cases, said, voiceOf } from "./foresee.cases";
+import { foresee, refusal } from "./foresee";
+import { besideOf, cases, refusals, said, voiceOf } from "./foresee.cases";
 
 // The bar a press makes is worked out in the app so that it can be drawn in
 // the press's own frame; what is saved is the Python code's.  The two must
@@ -25,6 +25,13 @@ describe("the bar a press makes", () => {
     for (const { c, now } of got) { const k = kinds.get(c.op.op) ?? [0, 0]; k[0] += 1; if (now) k[1] += 1; kinds.set(c.op.op, k); }
     for (const [op, [n, seen]] of kinds) expect(seen, `${op}: ${seen} of ${n}`).toBeGreaterThan(0);
     expect(got.filter((g) => g.now).length).toBeGreaterThan(all.length * 0.6);
+  });
+
+  it("is said not to be possible in the Python code's words, and never where it is", () => {
+    const no = refusals(), told = no.map((c) => refusal(c.bar, c.op));
+    told.forEach((t, k) => { if (t !== null) expect(t, JSON.stringify(no[k].op)).toBe(no[k].said); });
+    expect(told.filter((t) => t !== null).length).toBeGreaterThan(no.length * 0.8);
+    for (const c of all) expect(refusal(c.bar, c.op), said(c)).toBeNull();
   });
 
   it("says which of the bar's notes each one was", () => {

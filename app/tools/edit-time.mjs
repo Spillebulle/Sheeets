@@ -8,6 +8,10 @@
 // lands, and the longest frame between the press and then (the browser's long-animation-frame records).  Every change made is
 // undone at the end.  Use the measuring run's own pieces, never the owner's music.
 //
+// The keys and taps are Android's own (`adb shell input`), as a finger's or a keyboard's are: the
+// tablet runs its processor faster for a moment after one, and a key made up in the page got none of
+// that, 11 ms where a real one was 6 (2026-12-22).  SYNTHETIC=1 makes them up in the page, as before.
+//
 //   SHEEETS_TABLET=<ip:port> node app/tools/edit-time.mjs <piece id> [presses=4]
 import { execFileSync } from "node:child_process";
 
@@ -60,8 +64,8 @@ await evaluate(`(() => {
     if (message && typeof message === "object" && "call" in message) t.calls.push({ w: this, lane: named.get(this), id: message.id, call: message.call, at: performance.now() });
     return post.call(this, message, ...rest);
   };
-  addEventListener("keydown", () => { t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
-  addEventListener("pointerdown", () => { t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
+  // (a tap chooses when it is let go)
+  for (const kind of ["keydown", "pointerup"]) addEventListener(kind, (e) => { if (e.ctrlKey && e.key === "Control") return; t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
   new PerformanceObserver((l) => { for (const e of l.getEntries()) t.frames.push([e.startTime, e.duration]); }).observe({ type: "long-animation-frame" });
   const root = document.querySelector(".spot.desk-row .page");
   new MutationObserver((list) => {
@@ -74,10 +78,14 @@ await evaluate(`(() => {
 })()`);
 
 const idle = () => until(`document.querySelector(".editor")?.dataset.busy === "false"`, 30000).then(() => sleep(400));
-const key = (k, mods = {}) => evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, ctrlKey: ${!!mods.ctrl}, shiftKey: ${!!mods.shift}, bubbles: true })); true`);
+const CODES = { ArrowUp: 19, ArrowDown: 20, Escape: 111, Delete: 112, ".": 56, "+": 81, "=": 70, "-": 69 };
+const code = (k) => CODES[k] ?? (/\d/.test(k) ? 7 + Number(k) : 29 + k.charCodeAt(0) - 97);
+const real = !process.env.SYNTHETIC;
+const key = async (k, mods = {}) => real ? void adb("shell", mods.ctrl ? `input keycombination 113 ${code(k)}` : `input keyevent ${code(k)}`) : evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, ctrlKey: ${!!mods.ctrl}, shiftKey: ${!!mods.shift}, bubbles: true })); true`);
 async function tap(selector, nth = 0) {
   const box = await evaluate(`(() => { const el = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   if (!box) throw new Error(`nothing to tap: ${selector}`);
+  if (real) { const by = await evaluate("devicePixelRatio"); adb("shell", `input tap ${Math.round(box.x * by)} ${Math.round(box.y * by)}`); return; }
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
 }
 
@@ -138,22 +146,17 @@ for (let k = 0; k < n; k++) {
   await timed("undo", () => key("z", { ctrl: true }));
 }
 
-// Typed as fast as a person types: a key every 80 ms; each note should show at once and the page come once.
-const burst = await evaluate(`(async () => {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const ghosts = () => document.querySelectorAll("[data-ghost]").length + performance.getEntriesByName("bar drawn ahead").length;
-  const out = [];
-  for (const k of "cdefg") {
-    const before = ghosts(), at = performance.now();
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
-    let shown = null;
-    const end = at + 80;
-    while (performance.now() < end) { if (shown === null && ghosts() > before) shown = performance.now() - at; await sleep(4); }
-    out.push(shown === null ? null : Math.round(shown));
-  }
-  return out;
-})()`);
-await idle();
+// Typed as fast as a person types: a key every 80 ms.  For each, when its own bar was drawn (the
+// app's own mark, made in the press) and when the frame that is in was done.
+await evaluate(`(() => { performance.clearMeasures(); const b = window.__burst = []; addEventListener("keydown", (e) => {
+  if (!/^[cdefg]$/.test(e.key)) return; const one = { at: performance.now(), frame: 0 }; b.push(one);
+  requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { one.frame = performance.now(); }; c.port2.postMessage(0); });
+}, true); return true; })()`);
+if (real) adb("shell", `input keyevent --delay 80 ${[..."cdefg"].map(code).join(" ")}`);
+else for (const k of "cdefg") { await key(k); await sleep(80); }
+await sleep(1500); await idle();
+const burst = await evaluate(`(() => { const drawn = performance.getEntriesByName("bar drawn ahead").map((m) => m.startTime + m.duration);
+  return window.__burst.map((one, k) => { const own = drawn[k]; return own ? Math.round(own - one.at) + (own <= one.frame ? " (its own frame, " + Math.round(one.frame - one.at) + ")" : "") : null; }); })()`);
 
 // Everything put back: undo until there is nothing left to undo.
 await key("Escape"); await idle();
@@ -173,7 +176,7 @@ for (const what of [...new Set(rows.map((r) => r.what))]) {
   console.log(`${what.padEnd(13)} ${col("first")} | ${col("frame")} | ${col("swap")} | ${col("longest")} | ${mine.filter((r) => r.real).length} of ${mine.length}`);
 }
 if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} painted ${show(r.frame)}  ahead ${show(r.ahead)}  drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.by}\n                desk calls: ${r.calls}`);
-console.log(`five notes typed 80 ms apart: each shown after ${burst.map((v) => v ?? "-").join(", ")} ms`);
+console.log(`five notes typed 80 ms apart, each drawn after, ms (and the frame it is in done): ${burst.map((v) => v ?? "-").join(", ")}`);
 console.log(left ? "WARNING: changes are left to undo" : "every change undone");
 ws.close();
 process.exit(0);

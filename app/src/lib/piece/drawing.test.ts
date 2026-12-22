@@ -46,14 +46,15 @@ beforeEach(() => { desk = fakeDesk(); unsent = []; });
 const made: Drawing[] = [];
 afterEach(() => { off["no-kept"] = false; off["server-draws"] = false; made.splice(0).forEach((d) => d.close()); });
 
-function drawing(deps: { kept?: KeptStore; version?: string; opens?: boolean } = {}) {
+function drawing(deps: { kept?: KeptStore; version?: string; opens?: boolean; againQuiet?: number } = {}) {
   const d = new Drawing({ desk: desk as unknown as DeskLike, kept: deps.kept ?? memoryStore(), version: deps.version ?? "v1",
-    unsent: () => unsent, view: {}, opens: deps.opens });
+    unsent: () => unsent, view: {}, opens: deps.opens, againQuiet: deps.againQuiet ?? 0 });
   made.push(d);
   return d;
 }
 /** Everything asked has been answered: the fakes answer in microtasks. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
+const settled = async () => { for (let k = 0; k < 6; k++) await settle(); };
 async function drawingWith(pages: number[], deps: { kept?: KeptStore } = {}) {
   const d = drawing(deps);
   d.keepReady(pages);
@@ -163,7 +164,7 @@ describe("the live drawing", () => {
       return pageOf(body.page ?? 1, later);
     };
     d.edited({ ...pageOf(4), select: [] });                    // page 4 as first drawn: from bar 30
-    await settle();
+    await settled();
     expect(desk.asked[0]).toBe(3);                              // the page before, which reaches back
     expect(d.starts[3]).toBe(34);
     expect(d.now(4)?.svg).toContain('data-first="34"');        // drawn again, from where page 3 ended
@@ -193,8 +194,23 @@ describe("the live drawing", () => {
     };
     d.edited({ ...pageOf(2, shifted, inserted) });
     expect(d.state).toBe(stateKey("v1", unsent));
-    await settle();
+    await settled();
     expect(desk.asked).toEqual([3, 4]);
+  });
+  it("the pages beside a press's own are drawn again only once nothing has been pressed for a while", async () => {
+    // each is a second of the worker the page of the next press waits for (the owner's tablet, 2026-12-22)
+    const d = drawing({ againQuiet: 250 });
+    d.keepReady([2, 3]);
+    await settled();
+    desk.asked.length = 0;
+    unsent = [{ op: "insert", part: "P1", measure: 15 }];
+    d.edited(pageOf(2));
+    await settled();
+    window.dispatchEvent(new Event("keydown"));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(desk.asked).toEqual([]);
+    await new Promise((done) => setTimeout(done, 350));
+    expect(desk.asked).toEqual([3]);
   });
   it("a page drawn for a state that has gone is not shown", async () => {
     const d = drawing();

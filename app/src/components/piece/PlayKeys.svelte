@@ -125,7 +125,7 @@
   /* Under the music, as the drawing tools' tray is (PlayTools): it takes from
      the stage, never from the size the pages are laid out for. */
   .keysbar { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); z-index: 11; max-height: 70vh; overflow-y: auto; }
+    padding: 6px 8px calc(8px + var(--safe-bottom)); z-index: 11; max-height: 70vh; overflow-y: auto; }
   /* the keys keep their height: the row and the strip are not squeezed (Keys is two elements of its own) */
   .keysbar > :global(*) { flex-shrink: 0; }
   .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
