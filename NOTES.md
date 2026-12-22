@@ -20307,3 +20307,76 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Solo strings and guitars, and the guitar replaced (sound-strings, 2026-12-22)
+
+The owner asked for more instruments, real recordings, lossless, CC0 or CC BY. Twenty sounds added in
+`tools/make_sounds.py` (family "Strings"), and `guitar` replaced. What was measured, and why each is built
+as it is:
+
+**Iowa's runs, cut into notes.** Iowa's guitar, and its 2012 violin and viola at pp and mf, exist only as
+chromatic runs: one file to a string, a strength and a stretch of notes. `tools/sound_runs.py` finds every note
+and measures it (`tools/sounds.cuts.json`); `make_sounds.IowaRuns` lists them as
+`file@from-to=pitch`. Things that were wrong on the way:
+
+- The stretch in a file's name is not to be trusted ("Violin.arco.mf.sulG.C4B5" holds C4 to B4); every note is
+  found where it sounds, and a note heard out of the run's order is left out and said (the low E string's G#2
+  read 55.8, a partial an octave and more up).
+- Iowa edited its guitar and violin runs to digital silence between notes, and a guitar rings 40 dB under its
+  attack for ten seconds: a threshold over the quiet found 33 "notes" in an 8-note file. Silence of 40 ms 70 dB
+  down separates them. The viola runs were left as recorded (room 70-75 dB down, bumps to -59): there 15 dB over
+  the 30th percentile, 0.25 s apart.
+- **Iowa's 2012 viola files say 44.1 kHz in their headers and were recorded at 96.** Read as the headers say,
+  every note sounded 13.5 half tones low (C3 at 60 Hz); at 96 kHz every note lies where its name says
+  (`IowaRuns.RATE_IS`). The guitar files say 96 kHz and are; the violin run files are 16-bit 44.1 kHz.
+- **Iowa's guitar is tuned flat**: 0.06 to 0.36 of a half tone (5th-95th percentile, 340 notes), its low E
+  string up to 0.45. Its violin was played -0.19 to +0.30. So a cut note's label is the pitch measured (median
+  of its first eight partials), and the player bends it to the note asked for: in tune. A pizzicato's label is
+  its whole note: its first 0.4 s measured no better than 0.4 of a half tone either way (open strings ring with
+  it: a G-string pizzicato read 62.2, its open D).
+- One string to a note, the highest whose open string is at or under it (first position): Iowa recorded most
+  notes on two or three strings, and in name order the A string would have taken notes from the G and D in turn.
+- The viola's pp and mf pizzicato are too near the room to be told from it (6 and 17 notes of 46 found): ff only.
+  The violin's pizzicato is kept at pp, mf and ff (35-37 notes each, gaps in the top octave).
+- Coverage: guitar E2-B5 every note at pp, two missing at mf and ff; violin arco G3-E7, 0-3 missing a layer;
+  viola arco C3-A6, 0-3 missing.
+
+**Measured again as built** (each clip's first 0.5 s, its partials against the pitch sounds.json gives it):
+guitar 128 clips, 2 more than 0.35 off; violin arco 133 and viola arco 128, none, 90% within 0.05; violin pizz
+109, 7 (0.4 off; one pp clip 2 off); viola pizz 35, 1; the FreePats guitar it replaces: 18 clips, 14 off, median
+-0.43. Libraries read from names: archtop, electric guitar, ukulele, cello staccato and pizzicato, VSCO violin,
+none off; double bass arco 1 of 170, pizzicato 9 of 224 (C1 and A0, read 0.4 low: a low string's partials lie
+sharp, so the measure is not trusted there); bass guitar 7 of 224 (E1 and C#1, 0.4-0.6 sharp, the same);
+Sneakybass damped 107 of 148 (a damped note gives no pitch to measure; its names are those of the finger and
+pluck files, which read right).
+
+**The six-string banjo (ganjo) is tuned 0.44 of a half tone over its names** (35 of 48 notes more than 0.35
+off): its notes are set to the pitch heard (`HEARD`). Its numbered takes lie 6 to 9 dB apart in colour (another
+string or another place on one): one take a note.
+
+**Names an octave off**, from the measure: VSCO's solo violin tremolo and spiccato and the bigcat cello's
+staccato and pizzicato +12; Growlybass and the ganjo -12; Sneakybass -12 (e2, f2, a2 read 28.1, 29.0, 33.1:
+E1 is 41 Hz), set by hand because its higher notes read as rumble and the vote split 74 to 74. Meatbass is named
+as it sounds, down to a0 at 27.8 Hz.
+
+**Sneakybass's rumble.** Its quiet strokes have more power under 35 Hz than over it (finger C4: all but 0.3 dB;
+Meatbass and Growlybass 33-35 dB under): cut under 35 Hz before anything is measured (`LOW_CUT`).
+
+**One microphone of a spaced pair.** Added to mono, Iowa's violin and viola arco lost 0.3 to 4.0 dB in all and
+3-8 dB in an octave band, by a different amount each file; its guitar up to 8 dB in a band; VSCO's solo violin
+3.4 dB; Sneakybass 3.7 dB in a band. Those sounds take the left microphone (`ONE_MIC`); FreePats' electric
+guitar (at most 1.4 dB) stays added.
+
+**Takes that are not takes**, from `tools/sound_alternation.py`: FreePats electric G#5 take 2 (8.0-8.3 dB from
+its neighbours), Shinyguitar Eb5 vl2 rr1 (6.1-7.2), bigcat cello staccato Eb1 mp take 2 (6.4-6.8): left out
+(`LEFT_OUT`). What is let stand is in `test_sound_sessions.TURNS_LET`: decay 1.0-1.5 octaves apart between
+takes of a plucked string (damped sooner or later), and Meatbass's down and up bow.
+
+**Not made into sounds:** the bigcat cello's four "harmonics" files are 15 s each of natural harmonics along one
+string, an effect (pitch read as the open string throughout), not notes. Growlybass staccato: 12 of 70 notes
+read a half tone or more off their names. Rejected on licence: FS Kay banjo and FreePats FSS steel guitar
+(GPL), Terkelsen mandolin and the Ovation guitars (no licence), Project16 bass (forbids sample libraries).
+
+Sizes as built (Opus, before the move to FLAC): the archtops 10-11 MB each for 272 clips and 17 minutes of
+audio, Meatbass arco 7 MB (170 clips, five strengths, down and up bow), Growlybass 7 MB. As FLAC they will be
+roughly ten times that.
