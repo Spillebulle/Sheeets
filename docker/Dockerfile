@@ -48,7 +48,7 @@ RUN if [ -n "${APT_MIRROR}" ]; then \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip ca-certificates curl git \
-        tesseract-ocr lilypond fontconfig fonts-dejavu-core \
+        tesseract-ocr lilypond fontconfig fonts-dejavu-core ffmpeg \
         libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
