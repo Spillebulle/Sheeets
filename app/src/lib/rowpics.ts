@@ -259,6 +259,7 @@ export class RowPictures {
     const was = kept;
     if (!was || innerWidth <= NARROW || was.as !== this.asNow()) { this.forget(); return; }
     kept = null;
+    this.as = was.as;
     const says = this.faces().map((f) => JSON.stringify(f)), round = getComputedStyle(this.host).borderTopLeftRadius;
     let all = says.length > 0;
     for (const [k, p] of was.pictures) {

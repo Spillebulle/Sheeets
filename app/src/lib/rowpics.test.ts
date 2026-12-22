@@ -104,7 +104,7 @@ describe("the pictures of the library's rows", () => {
       expect(host.querySelectorAll("canvas")).toHaveLength(whole);
       expect(pictures.ready).toBe(whole === 3);
       await vi.waitFor(() => { expect(host.dataset.whole).toBe(""); expect(host.querySelectorAll("canvas")).toHaveLength(3); }, 3000);
-      await new Promise((ok) => setTimeout(ok, 100));
+      // (left at once: what was put back is kept again though nothing has been drawn since)
       pictures.stop();
     };
     await seen(0);

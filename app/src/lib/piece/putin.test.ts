@@ -226,7 +226,7 @@ describe("a patch that moves systems kept", () => {
     expect(got.put).toBe(true);
     expect(got.patched).toBe(got.whole);
     expect(got.el.querySelectorAll("g.system[transform]")).toHaveLength(0);
-  });
+  }, 20_000);   // (3 s alone: over the usual 5 where the PC is busy)
 
   it("touches nothing where a system to be moved holds a transform of anyone else's", () => {
     const shown = e.shown(BARS, LINES, { eighths: all }), now = page([3]);
