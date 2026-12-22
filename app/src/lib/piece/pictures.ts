@@ -41,10 +41,50 @@ export function anyPicture(svg: string): ImageBitmap | null {
 }
 
 /** Keep a picture just painted; the one used longest ago goes. */
-export function keepPicture(svg: string, width: number, height: number, from: CanvasImageSource): void {
-  if (typeof createImageBitmap !== "function") return;
-  const size = `${width}x${height}`;
-  createImageBitmap(from as ImageBitmapSource).then((bitmap) => keepBitmap(svg, width, height, bitmap), () => {});
+export function keepPicture(svg: string, width: number, height: number, from: CanvasImageSource): Promise<ImageBitmap | null> {
+  if (typeof createImageBitmap !== "function") return Promise.resolve(null);
+  return createImageBitmap(from as ImageBitmapSource).then((bitmap) => { keepBitmap(svg, width, height, bitmap); return bitmap; }, () => null);
+}
+
+/** A picture put on a page's canvas.  The canvas is not drawn on: it is handed
+ *  the bitmap, which it then shares with the one kept (a second handle on one
+ *  picture, no copy: it comes before the next frame).  Drawn on it instead, a
+ *  picture was on the graphics chip twice, and once more for every page
+ *  turned to (`flat.worker.ts`, `texture`).  `still`: it is wanted still. */
+export function putPicture(canvas: HTMLCanvasElement, picture: ImageBitmap, still: () => boolean = () => true): Promise<void> {
+  const ctx = canvas.getContext("bitmaprenderer");
+  const drawn = () => {
+    if (!still()) return;
+    canvas.width = picture.width; canvas.height = picture.height;
+    canvas.getContext("2d")?.drawImage(picture, 0, 0);
+  };
+  if (!ctx?.transferFromImageBitmap || typeof createImageBitmap !== "function") { drawn(); return Promise.resolve(); }
+  return createImageBitmap(picture).then((one) => {
+    if (!still()) { one.close(); return; }
+    if (canvas.width !== one.width || canvas.height !== one.height) { canvas.width = one.width; canvas.height = one.height; }
+    ctx.transferFromImageBitmap(one);
+  });
+}
+
+/** A page's canvas done with: its picture given back now, not when the garbage is next collected. */
+export function emptyCanvas(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext("bitmaprenderer");
+  ctx?.transferFromImageBitmap?.(null);
+  canvas.width = canvas.height = 0;
+}
+
+/** Nothing has been pressed for long: only these pages' pictures stay, the
+ *  others are in the worker, compressed (`nearby.ts`). */
+export function keepOnly(svgs: ReadonlySet<string>): void {
+  for (let k = order.length - 1; k >= 0; k--) {
+    const [s, z] = order[k];
+    if (svgs.has(s)) continue;
+    order.splice(k, 1);
+    const of = kept.get(s), old = of?.get(z);
+    if (old) { held -= bytes(old); old.close(); }
+    of?.delete(z);
+    if (of && !of.size) kept.delete(s);
+  }
 }
 
 /** A picture nobody here wants any more: closed, unless another who asked for it keeps it (`flatPicture` answers both with one). */
@@ -73,20 +113,18 @@ export function keepBitmap(svg: string, width: number, height: number, bitmap: I
 
 // The pages of the piece small, some 200 px across (0.25 MB each): what is
 // shown of a page turned to before its own picture is here (a jump far off).
-// Named as the device keeps the page's drawing (`pageKey`: the version with the
-// edits not sent, the print, the page), so another version, print or edit has
-// none until its own is made; let go where the same name is drawn anew.
+// Named by what the device calls the page's own drawing (`KeptStore.idOf`),
+// another each time a page is drawn: no page is found by another's name.
 export const SMALLS = 80;
-const smalls = new Map<string, { bitmap: ImageBitmap; size: string }>();
+const smalls = new Map<string, { bitmap: ImageBitmap; sizes: string[] }>();
 export function smallPicture(key: string): ImageBitmap | null { return smalls.get(key)?.bitmap ?? null; }
-/** The small picture is here and was made with the page's own at this size (`nearby.ts`: that page is ready). */
-export function smallOf(key: string, width: number, height: number): boolean { return smalls.get(key)?.size === `${width}x${height}`; }
-export function keepSmall(key: string, width: number, height: number, bitmap: ImageBitmap): void {
+/** The small picture is here and the page's own at this size is kept (`nearby.ts`: that page is ready). */
+export function smallOf(key: string, width: number, height: number): boolean { return !!smalls.get(key)?.sizes.includes(`${width}x${height}`); }
+export function keepSmall(key: string, sizes: string[], bitmap: ImageBitmap): void {
   forgetSmall(key);
-  smalls.set(key, { bitmap, size: `${width}x${height}` });
+  smalls.set(key, { bitmap, sizes });
   for (const [old, one] of smalls) { if (smalls.size <= SMALLS) break; one.bitmap.close(); smalls.delete(old); }
 }
-/** The page of this name is another drawing now. */
 export function forgetSmall(key: string): void { smalls.get(key)?.bitmap.close(); smalls.delete(key); }
 export function forgetSmalls(prefix = ""): void { for (const key of [...smalls.keys()]) if (key.startsWith(prefix)) forgetSmall(key); }
 /** A small picture put on a canvas, which is stretched to its page. */

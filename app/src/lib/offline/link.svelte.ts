@@ -8,7 +8,9 @@ import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/
 import { forgetPrefs, loadPrefs } from "../prefstore";
 import { Desk } from "../desk";
 import { keptOnce } from "../piece/kept";
-import { keepPages } from "./ahead";
+import { keepPages, readyPieces, type Glancing } from "./ahead";
+import { glanceMade, GLANCED_BY, tidyGlances } from "../piece/flatpic";
+import { between } from "../quiet";
 import { clearPictures } from "../piece/flatpic";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
@@ -257,9 +259,29 @@ async function look(): Promise<void> {
 async function fetchPages(here: Local, stop: () => boolean): Promise<void> {
   try {
     const store = await keptOnce(), prefs = await loadPrefs(copyApi ?? api);
-    await keepPages(copyDesk ?? desk, here, store, prefs, lastShape(), stop, () => calm(signals, stop));
+    await keepPages(copyDesk ?? desk, here, store, prefs, lastShape(), stop, () => calm(signals, stop), GLANCES);
     pagesSize = await store.size();
   } catch (error) { console.warn("The pages kept ahead stopped here, and go on at the next look:", error); }
+}
+
+const GLANCES: Glancing = { by: GLANCED_BY, made: glanceMade, tidy: tidyGlances };
+
+/** These pieces are likely played next (a set list is on the screen): their
+ *  pages and small pictures here before Play is pressed.  Most are, and then
+ *  nothing is done.  Call what is returned as the screen goes. */
+export function likelyNext(ids: string[]): () => void {
+  let over = false, end = () => {};
+  if (!link.on || !ids.length) return () => {};
+  void (async () => {
+    const began = performance.now();
+    const turn = async () => { const { still, stop } = between(400, began); end = stop; await still; };
+    const { still, stop } = between(400, began, 600);
+    end = stop;
+    await still;
+    if (over || !local) return;
+    await readyPieces(copyDesk ?? desk, local, await keptOnce(), await loadPrefs(copyApi ?? api), lastShape(), ids, () => over, turn, GLANCES);
+  })().catch(() => {});
+  return () => { over = true; end(); };
 }
 
 /** Asked for in Settings. */

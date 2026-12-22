@@ -3,7 +3,9 @@
 // cannot draw it (`flat.ts` refuses what it does not know, or the platform
 // has no OffscreenCanvas in workers): the page is then drawn the old way.
 
-type Answer = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number };
+import type { Seen } from "./flat.worker";
+
+type Answer = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
 
 let worker: Worker | null | undefined;
 let asked = 0;
@@ -101,8 +103,14 @@ function mark(on: boolean): void {
   try { const s = storage(); if (on) s?.setItem(DRAWING, JSON.stringify([...out.values()])); else s?.removeItem(DRAWING); } catch { /* see countDeaths */ }
 }
 
+/** Pages asked of the worker there is now. */
+let done = 0;
+let ending: ReturnType<typeof setTimeout> | undefined, listens = false;
+
 function bench(): Worker | null {
+  clearTimeout(ending);
   if (worker !== undefined) return worker;
+  done = 0;
   if (madeHere() || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof ImageBitmap === "undefined") return (worker = null);
   if (countDeaths().run >= ALL_DEATHS) {
     try { performance.measure?.("pictures made here: the tab died drawing aside", { start: performance.now() }); } catch { /* never worth a page */ }
@@ -119,14 +127,15 @@ function bench(): Worker | null {
     // measured a refusal with `detail` alone, which the User Timing spec makes
     // a TypeError; the throw came before the answer, and every refused page
     // stayed blank in Play for good.)
-    const done = waiting.get(id);
+    const answer = waiting.get(id);
+    done += 1;
     const name = out.get(id);
     waiting.delete(id);
     out.delete(id);
     if (!waiting.size) mark(false);
     if (name) drewIt(name);
     heard();
-    done?.(bitmap ?? null, e.data);
+    answer?.(bitmap ?? null, e.data);
     try {
       const now = performance.now();
       if (refused) performance.measure?.("picture refused", { start: now, detail: refused });
@@ -136,7 +145,8 @@ function bench(): Worker | null {
   // A worker that cannot start (its script refused, say) is not asked again.
   worker.onerror = () => giveUp();
   // (left with pages still out: not a death; back from the page cache with them, marked again)
-  if (typeof addEventListener === "function") {
+  if (typeof addEventListener === "function" && !listens) {
+    listens = true;
     addEventListener("pagehide", () => mark(false));
     addEventListener("pageshow", () => { if (waiting.size) mark(true); });
     // (put away: the system may end the app there, and its timers stand still.
@@ -210,21 +220,67 @@ let drawing: { id: number; svg: string; width: number; height: number; come: Pro
  *  text of it passes this thread.  What comes back is the page small;
  *  `aspect` where the page is of another shape, and so of another size, than
  *  asked for.  Null where there is no worker to do it. */
-export function pictureReady(key: string, width: number, height: number, aspect: number): Promise<{ kept: boolean; small: ImageBitmap | null; aspect?: number; refused?: boolean } | null> | null {
+export function pictureReady(key: string, page: string, width: number, height: number, aspect: number): Promise<{ kept: boolean; small: ImageBitmap | null; aspect?: number; span?: string; refused?: boolean } | null> | null {
+  return askFor(key, { keep: { key, page, width, height, aspect } })?.then(({ small, a }) => (a ? { kept: !!a.kept, small, aspect: a.aspect, span: a.span, refused: !!a.refused } : null)) ?? null;
+}
+function askFor(key: string, what: object): Promise<{ small: ImageBitmap | null; a: Answer | null }> | null {
   const w = bench();
   if (!w || (deaths?.pages[key] ?? 0) >= PAGE_DEATHS) return null;
   const id = ++asked;
   return new Promise((done) => {
-    waiting.set(id, (small, a) => done(a ? { kept: !!a.kept, small, aspect: a.aspect, refused: !!a.refused } : null));
+    waiting.set(id, (small, a) => done({ small, a }));
     out.set(id, key);
     mark(true);
     if (watch === undefined) heard();
-    try { w.postMessage({ id, keep: { key, width, height, aspect } }); } catch { giveUp(); }
+    try { w.postMessage({ id, ...what }); } catch { giveUp(); }
   });
 }
+/** A page's finished picture found by what its drawing is called on the
+ *  device (`KeptStore.idOf`), nothing of the drawing read; null where none is
+ *  kept at that size.  One asked for twice is made once. */
+export function wholePicture(page: string, width: number, height: number): Promise<{ bitmap: ImageBitmap; span: string } | null> {
+  const name = `${page}|${width}x${height}`, had = wholes.get(name);
+  if (had) return had;
+  const come = (askFor(name, { whole: { page, width, height } }) ?? Promise.resolve(null)).then((got) => (got?.small ? { bitmap: got.small, span: got.a?.span ?? "" } : null)).finally(() => wholes.delete(name));
+  wholes.set(name, come);
+  return come;
+}
+const wholes = new Map<string, Promise<{ bitmap: ImageBitmap; span: string } | null>>();
+/** The pages of these names small, those that are kept. */
+export async function glancesOf(pages: string[]): Promise<Seen[]> {
+  return (await askFor("glances", { glances: pages }))?.a?.seen ?? [];
+}
+/** The code that draws them: one made by another is made again. */
+declare const __DRAWER__: string;
+export const GLANCED_BY = typeof __DRAWER__ === "string" ? __DRAWER__ : "";
+/** One made and kept, for a piece not open: true once it is. */
+export async function glanceMade(key: string, page: string): Promise<boolean> { return !!(await askFor(key, { glance: { key, page } }))?.a?.kept; }
+/** Those of drawings the device no longer keeps let go. */
+export async function tidyGlances(pages: string[]): Promise<void> { await askFor("glances", { tidy: pages }); }
+export type { Seen };
 
-/** The piece's screen has gone: what the worker has in memory for it is let go. */
-export function letPicturesGo(): void { worker?.postMessage({ let: "go" }); }
+/** The piece's screen has gone: what the worker has in memory for it is let
+ *  go, and the worker itself unless a piece is opened soon: what its work left
+ *  is not collected while it has nothing to do. */
+export const LET_GO = 8000;
+export function letPicturesGo(): void {
+  if (!worker) return;
+  worker.postMessage({ let: "go" });
+  clearTimeout(ending);
+  ending = setTimeout(() => stopWorker(), LET_GO);
+}
+function stopWorker(): boolean {
+  if (!worker || waiting.size) return false;
+  worker.terminate();
+  worker = undefined;
+  return true;
+}
+
+/** Nothing has been pressed for long and every page is ready: a worker that
+ *  has got many ready is changed for a new one, which holds nothing.  (The
+ *  pictures it made are on the device; read from there in 2-4 ms.) */
+export const RENEWED_AFTER = 8;
+export function renewPictures(): void { if (done >= RENEWED_AFTER && stopWorker()) bench(); }
 
 /** Signed out, or no copy wanted on this device: every picture kept is let go. */
 export async function clearPictures(): Promise<void> {
@@ -245,5 +301,6 @@ export function resetPictures(how: { died?: boolean } = {}): void {
   out.clear();
   drawing = [];
   deaths = null;
+  listens = false;
   if (!how.died) mark(false);
 }

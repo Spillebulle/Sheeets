@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CRASHED, DEATHS, DRAWING, clearPictures, flatPicture, pictureReady, resetPictures, SILENCE_MS } from "./flatpic";
+import { CRASHED, DEATHS, DRAWING, clearPictures, flatPicture, pictureReady, resetPictures, SILENCE_MS, wholePicture } from "./flatpic";
 
 // A worker that answers only when the test says so.
 class FakeWorker {
@@ -187,10 +187,21 @@ describe("pages got ready ahead", () => {
     expect(w.asked).toHaveLength(3);
   });
   it("are named, not sent, and come back small, or with their own shape", async () => {
-    const got = pictureReady("v|a|3", 10, 14, 1.4)!, w = FakeWorker.last;
-    expect(w.asked[0]).toMatchObject({ keep: { key: "v|a|3", width: 10, height: 14, aspect: 1.4 } });
+    const got = pictureReady("v|a|3", "i3", 10, 14, 1.4)!, w = FakeWorker.last;
+    expect(w.asked[0]).toMatchObject({ keep: { key: "v|a|3", page: "i3", width: 10, height: 14, aspect: 1.4 } });
     w.answer({ id: w.asked[0].id, kept: false, aspect: 1.6 });
     expect(await got).toEqual({ kept: false, small: null, aspect: 1.6, refused: false });
+  });
+  it("whole ones are found by the drawing's name alone, one asked for twice made once", async () => {
+    const a = wholePicture("i7", 10, 14), b = wholePicture("i7", 10, 14), w = FakeWorker.last;
+    expect(w.asked).toHaveLength(1);
+    expect(w.asked[0]).toMatchObject({ whole: { page: "i7", width: 10, height: 14 } });
+    w.answer({ id: w.asked[0].id, bitmap: { big: 1 }, span: "0-4" });
+    expect(await a).toEqual({ bitmap: { big: 1 }, span: "0-4" });
+    expect(await b).toBe(await a);
+    const none = wholePicture("i8", 10, 14);
+    w.answer({ id: w.asked[1].id });
+    expect(await none).toBeNull();
   });
   it("signing out waits for the worker to have let every picture go", async () => {
     const all = clearPictures(), w = FakeWorker.last;

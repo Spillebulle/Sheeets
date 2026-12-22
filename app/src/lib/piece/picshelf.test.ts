@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { pictureName, PicShelf, type Backing, type Shot } from "./picshelf";
+import { pictureName, PicShelf, type Backing, type Glance, type Shot } from "./picshelf";
 
 const shot = (bytes: number, mark = 0): Shot => ({ full: new Uint8Array(bytes - 1).fill(mark).buffer, small: new ArrayBuffer(1) });
 function disk() {
   const pictures = new Map<string, Shot>(), metas = new Map<string, { bytes: number; used: number }>();
+  const glances = new Map<string, Glance>();
   const backing: Backing = {
+    async glances(ids) { return ids.map((id) => glances.get(id) ?? null); }, async glance(id, one) { glances.set(id, one); },
+    async tidy(ids) { for (const id of [...glances.keys()]) if (!ids.has(id)) glances.delete(id); },
     async metas() { return [...metas]; },
     async read(name) { return pictures.get(name) ?? null; },
     async write(name, s, meta) { if (s) pictures.set(name, s); metas.set(name, { ...meta }); },

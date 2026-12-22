@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { leaves, screens } from "../viewer";
-import { Nearby, type Hands, type Near } from "./nearby";
+import { Nearby, type Hands, type Near, type Plan } from "./nearby";
 import { aheadPages, readyPages } from "./stack";
 
 const plan = (counts: number[], at: number, way: 1 | -1 = 1, two = false, cards = false) => {
@@ -35,58 +35,102 @@ describe("which pages are got ready beyond a turn's reach", () => {
   });
 });
 
-function world(pages: number, on: { still?: number; missing?: number[] } = {}) {
-  const log: string[] = [], held = new Set<string>(), ready = new Set<string>(), closed: number[] = [];
-  const state = { version: "v1", still: on.still ?? 10_000, here: new Set<number>() };
+function world(pages: number, on: { still?: number; missing?: number[]; pictured?: number[] } = {}) {
+  const log: string[] = [], rests: string[][] = [], held = new Set<string>(), ready = new Set<string>(), small = new Set<string>(), closed: number[] = [];
+  const state = { version: "v1", still: on.still ?? 10_000, now: 0, here: new Set<number>() };
+  const kept = (p: number) => !on.missing?.includes(p);
   const drawing = {
-    async bring(p: number) { await null; if (!on.missing?.includes(p)) state.here.add(p); },
+    async bring(p: number) { log.push(`bring ${p}`); await null; if (kept(p)) state.here.add(p); },
     now: (p: number) => (state.here.has(p) ? { svg: `<svg viewBox="0 0 100 160">${state.version}/${p}` } : null),
-    isFresh: (p: number) => state.here.has(p), keyOf: (p: number) => `${state.version}|a|${p}`, onDevice: (p: number) => !on.missing?.includes(p),
+    isFresh: (p: number) => state.here.has(p), keyOf: (p: number) => `${state.version}|a|${p}`, onDevice: kept,
+    pictureId: (p: number) => (kept(p) ? `${state.version}.${p}` : null), spanIs: () => {},
   } as unknown as Near["drawing"];
+  const bitmap = () => ({ close() { closed.push(1); } }) as unknown as ImageBitmap;
   const hands: Hands = {
-    has: (svg) => held.has(svg), make: async (svg) => { log.push(`make ${svg.split(">")[1]}`); return { close() {} } as ImageBitmap; },
-    hold: (svg) => { held.add(svg); }, drop: () => {},
-    ready: async (key, w, h, aspect) => {
+    has: (name) => held.has(name), make: async (svg) => { log.push(`make ${svg.split(">")[1]}`); return bitmap(); },
+    whole: async (id) => { const has = on.pictured?.includes(Number(id.split(".")[1])); if (has) log.push(`whole ${id}`); return has ? { bitmap: bitmap(), span: "" } : null; },
+    hold: (name) => { held.add(name); }, drop: (b) => b.close(),
+    ready: async (key, id, w, h, aspect) => {
       log.push(`ready ${key} ${w}x${h}`);
       if (Math.abs(aspect - 1.6) > 1e-9) return { kept: false, small: null, aspect: 1.6 };
-      return { kept: true, small: { close() { closed.push(1); } } as unknown as ImageBitmap };
+      return { kept: true, small: bitmap() };
     },
-    isReady: (key, w, h) => ready.has(`${key} ${w}x${h}`), holdSmall: (key, w, h) => { ready.add(`${key} ${w}x${h}`); },
-    still: () => state.still, wait: async () => { state.still += 100; await null; },
+    isReady: (id, w, h) => ready.has(`${id} ${w}x${h}`), holdSmall: (id, sizes) => { small.add(id); for (const s of sizes) ready.add(`${id} ${s}`); },
+    glances: async (ids) => { log.push(`glances ${ids.length}`); return ids.filter((id) => on.pictured?.includes(Number(id.split(".")[1]))).map((page) => ({ page, bitmap: bitmap(), aspect: 1.6, span: "", sizes: [] })); },
+    hasSmall: (id) => small.has(id),
+    still: () => state.still, now: () => state.now, rest: (names) => { rests.push([...names].filter((n) => n.startsWith("#"))); },
+    wait: async (ms) => { state.still += ms; state.now += ms; await null; },
   };
   const of = (page: number): Near => ({ drawing, page, width: () => 100 });
-  return { log, held, ready, closed, state, hands, of, near: new Nearby(hands), far: Array.from({ length: pages }, (_, k) => of(k + 1)) };
+  const near = (...of_: number[]) => of_.map((p) => ({ of: of(p), picture: true }));
+  return { log, rests, held, ready, small, closed, state, hands, of, nears: near, near: new Nearby(hands), far: Array.from({ length: pages }, (_, k) => of(k + 1)) };
 }
+const plan1 = (w: ReturnType<typeof world>, near: Plan["near"], far = w.far) => ({ near, far, density: 1, shown: 1 });
 
 describe("getting them ready", () => {
-  it("finishes the near pictures in order and then every page once, and does nothing more when asked again", async () => {
-    const w = world(4), plan = { near: [{ of: w.of(2), picture: true }, { of: w.of(3), picture: false }], far: w.far, density: 1 };
+  it("finishes the near pictures and then every page once, and does nothing more when asked again", async () => {
+    const w = world(4), plan = plan1(w, [...w.nears(2), { of: w.of(3), picture: false }]);
     await w.near.look(plan);
-    expect(w.log).toEqual(["make v1/2", "ready v1|a|1 100x160", "ready v1|a|2 100x160", "ready v1|a|3 100x160", "ready v1|a|4 100x160"]);
+    expect(w.log.filter((l) => /^(make|ready)/.test(l))).toEqual(["make v1/2", "ready v1|a|1 100x160", "ready v1|a|2 100x160", "ready v1|a|3 100x160", "ready v1|a|4 100x160"]);
+    expect(w.held).toEqual(new Set(["#v1.2"]));
     await w.near.look(plan);
-    expect(w.log).toHaveLength(5);
+    expect(w.log.filter((l) => /^(make|ready)/.test(l))).toHaveLength(5);
+  });
+  it("a page whose picture the device has is shown by it, before any drawing is read and while pages are flicked by", async () => {
+    const w = world(3, { still: 0, pictured: [1, 2, 3] });
+    let read: number | null = null;
+    w.hands.wait = async (ms) => { read ??= w.log.filter((l) => l.startsWith("bring")).length; w.state.still += ms; w.state.now += ms; };
+    const look = w.near.look(plan1(w, w.nears(2, 3), []));
+    await look;
+    expect(read).toBe(0);                                  // nothing until the flicking stopped
+    expect(w.log.slice(0, 3)).toEqual(["glances 2", "whole v1.2", "whole v1.3"]);
+    expect(w.log).not.toContain("make v1/2");
+    expect(w.small.size).toBe(2);
+  });
+  it("asks for every page small as it opens, once, twelve at a time", async () => {
+    const w = world(30, { pictured: [] });
+    await w.near.look(plan1(w, []));
+    await w.near.look(plan1(w, []));
+    expect(w.log.filter((l) => l.startsWith("glances"))).toEqual(["glances 12", "glances 12", "glances 6"]);
   });
   it("asks again at a page's own shape where it was not the one thought", async () => {
     const w = world(2);
-    await w.near.look({ near: [], far: w.far, density: 1 });
-    expect(w.log).toEqual(["ready v1|a|1 100x141", "ready v1|a|1 100x160", "ready v1|a|2 100x160"]);
+    await w.near.look(plan1(w, []));
+    expect(w.log.filter((l) => l.startsWith("ready"))).toEqual(["ready v1|a|1 100x141", "ready v1|a|1 100x160", "ready v1|a|2 100x160"]);
   });
   it("waits with the far pages until nothing is pressed, and leaves them at the next turn", async () => {
     const w = world(3, { still: 0 });
     let waits = 0;
-    w.hands.wait = async () => { waits++; if (waits === 2) void w.near.look({ near: [], far: [], density: 1 }); w.state.still += 150; };
-    await w.near.look({ near: [], far: w.far, density: 1 });
-    expect(w.log).toEqual([]);
+    w.hands.wait = async () => { waits++; if (waits === 2) w.near.stop(); w.state.still = 0; w.state.now += 150; };
+    await w.near.look(plan1(w, []));
+    expect(w.log.filter((l) => l.startsWith("ready"))).toEqual([]);
   });
   it("a page not on the device is not asked of the worker", async () => {
     const w = world(3, { missing: [2] });
-    await w.near.look({ near: [{ of: w.of(2), picture: true }], far: w.far, density: 1 });
-    expect(w.log.some((l) => l.includes("/2") || l.includes("|2"))).toBe(false);
+    await w.near.look(plan1(w, w.nears(2)));
+    expect(w.log.some((l) => !l.startsWith("bring") && (l.includes("/2") || l.includes("|2") || l.includes(".2")))).toBe(false);
   });
-  it("a small picture of a page edited meanwhile is thrown away, not kept under the new edit's name", async () => {
+  it("a picture of a page edited meanwhile is thrown away, not kept under the new edit's name", async () => {
     const w = world(1), ready = w.hands.ready;
     w.hands.ready = async (...a) => { const got = await ready(...a); if (got?.small) w.state.version = "v1+edit"; return got; };
-    await w.near.look({ near: [], far: w.far, density: 1 });
+    await w.near.look(plan1(w, []));
     expect([w.ready.size, w.closed.length]).toEqual([0, 1]);
+    const x = world(1, { pictured: [1] }), whole = x.hands.whole;
+    x.hands.whole = async (...a) => { const got = await whole(...a); x.state.version = "v1+edit"; return got; };
+    await x.near.look(plan1(x, x.nears(1), []));
+    expect(x.held.has("#v1.1") || x.held.has("#v1+edit.1") && !x.log.includes("make v1+edit/1")).toBe(false);
+  });
+  it("holds only the pages on the stand whole once nothing has been pressed for long, and not before", async () => {
+    const w = world(3), waited: number[] = [], wait = w.hands.wait;
+    w.hands.wait = async (ms) => { waited.push(ms); expect(w.rests).toEqual([]); await wait(ms); };
+    await w.near.look({ ...plan1(w, w.nears(1, 2, 3)), shown: 2 });
+    expect(waited.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(10_000);        // (from the look too, not from the last press alone)
+    expect(w.rests).toEqual([["#v1.1", "#v1.2"]]);
+  });
+  it("a turn while it waits to rest leaves the pictures as they are", async () => {
+    const w = world(2);
+    w.hands.wait = async () => { w.near.stop(); };
+    await w.near.look(plan1(w, w.nears(1), []));
+    expect(w.rests).toEqual([]);
   });
 });

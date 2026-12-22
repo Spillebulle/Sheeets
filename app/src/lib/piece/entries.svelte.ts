@@ -237,29 +237,42 @@ export class Entries {
   /** The pages a turn can reach are of these entries, `playing` the one shown:
    *  each that has no drawing gets one, one at a time, the one shown first. */
   reach(playing: number, near: number[]): void {
+    const wanted: string[] = [];
     for (const n of new Set([playing, ...near])) {
       const e = this.list[n];
       // (the piece played gets one on the original too: Edit opens on it)
       if (!e?.versionId || e.drawing || (e.surface !== "score" && n !== playing) || this.building.has(e.key) || this.closed) continue;
-      const key = e.key;
-      this.building.add(key);
-      this.made = this.made.then(async () => {
-        const k = this.indexOf(key);
-        // (the version it is of now: the server may have said another since the turn)
-        const versionId = this.list[k]?.versionId;
-        if (!versionId || this.closed || this.list[k].drawing) return;
-        // The piece in the set list again: its drawing, which its edit session edits (`shared.ts`).
-        const print = this.prof(this.list[k]);
-        const shared = drawingToShare(this.list, this.list[k], versionId, print, (o) => this.printed.get(o));
-        if (shared) { this.printed.set(key, print); this.patch(k, { drawing: shared }); return; }
-        const drawing = await this.drawingFor(this.list[k], versionId, k === this.playing && !this.older);
-        const at = this.indexOf(key);
-        if (this.closed || at < 0 || this.list[at].drawing) { drawing.close(); return; }
-        this.patch(at, { drawing });
-        const now = this.list[at].versionId;
-        if (now && now !== versionId && !this.editsOf(e.pieceId)?.ops.length) void drawing.reload(now);
-      }).catch(() => {}).finally(() => this.building.delete(key));
+      this.building.add(e.key);
+      wanted.push(e.key);
     }
+    // (put in together: one after another the stand was worked out again for each, and a turn
+    // came to a piece whose drawing was not made yet)
+    if (wanted.length) this.made = this.made.then(async () => {
+      let list = this.list;
+      const reload: [Drawing, string][] = [], fresh: Drawing[] = [];
+      for (const key of wanted) {
+        const k = list.findIndex((e) => e.key === key), e = list[k];
+        // (the version it is of now: the server may have said another since the turn)
+        const versionId = e?.versionId;
+        if (!versionId || this.closed || e.drawing) continue;
+        // The piece in the set list again: its drawing, which its edit session edits (`shared.ts`).
+        const print = this.prof(e);
+        let drawing = drawingToShare(list, e, versionId, print, (o) => this.printed.get(o));
+        if (drawing) this.printed.set(key, print);
+        else {
+          drawing = await this.drawingFor(e, versionId, k === this.playing && !this.older);
+          fresh.push(drawing);
+          const now = this.list.find((x) => x.key === key)?.versionId;
+          if (now && now !== versionId && !this.editsOf(e.pieceId)?.ops.length) reload.push([drawing, now]);
+        }
+        const made = drawing;
+        list = list.map((x) => (x.key === key ? { ...x, drawing: made } : x));
+      }
+      const has = new Map(list.filter((e) => e.drawing).map((e) => [e.key, e.drawing]));
+      if (!this.closed) this.list = this.list.map((e) => (!e.drawing && has.get(e.key) ? { ...e, drawing: has.get(e.key)! } : e));
+      for (const d of fresh) if (!this.list.some((e) => e.drawing === d)) d.close();
+      for (const [d, now] of reload) if (this.list.some((e) => e.drawing === d)) void d.reload(now);
+    }).catch(() => {}).finally(() => { for (const key of wanted) this.building.delete(key); });
     if (playing === this.playing) return;
     const was = this.list[this.playing]?.drawing, now = this.list[playing]?.drawing;
     // (the piece again, on its one drawing: it keeps the device's editor)
@@ -307,6 +320,7 @@ export class Entries {
   close(): void {
     this.closed = true;
     this.notFill();
+    clearTimeout(this.comes);
     for (const d of drawingsOf(this.list)) d.close();
   }
 
@@ -321,7 +335,28 @@ export class Entries {
     return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").map((d) => d.measure as number);
   }
 
-  private async load(i: number, opened: boolean): Promise<void> {
+  /** What came of entries behind the one opened, put in together (`settle`):
+   *  each by itself the stand was worked out again for every piece of the
+   *  set list, and its opening was as long as the list. */
+  private coming: { key: string; changes: Partial<Entry> }[] = [];
+  private comes: ReturnType<typeof setTimeout> | undefined;
+  private put(key: string, changes: Partial<Entry>, together: boolean): void {
+    if (!together) { const k = this.indexOf(key); if (k >= 0) this.patch(k, changes); return; }
+    this.coming.push({ key, changes });
+    this.comes ??= setTimeout(() => this.settle(), 60);
+  }
+  private settle(): void {
+    clearTimeout(this.comes);
+    this.comes = undefined;
+    const came = new Map<string, Partial<Entry>>();
+    for (const { key, changes } of this.coming.splice(0)) came.set(key, { ...came.get(key), ...changes });
+    if (!came.size || this.closed) return;
+    const take = () => { this.list = this.list.map((e) => (came.has(e.key) ? { ...e, ...came.get(e.key) } : e)); };
+    // (pieces before the one shown: its place among the pages moves)
+    if (!this.loading && this.onprefs && this.list.slice(0, Math.max(0, this.playing)).some((e) => came.has(e.key))) this.onprefs(take); else take();
+  }
+
+  private async load(i: number, opened: boolean, together = false): Promise<void> {
     const blank = this.list[i];
     try {
       const { value: piece, later } = await this.opening<Piece>(`/api/pieces/${blank.pieceId}`);
@@ -365,21 +400,21 @@ export class Entries {
         this.list = this.list.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
       });
       if (!this.older) { await marks.recalled(); step("open: markings recalled"); }
-      this.patch(i, {
+      this.put(blank.key, {
         piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing, counted,
         hidden: bookmark?.hidden ?? [],
         problem: !drawn && !scanPages ? (problem || (piece.unsent && NOT_SENT) || NOT_READ) : "",
-      });
+      }, together);
       if (!this.older) marks.sync(this.sender({ pieceId: piece.id, versionId }));
       versionCome?.then(({ value: version, later: newer }) => {
-        const k = this.indexOf(blank.key);
-        if (k >= 0 && this.list[k].versionId === versionId) this.patch(k, { version, doubts: this.doubtsOf(version) });
+        const k = this.indexOf(blank.key), was = this.coming.find((c) => c.key === blank.key && c.changes.versionId)?.changes.versionId ?? this.list[k]?.versionId;
+        if (k >= 0 && was === versionId) this.put(blank.key, { version, doubts: this.doubtsOf(version) }, together);
         // (a doubt answered on another device)
         newer.then((row) => { if (row && !this.closed) this.rowCame(piece.id, versionId!, row); }, () => {});
       }, () => {});
       later.then((now) => { if (now) this.pieceCame(now); }, (e) => { if ((e as { status?: number }).status === 404) this.away = PIECE_GONE; });
     } catch (e) {
-      this.patch(i, { problem: (e as Error).message });
+      this.put(blank.key, { problem: (e as Error).message }, together);
     }
   }
 
@@ -391,7 +426,7 @@ export class Entries {
    */
   async open(measure: () => Size, settled: () => Promise<void>, start: number): Promise<{ entry: number; page: number }> {
     this.loading = true; this.fatal = "";
-    let shown = { entry: 0, page: 1 };
+    let shown = { entry: 0, page: 1 }, rest: number[] = [];
     try {
       let wanted: { pieceId: string; title: string; note: string }[];
       // What does not hang on the screen's shape is asked for while that settles
@@ -433,7 +468,9 @@ export class Entries {
       }));
       const first = Math.max(0, Math.min(start, this.list.length - 1));
       this.playing = first;
-      await Promise.all(this.list.map((_, i) => this.load(i, i === first)));
+      // The piece opened on, alone: the others behind it, the nearest first, once its page is on the stand.
+      await this.load(first, true);
+      rest = this.list.map((_, i) => i).filter((i) => i !== first).sort((a, b) => Math.abs(a - first) - Math.abs(b - first) || b - a);
       const e = this.list[first];
       let page = 1;
       if (!this.setlistId && !this.older && e?.piece) {
@@ -448,8 +485,19 @@ export class Entries {
       const pages = e ? (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages) : 0;
       if (!this.setlistId && e?.problem && !pages) this.fatal = e.problem;
     } catch (e) { this.fatal = (e as Error).message; }
-    finally { this.loading = false; this.isOpen(); void this.fillList().catch(() => {}); }
+    finally { this.loading = false; this.isOpen(); void this.others(rest).then(() => this.fillList()).catch(() => {}); }
     return shown;
+  }
+
+  /** The set list's other pieces: how many pages each has, its row, its
+   *  markings.  Four at a time, so that the next is here for the first turn. */
+  private async others(rest: number[]): Promise<void> {
+    const left = [...rest], next = this.playing + 1;       // (the next piece as soon as it is here)
+    const one = async () => { for (let i = left.shift(); i !== undefined && !this.closed; i = left.shift()) await this.load(i, false, i !== next); };
+    await Promise.all([one(), one(), one(), one()]);
+    this.settle();
+    // (a drawing is next to nothing until a page of it is asked for)
+    if (!this.closed && rest.length) this.reach(this.playing, rest);
   }
 
   /** Where the bars of the version are among the drawing's (they differ by

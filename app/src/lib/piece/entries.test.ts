@@ -128,6 +128,22 @@ describe("a piece this device has a copy of", () => {
     expect([entries.list[0].versionId, entries.list[0].title, entries.effs[0].paper, entries.loading]).toEqual(["v1", "Invented March", "warm", false]);
     d.end();
   });
+  it("a set list is on the stand with its first piece, and the others come behind it, together", async () => {
+    const d = await drawn(), ids = Array.from({ length: 12 }, (_, k) => `s${k}`), kept: Record<string, unknown> = { "/api/setlists/L": { id: "L", name: "Friday", items: ids.map((id) => ({ id, piece_id: id, note: "", title: id })) } };
+    for (const id of ids) { kept[`/api/pieces/${id}`] = row({ id, current_version_id: `v-${id}` }); kept[`/api/versions/v-${id}`] = version(`v-${id}`); }
+    const { api } = device(kept), slow = way.kept;
+    let first = true;
+    way.kept = async (path) => { if (/pieces\/s/.test(path) && !path.endsWith("/s0")) await new Promise((r) => setTimeout(r, 40)); if (/\/view\//.test(path)) return new Response(JSON.stringify({ pages: 3 })); return slow(path); };
+    entries = new Entries(api, { setlistId: "L" });
+    entries.prefsHere = () => ({ common: {}, setlists: {}, pieces: {} });
+    let changes = 0, was: unknown = null;
+    expect(await open(entries)).toEqual({ entry: 0, page: 1 });
+    expect([entries.list.length, entries.list[0].versionId, entries.list[1].versionId]).toEqual([12, "v-s0", null]);      // nobody waited for the others
+    for (let k = 0; k < 60; k++) { if (entries.list !== was) { if (!first) changes++; first = false; was = entries.list; } await new Promise((r) => setTimeout(r, 10)); }
+    expect(entries.list.slice(1).every((e) => e.counted === 3 && e.versionId === `v-${e.pieceId}` && e.version?.id === e.versionId)).toBe(true);
+    expect(changes).toBeLessThan(8);
+    d.end();
+  });
   it("goes over to the version another device saved, once the server says so", async () => {
     const d = await drawn();
     const { api } = device(here, { "/api/pieces/p1": row({ current_version_id: "v2", title: "Invented March, second" }), "/api/versions/v1": version("v1"), "/api/versions/v2": version("v2") });

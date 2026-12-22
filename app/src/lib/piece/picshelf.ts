@@ -19,8 +19,18 @@ export const IN_HAND = 32 * 1024 * 1024;
 /** `small`: the page some 200 px across, for when it is wanted at once. */
 export type Shot = { full: ArrayBuffer; small: ArrayBuffer };
 type Meta = { bytes: number; used: number };
+/** A page small, and what its finished pictures are called by their size: kept
+ *  under what the store of drawings calls the page's own drawing
+ *  (`KeptStore.idOf`), so that a page is shown without its drawing, 0.4 MB of
+ *  text, being read, unpacked and hashed first.  That name is another each
+ *  time a page is drawn, so an old picture cannot be found by it. */
+export type Glance = { drawer: string; small: ArrayBuffer; aspect: number; span: string; names: Record<string, string> };
 /** Where they lie on the device. */
 export interface Backing {
+  glances(ids: string[]): Promise<(Glance | null)[]>;
+  glance(id: string, one: Glance): Promise<void>;
+  /** Those of drawings no longer kept let go. */
+  tidy(ids: Set<string>): Promise<void>;
   metas(): Promise<[string, Meta][]>;
   read(name: string): Promise<Shot | null>;
   write(name: string, shot: Shot | null, meta: Meta): Promise<void>;       // (no shot: only when it was used)
@@ -87,6 +97,12 @@ export class PicShelf {
     return shot;
   }
 
+  async has(name: string): Promise<boolean> {
+    if (this.hand.has(name)) return true;
+    await this.open();
+    return this.lies!.has(name);
+  }
+
   async put(name: string, shot: Shot): Promise<void> {
     this.take(name, shot);
     await this.open();
@@ -107,6 +123,14 @@ export class PicShelf {
     try { await this.backing.write(name, shot, meta); } catch { if (this.lies!.get(name) === meta) { this.lies!.delete(name); this.sum -= meta.bytes; } }
   }
 
+  /** The glances there are, in the order asked: read together. */
+  async glances(ids: string[]): Promise<(Glance | null)[]> {
+    const got = await this.backing?.glances(ids).catch(() => null);
+    return ids.map((_, k) => (got?.[k]?.drawer === this.drawer ? got[k] : null));
+  }
+  async glance(id: string, one: Omit<Glance, "drawer">): Promise<void> { await this.backing?.glance(id, { drawer: this.drawer, ...one }).catch(() => {}); }
+  async tidy(ids: Set<string>): Promise<void> { await this.backing?.tidy(ids).catch(() => {}); }
+
   /** The piece's screen has gone: those in memory let go. */
   close(): void { this.hand.clear(); this.held = 0; }
 
@@ -116,6 +140,7 @@ export class PicShelf {
     await this.open();
     const all = [...this.lies!.keys()];
     this.lies!.clear(); this.sum = 0;
+    await this.tidy(new Set());
     if (all.length) await this.backing?.drop(all).catch(() => {});
   }
 
@@ -131,9 +156,9 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
   if (typeof indexedDB === "undefined") return null;
   let db: Promise<IDBDatabase> | null = null;
   const open = () => (db ??= (() => {
-    const opening = indexedDB.open(name, 1);
-    opening.onupgradeneeded = () => { opening.result.createObjectStore("pictures"); opening.result.createObjectStore("meta"); };
-    return done(opening);
+    const opening = indexedDB.open(name, 2);
+    opening.onupgradeneeded = () => { for (const s of ["pictures", "meta", "glances"]) if (!opening.result.objectStoreNames.contains(s)) opening.result.createObjectStore(s); };
+    return done(opening).then((got) => { got.onversionchange = () => { got.close(); db = null; }; return got; });
   })());
   return {
     async metas() {
@@ -142,6 +167,20 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
       return keys.map((k, i): [string, Meta] => [String(k), values[i] as Meta]);
     },
     async read(at) { return (await done((await open()).transaction("pictures").objectStore("pictures").get(at))) ?? null; },
+    async glances(ids) {
+      const s = (await open()).transaction("glances").objectStore("glances");
+      return Promise.all(ids.map((id) => done(s.get(id) as IDBRequest<Glance | undefined>).then((g) => g ?? null)));
+    },
+    async glance(id, one) {
+      const tx = (await open()).transaction("glances", "readwrite");
+      tx.objectStore("glances").put(one, id);
+      await finished(tx);
+    },
+    async tidy(ids) {
+      const tx = (await open()).transaction("glances", "readwrite"), s = tx.objectStore("glances");
+      for (const id of await done(s.getAllKeys())) if (!ids.has(String(id))) s.delete(id);
+      await finished(tx);
+    },
     async write(at, shot, meta) {
       const tx = (await open()).transaction(shot ? ["pictures", "meta"] : ["meta"], "readwrite");
       if (shot) tx.objectStore("pictures").put(shot, at);

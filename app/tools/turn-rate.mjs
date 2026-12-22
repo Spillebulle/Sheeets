@@ -2,7 +2,7 @@
 // Pages turned at a set rate with real touches: is a page ever shown that is not there yet?
 //
 //   node app/tools/turn-rate.mjs <address> [--rate 4] [--rest 2000] [--turns n] [--back] [--forget none|pictures|pages]
-//        [--port 9229] [--jump] [--tag x] [--cpu n] [--verbose]
+//        [--port 9229] [--keys] [--jump] [--tag x] [--cpu n] [--verbose]
 //
 // <address>: piece/<id>, or play/<id> for a set list (made-up music only).  The app is loaded anew at its library, the piece opened from
 // its first page, left alone <rest> ms from its first page's coming, and then turned <rate> times a second to the end, and with
@@ -13,17 +13,22 @@
 // After every frame is drawn it is asked, of every page with any part in sight (one sliding in is): is it a placeholder (its
 // music not here), or a page with nothing drawn on it?  Printed: how many frames had one, and each time how long it lasted.
 //
+// --library <ms>: that long in the library first, where the app gets pages ready by itself (from 25 s after its start).
+// --profile <out.cpuprofile>: what the main thread did while turning (name it with profile-names.mjs).
+// --keys: with the pedal's keys (Page Down and Page Up) instead of taps.
+//
 // --forget pages: this address's pieces' pages are let go from the device first (no others), so every one comes from the
 // server; pictures: only the pictures kept of them.  --film <out.mp4>: on the tablet, the screen itself is
 // recorded and every frame of it asked whether the page has music on it (ffmpeg): what is asked of the page cannot see a picture not
 // painted yet.  Recording costs the tablet some: not for timing.  --jump: to the last page and back instead of turning.
 import { execFileSync, spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const option = (name, or) => { const k = args.indexOf(name); return k < 0 ? or : args.splice(k, 2)[1]; };
 const flag = (name) => { const k = args.indexOf(name); if (k >= 0) args.splice(k, 1); return k >= 0; };
 const rate = +option("--rate", 4), rest = +option("--rest", 2000), most = +option("--turns", 0), port = +option("--port", 9229), forget = option("--forget", "none"),
-  tag = option("--tag", ""), cpu = +option("--cpu", 0), back = flag("--back"), jump = flag("--jump"), film = option("--film", ""), verbose = flag("--verbose");
+  tag = option("--tag", ""), cpu = +option("--cpu", 0), library = +option("--library", 0), back = flag("--back"), jump = flag("--jump"), keys = flag("--keys"), film = option("--film", ""), profile = option("--profile", ""), verbose = flag("--verbose");
 const [address] = args;
 if (!/^(piece|play)\/[\w-]+$/.test(address ?? "")) throw new Error("node tools/turn-rate.mjs piece/<id> | play/<set list id> [--rate 4] ...");
 // (the tablet only on its own port: with SHEEETS_TABLET set in the shell, a run against a browser once tapped the tablet)
@@ -45,7 +50,7 @@ const PAGE = `(() => {
       if (r.right <= 1 || r.left >= w - 1 || r.bottom <= 1 || r.top >= h - 1 || !r.width) continue;
       const p = s.querySelector(".page, .paper"), mid = r.left < w / 2 && r.right > w / 2; if (mid || !page) page = s.dataset.leaf;
       if (!p) { if (!s.firstElementChild) bad = bad || "nothing"; continue; }
-      if (p.classList.contains("waiting")) bad = p.querySelector("canvas, img") ? bad || "small" : "placeholder";
+      if (p.classList.contains("waiting")) { if (p.dataset.music !== "whole") bad = p.querySelector("canvas, img") ? bad || "small" : "placeholder"; }
       else if (p.dataset.drawn === "0") { if (p.querySelector('canvas.ink[width="200"]')) bad = bad || "small"; else bad = "blank"; }
       if (p.querySelector('.drawn[data-whole="0"]')) o.unmarked = (o.unmarked ?? 0) + 1;
     } return [bad, page]; };
@@ -54,7 +59,7 @@ const PAGE = `(() => {
   c.port1.onmessage = () => { if (o.on) o.frames.push([Math.round(performance.now()), ...see()]); };
   const tick = () => { if (!o.on) return; c.port2.postMessage(0); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
-  addEventListener("pointerup", (e) => { if (o.on) o.ups.push(Math.round(e.timeStamp)); }, true);
+  addEventListener("${keys ? "keyup" : "pointerup"}", (e) => { if (o.on) o.ups.push(Math.round(e.timeStamp)); }, true);
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) o.long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: "long-animation-frame" }); } catch {}
   return true; })()`;
 
@@ -68,11 +73,14 @@ if (forget !== "none") {
   console.log("let go:", await ev(`(async () => { const out = {}; for (const { name } of await indexedDB.databases()) { if (name !== "sheeets-pictures" && !(name === "sheeets-drawings" && ${forget === "pages"})) continue;
     const db = await new Promise((ok, no) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
     for (const store of db.objectStoreNames) { const s = db.transaction(store, "readwrite").objectStore(store), keys = await new Promise((ok) => { const q = s.getAllKeys(); q.onsuccess = () => ok(q.result); }); let n = 0;
-      for (const k of keys) if (name === "sheeets-pictures" || ${JSON.stringify(versions)}.some((v) => String(k).startsWith(v))) { db.transaction(store, "readwrite").objectStore(store).delete(k); n++; } out[name + "/" + store] = n; } db.close(); } return JSON.stringify(out); })()`));
+      for (const k of keys) if (name === "sheeets-pictures" || ${JSON.stringify(versions)}.some((v) => String(k).startsWith(v))) { db.transaction(store, "readwrite").objectStore(store).delete(k); n++; } out[name + "/" + store] = n; } db.close(); }
+    // (and what says their small pictures were made)
+    { const db = await new Promise((ok, no) => { const q = indexedDB.open("sheeets-drawings"); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+      if (db.objectStoreNames.contains("meta")) { const s = db.transaction("meta", "readwrite").objectStore("meta"); await new Promise((ok) => { const q = s.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return ok(); if (c.value.glance) { delete c.value.glance; c.update(c.value); } c.continue(); }; }); } db.close(); } return JSON.stringify(out); })()`));
 }
 await ev(`setTimeout(() => location.reload(), 50); true`); await sleep(2500);
 await until(`!!document.querySelector("[data-piece], .library, main")`, 30000, "the library");
-await sleep(forget === "none" ? 2500 : 800);
+await sleep(library || (forget === "none" ? 2500 : 800));
 await toFirst();          // (written again as the piece was left, by an app slow to do it)
 if (cpu) await send("Emulation.setCPUThrottlingRate", { rate: cpu });
 if (!S) await send("Page.bringToFront");
@@ -85,14 +93,17 @@ const count = most || await ev(`(() => { const t = document.querySelector(".piec
 const box = await ev(`JSON.stringify([innerWidth, innerHeight, devicePixelRatio])`).then(JSON.parse), dpr = box[2];
 const gap = 1000 / rate, way = async (n, x) => {
   if (S) { const at = `${Math.round(x * box[0] * dpr)} ${Math.round(0.55 * box[1] * dpr)}`;
-    execFileSync(ADB, ["-s", S, "shell", `n=0; while [ $n -lt ${n} ]; do input tap ${at} & sleep ${(gap / 1000).toFixed(3)}; n=$((n+1)); done; wait`], { encoding: "utf8", timeout: 170000 }); return; }
+    execFileSync(ADB, ["-s", S, "shell", `n=0; while [ $n -lt ${n} ]; do input ${keys ? `keyevent ${x > 0.5 ? 93 : 92}` : `tap ${at}`} & sleep ${(gap / 1000).toFixed(3)}; n=$((n+1)); done; wait`], { encoding: "utf8", timeout: 170000 }); return; }
   const began = performance.now();
   for (let k = 0; k < n; k++) { const t = began + k * gap; await sleep(Math.max(0, t - performance.now()));
+    if (keys) { const key = x > 0.5 ? { key: "PageDown", code: "PageDown", windowsVirtualKeyCode: 34 } : { key: "PageUp", code: "PageUp", windowsVirtualKeyCode: 33 };
+      void send("Input.dispatchKeyEvent", { type: "keyDown", ...key }); void send("Input.dispatchKeyEvent", { type: "keyUp", ...key }); continue; }
     const p = { x: x * box[0], y: 0.55 * box[1] }; void send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] }).catch((e) => console.log(e.message)); await sleep(30); void send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
 };
 const FILM = "/sdcard/sheeets-turns.mp4", recording = S && film ? spawn(ADB, ["-s", S, "shell", "screenrecord", "--bit-rate", "16000000", FILM]) : null;
 if (recording) await sleep(1500);
 const from = await ev(`Math.round(performance.now())`);
+if (profile) { await send("Profiler.enable"); await send("Profiler.setSamplingInterval", { interval: 200 }); await send("Profiler.start"); }
 // --jump: the last page and the first again by the End and Home keys, twice, a second and a half apart.
 if (jump) for (const [key, code, at] of [["End", 35, 123], ["Home", 36, 122], ["End", 35, 123], ["Home", 36, 122]]) {
   if (S) execFileSync(ADB, ["-s", S, "shell", `input keyevent ${at}`], { timeout: 20000 });
@@ -100,6 +111,7 @@ if (jump) for (const [key, code, at] of [["End", 35, 123], ["Home", 36, 122], ["
   await sleep(1500);
 } else await way(count, 0.92);
 if (back && !jump) { await sleep(gap); await way(count, 0.08); }
+if (profile) writeFileSync(profile, JSON.stringify((await send("Profiler.stop")).profile));
 await sleep(1500);
 if (recording) {
   try { execFileSync(ADB, ["-s", S, "shell", "pkill", "-2", "screenrecord"]); } catch { /* it says no for processes that are not ours */ }
@@ -110,10 +122,13 @@ const got = JSON.parse(await ev(`(() => { __rate.on = false; return JSON.stringi
 if (cpu) await send("Emulation.setCPUThrottlingRate", { rate: 1 });
 const frames = got.frames.filter((f) => f[0] >= from), ups = got.ups.filter((t) => t >= from), runs = [];
 frames.forEach((f, k) => { if (!f[1] || f[1] === "small") return; const last = runs.at(-1), end = frames[k + 1]?.[0] ?? f[0]; if (last && last.k === k - 1 && last.leaf === f[2]) { last.k = k; last.ms = end - last.at; last.frames++; } else runs.push({ k, at: f[0], ms: end - f[0], frames: 1, leaf: f[2], what: f[1] }); });
+// How each page turned to began: its first frame whole, small, or without its music.
+const firsts = {}; frames.forEach((f, k) => { if (k && frames[k - 1][2] !== f[2]) { const what = f[1] || "whole"; firsts[what] = (firsts[what] ?? 0) + 1; } });
 const small = frames.filter((f) => f[1] === "small").length, seen = []; for (const f of frames) if (f[2] !== seen.at(-1)) seen.push(f[2]);
 const gaps = ups.slice(1).map((t, k) => t - ups[k]).sort((a, b) => a - b), long = got.long.filter(([t]) => t >= from).map(([, d]) => d).sort((a, b) => a - b);
 console.log(`${tag ? tag + ": " : ""}first page ${opened} ms, then ${rest} ms rest; ${ups.length} taps, one every ${gaps[gaps.length >> 1]} ms (${gaps[0]}-${gaps.at(-1)}); ${frames.length} frames in ${frames.at(-1)[0] - frames[0][0]} ms`);
 console.log(`  not there yet: ${runs.reduce((n, r) => n + r.frames, 0)} frames, ${runs.length} times, ${runs.reduce((n, r) => n + r.ms, 0)} ms in all, longest ${Math.max(0, ...runs.map((r) => r.ms))} ms; ${small} frames with a small picture; ${got.unmarked ?? 0} with markings still being painted`);
+console.log(`  first frame of each page: ${JSON.stringify(firsts)}`);
 console.log(`  long frames (over 50 ms): ${long.length}, longest ${long.at(-1) ?? 0} ms; ended on leaf ${frames.at(-1)[2]}; pages in order ${seen.join(" ")}`);
 if (verbose) for (const r of runs) console.log(`    leaf ${r.leaf}: ${r.what} for ${r.ms} ms, ${r.at - from} ms in`);
 if (recording) {

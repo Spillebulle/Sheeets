@@ -44,8 +44,9 @@
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
-  import { anyPicture, dropPicture, keepBitmap, keepPicture, keptPicture, putSmall } from "../../lib/piece/pictures";
+  import { anyPicture, dropPicture, emptyCanvas, keepBitmap, keepPicture, keptPicture, putPicture } from "../../lib/piece/pictures";
   import { flatPicture } from "../../lib/piece/flatpic";
+  import { nameOf } from "../../lib/piece/nearby";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import { putIn, type Turn } from "../../lib/piece/putin";
@@ -89,7 +90,7 @@
    *  are selected together).  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, small = null }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, small = null, known = null }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
@@ -101,6 +102,8 @@
     waiting?: boolean;
     /** The page small, shown until its picture is drawn. */
     small?: ImageBitmap | null;
+    /** What the device calls the drawing given (`KeptStore.idOf`), where it is the one kept: its pictures are held under it. */
+    known?: string | null;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
     onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
@@ -112,6 +115,8 @@
   let ghosts = $state.raw<Ghost[]>([]);
   let aimed = $state.raw<Aimed | null>(null);
   const w = $derived(Math.max(0, Math.floor(width)));
+  /** The names a drawing's picture may be held under. */
+  const called = (text: string): string[] => (known && text === preview.svg ? [nameOf(known, text), text] : [text]);
   // The writing cursor's class is changed only by the editing props, never by
   // their going: the desk's page loses them each time Edit rests, and a cursor
   // is inherited, so the class flipping restyled every element of the drawing
@@ -153,7 +158,7 @@
     /** It is wanted on the screen: put in a few systems a frame, not behind Play in quiet moments. */
     hurried?: boolean;
     /** The page's picture, over it until the last system is in. */
-    cover?: HTMLElement | null;
+    cover?: HTMLCanvasElement | null;
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
   type Turned = { svg: string; geo: Drawn | null; at: number; turn: Turn };
@@ -182,6 +187,8 @@
     cancelAnimationFrame(going);
     going = 0;
     press = null; slide = null;
+    // (a canvas taken out keeps its 9 MB until the garbage is next collected, which an idle app does not do)
+    for (const l of layers) { if (l.kind === "picture") emptyCanvas(l.el as HTMLCanvasElement); if (l.cover) emptyCanvas(l.cover); }
   });
 
   // The drawing as a value of its own: a prop is read through the object the
@@ -210,8 +217,8 @@
   let old: HTMLElement[] = [];
   function letGo(layer: Layer) {
     layer.building?.stop();
-    layer.cover?.remove();
-    if (layer.kind === "picture") { layer.el.remove(); return; }
+    if (layer.cover) { layer.cover.remove(); emptyCanvas(layer.cover); }
+    if (layer.kind === "picture") { layer.ticket++; layer.el.remove(); emptyCanvas(layer.el as HTMLCanvasElement); return; }
     layer.el.classList.add("off");
     old.push(layer.el);
     dropped?.();
@@ -311,7 +318,7 @@
         layer.el.innerHTML = text;
         cut(layer.el);
       }
-      layer.cover?.remove();
+      if (layer.cover) { layer.cover.remove(); emptyCanvas(layer.cover); }
       layer.cover = null;
       layer.el.classList.remove("under");
       performance.measure?.("page built in parts", { start: began, detail: rest.length + 1 });
@@ -326,11 +333,10 @@
   function hurry(layer: Layer | null) {
     if (!layer?.building || layer.hurried) return;
     layer.hurried = true;
-    const picture = anyPicture(layer.svg);
+    const picture = called(layer.svg).map(anyPicture).find((p) => p);
     if (!picture || !stack) return;
     const canvas = document.createElement("canvas");
-    canvas.width = picture.width; canvas.height = picture.height;
-    canvas.getContext("2d")?.drawImage(picture, 0, 0);
+    void putPicture(canvas, picture, () => layer.cover === canvas);
     canvas.className = "ink";
     stack.append(canvas);
     layer.cover = canvas;
@@ -498,13 +504,13 @@
     const target = w, dense = density.now, canvas = layer.el as HTMLCanvasElement, page = preview.page;
     if (!target || (layer.painted === target && layer.dense === dense)) { if (layer.painted) { shown += 1; onpresented(); } return; }
     const size = canvasSize(target, Math.round(target * aspect), dense);
-    const had = keptPicture(layer.svg, size.width, size.height);
+    const had = called(layer.svg).map((name) => keptPicture(name, size.width, size.height)).find((p) => p);
     if (had) {
       ++layer.ticket;
       layer.making = undefined;
       const began = performance.now();
-      canvas.width = size.width; canvas.height = size.height;
-      canvas.getContext("2d")?.drawImage(had, 0, 0);
+      const mine = layer.ticket;
+      void putPicture(canvas, had, () => !gone && mine === layer.ticket);
       performance.measure?.("picture kept", { start: began });
       layer.painted = target;
       layer.dense = dense;
@@ -513,8 +519,8 @@
       return;
     }
     // (turned to before its picture was here: the page small until it is, never a white sheet)
-    if (small && !layer.painted) putSmall(canvas, small);
     const ticket = ++layer.ticket;
+    if (small && !layer.painted) void putPicture(canvas, small, () => !gone && ticket === layer.ticket && !layer.painted);
     layer.making = `${target}@${dense}`;
     // (work behind Play waits for it: `quiet.ts`)
     const madeNow = pictureMaking();
@@ -528,12 +534,11 @@
       if (!bitmap) { theOldWay(); return; }
       if (ticket === layer.ticket) layer.making = undefined;
       // (kept even when no longer wanted here: the same page at this size may be asked for again)
-      if (gone) dropPicture(bitmap); else keepBitmap(layer.svg, size.width, size.height, bitmap);
+      if (gone) dropPicture(bitmap); else keepBitmap(called(layer.svg)[0], size.width, size.height, bitmap);
       madeNow();
       if (stale()) return;
       const drawing = performance.now();
-      canvas.width = size.width; canvas.height = size.height;
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+      void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket);
       performance.measure?.("picture painted", { start: drawing });
       performance.measure?.("picture made", { start: began, detail: { page, width: target, aside: true } });
       layer.painted = target;
@@ -548,17 +553,22 @@
     const image = new Image();
     image.decoding = "async";
     image.src = url;
-    image.decode().then(() => {
+    image.decode().then(async () => {
+      if (gone) return;
+      const made = document.createElement("canvas");
+      made.width = size.width; made.height = size.height;
+      made.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
+      const bitmap = await keepPicture(layer.svg, size.width, size.height, made);
       // (two zooms settled quickly: the first size's picture can come back last)
       if (ticket === layer.ticket) layer.making = undefined;
       if (stale()) return;
       const drawing = performance.now();
-      canvas.width = size.width; canvas.height = size.height;
-      canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
+      if (bitmap) void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket);
+      else { canvas.width = size.width; canvas.height = size.height; canvas.getContext("2d")?.drawImage(made, 0, 0); }
+      emptyCanvas(made);
       performance.measure?.("picture painted", { start: drawing });
       // (which page and width: a trace names the page each picture was for)
       performance.measure?.("picture made", { start: began, detail: { page, width: target } });
-      keepPicture(layer.svg, size.width, size.height, canvas);
       layer.painted = target;
       layer.dense = dense;
       shown += 1;

@@ -73,12 +73,12 @@
   import { ANIMATION_MS } from "../../lib/prefs";
   import { off } from "../../lib/measure.svelte";
   import { density } from "../../lib/density.svelte";
-  import { pictureCoarse } from "../../lib/pages";
+  import { pictureCoarse, pictureSize } from "../../lib/pages";
   import { aheadPages, aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
-  import { Nearby, type Near } from "../../lib/piece/nearby";
+  import { nameOf, Nearby, SETTLED, type Near } from "../../lib/piece/nearby";
   import { stock } from "../../lib/piece/drawing.svelte";
-  import { flatPicture, pictureReady } from "../../lib/piece/flatpic";
-  import { dropPicture, keepBitmap, keepSmall, keptPicture, putSmall, smallOf, smallPicture } from "../../lib/piece/pictures";
+  import { flatPicture, glancesOf, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
+  import { dropPicture, emptyCanvas, keepBitmap, keepOnly, keepSmall, keptPicture, putPicture, smallOf, smallPicture } from "../../lib/piece/pictures";
   import { sincePress } from "../../lib/quiet";
   import { pinches, swipeTurns } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
@@ -184,7 +184,41 @@
     return r?.kind === "page" && !extras.get(leaf)?.scan ? drawingOf(leaf)?.now(r.page) ?? null : null;
   };
 
+  // Pages flicked by: a turn that comes this soon after the last.  The page
+  // turned to is then only its picture, put up in a millisecond; its own page
+  // (its markings, what is tapped on it, the drawing it is built from) is made
+  // once the flicking stops.  Built for each page on the way, they took longer
+  // than the turns did, and the next page was there without its music (the
+  // owner, 2026-12-22: "I can still page turn faster than it loads").
+  const FLICK = 220;
+  let quick = $state(false), turnedAt = NaN, slow: ReturnType<typeof setTimeout> | undefined;
+  $effect.pre(() => {
+    void screen;
+    untrack(() => {
+      const now = performance.now();
+      if (now - turnedAt < FLICK) quick = true;
+      turnedAt = Number.isNaN(turnedAt) ? -Infinity : now;      // (the screen opened on is not a turn)
+      clearTimeout(slow);
+      if (quick) slow = setTimeout(() => { quick = false; }, SETTLED);
+    });
+  });
+  $effect(() => () => clearTimeout(slow));
+  /** Counts the pictures that came, for the pages shown by theirs. */
+  let pictured = $state(0);
+  /** What there is to show of a page before it is built: its whole picture, or itself small. */
+  function glanceAt(r: Ready, at: Spot): { bitmap: ImageBitmap; whole: boolean } | null {
+    void pictured;
+    const d = r.kind === "page" && !extras.get(r.leaf)?.scan ? drawingOf(r.leaf) : null, id = d?.pictureId?.(r.page!) ?? null;
+    if (!id) return null;
+    const { width, height } = pictureSize(at.width, shapes.get(r.leaf) ?? lastAspect, density.now), whole = keptPicture(nameOf(id, ""), width, height);
+    if (whole) return { bitmap: whole, whole: true };
+    const small = smallPicture(id);
+    return small && { bitmap: small, whole: false };
+  }
+
   // A page not drawn yet takes the shape of a ready page that is.
+  let lastAspect = 1.414;
+  const shapes = new Map<number, number>();
   const sizes = $derived.by(() => {
     const out = new Map<number, { width: number; height: number }>();
     const own = new Map<number, number | null>();
@@ -192,7 +226,9 @@
       const found = r.kind === "page" && !extras.get(r.leaf)?.scan ? previewOf(r.leaf) : null;
       own.set(r.leaf, found ? aspectOf(found.svg) : null);
     }
-    const anyAspect = [...own.values()].find((a) => a !== null) ?? 1.414;
+    // (while pages are flicked by none of them is read: the shape of the last that was)
+    const anyAspect = [...own.values()].find((a) => a !== null) ?? lastAspect;
+    lastAspect = anyAspect;
     for (const r of ready) {
       const ex = extras.get(r.leaf);
       if (!ex) continue;
@@ -201,6 +237,7 @@
       else if (r.kind === "page") {
         aspect = own.get(r.leaf) ?? anyAspect;
       }
+      shapes.set(r.leaf, aspect);
       const s = ex.size(aspect, list[r.screen]?.length ?? 1);
       out.set(r.leaf, s);
     }
@@ -322,11 +359,15 @@
   let asking = new Set<Drawing>();
   $effect(() => {
     void readyKey;
+    const flicked = quick;
     untrack(() => {
       const asked = new Map<Drawing, number[]>();
       for (const r of ready) {
         const ex = extras.get(r.leaf);
         if (r.kind !== "page" || !ex || ex.scan) continue;
+        // (flicked by: only a page there is no picture of)
+        const at = flicked ? placed.find((p) => p.leaf === r.leaf) : undefined;
+        if (at && glanceAt(r, at)) continue;
         const d = theirs(ex);
         if (d) asked.set(d, [...(asked.get(d) ?? []), r.page]);
       }
@@ -337,6 +378,8 @@
         const theirs = (asked.get(dd) ?? []).filter((p) => p !== deskPage!.page);
         asked.set(dd, desk ? [deskPage!.page, ...theirs] : [...theirs, deskPage!.page]);
       }
+      for (const d of new Set([...asked.keys(), ...asking])) d.editing?.(desk);
+      if (flicked && !asked.size) return;
       for (const d of asking) if (!asked.has(d)) d.keepReady([]);
       for (const [d, wanted] of asked) d.keepReady(wanted);
       asking = new Set(asked.keys());
@@ -347,8 +390,10 @@
   // the turn's own frame is shown (`nearby.ts`).  Looked at again when a turn,
   // the screen, the drawings or what is on the device change.
   const nearby = new Nearby({
-    has: (svg, w, h) => !!keptPicture(svg, w, h), make: flatPicture, hold: keepBitmap, drop: dropPicture, ready: pictureReady,
-    isReady: smallOf, holdSmall: keepSmall, still: sincePress, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    has: (name, w, h) => !!keptPicture(name, w, h), make: flatPicture, whole: wholePicture, drop: dropPicture, ready: pictureReady,
+    hold: (name, w, h, bitmap) => { keepBitmap(name, w, h, bitmap); pictured += 1; }, glances: glancesOf, hasSmall: (id) => !!smallPicture(id),
+    isReady: smallOf, holdSmall: (id, sizes, small) => { keepSmall(id, sizes, small); pictured += 1; }, still: sincePress, now: () => performance.now(),
+    rest: (names) => { keepOnly(names); renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
   $effect(() => () => nearby.stop());
   let way: 1 | -1 = 1, lastScreen = -1;
@@ -370,13 +415,21 @@
         const l = leaves[leaf], drawing = drawingAt(leaf);
         return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
       };
-      void nearby.look({ near: [...ready.map((r) => ({ leaf: r.leaf, picture: true })), ...plan.near].flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture }))), far: plan.far.flatMap(near), density: d });
+      const first = ready.flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
+      void nearby.look({ shown: first.length, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
     }), 30);
     return () => clearTimeout(t);
   });
   /** A page small, until its own picture is here. */
-  const smallAt = (r: Ready): ImageBitmap | null => { const d = r.kind === "page" ? untrack(() => drawingOf(r.leaf)) : null; return d ? smallPicture(untrack(() => d.keyOf(r.page!))) : null; };
-  const small = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => { putSmall(canvas, bitmap); return { update: (now: ImageBitmap) => putSmall(canvas, now) }; };
+  const smallAt = (r: Ready): ImageBitmap | null => { const d = r.kind === "page" ? untrack(() => drawingOf(r.leaf)) : null; const id = d ? untrack(() => d.pictureId?.(r.page!)) : null; return id ? smallPicture(id) : null; };
+  /** What the device calls the drawing a page is built from: its picture is found by it. */
+  const knownAt = (r: Ready, _: Preview): string | null => (r.kind === "page" ? untrack(() => drawingOf(r.leaf)?.pictureId?.(r.page!) ?? null) : null);
+  const glanced = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => {
+    let on: ImageBitmap | null = null;
+    const put = (now: ImageBitmap) => { if (now === on) return; on = now; void putPicture(canvas, now, () => on === now).catch(() => {}); };
+    put(bitmap);
+    return { update: put, destroy() { on = null; emptyCanvas(canvas); } };
+  };
 
   // A turn's frame only changes which page is seen.  The page a turn brings
   // into reach is built, and the page it leaves behind taken out, after the
@@ -440,8 +493,9 @@
   $effect.pre(() => { held = rows.filter((g) => !g.leaving); });
   $effect(() => {
     void readyKey;
-    const leaves = untrack(() => ready.map((r) => r.leaf));
+    const flicked = quick, leaves = untrack(() => ready.map((r) => r.leaf));
     untrack(() => { built = new Set(leaves.filter((l) => built.has(l))); });
+    if (flicked) { const t = setTimeout(() => { leaving = []; }, 0); return () => clearTimeout(t); }
     // Two frames: the one that shows the turn, and the one after it handed
     // over for drawing, before the page after next is built.
     let later: ReturnType<typeof setTimeout> | undefined, second = 0;
@@ -475,7 +529,7 @@
   let ahead: { from: number; ways: Map<1 | -1, Way> } | null = null;
   const STEP_MS = 1000;                     // (a turn with no motion: shown from its first instant, held until let go)
 
-  const undrawn = (els: HTMLElement[]) => els.some((el) => !el.isConnected || el.querySelector('.paper.waiting, [data-drawn="0"]') || !el.firstElementChild);
+  const undrawn = (els: HTMLElement[]) => els.some((el) => !el.isConnected || el.querySelector('.paper.waiting:not([data-music]), [data-drawn="0"]') || !el.firstElementChild);
   /** Make the turns from the screen shown ready.  Asked when nothing is
    *  pressed.  False where a page either side is not drawn yet: ask again. */
   export function prepareTurns(kind: "slide" | "fade" | "none"): boolean {
@@ -708,13 +762,13 @@
               picked={marks?.picked ?? null} still={!(rested && sharpLeaves.has(r.leaf))} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
           {:else}
             {@const preview = g.preview}
-            {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
+            {@const glance = preview && (g.leaving || built.has(r.leaf)) ? null : glanceAt(r, at)}
+            {#if preview && (g.leaving || built.has(r.leaf) || (at.visible && !(quick && glance)))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
-                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} small={smallAt(r)} />
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} small={smallAt(r)} known={knownAt(r, preview)} />
             {:else}
-              {@const tiny = at.visible ? smallAt(r) : null}
               <!-- (the page small while its music is not here, or which page it is: never a bare white page) -->
-              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if tiny}<canvas class="small" use:small={tiny}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
+              <div class="paper waiting {paper}" data-page={r.page} data-music={glance ? (glance.whole ? "whole" : "small") : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="small" use:glanced={glance.bitmap}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
         </div>

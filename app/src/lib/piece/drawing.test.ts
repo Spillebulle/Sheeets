@@ -438,3 +438,89 @@ describe("pages brought ahead of a turn", () => {
     expect(ahead).toEqual([]);
   });
 });
+
+describe("pages an edit did not touch", () => {
+  const LOCAL = { op: "pitch", part: "P1", measure: 52, notes: [0] } as Op;
+  /** Every page on the device under v1, page 6 (bars 50 to 59) edited. */
+  async function edited(op: Op, bars: number[] | null, now = pageOf(6)) {
+    const kept = memoryStore();
+    for (let p = 1; p <= 30; p++) await kept.put(pageKey("v1", "page", p), pageOf(p));
+    const d = await drawingWith([6, 7, 5], { kept });
+    unsent = [op];
+    d.edited(now, { local: !!bars, bars });
+    return { kept, d };
+  }
+  it("are kept under the new version's name without being drawn: a first quick run through it has them", async () => {
+    const { kept, d } = await edited(LOCAL, [52]);
+    unsent = [];
+    const drawn = desk.posts.length;
+    await d.saved("v2");
+    const has = Array.from({ length: 30 }, (_, k) => kept.has(pageKey("v2", "page", k + 1)));
+    expect(has.every(Boolean)).toBe(true);
+    expect(desk.posts).toHaveLength(drawn);
+    expect((await kept.get(pageKey("v2", "page", 20)))?.svg).toBe(pageOf(20).svg);
+    expect(kept.idOf(pageKey("v2", "page", 20))).toBe(kept.idOf(pageKey("v1", "page", 20)));      // and so its pictures
+  });
+  it("the page before or after a bar changed at its edge is not among them", async () => {
+    const { kept, d } = await edited({ ...LOCAL, measure: 50 } as Op, [50]);
+    unsent = [];
+    d.keepReady([]);
+    await d.saved("v2");
+    expect([4, 5, 7].map((p) => !!d.now(p) || kept.has(pageKey("v2", "page", p)))).toEqual([true, false, true]);
+  });
+  it("an edit that may have reached anywhere leaves none", async () => {
+    const { kept, d } = await edited({ op: "key", measure: 52 } as unknown as Op, null);
+    unsent = [];
+    await d.saved("v2");
+    expect(kept.has(pageKey("v2", "page", 20))).toBe(false);
+  });
+  it("nor does one made after it, until a version holds both", async () => {
+    const { kept, d } = await edited({ op: "key", measure: 52 } as unknown as Op, null);
+    unsent = [...unsent, LOCAL];
+    d.edited(pageOf(6), { local: true, bars: [52] });
+    unsent = [];
+    await d.saved("v2");
+    expect(kept.has(pageKey("v2", "page", 20))).toBe(false);
+  });
+  it("where the pages begin elsewhere now, those moved are not among them", async () => {
+    const moved = [...evenStarts]; moved[20] = 201;
+    const { kept, d } = await edited(LOCAL, [52], pageOf(6, moved));
+    unsent = [];
+    await d.saved("v2");
+    expect([19, 20, 21, 22].map((p) => kept.has(pageKey("v2", "page", p)))).toEqual([true, false, false, true]);
+  });
+  it("a page kept that holds other bars than thought is not taken for this one", async () => {
+    const kept = memoryStore();
+    await kept.put(pageKey("v1", "page", 20), pageOf(20, evenStarts.map((s) => (s ? s + 1 : 0))));
+    const d = await drawingWith([6], { kept });
+    unsent = [LOCAL];
+    d.edited(pageOf(6), { local: true, bars: [52] });
+    unsent = [];
+    await d.saved("v2");
+    expect(kept.has(pageKey("v2", "page", 20))).toBe(false);
+  });
+  it("one is shown while the edits are not sent yet, and nothing is drawn for it", async () => {
+    const { d } = await edited(LOCAL, [52]), drawn = desk.posts.length;
+    expect((await d.want(20)).svg).toBe(pageOf(20).svg);
+    expect(desk.posts).toHaveLength(drawn);
+  });
+});
+
+describe("what a page's pictures are found by", () => {
+  it("is the drawing kept, and nothing while the page is drawn anew", async () => {
+    const kept = memoryStore();
+    for (const p of [1, 2]) await kept.put(pageKey("v1", "page", p), pageOf(p));
+    const d = await drawingWith([1], { kept }), id = kept.idOf(pageKey("v1", "page", 1));
+    expect([d.pictureId(1), d.pictureId(2)]).toEqual([id, kept.idOf(pageKey("v1", "page", 2))]);
+    unsent = [{ op: "pitch", part: "P1", measure: 5, notes: [0] } as Op];
+    d.edited(pageOf(1), { local: true, bars: [5] });
+    expect(d.pictureId(1)).toBeNull();                       // the picture is of the page before the edit
+  });
+  it("is nothing for a page kept from before its bars moved", async () => {
+    const kept = memoryStore();
+    await kept.put(pageKey("v1", "page", 1), pageOf(1));
+    await kept.put(pageKey("v1", "page", 9), pageOf(9, evenStarts.map((s) => (s ? s + 1 : 0))));
+    const d = await drawingWith([1], { kept });
+    expect(d.pictureId(9)).toBeNull();
+  });
+});

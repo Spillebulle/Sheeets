@@ -4,6 +4,7 @@
   import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, CopyPlus, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { deviceFirst } from "../lib/first";
+  import { likelyNext } from "../lib/offline/link.svelte";
   import { PATIENCE } from "../lib/offline/local";
   import { byline } from "../lib/details";
   import { arrange, listed } from "../lib/library";
@@ -93,6 +94,10 @@
     });
   }
   $effect(() => { const id = setlistId; untrack(() => { void load(id); }); return () => { clearTimeout(timer); if (dirty) save(); }; });
+
+  // The set list on the screen, or those listed, are what is played next: got ready while they are looked at.
+  const likely = $derived((list ? [list] : lists).flatMap((l) => l.items.filter((i) => !i.missing).map((i) => i.piece_id)).join());
+  $effect(() => (likely ? likelyNext(likely.split(",")) : undefined));
 
   async function create() {
     const name = fresh.trim();

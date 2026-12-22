@@ -786,9 +786,10 @@ export class EditSession {
     const was = this.drawnFor.done, now = of.done;
     let same = 0;
     while (same < was.length && same < now.length && was[same] === now[same]) same++;
-    const local = [...was.slice(same), ...now.slice(same)].every((step) => step.every(inside));
+    const steps = [...was.slice(same), ...now.slice(same)], local = steps.every((step) => step.every(inside));
+    const bars = local ? steps.flat().map((o) => o.measure) : [];
     this.drawnFor = of;
-    this.drawing.edited(got, { local });
+    this.drawing.edited(got, { local, bars: local && bars.every((b) => typeof b === "number") ? bars as number[] : null });
   }
 
   private refusedOp(e: unknown): number | null {

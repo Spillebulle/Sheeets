@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dropPicture, forgetPictures, forgetSmall, KEPT_BYTES, keepBitmap, keepPicture, keepSmall, keptPicture, smallOf, smallPicture, SMALLS } from "./pictures";
+import { dropPicture, emptyCanvas, forgetPictures, forgetSmall, KEPT_BYTES, keepBitmap, keepOnly, keepPicture, keepSmall, keptPicture, putPicture, smallOf, smallPicture, SMALLS } from "./pictures";
 
 const KEPT = KEPT_BYTES / (1200 * 1920 * 4);
 const made: { closed: boolean }[] = [];
@@ -40,7 +40,7 @@ describe("pages kept small", () => {
   const bitmap = () => { const b = { closed: false, close() { b.closed = true; } }; return b as unknown as ImageBitmap & { closed: boolean }; };
   it("are found by the page's name on the device alone: another version, edit, print or page has none", () => {
     const one = bitmap();
-    keepSmall("v1|a|1", 10, 14, one);
+    keepSmall("v1|a|1", ["10x14"], one);
     expect(smallPicture("v1|a|1")).toBe(one);
     for (const other of ["v2|a|1", "v1+hash|a|1", "v1|b|1", "v1|a|11", "v1|a|2"]) expect(smallPicture(other)).toBeNull();
     expect([smallOf("v1|a|1", 10, 14), smallOf("v1|a|1", 20, 28)]).toEqual([true, false]);
@@ -49,7 +49,7 @@ describe("pages kept small", () => {
   });
   it(`are ${SMALLS} at most, and go with the piece`, () => {
     const all = Array.from({ length: SMALLS + 1 }, bitmap);
-    all.forEach((b, k) => keepSmall(`v|a|${k}`, 1, 1, b));
+    all.forEach((b, k) => keepSmall(`v|a|${k}`, [], b));
     expect([all[0].closed, all[1].closed]).toEqual([true, false]);
     forgetPictures();
     expect(all.every((b) => b.closed)).toBe(true);
@@ -59,5 +59,35 @@ describe("pages kept small", () => {
     dropPicture(wanted); dropPicture(not); keepBitmap("<svg>w</svg>", 1, 1, wanted);
     await settle();
     expect([wanted.closed, not.closed]).toEqual([false, true]);
+  });
+});
+
+describe("a picture on its page's canvas", () => {
+  const page = () => {
+    const shown: unknown[] = [];
+    const canvas = { width: 300, height: 150, getContext: (kind: string) => (kind === "bitmaprenderer" ? { transferFromImageBitmap: (b: unknown) => { shown.push(b); } } : null) };
+    return { shown, canvas: canvas as unknown as HTMLCanvasElement };
+  };
+  it("is handed over as a second handle on the one kept, which stays; emptied, the canvas gives its own back", async () => {
+    const bitmap = { width: 1200, height: 1920, close: vi.fn() } as unknown as ImageBitmap, { shown, canvas } = page();
+    await putPicture(canvas, bitmap);
+    expect(shown).toEqual([made[0]]);
+    expect([canvas.width, canvas.height]).toEqual([1200, 1920]);
+    expect(bitmap.close).not.toHaveBeenCalled();
+    emptyCanvas(canvas);
+    expect([shown.at(-1), canvas.width]).toEqual([null, 0]);
+  });
+  it("one no longer wanted when it comes is closed, not shown", async () => {
+    const { shown, canvas } = page();
+    await putPicture(canvas, { width: 1, height: 1, close() {} } as unknown as ImageBitmap, () => false);
+    expect([shown, made[0].closed]).toEqual([[], true]);
+  });
+  it("at rest only the pictures of the pages named are held", () => {
+    const one = (k: number) => ({ width: 1200, height: 1920, close: vi.fn(), k }) as unknown as ImageBitmap, all = [0, 1, 2].map(one);
+    all.forEach((b, k) => keepBitmap(`r${k}`, 1200, 1920, b));
+    keepOnly(new Set(["r1"]));
+    expect(all.map((b) => vi.mocked(b.close).mock.calls.length)).toEqual([1, 0, 1]);
+    expect([keptPicture("r1", 1200, 1920), keptPicture("r0", 1200, 1920)]).toEqual([all[1], null]);
+    forgetPictures();
   });
 });

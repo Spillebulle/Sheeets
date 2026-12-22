@@ -15,6 +15,7 @@
 import type { Op, Preview } from "../editor";
 import { canPack } from "../offline/shelf";
 import { packed, unpacked } from "./packing";
+import { spanIn, spanText } from "./spans";
 
 export const KEPT_BYTES = 256 * 1024 * 1024;
 
@@ -26,6 +27,23 @@ export interface KeptStore {
   get(key: string): Promise<Preview | null>;
   /** Here, without reading it. */
   has(key: string): boolean;
+  /** What the page kept under a name is called whatever its name: another
+   *  each time a page is written, the same for a page renamed or carried.
+   *  Its pictures are found by it (`picshelf.ts`).  Null where none is kept. */
+  idOf(key: string): string | null;
+  /** The bars the page kept holds, `first-end`, where that is known without reading it. */
+  spanOf(key: string): string | null;
+  /** Whether the page's small picture was made, by the code that draws them now. */
+  glanced(key: string, by: string): boolean;
+  glancedNow(key: string, by: string): void;
+  /** What every page kept is called (`idOf`). */
+  allIds(): string[];
+  /** Said by whoever read the page elsewhere (the picture worker). */
+  spanIs(key: string, id: string, span: string): void;
+  /** The page kept under one name kept under another too, the piece said to
+   *  be as `over` has it: a page an edit did not touch, for the version the
+   *  edit made.  Only where it holds the bars said.  False where it did not. */
+  carry(from: string, to: string, over: Partial<Preview>, span: string): Promise<boolean>;
   put(key: string, page: Preview): Promise<void>;
   /** A page as the server answered it, kept without being read.  False where
    *  there was no room for a spare one. */
@@ -62,9 +80,12 @@ export function stateKey(versionId: string, unsent: Op[]): string {
   return unsent.length ? `${versionId}+${fnv1a(JSON.stringify(unsent))}` : versionId;
 }
 
-type Meta = { bytes: number; read: number; spare?: true; by?: string };
-/** A page as it lies in the store. */
-export type Body = Preview | { packed: ArrayBuffer };
+type Meta = { bytes: number; read: number; spare?: true; by?: string; id?: string; span?: string; glance?: string };
+/** A page as it lies in the store; `over`: what is said of the piece now (`carry`). */
+export type Body = Preview | { packed: ArrayBuffer; over?: Partial<Preview> };
+
+let ids = 0;
+const newId = () => `${Date.now().toString(36)}.${(++ids).toString(36)}.${Math.random().toString(36).slice(2, 7)}`;
 
 /** Where the pages lie: the eviction and the renaming are the same whatever
  *  holds them, and are tested through the memory one and a shelf of the
@@ -85,9 +106,9 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
   const take = (key: string) => { sum -= shelf.metas.get(key)?.bytes ?? 0; shelf.metas.delete(key); };
   const letGo = async (keys: string[]) => { for (const k of keys) take(k); if (keys.length) await shelf.drop(keys); };
 
-  async function put(key: string, body: Body, bytes: number, { spare = false, by }: Putting): Promise<boolean> {
+  async function put(key: string, body: Body, bytes: number, { spare = false, by }: Putting, span: string): Promise<boolean> {
     if (spare && sum + bytes - (shelf.metas.get(key)?.bytes ?? 0) > limit) return false;
-    const meta: Meta = { bytes, read: spare ? 0 : ++tick, ...(spare ? { spare: true as const } : {}), ...(by ? { by } : {}) };
+    const meta: Meta = { bytes, read: spare ? 0 : ++tick, ...(spare ? { spare: true as const } : {}), ...(by ? { by } : {}), id: newId(), ...(span ? { span } : {}) };
     add(key, meta);
     const gone: string[] = [];
     if (sum > limit) {
@@ -115,23 +136,61 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
       if (!meta) return null;
       const body = await shelf.page(key);
       if (!body) { if (shelf.metas.get(key) === meta) take(key); return null; }
-      const page = "packed" in body ? JSON.parse(await unpacked(body.packed)) as Preview : body;
+      let page = "packed" in body ? JSON.parse(await unpacked(body.packed)) as Preview : body;
+      if (!meta.span && !("over" in body && body.over)) { const span = spanText(page.starts, page.origins?.length, page.page); if (span) meta.span = span; }
+      if ("over" in body && body.over) page = { ...page, ...body.over };
       meta.read = ++tick;
       delete meta.spare;
       if (shelf.metas.get(key) === meta) shelf.write(key, null, meta).catch(() => {});
       return page;
     },
     has: (key) => shelf.metas.has(key),
+    idOf(key) {
+      const meta = shelf.metas.get(key);
+      if (!meta) return null;
+      if (!meta.id) { meta.id = newId(); shelf.write(key, null, meta).catch(() => {}); }        // (kept by an app before 0.8.2)
+      return meta.id;
+    },
+    glanced: (key, by) => shelf.metas.get(key)?.glance === by,
+    glancedNow(key, by) {
+      const meta = shelf.metas.get(key);
+      if (!meta || meta.glance === by) return;
+      meta.glance = by;
+      shelf.write(key, null, meta).catch(() => {});
+    },
+    allIds: () => [...shelf.metas.values()].flatMap((m) => m.id ?? []),
+    spanOf: (key) => shelf.metas.get(key)?.span ?? null,
+    spanIs(key, id, span) {
+      const meta = shelf.metas.get(key);
+      if (!meta || meta.id !== id || meta.span || !span) return;
+      meta.span = span;
+      shelf.write(key, null, meta).catch(() => {});
+    },
+    async carry(from, to, over, span) {
+      const meta = shelf.metas.get(from);
+      if (!meta || shelf.metas.has(to)) return false;
+      const body = await shelf.page(from);
+      if (!body || shelf.metas.get(from) !== meta) return false;
+      const packed = "packed" in body;
+      const was = meta.span ?? (packed ? spanIn(await unpacked(body.packed)) : spanText(body.starts, body.origins?.length, body.page));
+      if (was !== span) return false;
+      const now: Meta = { bytes: meta.bytes, read: ++tick, id: meta.id ?? newId(), span: spanText(over.starts, over.origins?.length, over.page ?? 0) || span, ...(meta.by ? { by: meta.by } : {}), ...(meta.glance ? { glance: meta.glance } : {}) };
+      add(to, now);
+      try { await shelf.write(to, packed ? { packed: body.packed, over: { ...body.over, ...over } } : { ...body, ...over }, now); }
+      catch (error) { if (shelf.metas.get(to) === now) take(to); throw error; }
+      return true;
+    },
     async put(key, page) {
       const text = JSON.stringify(page);
-      if (!shelf.pack) { await put(key, page, text.length, {}); return; }
+      const span = spanText(page.starts, page.origins?.length, page.page);
+      if (!shelf.pack) { await put(key, page, text.length, {}, span); return; }
       const body = await shelf.pack(text);
-      await put(key, { packed: body }, body.byteLength, {});
+      await put(key, { packed: body }, body.byteLength, {}, span);
     },
     async putText(key, text, how = {}) {
-      if (!shelf.pack) return put(key, JSON.parse(text) as Preview, text.length, how);
+      if (!shelf.pack) return put(key, JSON.parse(text) as Preview, text.length, how, spanIn(text));
       const body = await shelf.pack(text);
-      return put(key, { packed: body }, body.byteLength, how);
+      return put(key, { packed: body }, body.byteLength, how, spanIn(text));
     },
     async rename(fromPrefix, toPrefix) {
       const moving = [...shelf.metas.keys()].filter((k) => k.startsWith(fromPrefix));

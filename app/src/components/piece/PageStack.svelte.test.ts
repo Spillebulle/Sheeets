@@ -195,10 +195,27 @@ describe("the page stack", () => {
   });
 
   it("a page turned to whose music is not here yet is shown small where it is kept so", () => {
-    keepSmall("v|a|5", 10, 14, { width: 200, height: 283, close() {} } as ImageBitmap);
-    const s = stack({ drawing: { now: () => null, keepReady: () => {}, keyOf: (p: number) => `v|a|${p}` } as unknown as Drawing });
+    keepSmall("i5", ["10x14"], { width: 200, height: 283, close() {} } as ImageBitmap);
+    const s = stack({ drawing: { now: () => null, keepReady: () => {}, pictureId: (p: number) => `i${p}` } as unknown as Drawing });
     const paper = s.target.querySelector(".spot.seen .paper.waiting")!;
     expect([paper.textContent?.trim(), paper.querySelector<HTMLCanvasElement>("canvas.small")?.width]).toEqual(["", 200]);
+    forgetPictures();
+  });
+
+  it("a page flicked past is only its picture, and is built once the flicking stops", async () => {
+    const whole = { width: 700, height: 990, close() {} } as ImageBitmap, small = { width: 200, height: 283, close() {} } as ImageBitmap;
+    const drawing = { now: preview, keepReady: () => {}, pictureId: (p: number) => `i${p}` } as unknown as Drawing;
+    for (const p of [6, 7, 8]) keepSmall(`i${p}`, [], small);
+    const s = stack({ drawing });
+    await afterTurn();
+    s.props.screen += 1; flushSync();                        // built ahead: the page itself
+    expect(s.target.querySelector(".spot.seen .page")).not.toBeNull();
+    s.props.screen += 1; flushSync();                        // at once again: not built yet
+    const seen = () => s.target.querySelector<HTMLElement>(".spot.seen")!;
+    expect([seen().querySelector(".page"), seen().querySelector<HTMLElement>(".paper")?.dataset.music]).toEqual([null, "small"]);
+    expect(whole.width).toBe(700);
+    await new Promise((done) => setTimeout(done, 400)); flushSync();
+    expect(seen().querySelector(".page")).not.toBeNull();
     forgetPictures();
   });
 

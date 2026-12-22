@@ -43,6 +43,8 @@
     return () => { gone = true; fonts.removeEventListener?.("loadingdone", again); };
   });
   const highlights = $derived(items.some(isHighlight));
+  // (taken out, a canvas keeps its 9 MB until the garbage is next collected, which an idle app does not do)
+  $effect(() => { const all = [ink, glow]; return () => { for (const c of all) if (c && !c.isConnected) c.width = c.height = 0; }; });
   const shown = $derived(hide?.size ? items.filter((p) => !hide!.has(p.m.id)) : items);
 
   /** What the canvases hold, whole: how it was painted, and what. */

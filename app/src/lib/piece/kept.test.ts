@@ -1,3 +1,4 @@
+import { spanIn } from "./spans";
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
 import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, type Body, type Shelf } from "./kept";
@@ -174,5 +175,14 @@ describe("pages kept ahead, before anybody has opened them", () => {
     await kept.putText("v|page|2", JSON.stringify(long));
     expect(await kept.size()).toBeLessThan(bytes(long) / 10);
     expect([await kept.get("v|page|1"), await kept.get("v|page|2")]).toEqual([long, long]);
+  });
+});
+
+describe("which bars a page kept holds", () => {
+  it("is read from its text without the drawing in it, whatever the drawing says", () => {
+    const page = { page: 2, pages: 3, starts: [0, 7, 15], origins: Array.from({ length: 20 }, (_, k) => k), svg: '<svg data-x="{&quot;starts&quot;:[9]}" y=\'"starts":[1]\'/>' };
+    expect(spanIn(JSON.stringify(page))).toBe("7-15");
+    expect(spanIn(JSON.stringify({ ...page, page: 3 }))).toBe("15-20");
+    expect(spanIn("{}")).toBe("");
   });
 });

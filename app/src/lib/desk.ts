@@ -457,6 +457,14 @@ export class Desk {
     return (await this.api.request("POST", `/api/versions/${version}/edit/preview`, { ops: [], view, page })).text();
   }
 
+  /** The same drawn by this device, once it has nothing else to do; null
+   *  where the version is not laid out here. */
+  async drawnHere(version: string, view: Record<string, string>, page: number): Promise<string | null> {
+    if (this.moving || !this.holds.includes(version) || !this.ready(version, view)) return null;
+    const text = await this.lanes!.draw.askLater<string>(CALLS.preview, this.counted(version, { ops: [], view, page })).catch(() => "");
+    return /"svg":/.test(text) ? text : null;
+  }
+
   /** How long an answer takes here and from the server, of the last few. */
   private took = { here: [] as number[], there: [] as number[] };
 

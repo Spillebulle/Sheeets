@@ -4,7 +4,7 @@ import { printAddress } from "../desk";
 import { indexPath } from "../pages";
 import { memoryStore, pageKey } from "../piece/kept";
 import { NOTHING, viewOf } from "../prefs";
-import { keepPages } from "./ahead";
+import { keepPages, readyPieces } from "./ahead";
 import { printsOf } from "./keep";
 
 const SHAPE = { width: 800, height: 1280 };
@@ -76,5 +76,23 @@ describe("the library's pages kept before anybody has opened them", () => {
     const some = { ahead: async (v: string, w: never, p: number) => { if (v === "vb") throw Object.assign(new Error("no"), { status: 500 }); return desk.ahead(v, w, p); } };
     await keepPages(some as never, local, memoryStore(), NOTHING, SHAPE, () => false);
     expect(asked).toEqual(["va/1", "va/2", "va/3"]);
+  });
+  it("makes each page's small picture once, set lists first, and lets those of pages gone go", async () => {
+    const { local, desk } = library(), kept = memoryStore(), made: string[] = [], tidied: number[] = [];
+    const glancing = { by: "g1", made: async (key: string) => { made.push(key); return true; }, tidy: async (ids: string[]) => { tidied.push(ids.length); } };
+    await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, glancing);
+    expect(made).toEqual([key("vb", 1), key("vb", 2), key("va", 1), key("va", 2), key("vb", 3), key("vb", 4), key("va", 3)]);
+    await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, glancing);
+    expect([made.length, tidied]).toEqual([7, [0, 7]]);
+    await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, { ...glancing, by: "g2" });     // drawn by other code
+    expect(made).toHaveLength(14);
+  });
+  it("a set list on the screen: every piece's first page, then the rest, and only what is lacking", async () => {
+    const { answers, asked, local, desk } = library(), kept = memoryStore(), made: string[] = [];
+    answers.set("/api/pieces/a", { id: "a", current_version_id: "va" }); answers.set("/api/pieces/b", { id: "b", current_version_id: "vb" });
+    const go = () => readyPieces(desk, local, kept, NOTHING, SHAPE, ["b", "a", "b"], () => false, async () => {}, { by: "g1", made: async (k) => { made.push(k); return true; }, tidy: async () => {} });
+    expect(await go()).toBe(7);
+    expect(asked).toEqual(["vb/1", "va/1", "vb/2", "vb/3", "vb/4", "va/2", "va/3"]);
+    expect([await go(), made.length]).toEqual([0, 7]);
   });
 });
