@@ -93,6 +93,13 @@ TURNS_LET: dict[str, str] = {
     # (median 0-1 dB apart).  Flagged on decay, which on a held note is how long it was held before the file
     # ends; an oboe's reed also moves its colour up to 7 dB from take to take
     "saxophonealtosecond": "Weresax's two takes of one held note, one microphone: decay is how long it was held",
+    # good-sounds' originals on Freesound (2026-12-23): takes of one held note, one player and microphone, loudness
+    # within 1.0 dB; flagged on decay (how long it was held)
+    "piccolo": "three takes of one held note: decay is how long it was held; F#6's first two lie 6.8 dB apart in colour, "
+               "each within 4.7 of the third",
+    "saxophonesopranosecond": "two takes of one held note: decay is how long it was held (colour within 5.7 dB)",
+    "oboethird": "two takes of one held note: decay is how long it was held, and the reed moves the colour 7.1-7.6 dB "
+                 "at four keys of 31 (E4, F5, A5, Bb5), as the winds branch measured on the same files",
     "snare2off": "takes of one fff stroke with the snares off, 6.4 dB apart in colour",
     # the drum kits of 2026-12-22: each layer is the kit's own strokes at about one strength
     "drspedal": "takes of one pedal chick; the first rings 0.22 s against 0.10-0.15",

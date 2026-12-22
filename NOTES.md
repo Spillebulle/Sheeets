@@ -21120,3 +21120,159 @@ chimes) holds 1,172 MB (833 without the piano); a brass band 433 MB; the same or
 `MOST` was not raised. Whether a phone or the tablet holds 1.2 GB of decoded sound is not measured.
 
 **Not done.** Nobody has listened to the merged build. Not deployed or uploaded.
+
+## Filling the main mallets' gaps from another set: measured, not done (sound-mallet-merge, 2026-12-23)
+
+The owner, on the main Glockenspiel, Xylophone and Marimba (VCSL, a recording every 5-7 half tones, the keys between
+stretched): "If you think the recordings are reliable, so same strength, same mallets, just played lower or higher on
+the instrument, you can try to merge them, so each one only has to be pitch shifted a little bit."
+
+**How it was measured** (`tools/sound_same_mallet.py <cache> <main> <candidates...>`): each set made as `make_sounds`
+makes it (trimmed, hiss cleaned, octave measured) but before the colour is evened across keys, and each main
+recording held against the candidate's recording at the same key, shifted onto it, as `sound_alternation.py` hears two
+clips in turn: third-octave colour (takes 1.1-3.3 dB, two mallets 6.4-15.9), brightness (centroid, half tones), decay
+to -30 dB (octaves; takes within 0.5, flag at 1). Beside each, the candidate's own step from a key to the next (both
+heard at the upper key). A key passes at colour <= 3.3 dB, brightness within the set's own step (p90, at least 2 half
+tones), decay within 1 octave; a set is "the same" only if every compared key passes. VSCO's glockenspiel, marimba and
+xylophone are VCSL's files byte for byte (same git blob), so they fill nothing.
+
+**Result: no set passes, nothing merged, nothing built.** Main sound (its keys, measured) against each candidate,
+per key colour dB / brightness st (main minus candidate) / decay oct:
+
+| main | candidate (Iowa ff unless said) | keys passing | colour | brightness | decay |
+|---|---|---|---|---|---|
+| glockenspiel (VCSL medium, 79-108, 6 keys) | plastic (`glockenspielhard`) | 0 of 6 | 4.0-11.9 | +7.1 to +12.0 | -0.94 to +0.08 |
+| | brass (`glockenspielbrass`) | 0 of 6 | 4.0-13.0 | -2.9 to +7.3 | -0.93 to +0.01 |
+| | Ethan Winer glockenspiel (16-bit, 10 keys) | 0 of 6 | 1.6-15.0 | -5.7 to -2.6 | -1.08 to +1.07 |
+| xylophone (VCSL hard, ff, 67-108, 8 keys) | rosewood (`xylophonesecond`) | 0 of 8 | 0.6-7.4 | +1.7 to +20.8 | +0.70 to +1.91 |
+| | rosewood mf (octave files) | 0 of 8 | 1.6-8.5 | +2.0 to +26.2 | +0.42 to +1.65 |
+| | hard rubber (`xylophonehardrubber`) | 0 of 8 | 1.6-8.3 | +4.1 to +30.1 | +0.31 to +1.65 |
+| | hard rubber mf (octave files) | 0 of 8 | 1.6-9.2 | +4.2 to +32.0 | +0.05 to +1.59 |
+| marimba (VCSL Outrigger med, 41-96, 10 keys) | yarn (`marimbasoft`) | 1 of 10 | 0.0-8.5 | -4.1 to +14.8 | +0.03 to +3.02 |
+| | cord (`marimbamedium`) | 2 of 10 | 0.0-6.6 | -2.3 to +10.4 | +0.03 to +2.88 |
+| | rubber (`marimbahard`) | 1 of 10 | 0.0-6.8 | -3.4 to +6.6 | +0.22 to +2.88 |
+| | yarn, cord, rubber mf (octave files, C4 up) | 1 of 7 each | 0.0-12.9 | -31.7 to +6.7 | +0.56 to +2.54 |
+
+The candidates' own key-to-key steps (p90): glockenspiel plastic 7.7 dB / 6.3 st / 0.94 oct, brass 9.8 / 9.3 / 0.23;
+xylophone rosewood 4.3 / 4.4 / 0.48, hard rubber 3.3 / 3.1 / 0.39; marimba yarn 6.9 / 4.4 / 0.34, cord 6.8 / 3.8 /
+0.41, rubber 6.7 / 3.5 / 0.41.
+
+- **Glockenspiel**: VCSL's medium mallet is 7-12 half tones brighter than Iowa's plastic and 9-13 dB of colour from
+  both Iowa mallets at 79-96, and dies an octave sooner at 91-96. Two other mallets, as the owner heard in 0.8.0.
+- **Xylophone**: VCSL's hard mallet is 10-30 half tones brighter than any Iowa mallet at any strength under 96 (Iowa's
+  xylophone strokes are nearly all fundamental in their first 0.3 s; VCSL's "far" microphone hears the upper modes),
+  and rings 1.3-1.9 octaves longer to -30 dB from 72 up. Another instrument, room or microphone as well as another mallet.
+- **Marimba**: the closest. Colour alone would have let VCSL against Iowa's cord through above C5 (0.0-0.3 dB at
+  59-79), but there the third-octave measure sees only the fundamental and says nothing; decay does: VCSL's marimba
+  rings 0.9 octaves longer at 59-65 and 1-3 octaves longer from 72 up, on every Iowa mallet. Under 59 the colour
+  is 4-8.5 dB and VCSL 4-15 half tones brighter. Iowa's high marimba clips are cut short by their hiss (0.3-0.6 s at
+  81-92), but the -30 dB point (0.17-0.5 s) lies before the cut, and at 59-72 the clips run 0.9 s and more.
+- Iowa's bells at mf (`IO:bells.plastic.mf`) cannot be cut: strokes in C5B5 and C6B6 (84-86) do not ring at their
+  notes. Its ff is already 7-12 half tones duller than VCSL's medium, and mf would be duller still.
+
+So the main sounds stay as they were: a recording every 5-7 half tones, colour evened across keys. The every-note
+alternatives the owner can pick instead are unchanged: `glockenspielhard` (plastic), `glockenspielbrass`,
+`xylophonesecond` (rosewood), `xylophonehardrubber`, `marimbasoft` (yarn), `marimbamedium` (cord), `marimbahard`
+(rubber). Nothing to listen to from this branch.
+
+## Freesound originals, the second day: good-sounds' winds, the udu, a snares-off piccolo snare (sound-fs2, 2026-12-23)
+
+**good-sounds' piccolo, soprano saxophone and oboe** were left out of the merge over the Zenodo page's NC wording.
+MTG uploaded the same notes to Freesound themselves, CC BY 3.0 on every sound (packs 20220, 20251, 20216, user MTG;
+"single notes", not the "played badly" packs), 48 kHz 24-bit mono, Neumann U87. They are now read as those originals
+(`FreesoundOriginals`, names `goodsounds-<instrument>_<note>_<id>.wav`, credited in `TERMS` as "good-sounds on
+Freesound"). Each Freesound description carries the dataset's own id, and the API gives each original's md5
+(`fields=md5`, an ordinary call, not a download): all 224 Zenodo members are byte for byte Freesound's originals, so
+the cache was seeded from the dataset copy and no download was spent on them (the day's 500 were already used).
+
+- **Takes are takes.** Each pack is passes up the notes; loudness of the steady part, pass against pass, median
+  +0.5 dB (piccolo, IQR -1.8 to +2.0), -0.5 (soprano saxophone), +1.3 (oboe). No layers as the trumpet's p/mf/f
+  were. Built, the takes stand within 1.0 dB of each other in loudness (`sound_alternation`).
+- **Left out**, as `tools/sound_winds.py` measured the same files: the piccolo's first A7 (YIN finds no steady pitch),
+  its third pass's "A7" and "A#7" (62 and 64 cents flat of their names: a half tone slipped), the oboe's first pass
+  B5-E6 (no steady pitch; the second pass's are kept). Freesound's "midi note" is the dataset's `semitone`, MIDI - 12;
+  the names are right.
+- **In tune** (`TUNED`, partials 0.3-1.3 s in): measured +7 to +41 cents against A = 440 (the dataset is A = 442), each
+  note played at its own pitch. The octave is pinned (`octaves=0`): the vote of one note put the piccolo's C7, F#6
+  and G#6 and an oboe's E5 an octave off, and those then played at their names. `tuning` now measures in the pinned
+  octave where a sound has one.
+- **Checked**: loudness from key to key steps at most 1.1 dB (piccolo), 1.08 (soprano saxophone), 1.02 (oboe).
+  Flagged turns are decay (how long a held note was held) and, as the winds branch found, the oboe's reed: 7.1-7.6
+  dB of colour between its two takes at E4, F5, A5 and Bb5; one piccolo pair (F#6) 6.8 dB, each within 4.7 of the
+  third. All in `TURNS_LET` with their numbers.
+- **`piccolo` is now good-sounds'** (93 recordings, every half tone D5-A7, three takes, two at G#7, one at A7), and
+  VSCO's five notes are gone: a recording every five to seven half tones fails the floor the brass set (no key more
+  than one from a recording), as VSCO's open brass did. VSCO's stepped 0.85 dB key to key, over five recordings.
+  `saxophonesopranosecond` (G#3-E6, 2 takes, 66) and `oboethird` (Bb3-E6, 2 takes, 56; one take above A#5) are new.
+
+**Not yet built: pjcohen's udu and the Pearl piccolo snare with snares off.** Their entries are in `make_sounds.py`
+(`udulow`, `uduhigh`, `udubend`, `udushell`, two takes each, `TAKES` `\d$`; `snarepiccolooff`, v01-v16 in steps of
+three as its siblings) and named in `catalogue.ts`, but the account's 500 downloads for the day were spent before
+this branch began (429 "500/day" from 20:27; the day's first downloads were at 17:53, and Freesound's limit looks like
+a rolling 24 h). 14 downloads build them: `make_sounds.py <cache> --only udulow,uduhigh,udubend,udushell,snarepiccolooff`,
+then `sound_alternation.py --only ... --write`; measure first whether each udu pair is two strokes or one stroke at
+two gains (pjcohen's often are).
+
+## Sounds in parts, decoded only as played, and never the wrong sound (sound-memory, 2026-12-23)
+
+The merged library decoded would not fit a tablet: a dense orchestral piece held 1,057 MB of float32, measured
+(27 sounds of the piece in the PDMX set, "goddesses"; 1,172 MB was the index's estimate). Now:
+
+**Parts.** `make_sounds.py` cuts each sound into FLAC parts (`<out>/parts/<name>.<n>.flac`, sha256 each, listed
+in `sounds.json` as `parts: [[sha, bytes, [[clip, seconds in the part], ...]], ...]`). A part is the takes of one or
+more neighbouring notes of one layer, ordered by held, level, pitch: takes are never split, a part never crosses
+layers, a part is at least `PART_LEAST` = 1e6 decoded bytes, a sound under twice that is one part. Each clip starts
+on a whole millisecond with 0.1 s of silence after it. Whole files are still written (the tools read them, and
+`sounds.check.json` names a sound by its whole `sum`). `--parts-from <folder>` cuts the parts from whole files
+already made, checked against the index's sum. Full set: 5,259 parts (5,325 for the 393 sounds after the merge with sound-library), 1.3% more bytes than the whole files;
+`sounds.json` 358 -> 872 KB (`JSON.parse` 5.0 -> 9.1 ms on the PC). Every whole file and clip of the build was
+byte-identical to the one before, so `sounds.check.json` and `sounds.from.json` did not change and no alternation
+check was needed. `sounds-upload` sends the parts only.
+
+**Decoded as played.** `samples.ts` works out, for each clip a piece's notes choose (all takes of the note and
+layer), how many seconds of it can sound (`needsOf`, the same arithmetic as `Voices`: rate, ring, release, held
+or looped, rolls, muted layers) and keeps only those prefixes, end to end in one buffer per part (the whole part
+kept where more than 80% is wanted). Parts are let go least recently used under `MOST` = 300 MB, never one the
+current piece wants; three decode at once on one shared `OfflineAudioContext`. The trace tests' hashes were
+taken again (232, 189, 1,165, 1,192 calls): with buffers and start offsets set aside the traces are identical;
+6 starts are shorter because they stop at the end of what is kept.
+
+**"I never want to hear the wrong sound, it should then show "Downloading..." with a progress bar instead"**
+(the owner, 2026-12-23). No stand-in, nearest note or synth while a recording downloads or decodes. Play shows
+`Downloading.svelte` (house style, real MB) and starts only when every part the piece plays is decoded; seeking
+or slowing the same. A live instrument downloads all its parts before its keys play, decodes the nearest
+(about 16 MB) and the rest in the background; a key whose part is not decoded yet waits for it and plays its own
+recording (`voices.later`). A recording that cannot be had is said ("not downloaded yet, connect to the server
+to download it") and is silent. Named stand-ins (`STAND_INS`) stay.
+
+**Measured**, files served from the PC, Edge on the PC and Chrome on the tablet (TB330XU, battery saver, over
+wireless adb), a fresh tab each case:
+
+| | decoded before | decoded after | renderer before | renderer after | ready to start, fetched / kept |
+|---|---|---|---|---|---|
+| goddesses (dense orchestral, 27 sounds), PC | 1,057 MB | 267 MB (427 parts) | 1,202 MB | 598 MB | 3.6 s / 1.0 s |
+| same, tablet (PSS) | 1,057 MB | 267 MB | 1,641 MB* | 390 MB | 14.9 s / 4.6 s |
+| confection (brass band, 18 sounds), PC | 538 MB | 98 MB (153 parts) | 647 MB | 322 MB | 1.4 s / 0.4 s |
+
+The PC renderer stays above what is decoded (each part is decoded whole before its prefixes are copied, and
+Chromium does not give freed memory back at once); the tablet's PSS is close to what is held.
+Live pianogrand (180 parts, 332 MB whole): on the PC playable after 1.5 s (16 MB decoded), 98 MB read ahead by
+1.7 s, a key whose part is not decoded waits 7 ms (worst 10, 141 keys); every key at every touch 300 MB.
+On the tablet: playable after 6.4 s (16 MB), 98 MB ahead by 6.9 s; a key whose part is not decoded waits 40 ms
+(worst 116 ms, 141 keys), more than a frame: the first touch of a far key after choosing the instrument is late.
+Renderer 68 -> 423 MB with every key at every touch. *The tablet's "before" ran while another session was using
+the tablet; the after figures were taken again alone (21:45, 2026-12-22).
+
+**Sounds on this device** (the owner, 2026-12-23: download packs or the whole library ahead, and update them).
+Settings, device tab: downloaded and total size, free storage, persistent storage asked for; each pack (the
+Instruments tab's families) with its size, none/partly/all and Download/Remove; Download all / Remove all; one part
+at a time once the screen is left alone 1.5 s, pausable, cancelable, carried on at the next start
+(`soundpacks.svelte.ts`, remembered in localStorage `sheeets.soundpacks`). New or changed sounds in what was chosen:
+"N new or updated sounds, X MB, Update" and a line in Instruments; kept up to date by itself by default. Parts no
+sound in the index uses are let go at start. Downloads only; decoding stays on demand. **Not measured**: download
+speed and how the screen keeps up during a full download on the tablet (left for later, the owner, 2026-12-23).
+
+**Not done.** Nobody has listened to it. The parts are not uploaded (`sheeets sounds-upload
+C:\Users\spill\sheeets-sounds-built-chunks`); a server with only whole files serves no parts, so this needs the
+upload before the deploy. The first play of a dense piece waits several seconds on the tablet even when its parts
+are kept (decoding 267 MB); that wait is now shown rather than filled with the wrong sound.
