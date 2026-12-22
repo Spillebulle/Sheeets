@@ -40,7 +40,7 @@ for o, n in [(desk.Desk, 'replay'), (desk.Desk, 'drawn'), (desk.Desk, 'laid_out'
              (one_page, 'window_tree'), (one_page, 'same'), (one_page,'unkept'), (one_page, 'draw'), (viewer.Print, '_dressed'), (viewer.Print, '_draw'), (viewer.Print,'_headed'),
              (viewer,'labelled'), (viewer,'page_breaks'), (viewer,'movement_starts'), (render, '_prepared'), (render, '_drawn'), (render, 'draw_pages'), (render, 'hairpins_after_dynamics'),
              (render, 'circled_heads_full_size'), (render, 'let_ring_to_bar_end'), (render, 'without_lines_undrawn'), (breaks, 'held_lines'),
-             (render,'off_the_page'), (render,'with_cue_rolls'), (render,'with_odd_heads'), (render,'with_rests_on_every_staff'), (render, '_following'),
+             (render,'off_the_page'), (render,'with_cue_rolls'), (render,'with_odd_heads'), (render,'with_rests_on_every_staff'), (render, '_following'), (render, 'repeats_apart'), (render, 'for_verovio'), (render, 'five_for_one'), (render, 'cue_rolls'), (render, 'odd_heads'), (render, 'with_repeat_signs'), (breaks, 'signs_whole'), (render, '_repeats_apart'), (render, '_five_for_one'), (render, '_for_verovio'), (render, '_cue_rolls'), (render, '_odd_heads'),
              (edits, 'model'), (edits, 'apply'), (desk, 'copied'), (desk, 'flagged')]:
     if hasattr(o, n): wrap(o, n)
 `);

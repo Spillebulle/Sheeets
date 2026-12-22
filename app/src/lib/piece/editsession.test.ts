@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
 import { emptyHistory, flat, push, type History, type Op, type Preview } from "../editor";
 import type { Version } from "../types";
@@ -364,6 +364,8 @@ describe("the line pressed, shown before its page", () => {
 });
 
 describe("a page known from the line pressed", () => {
+  beforeAll(() => { vi.stubGlobal("addEventListener", () => {}); vi.stubGlobal("removeEventListener", () => {}); });
+  afterAll(() => { vi.unstubAllGlobals(); });
   const bar = (m: number, y: number, x = "") => `<g id="m-0-${m}" class="measure"><g class="staff"><path d="M0 ${y} L900 ${y}" stroke-width="13"/>${x}</g></g>`;
   const system = (...bars: string[]) => `<g class="system" id="s">${bars.join("")}</g>`;
   const drawn = (id: string, ...systems: string[]) => `<svg id="${id}"><defs></defs>${systems.join("")}</svg>`;
@@ -411,6 +413,19 @@ describe("a page known from the line pressed", () => {
     expect(s.preview!.lined).toBe(true);
     pages[0]({ ...first, svg: drawn("ccc", system(bar(0, 100))) }); await settle();
     expect(s.preview!.svg).toBe(drawn("ccc", system(bar(0, 100))));
+  });
+  it("is told after a save from the page as the version saved is laid out, asked for in the pause", async () => {
+    const { s, asked, pages } = told({ tops: [110, 530], frame: {} });
+    s.push([op("write")]); s.drawSoon(); await settle();
+    await s.saved("v2", flat(s.history));
+    await new Promise((done) => setTimeout(done, 400));
+    expect(asked.map((a) => a.call)).toEqual(["line", "page"]);
+    // (spaced otherwise: what is shown stays, the next press is counted from this one)
+    pages[0]({ ...first, svg: drawn("ddd", system(bar(0, 105, "<c/>"), bar(1, 105)), system(bar(2, 520))), frame: { lines: [0, 2], new: 1 } }); await settle();
+    expect(s.preview!.svg).toBe(after);
+    s.push([op("move")]); s.drawSoon(); await settle();
+    expect(asked.at(-1)).toMatchObject({ call: "line", where: { was: 0, tops: [105, 520], frame: { new: 1 } } });
+    expect(s.preview!.svg).toContain('id="ddd"');
   });
   it("is not taken once another press was made", async () => {
     const { s, asked } = told({ tops: [110, 530], frame: {} });

@@ -1067,6 +1067,46 @@ def test_the_passes_made_on_one_tree_hand_verovio_what_they_made_one_after_anoth
     assert render._prepared(timed, frozenset())[0] == render.for_verovio(timed)
 
 
+def _again_with_everything():
+    """A sign for four bars in a file every other pass has something to do in too."""
+    music = _again(inside=("", "", "", ""))
+    music = music.replace("<type>whole</type></note>", "<type>whole</type><notehead>square</notehead></note>", 1)
+    music = music.replace("</clef></attributes>", "</clef><staff-details><staff-lines>5</staff-lines></staff-details>"
+                          "</attributes><direction><direction-type><words>Allegro</words></direction-type>"
+                          "<direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>90</per-minute>"
+                          "</metronome></direction-type></direction>", 1)
+    return music.replace("<measure number='9'>", "<measure number='9'><attributes><staff-details>"
+                         "<staff-lines>1</staff-lines></staff-details></attributes>", 1)
+
+
+def test_a_page_with_a_sign_for_several_bars_is_made_on_one_tree_as_it_was_in_passes():
+    """The passes began again one after another wherever such a sign was
+    found, which is where the reading and writing was dearest: 584 ms of
+    `_prepared` against 113 on a page without one (stress part, node's
+    Pyodide on a busy PC, 2026-12-22)."""
+    for music in (_again(), _again(2, ("", "", "", "")), _again(inside=("", "", "", "E")), _again_with_everything()):
+        made = render._prepared(music, frozenset())
+        assert made == render._prepared_apart(music, frozenset())
+    assert made[1] and made[2] and made[4]
+
+
+@pytest.mark.parametrize("music, options", [
+    (_again(), {}), (_again(2, ("", "", "", "")), {}), (_again(breaks=(7,)), {"breaks": "line"}),
+    (_again(breaks=(4, 9)), {"breaks": "line"}), (_again_with_everything(), {})])
+def test_a_sign_for_several_bars_is_put_on_the_page_as_the_tree_would_put_it_without_the_tree(
+        music, options, monkeypatch):
+    file, signs, *_ = render._prepared(music, frozenset())
+    made = render.toolkit()
+    made.setOptions(options)
+    assert signs and made.loadData(file)
+    pages = [made.renderToSVG(n + 1) for n in range(made.getPageCount())]
+    assert render._repeat_signs_as_text(pages[0], signs) is not None
+    quick = render.with_repeat_signs(pages, signs)
+    monkeypatch.setattr(render, "_repeat_signs_as_text", lambda *_: None)
+    assert quick == render.with_repeat_signs(pages, signs)
+    assert bool(quick[1]) == (options != {} and 'number=\'7\'><print' in music)
+
+
 def test_the_page_after_the_ones_drawn_is_found_from_the_end_as_it_was_from_the_start():
     pages = {"m-0-0": 1, "m-0-1": 1, "m-0-2": 0, "m-0-3": 1, "m-0-4": 2, "m-0-5": 2, "m-0-6": 3,
              "m-1-0": 0, "m-1-4": 0}

@@ -243,6 +243,10 @@ def ready_for(asked: str) -> None:
     body = json.loads(asked)
     state = _desk.kept(_from(body).id, body["ops"])
     if state is not None:
+        for other in _desk.held.values():       # one copy made ahead, not one for each state undone to
+            if other is not state:
+                other.pop("spare", None)
+        desk.shared(state, _desk.get(state.get("parent", "")))
         desk.copy_ahead(state)
     # What is kept now (a dozen copies of the file, 70,000 elements each on
     # the stress part) is left out of every later collection: Python went

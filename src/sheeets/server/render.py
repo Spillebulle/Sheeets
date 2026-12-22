@@ -7,6 +7,7 @@ what a doubt names, so the screen can outline the bar a doubt is about.
 
 from __future__ import annotations
 
+import bisect
 import copy
 import io
 import math
@@ -1265,6 +1266,75 @@ def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
     return ET.tostring(root, encoding="unicode") if changed else svg
 
 
+def _repeat_paths(count: int, rows: list[list[float]]) -> list[dict[str, str]]:
+    """The sign that repeats `count` bars and its number, as the attributes
+    of the paths that draw them on the staff whose lines in the bar before
+    the sign's middle are `rows`."""
+    ys = sorted(row[1] for row in rows)
+    space = (ys[-1] - ys[0]) / (len(ys) - 1) if len(ys) > 1 else 180.0
+    middle = (ys[0] + ys[-1]) / 2
+    scale = space / 250
+    x = max(row[2] for row in rows) if count % 2 == 0 else (
+        min(min(row[0], row[2]) for row in rows) + max(max(row[0], row[2]) for row in rows)) / 2
+    sign, wide = _repeat_sign(count)
+    digits, figure = _number(count)
+    return [{"d": outline, "style": "stroke:none",
+             "transform": f"translate({x + (dx - width / 2) * scale:g} {y:g}) scale({scale:g} {-scale:g})"}
+            for outline, dx, width, y in ((sign, 0.0, wide, middle),
+                                          *((o, d, figure, middle - 3.4 * space) for o, d in digits))]
+
+
+_SYSTEM_OPENS = re.compile(r'<g\b[^>]*\sclass="(?:[^"]*\s)?system(?:\s[^"]*)?"[^>]*>')
+
+
+def _repeat_signs_as_text(svg: str, mine: list) -> tuple[str, set, set] | None:
+    """`with_repeat_signs` on one page as text, as `_off_the_page_as_text`:
+    the page, the signs drawn and the signs cut by the end of a line; None
+    where it cannot be done so."""
+    svg = _as_written(svg)
+    if svg is None:
+        return None
+    systems = [m.start() for m in _SYSTEM_OPENS.finditer(svg)]
+    if not systems:
+        return None
+    placed, cut, edits = set(), set(), []
+    for count, names, staves, key in mine:
+        on, tags = set(), []
+        for name in names:
+            # (a bar is on a page once; an id written twice is the tree's)
+            if svg.count(f' id="{name}"') > 1:
+                return None
+            at = svg.find(f' id="{name}"')
+            tag = _TAG.match(svg, svg.rfind("<", 0, at)) if at >= 0 else None
+            real = tag is not None and "measure" in _classes(tag.group(3))
+            on.add(bisect.bisect_right(systems, tag.start()) if real else 0)
+            tags.append(tag)
+        if len(on) != 1 or 0 in on:
+            cut.add(key)
+            continue
+        placed.add(key)
+        measure = _element_at(svg, tags[(count - 1) // 2])
+        if measure is None:
+            return None
+        before = [c for c in measure["children"] if "staff" in c["class"]]
+        for at in staves:
+            if at >= len(before):
+                continue
+            rows = [row for c in before[at]["children"] if c["tag"] == "path"
+                    and (row := _line_of(c)) and row[1] == row[3]]
+            if not rows:
+                continue
+            drawn = "".join("<path " + " ".join(f'{k}="{v}"' for k, v in path.items()) + " />"
+                            for path in _repeat_paths(count, rows))
+            shut = svg.rfind("</", 0, before[at]["end"])
+            edits.append((shut, f'<g class="multiRpt">{drawn}</g>'))
+    out, last = [], 0
+    for at, text in sorted(edits, key=lambda e: e[0]):
+        out += [svg[last:at], text]
+        last = at
+    return "".join(out) + svg[last:], placed, cut
+
+
 def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozenset]:
     """The pages with each sign in the middle of its bars and its number over
     it, as they are printed, and the signs that could not be: their bars are
@@ -1276,6 +1346,12 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
     for number, svg in enumerate(pages):
         mine = [sign for sign in signs if any(f'id="{name}"' in svg for name in sign[1])]
         if not mine:
+            continue
+        written = _repeat_signs_as_text(svg, mine)
+        if written is not None:
+            out[number], placed, cut = written
+            undone -= placed
+            wrong |= cut
             continue
         root = ET.fromstring(svg)
         lines = [{m.get("id"): m for m in system.iter(f"{_SVG}g")
@@ -1297,21 +1373,9 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
                         if (row := _line(p)) and row[1] == row[3]]
                 if not rows:
                     continue
-                ys = sorted(row[1] for row in rows)
-                space = (ys[-1] - ys[0]) / (len(ys) - 1) if len(ys) > 1 else 180.0
-                middle = (ys[0] + ys[-1]) / 2
-                scale = space / 250
-                x = max(row[2] for row in rows) if count % 2 == 0 else (
-                    min(min(row[0], row[2]) for row in rows) + max(max(row[0], row[2]) for row in rows)) / 2
                 group = ET.SubElement(before[at], f"{_SVG}g", {"class": "multiRpt"})
-                sign, wide = _repeat_sign(count)
-                digits, figure = _number(count)
-                for outline, dx, width, y in ((sign, 0.0, wide, middle),
-                                              *((o, d, figure, middle - 3.4 * space) for o, d in digits)):
-                    ET.SubElement(group, f"{_SVG}path", {
-                        "d": outline, "style": "stroke:none",
-                        "transform": f"translate({x + (dx - width / 2) * scale:g} {y:g}) "
-                                     f"scale({scale:g} {-scale:g})"})
+                for path in _repeat_paths(count, rows):
+                    ET.SubElement(group, f"{_SVG}path", path)
         out[number] = ET.tostring(root, encoding="unicode")
     return out, frozenset(wrong | undone)
 
@@ -1864,9 +1928,10 @@ def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, di
     of the file (does it hold a multi-bar rest, a staff of other lines, ...)
     is asked of the file as it came, which is the same answer as of the file
     the pass before wrote: none of them puts in or takes out what a later one
-    looks for.  The two that can, a sign for several bars taking its bars'
-    notes away and a staff changed with no bar found to draw on one line,
-    are done the old way (`_prepared_apart`)."""
+    looks for.  A sign for several bars can, by taking its bars' notes away,
+    so there the questions are asked again, of the tree (`_wanted_of`).  A
+    staff changed with no bar found to draw on one line is done the old way
+    (`_prepared_apart`)."""
     signed = _signed(musicxml)
     wanted = ("<measure-repeat" in musicxml, _for_verovio_wanted(musicxml, signed),
               "<staff-lines>" in musicxml, _cue_rolls_wanted(musicxml),
@@ -1874,16 +1939,27 @@ def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, di
     if not any(wanted):
         return musicxml, [], {}, {}, {}
     root = ET.fromstring(musicxml)
-    if wanted[0] and _repeats_apart(root, said):
-        return _prepared_apart(musicxml, said)
+    signs = _repeats_apart(root, said) if wanted[0] else []
+    if signs:
+        signed, wanted = _wanted_of(root)
     changed = wanted[1] and _for_verovio(root, signed)
     one_line, touched = _five_for_one(root) if wanted[2] else ({}, False)
     if touched and not one_line:
         return _prepared_apart(musicxml, said)
     rolls = _cue_rolls(root) if wanted[3] else {}
     odd = _odd_heads(root) if wanted[4] else {}
-    changed = changed or bool(one_line or rolls or odd)
-    return (ET.tostring(root, encoding="unicode") if changed else musicxml), [], one_line, rolls, odd
+    changed = changed or bool(signs or one_line or rolls or odd)
+    return (ET.tostring(root, encoding="unicode") if changed else musicxml), signs, one_line, rolls, odd
+
+
+def _wanted_of(root: ET.Element) -> tuple[bool, tuple]:
+    """What `_prepared` asks of the file's text, asked of the file as a tree:
+    whether it is `_signed`, and which passes it wants."""
+    has = {node.tag for node in root.iter()}
+    signed = "alter" in has or any(re.match(r"\s*-?[1-9]", n.text or "") for n in root.iter("fifths"))
+    return signed, ("measure-repeat" in has,
+                    signed or bool(has & {"multiple-rest", "metronome", "measure-repeat"}),
+                    "staff-lines" in has, "cue" in has and "tremolo" in has, "notehead" in has)
 
 
 def _following(made, music: str, most: int, last: str = "") -> str | None:

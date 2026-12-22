@@ -105,13 +105,16 @@ def test_presses_and_saves_on_the_device_tell_what_a_server_with_each_saved_file
         assert stands == as_it_stands(server, there, ops) == as_it_stands(*cold, ops)
         assert stands["flags"] == edits.flags(device.replay(here, ops)["tree"])
         if rng.random() < 0.8:
-            desk.copy_ahead(device.replay(here, ops))           # `ready_for`, as after every press
+            state = device.replay(here, ops)                    # `ready_for`, as after every press
+            desk.shared(state, device.get(state.get("parent", "")))
+            desk.copy_ahead(state)
+            assert as_it_stands(device, here, ops) == stands
         if rng.random() < 0.25:
             saves, version = saves + 1, f"v{k + 1}"
             state = device.replay(here, ops)
             read += getattr(here, "read", 0)
             fresh = device.renamed(state, version, own=True)
-            assert device.kept(here.id, ops) is None            # the old state is let go of
+            assert as_it_stands(device, here, ops) == stands    # the old state is as it was
             here = Kept(version, fresh["tree"], fresh["spans"])
             if rng.random() < 0.5:
                 device.held.pop(device.keys(version, [])[0])
@@ -134,7 +137,7 @@ def test_a_save_carries_the_copy_made_ahead_marked_as_the_new_version():
     state = work.replay(shelf, ops)
     desk.copy_ahead(state)
     fresh = work.renamed(state, "v1", own=True)
-    assert fresh["tree"] is state["tree"] and fresh["spare"] is not fresh["tree"]
+    assert fresh["spare"] is not fresh["tree"] and "spare" not in state
     assert ET.tostring(fresh["spare"].getroot()) == ET.tostring(fresh["tree"].getroot())
     cold = edits.begin(ET.ElementTree(ET.fromstring(written_out(fresh["tree"]))))
     assert ET.tostring(fresh["tree"].getroot()) == ET.tostring(cold.getroot())

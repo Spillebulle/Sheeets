@@ -118,6 +118,52 @@ def copy_ahead(state: dict) -> None:
         state["spare"] = copied(state["tree"])
 
 
+def shared(state: dict, before: dict | None) -> None:
+    """Let the file of a state hold the very bars of the state it was made
+    from where no edit touched them, so that a state kept to be undone to is
+    the bars its edits changed and not a file (6 MB each on the stress part,
+    twelve a worker, and a wasm memory never shrinks, 2026-12-22).
+
+    A state's file is not changed once the state is made: an edit is made on
+    a copy of every bar (`copied`), a save marks a copy (`_kept_as`)."""
+    changed = state.get("quick")
+    if before is None or changed is None or state.get("shared"):
+        return
+    state["shared"] = True
+    changed = set(changed)
+    for part, was in zip(state["tree"].getroot().findall("part"), before["tree"].getroot().findall("part")):
+        name, bars, old = part.get("id"), part.findall("measure"), was.findall("measure")
+        if was.get("id") == name and len(bars) == len(part) == len(old) == len(was):
+            part[:] = [bar if (name, k) in changed else kept for k, (bar, kept) in enumerate(zip(bars, old))]
+
+
+def _kept_as(tree: ET.ElementTree) -> ET.ElementTree:
+    """`edits.begin(edits.finish(copied(tree)))` with only the bars copied
+    whose marks a saved version has otherwise: those edited since the last
+    save and those that moved.  The rest are the same bars."""
+    def bare(element: ET.Element) -> ET.Element:
+        out = ET.Element(element.tag, dict(element.attrib))
+        out.text, out.tail = element.text, element.tail
+        return out
+    root = bare(tree.getroot())
+    for child in tree.getroot():
+        if child.tag != "part":
+            root.append(copy.deepcopy(child))
+            continue
+        part, at = bare(child), -1
+        for bar in child:
+            if bar.tag == "measure":
+                at += 1
+                if _marked_otherwise(bar, at):
+                    bar = copy.deepcopy(bar)
+                    _mark(bar, at)
+            else:
+                bar = copy.deepcopy(bar)
+            part.append(bar)
+        root.append(part)
+    return ET.ElementTree(root)
+
+
 def counted(state: dict, key: str = "tree") -> list[int | None]:
     """`edits.origins` of a state's file (or of its `origin`), counted once:
     a state's file is not changed after the state is made, and a press asked
@@ -225,9 +271,24 @@ def _lines(index: dict) -> list[int]:
 
 def _marked_anew(tree: ET.ElementTree) -> ET.ElementTree:
     """`edits.begin(edits.finish(tree))` where the tree lies, with no copy:
-    the marks of a saved version, each bar's attributes in the same order."""
-    edits.begin(edits.finish(tree))
+    the marks of a saved version, each bar's attributes in the same order.
+    Only the bars marked otherwise are written to, and nothing in a bar is
+    gone through (70,000 elements on the stress part)."""
+    for part in tree.getroot().findall("part"):
+        for at, bar in enumerate(part.findall("measure")):
+            if _marked_otherwise(bar, at):
+                _mark(bar, at)
     return tree
+
+
+def _marked_otherwise(bar: ET.Element, at: int) -> bool:
+    return bar.get(edits.WAS) != str(at) or bar.get(edits.EDITED) is not None or bar.get(edits.UNSURE) is not None
+
+
+def _mark(bar: ET.Element, at: int) -> None:
+    for mark in (edits.WAS, edits.EDITED, edits.UNSURE):
+        bar.attrib.pop(mark, None)
+    bar.set(edits.WAS, str(at))
 
 
 def _carried(state: dict) -> dict:
@@ -375,6 +436,7 @@ class Desk:
     def __init__(self, keep: int = 24) -> None:
         self.keep = keep
         self.held: OrderedDict[str, dict] = OrderedDict()
+        self.base = ""                  # the version put last, with none of its edits
         self.lock = threading.Lock()
         self.bars: dict = {}            # `edits.model`'s
 
@@ -399,8 +461,11 @@ class Desk:
     def put(self, key: str, value: dict) -> dict:
         with self.lock:
             self.held[key] = value
+            # Never the version all its edits are counted from: an undo back past what is kept is
+            # replayed from it, and without it the file was written out, read and marked first
+            # (1.2 s in node's Pyodide on the stress part, 2026-12-22).
             while len(self.held) > self.keep:
-                self.held.popitem(last=False)
+                del self.held[next(k for k in self.held if k != self.base or len(self.held) == 1)]
         return value
 
     def kept(self, version_id: str, ops: list[dict]) -> dict | None:
@@ -410,21 +475,20 @@ class Desk:
         """A version with its edits, saved: it lies here as the new version,
         at the page it was on, without the whole piece being drawn first.
 
-        `own`: the state's file becomes the new version's, marked again where
-        it lies, and the state is let go of; its copy made ahead goes with it.
-        Only where nothing else can be using the state (a device's worker,
-        one call at a time): on the stress part a save copied the file twice
-        and wrote it out, 185 ms a worker in node Pyodide, 1.0-1.6 s on the
-        owner's tablet, and the press after it copied it again (2026-12-11).
-        What does not change with the marks goes over too (`_carried`)."""
+        `own`: the new version's file holds the state's own bars, but for
+        those with other marks (`_kept_as`), and the state's copy made ahead
+        goes to it, marked again where it lies.  Only where nothing else can
+        be using the state (a device's worker, one call at a time): on the
+        stress part a save copied the file twice and wrote it out, 185 ms a
+        worker in node Pyodide, 1.0-1.6 s on the owner's tablet, and the press
+        after it copied it again (2026-12-11).  What does not change with the
+        marks goes over too (`_carried`)."""
         fresh = {"said": [], "select": [], "resaved": True, **_carried(state)}
         if "spans" in state:
             fresh["spans"] = edits.spans(state["spans"], state["tree"]) if state["spans"] else []
         if own:
-            with self.lock:
-                for key in [key for key, value in self.held.items() if value is state]:
-                    del self.held[key]
-            tree = _marked_anew(state["tree"])
+            shared(state, self.get(state.get("parent", "")))
+            tree = _kept_as(state["tree"])
             spare = state.pop("spare", None)
             if spare is not None:
                 fresh["spare"] = _marked_anew(spare)
@@ -436,7 +500,8 @@ class Desk:
         if "views" in state:
             # (no page is "as it was": the new version has not been drawn)
             fresh["views"] = {how: {**view, "was": []} for how, view in state["views"].items()}
-        return self.put(self.keys(version_id, [])[0], fresh)
+        self.base = self.keys(version_id, [])[0]
+        return self.put(self.base, fresh)
 
     def replay(self, shelf, ops: list[dict]) -> dict:
         """The version with `ops` applied: {"tree" (marked), "said", "select"}.
@@ -452,6 +517,7 @@ class Desk:
         if state is None:
             tree = edits.begin(shelf.source())
             state = {"tree": tree, "origin": tree, "said": [], "select": []}
+            self.base = keys[0]
             if ops:
                 self.put(keys[0], state)
         tree = _own_copy(state) if ops[start:] else state["tree"]
@@ -694,7 +760,7 @@ class Desk:
             if first and one_page.stated(x, first) != one_page.stated(y, first):
                 return None
             for m in range(first, min(through + 1, len(x))):
-                if not _alike(x[m], y[m]):
+                if x[m] is not y[m] and not _alike(x[m], y[m]):
                     out.add((a.get("id"), m))
         return out if len(was) == len(now) else None
 

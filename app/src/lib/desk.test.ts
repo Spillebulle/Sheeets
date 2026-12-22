@@ -112,7 +112,7 @@ describe("where the editor's work is done", () => {
     await desk.post("v", "preview", { ops: Array(4).fill(op), view: {} });
     expect(went.length - before).toBeLessThan(2);
   });
-  it("asks this device too soon after the quicker server is late, however slow it has been", async () => {
+  it("never leaves the page of an edit to the server alone, however much quicker it has been", async () => {
     let late = false;
     const { desk, asked } = made(newer, () => (late ? new Promise<Response>(() => {}) as unknown as Response : new Response('{"by":"there"}')));
     await desk.open("v", {});
@@ -121,8 +121,7 @@ describe("where the editor's work is done", () => {
     late = true;
     const from = performance.now();
     expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
-    expect(performance.now() - from).toBeGreaterThan(700);
-    expect(performance.now() - from).toBeLessThan(1500);
+    expect(performance.now() - from).toBeLessThan(300);
     expect(asked.filter((a) => a.endsWith(" preview")).length).toBe(1);
   });
   it("asks both every time with an older server's editor code, whichever has been the quicker", async () => {

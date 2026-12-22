@@ -56,12 +56,12 @@ for (let n = 0; n < Number(presses); n++) {
   let got = null;
   for (let k = 0; k < 400 && !got; k++) {
     await page.waitForTimeout(50);
-    got = await page.evaluate((a) => { const t = window.__r, e = t.events.filter(([name, s]) => name.startsWith("page exact") && s >= a).at(-1); return e && performance.now() - e[1] > 700 ? { exact: e[1] - a, how: e[0], calls: t.calls, main: t.events.filter(([name, s]) => /^page (patched|measured)/.test(name) && s >= a).reduce((n, x) => n + x[2], 0) } : null; }, from);
+    got = await page.evaluate((a) => { const t = window.__r, e = t.events.filter(([name, s]) => name.startsWith("page exact") && s >= a).at(-1); return e && performance.now() - e[1] > 700 ? { exact: e[1] - a, how: e[0], why: t.events.filter(([name]) => name.startsWith("page not settled")).map(([name]) => name.slice(18)).join(", "), calls: t.calls, main: t.events.filter(([name, s]) => /^page (patched|measured)/.test(name) && s >= a).reduce((n, x) => n + x[2], 0) } : null; }, from);
     if (!got && k > 40 && !(await page.evaluate(() => window.__r.calls.length))) break;        // (a key that did nothing)
   }
   if (!got) continue;
   const busy = (on) => { let end = 0, sum = 0; for (const c of got.calls.filter((c) => c.on === on && !["ready_for", "warm"].includes(c.call))) { const e = c.end || c.at; sum += Math.max(0, e - Math.max(c.at, end)); end = Math.max(end, e); } return Math.round(sum); };
-  rows.push({ key, how: got.how.slice(11), exact: Math.round(got.exact), edit: busy(1), draw: busy(2), server: busy(0), asks: got.calls.filter((c) => !c.on).length, main: Math.round(got.main) });
+  rows.push({ key, how: got.how.slice(11), why: got.why, exact: Math.round(got.exact), edit: busy(1), draw: busy(2), server: busy(0), asks: got.calls.filter((c) => !c.on).length, main: Math.round(got.main) });
   if (process.env.VERBOSE) console.log(JSON.stringify(rows.at(-1)), got.calls.map((c) => `${c.on}:${c.call} ${Math.round(c.at - from)}-${Math.round(c.end - from)}`).join(" "));
 }
 const mid = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)] ?? 0, far = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length * 0.9)] ?? 0;

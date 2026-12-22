@@ -402,9 +402,11 @@ export class Desk {
   private took = { here: [] as number[], there: [] as number[] };
 
   /** Which way is asked: both, until each has answered a few times, and then
-   *  the quicker.  A tablet's processor may be slower than the server and the
-   *  way to it together, and the server may be reading a piece. */
-  private way(): "both" | "here" | "there" {
+   *  this device alone where it is the quicker.  Never the server alone: it
+   *  answered in 0.6 s mostly and in 2 to 3 now and then, and the device, asked
+   *  0.8 s later, made 1.7 s of a page both would have had in 0.9 (the owner's
+   *  tablet, 19 presses each, 2026-12-22). */
+  private way(): "both" | "here" {
     // Editor code of an older server cannot draw the line first, so the page is
     // all a press waits for: both are asked every time.  Chosen by the last
     // few answers, a device of 1.5 s was asked alone while the server took
@@ -412,7 +414,7 @@ export class Desk {
     if (!this.versions) return "both";
     const { here, there } = this.took;
     if (here.length < TRIED || there.length < TRIED) return "both";
-    return typical(here) <= typical(there) ? "here" : "there";
+    return typical(here) <= typical(there) ? "here" : "both";
   }
 
   private turns = { here: new Turns(), there: new Turns() };
