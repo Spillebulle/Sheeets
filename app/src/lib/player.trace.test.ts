@@ -8,10 +8,13 @@ import { ScoreOut } from "./midiout";
 import { changeOf, fresh } from "./variants";
 import * as otherwise from "./otherwise";
 import { forgetOpened, setWays } from "./soundfiles";
+import { forgetHeld } from "./samples";
 import recordings from "./sounds.json";
 
-// which sound a file is, by its sum: the recordings are named in the trace as before they were fetched by it
-const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<string, { sum: string }> }).sounds).map(([k, v]) => [v.sum, k]));
+// which sound's part a file is, by its sum, and how long it is: the recordings are named in the trace by it
+type Index = { sounds: Record<string, { sum: string; clips: [number, number][]; parts?: [string, number, [number, number][]][] }> };
+const bySum = new Map(Object.entries((recordings as unknown as Index).sounds).flatMap(([k, v]) =>
+  (v.parts ?? []).map(([sha, , where], n) => [sha, { name: `${k}.${n}`, seconds: Math.max(...where.map(([c, at]) => at + v.clips[c][1] + 0.1)) }] as const)));
 
 // Score playback written down call by call, so that moving its voices out to
 // be shared with live playing (`instrument.ts`) can be shown to change
@@ -69,6 +72,17 @@ const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<
 // (The branches' own retakes of these hashes, against their own sounds.json
 // alone, are superseded.)  Old: 15b0b29c125c4aaa, 0bd064434199c91e,
 // a18e15622419d8ec, 2c787782ce0d2d2c.
+// All four again on 2026-12-23 (sound-memory): a sound is fetched and decoded
+// in parts, and of each part only the clips a piece plays, each as long as it
+// is played, end to end (`samples.needsOf`).  Dumped before and after, the
+// same 3,104 lines; with each source's buffer and its start's offset and
+// duration taken out, nothing differs, in all six traces.  What differs: the
+// buffer a source plays (a part's kept clips, not the whole sound's file;
+// 128 lines), where in it the clip starts and how long the source may play
+// (79 starts).  Six starts are shorter than before (a piano note's 4.5 s to
+// 0.8 s), and each of those sources is stopped at 0.89 s, before 0.92 where
+// what is kept of it ends.  Old: e452fe52c5db3361, 6850f8e69e98f9c0,
+// d2ffdb3e8d1d754c, 2415e26c57201c12.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => v instanceof Float32Array ? `f32[${v.length}:${v[0]},${v[v.length >> 2]},${v[v.length - 1]}]` : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -113,9 +127,16 @@ async function traced(sound: Sound, change?: (p: Player, step: number) => void, 
   vi.stubGlobal("AudioContext", function () { return context; });
   // a sound's file is its address, its sum checked as the one asked for (`soundfiles.ts`)
   forgetOpened();
+  forgetHeld();
   setWays({ fetch: async (path) => new Response(path), digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
+  let packed = 0;
+  const buffer = (__id: string, length: number) => ({ __id, numberOfChannels: 1, length, sampleRate: 8000, getChannelData: () => new Float32Array(length) });
   vi.stubGlobal("OfflineAudioContext", function () {
-    return { decodeAudioData: async (bytes: ArrayBuffer) => ({ __id: `rec:${bySum.get(new TextDecoder().decode(bytes).split("/").pop()!)}`, numberOfChannels: 1, length: 1000, sampleRate: 8000 }) };
+    return {
+      decodeAudioData: async (bytes: ArrayBuffer) => { const of = bySum.get(new TextDecoder().decode(bytes).split("/").pop()!)!; return buffer(`rec:${of.name}`, Math.round(of.seconds * 8000)); },
+      // what is kept of a part: its clips as long as they are played, end to end
+      createBuffer: (_: number, length: number) => buffer(`kept${packed++}`, length),
+    };
   });
   vi.useFakeTimers();
   const player = new Player({ bar: (b) => rec.lines.push(`bar ${b}`) });
@@ -164,16 +185,16 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "e452fe52c5db3361", lines: 232 }));
-  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "6850f8e69e98f9c0", lines: 189 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "d2ffdb3e8d1d754c", lines: 1165 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "b4242008d1375d83", lines: 232 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "74012a95720e2463", lines: 189 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "f3a980c57f1d2cc3", lines: 1165 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "2415e26c57201c12", lines: 1192 });
+    })).toEqual({ hash: "b00c279de604d37d", lines: 1192 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

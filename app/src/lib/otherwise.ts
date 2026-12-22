@@ -30,6 +30,39 @@ export function through(player: Player, row: GainNode, change: PartChange) {
   dull.connect(room).connect(p.room);
 }
 
+/** A piece as its changed parts are played (`fill`): their notes on another
+ *  instrument, moved, at another touch; brought-in instruments' notes left
+ *  out (`sampler/` has them).  What `samples.prepare` gets ready. */
+export function asChanged(sound: Sound, changed: Map<number, PartChange>): Sound {
+  const own = (x: PartChange | undefined) => !x?.base?.startsWith("imp:");
+  const notes: Sound["notes"] = [], strokes: Sound["strokes"] = [], rolls: Sound["rolls"] = [];
+  for (const n of sound.notes) {
+    let [t, length, pitch, level, part, what] = n;
+    const x = changed.get(part);
+    if (!own(x)) continue;
+    if (x) { pitch += x.pitchBy; level = x.level(level); what = x.base && !KITS[x.base] ? x.base : what; }
+    notes.push([t, length, pitch, level, part, what]);
+  }
+  for (const s of sound.strokes) {
+    let [t, what, level, part, shift] = s;
+    const x = changed.get(part);
+    if (!own(x)) continue;
+    if (x) { shift += x.pitchBy; level = x.level(level); if (x.base && KITS[x.base]) what = inKit(x.base, what, GM); }
+    strokes.push([t, what, level, part, shift]);
+  }
+  for (const r of sound.rolls) {
+    let [t, length, what, pitch, levels, part, shift, hand] = r;
+    const x = changed.get(part);
+    if (!own(x)) continue;
+    if (x) {
+      if (pitch !== null) { pitch += x.pitchBy; what = x.base && !KITS[x.base] ? x.base : what; } else { shift += x.pitchBy; if (x.base && KITS[x.base]) what = inKit(x.base, what, GM); }
+      levels = levels.map(([a, l]) => [a, x.level(l)]);
+    }
+    rolls.push([t, length, what, pitch, levels, part, shift, hand]);
+  }
+  return { ...sound, notes, strokes, rolls };
+}
+
 /** The player's `fill`, where parts are changed or the piece goes out over MIDI. */
 export function fill(player: Player, until: number, when: (t: number) => number) {
   const p = inside(player), sound = p.sound!, c = p.context!, out = p.out, next = p.next;

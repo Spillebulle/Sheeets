@@ -109,7 +109,8 @@ export class Player {
   out: { to: ScoreOut; offset: number; here?: boolean } | null = null;
   /** How changed parts and MIDI out are played (`otherwise.ts`), loaded only
    *  when something is chosen: without it a piece plays as written. */
-  otherwise: { fill(p: Player, until: number, when: (t: number) => number): void; through(p: Player, row: GainNode, change: PartChange): void } | null = null;
+  otherwise: { fill(p: Player, until: number, when: (t: number) => number): void; through(p: Player, row: GainNode, change: PartChange): void;
+    asChanged(sound: Sound, changed: Map<number, PartChange>): Sound } | null = null;
 
   constructor(private told: { bar: (measure: number | null) => void }) {}
 
@@ -138,10 +139,18 @@ export class Player {
   /** Instruments brought in from sample libraries, for parts changed to one. */
   useOthers(others: Others | null) { this.others = others; if (this.voices) this.voices.others = others; }
 
-  /** Have the recordings a piece needs, before it is played. */
-  async prepare(sound: Sound) {
-    if (this.context) this.recorded = await prepare(sound, this.context.sampleRate);
+  /** Have the recordings a piece needs, before it is played: those of its
+   *  first seconds from `from` (a second of the piece), the rest coming while
+   *  it plays (`samples.prepare`).  `adding`: more for the same piece (its
+   *  parts played otherwise, `scoresound.ts`). */
+  async prepare(sound: Sound, adding = false, from = 0) {
+    if (!this.context) return;
+    // parts played otherwise: their notes as they are played (another instrument, moved, another touch)
+    if (this.changed.size && this.otherwise) sound = this.otherwise.asChanged(sound, this.changed);
+    this.prepared = { sound, rate: this.rate };
+    this.recorded = await prepare(sound, this.context.sampleRate, { from, speed: this.rate, adding, shaping: (part) => this.changed.get(part)?.shaping ?? null });
   }
+  private prepared: { sound: Sound; rate: number } | null = null;
 
   play(sound: Sound, from: number) {
     this.hush();                                // gone on elsewhere is not stopped: nobody is told so
@@ -205,6 +214,12 @@ export class Player {
       this.at = { piece: this.done, clock };
     }
     this.rate = rate;
+    // slower than it was got ready for: its notes are held longer, so more of each recording is played
+    const p = this.prepared;
+    if (p && rate < p.rate && this.context) {
+      p.rate = rate;
+      void prepare(p.sound, this.context.sampleRate, { from: this.done, speed: rate, adding: true, shaping: (part) => this.changed.get(part)?.shaping ?? null });
+    }
   }
 
   mute(part: number, on: boolean) {

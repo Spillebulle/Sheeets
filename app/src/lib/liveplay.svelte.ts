@@ -26,7 +26,7 @@ import { typed, TYPING_DO } from "./playkeys";
 import { keysOf, soundOf } from "./written";
 import { back, count, enter, find, marked, move, type Item, type Place } from "./hid/menu";
 import { plain } from "./percussion";
-import { have, listed, named } from "./samples";
+import { anyHad, listed, named } from "./samples";
 import { failed, onFetching } from "./soundfiles";
 import { Owner } from "./hid/owner";
 
@@ -265,7 +265,7 @@ export class LivePlay {
     try {
       this.lost = await live.load(names, (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
     } finally { stop(); this.loading = false; }
-    const all = await listed(), keys = names.map((n) => named(all, n)?.key).filter((k): k is string => !!k), away = keys.filter((k) => !have(k));
+    const all = await listed(), keys = names.map((n) => named(all, n)?.key).filter((k): k is string => !!k), away = keys.filter((k) => !anyHad(all, k));
     if (away.length) this.unhad = failed.get(away[0]) ?? "It could not be had.";
     this.awake = live.awake;
     if (this.out.port && this.out.live && this.out.programs && chosen.pitched) this.sendOut(program(this.out.channel, gmProgramOf(chosen.key)));

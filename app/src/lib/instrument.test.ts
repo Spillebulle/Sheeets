@@ -5,7 +5,7 @@ import { catalogue, drumOf, fromKept, GM_DRUMS, KIT } from "./catalogue";
 import { cornerOf, curved, Live, touchless, wheelName, wheelOf } from "./instrument";
 import { BUILT_IN, loadPlaying, median, savePlaying, stepped } from "./playing";
 import { isBlack, layout, shown, typed, velocityAt } from "./playkeys";
-import type { Recordings } from "./samples";
+import { forgetHeld, type Recordings } from "./samples";
 import { forgetOpened, setWays } from "./soundfiles";
 
 const all = sounds as unknown as Recordings;
@@ -112,8 +112,10 @@ describe("playing live", () => {
     vi.stubGlobal("AudioContext", function () { return f.c; });
     // every sound's file there and as its sum says (`soundfiles.ts`)
     forgetOpened();
+    forgetHeld();
     setWays({ fetch: async (path) => new Response(path), digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
-    vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async () => ({ numberOfChannels: 2, length: 8000, sampleRate: 8000 }) }; });
+    // (each part as long as any of them: what is decoded of a clip is all of it, live)
+    vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async () => ({ numberOfChannels: 2, length: 8000 * 120, sampleRate: 8000 }) }; });
     vi.useFakeTimers();
     const live = new Live();
     await live.load(names);

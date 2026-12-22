@@ -13,7 +13,7 @@ import { Sampler } from "./sampler/play";
 import { changeOf, forScore, loadKept, saveKept } from "./variants";
 
 /** Set a player up for a piece as the owner chose: returns the port it is sent to, or why it is not. */
-export async function prepareFor(player: Player, got: Sound, changing: boolean, sending: boolean): Promise<{ sentTo: string; missing: string }> {
+export async function prepareFor(player: Player, got: Sound, changing: boolean, sending: boolean, from = 0): Promise<{ sentTo: string; missing: string }> {
   let lost = 0;
   player.otherwise = otherwise;
   if (changing) {
@@ -36,11 +36,10 @@ export async function prepareFor(player: Player, got: Sound, changing: boolean, 
       lost = [...others].filter((w) => !have.has(w)).length;
       for (const [n, ch] of parts) if (ch.base?.startsWith("imp:") && !have.has(ch.base)) parts.delete(n);
     }
-    // the app's own recordings a part was moved to
-    const moved = [...parts.values()].map((x) => x.base).filter((b): b is string => !!b && !b.startsWith("imp:"))
-      .flatMap((b) => (KITS[b] ? Object.values(KITS[b].notes).concat(Object.values(KITS[b].also)) : [b]));
-    if (moved.length) await player.prepare({ ...got, notes: moved.map((b) => [0, 0, 60, 64, 0, b]), strokes: [], rolls: [] });
+    // the app's own recordings the changed parts are played with: as `otherwise.fill` plays them (another
+    // instrument, other half tones, another touch, layers left out), only the parts of them their notes choose
     player.change(parts);
+    if (parts.size) await player.prepare(got, true, from);
   }
   const gone = lost ? `${lost === 1 ? "A library" : `${lost} libraries`} chosen for a part could not be found: played as written.` : "";
   if (!sending) return { sentTo: "", missing: gone };

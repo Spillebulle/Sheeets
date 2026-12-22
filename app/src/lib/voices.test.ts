@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./samples", async (original) => ({ ...(await original<typeof import("./samples")>()), have: () => ({ numberOfChannels: 1, length: 48000, sampleRate: 48000 }) }));
+// every clip decoded (`samples.placeOf`)
+vi.mock("./samples", async (original) => ({ ...(await original<typeof import("./samples")>()), placeOf: () => ({ buffer: { numberOfChannels: 1, length: 48000 * 6, sampleRate: 48000 }, at: 0, length: 5.1 }) }));
 const { Voices } = await import("./voices");
 import type { Recordings } from "./samples";
 

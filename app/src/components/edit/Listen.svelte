@@ -58,8 +58,9 @@
       const got = await load();
       if (mine !== wanted) return;
       if (!got.notes.length && !got.strokes.length && !got.rolls.length) { onfail("There is nothing to play yet."); return; }
-      await player.prepare(got);
-      await otherwise(got);
+      const start = startOf(got, from());
+      await player.prepare(got, false, start);
+      await otherwise(got, start);
       if (mine !== wanted) return;
       sound = got;
       at = startOf(got, from());
@@ -73,7 +74,7 @@
   /** Parts played otherwise than written, and the piece sent over MIDI, where
    *  the owner chose so.  Read from this device's settings before each play;
    *  nothing of it is loaded where nothing is chosen. */
-  async function otherwise(got: Sound) {
+  async function otherwise(got: Sound, start: number) {
     let kept: string | null = null, outs: string | null = null;
     try { kept = localStorage.getItem("sheeets.variants"); outs = localStorage.getItem("sheeets.midiout"); } catch { /* none */ }
     const changing = !!kept && /"score":\{"/.test(kept), sending = !!outs && /"score":true/.test(outs) && /"port":"/.test(outs);
@@ -82,7 +83,7 @@
     player.out = null;
     sentTo = "";
     if (!changing && !sending) return;
-    const chose = await (await import("../../lib/scoresound")).prepareFor(player, got, changing, sending);
+    const chose = await (await import("../../lib/scoresound")).prepareFor(player, got, changing, sending, start);
     sentTo = chose.sentTo;
     if (chose.missing) onfail(chose.missing);
   }
@@ -96,7 +97,7 @@
   async function give(of: string, to: string) {
     choices = (await import("../../lib/scoresound")).give(of, to);
     // heard on from where it is, with the new sound
-    if (playing && sound) { const now = sound, at = player.position(); await otherwise(now); player.play(now, at); playing = player.playing; }
+    if (playing && sound) { const now = sound, at = player.position(); await otherwise(now, at); player.play(now, at); playing = player.playing; }
   }
 
   /** On from another bar, if it plays; else from there when it does. */

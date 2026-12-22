@@ -35,7 +35,7 @@ import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import type { Local } from "./local";
 import type { Sound } from "../player";
-import { listed, wantedBy } from "../samples";
+import { listed, partsOf, partsWantedBy } from "../samples";
 import { forgetOthers, keepAhead } from "../soundfiles";
 
 export type Shape = { width: number; height: number };
@@ -50,7 +50,8 @@ export type Progress = { done: number; total: number; pieces: number };
 export type Looked = { server: string; at: Record<string, [string, number]> };
 const LOOKED = "looked";
 /** The app's own sounds each piece is played with, by piece: [its mark when looked at, the sounds]. */
-const SOUNDS = "sounds";
+// (each piece's parts of the sounds, by sha256; "sounds" held whole sounds' names before 2026-12-23)
+const SOUNDS = "soundparts";
 /** A piece unchanged in the list is looked at again after a day or two
  *  (spread by its id, so that they do not all come due at once): what its row
  *  does not show (a doubt answered on another device) still arrives.  A piece
@@ -125,7 +126,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   const recordings = await listed();
   const heard: Record<string, [string, string[]]> = { ...((await local.fact<Record<string, [string, string[]]>>(SOUNDS).catch(() => undefined)) ?? {}) };
   const soundsOf = (sound: Partial<Sound> | null) => (sound && Array.isArray(sound.notes) && Array.isArray(sound.strokes) && Array.isArray(sound.rolls)
-    ? wantedBy(recordings, sound as Sound) : []);
+    ? partsWantedBy(recordings, sound as Sound).map((p) => p.sha) : []);
   let unsaved = 0;
   const save = async (force = false) => {
     if (!unsaved || (!force && unsaved < SAVE_EVERY)) return;
@@ -226,10 +227,16 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   // The sounds the pieces are played with, kept on this device; those the
   // app's list no longer names (made again since) let go.
   if (stop()) return false;
-  const keys = [...new Set(Object.values(heard).flatMap(([, k]) => k))].filter((k) => recordings.sounds[k]).sort();
-  const sounds = keys.map((key) => ({ key, sha: recordings.sounds[key].sum, bytes: recordings.sounds[key].bytes }));
-  if (!(await keepAhead(sounds, turn, stop))) whole = false;
-  await forgetOthers(new Set(Object.values(recordings.sounds).map((s) => s.sum))).catch(() => 0);
+  // First the parts the pieces' notes play, then the rest of those sounds (a part played on another
+  // instrument or the instrument played live, with no network): a sound is fetched in parts, by sha256.
+  const parts = new Map<string, { key: string; sha: string; bytes: number }>();
+  for (const [key, is] of Object.entries(recordings.sounds)) for (const [sha, bytes] of partsOf(is)) parts.set(sha, { key, sha, bytes });
+  const asked = [...new Set(Object.values(heard).flatMap(([, k]) => k))].map((sha) => parts.get(sha)).filter((p): p is { key: string; sha: string; bytes: number } => !!p);
+  const used = new Set(asked.map((p) => p.key)), first = new Set(asked.map((p) => p.sha));
+  const rest = [...parts.values()].filter((p) => used.has(p.key) && !first.has(p.sha));
+  if (!(await keepAhead(asked, turn, stop))) whole = false;
+  if (!stop()) await keepAhead(rest, turn, stop);
+  await forgetOthers(new Set(parts.keys())).catch(() => 0);
 
   if (stop()) return false;
   // What nothing asked for and nobody has opened since yesterday.
