@@ -20429,3 +20429,98 @@ Trap: a measurement run in the background while `git stash` swapped the
 files Vite served rendered the stashed code for half its cases (gains of
 -36 dB that meant nothing). Do not stash while a render runs.
 
+## Keyboards: their own family, and what passed the floor (2026-12-22)
+
+The owner: "we only have 1 piano, really? ... please also split mallets and keyboards into their own categories";
+real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen at random. Research behind it:
+`C:\Users\spill\sheeets-sound-research\keyboards-strings.md` (keyboard part). Seventeen sounds added
+(`tools/make_sounds.py`, the block after `saxophonealto`), all in the new family "Keyboards" (`catalogue.ts`), where
+piano, celesta, the organs, harpsichord and accordion moved too.
+
+| key | layers | recordings | reach | from | terms |
+|---|---|---|---|---|---|
+| `pianogrand` | 6 | 180 | A0-C8 | Salamander Grand V3, Yamaha C5, 48 kHz 24 bit | CC BY 3.0 |
+| `pianobright` | 5 | 150 | A0-C8 | Headroom Piano, Yamaha C3, close pair, 44.1/16 | CC BY 4.0 |
+| `pianosoft` | 2 | 103 | A0-C8 | Osiris, worn Yamaha C2, soft pedal, pedal up, mic A, 48/16 | CC0 |
+| `pianoupright` | 2 | 90 | A0-C8 | VCSL Upright Piano, Knight, 44.1/24 | CC0 |
+| `pianouprighthome` | 2 | 66 | A0-C8 | FreePats Upright Piano KW (Kawai, living room), 44.1/24 | CC0 |
+| `pianohonkytonk` | 1 | 78 | Ab0-B7 | FreePats Old Piano FB (Francis Bacon player piano), 44.1/16 | CC0 |
+| `pianorhodes` | 3 | 45 | F1-C7 | jRhodes3d, Rhodes Mark I Stage 73, mono, 44.1/16 | CC BY 4.0 |
+| `pianopianet` | 2 | 33 | F1-E6 | Greg Sullivan's E-Pianos, Hohner Pianet T, mono, 44.1/16 | CC BY 3.0 |
+| `harpsichordflemish` | 1 | 28 | F#1-C6 | VCSL Harpsichord, Flemish, Low | CC0 |
+| `harpsichordflemishhigh` | 1 | 26 | F#2-C7 | VCSL Harpsichord, Flemish, High | CC0 |
+| `harpsichordenglish` | 1 | 28 | Bb1-E6 | VCSL Harpsichord, English (Zuckermann kit), Normal | CC0 |
+| `harpsichordlute` | 1 | 27 | Bb1-E6 | the same, lute stop | CC0 |
+| `harpsichordchromatic` | 1 | 61 | F1-F6 | VCSL Harpsichord, Unk: every key recorded | CC0 |
+| `harpsichorditalian` | 1 | 32 | F#1-B5 | VCSL Harpsichord, Italian, stop 1 (16 bit) | CC0 |
+| `organrenaissance4` | 1 | 27 | C2-E6 (keys) | VCSL Renaissance Organ, 4' | CC0 |
+| `organrenaissancefull` | 1 | 27 | C2-E6 | VCSL Renaissance Organ, full | CC0 |
+| `accordionconcert` | 1 | 82 | E1-C#8 | TinySOL (IRCAM), accordion, ordinario mf, mono 44.1/16 | CC BY 4.0 |
+
+Each is one recording session: one piano, one microphone set, one pedal state, one stop or manual
+(`test_sound_sessions` holds it; `TAKES` gained the libraries' ways of writing note and layer). Every sound has one
+recording to a key, so nothing is chosen at random within a key (`sound_alternation.py`: 0 turns, 0 flagged). The
+largest stretch from a recording is one half tone (Salamander, Headroom, Osiris, Knight, Piano FB, the chromatic
+harpsichord, the accordion), two (Upright KW's loud layer, Pianet, the Flemish high and English lute stops, where a
+note is missing) and three on the Rhodes (every fourth or fifth key recorded, as its own mapping uses them).
+Harpsichords, organs and accordions have one level: no touch (`touchless`). No library's release samples, hammer
+noises or string resonance are used: the player has none.
+
+**Layers.** Salamander's sixteen, K-weighted over the first 300 ms, averaged over A1, C4 and A6: v1 -33.5, v2 -29.2,
+v4 -25.2, v8 -21.5, v12 -17.1, v16 -13.0 dB (20.5 dB in all); those six are 3.7 to 4.4 dB apart. Headroom's five and
+Osiris's, Knight's and Upright KW's two are all they have. jRhodes3d names its softest layer `_5` and its loudest
+`_1` (its sfz), and `_1` and `_3` stop at E5, so `_5`, `_4`, `_2`: a layer that stops short would have the player
+stretch a far key's recording (`choose` takes the nearest layer first, then the nearest pitch in it).
+
+**Pitch, measured** (`pitch="note"`): Salamander, Headroom, Upright KW, Piano FB, jRhodes, Pianet and TinySOL are
+named as they sound; Osiris, Knight, every VCSL harpsichord and the Renaissance organ's full stop are named an octave
+low, the 4' two octaves: a 4' stop sounds an octave over its key, so it is keyed an octave under its sound
+(`octaves=12`), as on the organ. Files heard in another octave than their folder's vote: Salamander 23 of 180,
+Headroom 28 of 150, Osiris 17 of 103 (the bass, where the fundamental is weak); the vote is used.
+
+**A spaced stereo pair is not added to mono.** Built in stereo first, the pianos were even in stereo and jumped 8 to
+11 dB from key to key in the mono check (`sounds.check.json`, `JUMP` 3): Salamander's F#3 and A3 correlate -0.3
+left to right (C3 0.69), so their sum loses 5 dB where C3's loses 1. Summed to mono over every recording, the loss
+is median 2.2 / max 9.1 dB on Salamander (68 of 180 over 3 dB), 1.3 / 6.5 Headroom, 2.6 / 13.7 Osiris, 1.1 / 8.4
+Knight, against 0.6 / 3.6 and 0.7 / 3.7 for FreePats' near pairs (Zoom H1, H1n). The four spaced pairs are made from
+their left microphone (`one_mic`; left and right were alike: mean jump between neighbouring raw keys 2.4 against 2.5
+dB on Salamander); the near pairs are added as before. After: the largest jump from key to key 1.06-1.28 dB on every
+piano, 0.99-1.22 on the rest.
+
+**The floor** (`floor.py` in the session's scratchpad: format by ffprobe; flat tops at full scale; the quietest
+50 ms; the hiss as the median of the 2-10 kHz bins in the quietest 85 ms window, dB under the peak):
+
+- Salamander: 48 kHz 24 bit, no clipping in 25 files, hiss median -104 dB (worst -68, a 2.6 s top note).
+- Headroom: 44.1/16 FLAC, converted from the author's WAV. Osiris: 48/16, noise-reduced (digital silence after
+  the notes; its "noisy" set is not used). Italian harpsichord 44.1/16, the same.
+- Knight upright: 24 bit, hiss -76 (soft layer) and -89 dB under the peak.
+- Upright KW: every file normalised to touch full scale (84 samples in 66 files, never more than 2 in a row).
+  Piano FB: likewise, but A3's left channel has one flat top of 10 samples (0.2 ms), the only clip found.
+- VCSL harpsichords and the Renaissance organ: 24 bit, hiss -88 to -135 dB under the peak.
+- TinySOL accordion: 44.1/16 mono, quiet files (peaks near -25 dBFS), hiss -55 to -74 dB under the peak, a held
+  sound over it. Its other instances of a note (`alt1` to `alt5`) lie 2.9 to 8.2 dB of colour from the first at
+  E3, C4, A4 and C5 (takes of one stroke: 1.1-3.3): not takes, so only `N` is used.
+- jRhodes3d: hiss -98 to -102 dB under the peak, 13-20 s long, unlooped. Pianet T: hiss -84 to -97, no clipping.
+- After the build (`sounds.check.json`, struck clips): the noisiest hiss on a piano is -70 dB under its clip's peak
+  (Salamander's softest layer), on a harpsichord -81; `HISS_ROOM` is -60.
+
+**Rejected:**
+
+- Greg Sullivan's Wurlitzer EP200: notes of 1-3 s cut off while still sounding (the quietest 50 ms only 10-25 dB
+  under the peak), the pp layer 1 s long, hiss -71 dB under the peak at pp, and keys recorded irregularly (gaps of up
+  to 9 half tones in one layer).
+- Greg Sullivan's CP80: 7 and 8 half tones between recordings in the bass (D#1, B1, F#2 in the f layer: 4 half tones
+  stretched), the files end 24-45 dB under their peak (cut while sounding), and flat tops in the MP layer (21 samples
+  at C4).
+- VCSL Steinway B pedal-up (NoSus) as another sound: Salamander and Headroom are dry grands already. `piano` is
+  unchanged and is the Steinway's pedal-down (Sus) set only, one pedal state. It uses only C, E and G# (keys stretched
+  two half tones) at vl2 and vl4 where whole tones and vl3 exist; left to whoever owns the existing sounds.
+- Salamander's 30 hammer-release and 69 string-resonance files, VCSL's release files, Knight's pedal noises: the
+  player has no release samples.
+
+**Sizes** (Opus as built here; the delivery branch makes them FLAC): pianogrand 8.0 MB (883 s), pianobright 6.8,
+pianosoft 3.9, pianoupright 3.2, the rest 0.6-3.3 MB; 42 MB for the seventeen. In FLAC 48 kHz 24 bit mono the two
+grands alone are about 80 and 65 MB, which is why six of Salamander's sixteen layers and not more.
+
+Not done: nothing here has been listened to. Each sound's octave, evenness and hiss are measured; whether the
+Rhodes's three-half-tone stretches or the accordion's register changes across E1-C#8 are heard is for the owner.

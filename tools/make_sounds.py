@@ -75,6 +75,14 @@ SOURCES = {
     "X": ("sfzinstruments/karoryfer.bear-sax", "7abb3c652525a15dfac80e1b5dfbba9964ee568f"),
     "W": ("sfzinstruments/karoryfer.weresax", "a4d756b21d2a573aca0d840cce7e71ba5effd4c6"),
     "L": ("sfzinstruments/karoryfer-bigcat.cello", "6fd75fbfc1dbb3109bf26220ba1adea46188a18b"),
+    # ---- keyboards (2026-12-22)
+    "Salamander": ("sfzinstruments/SalamanderGrandPiano", "3382bf9496bba2486f5ab0de55a264d1dfc38404"),
+    "Headroom": ("sfzinstruments/BengtNilsson.HeadroomPiano", "2a7df3f7252227a3484202c1d61bc1bfe352a971"),
+    "Osiris": ("sfzinstruments/Osiris_Piano", "18c6afccb60cff458edbf7c394571783e074e1e9"),
+    "UprightKW": ("freepats/upright-piano-KW", "570f6c60ed2eff67accad3b85d5b452e57a3ad28"),
+    "PianoFB": ("freepats/old-piano-FB", "9707673c65d8a52d7b374af807384005564a89f2"),
+    "jRhodes": ("sfzinstruments/jlearman.jRhodes3d", "4508215a0ec6613a2af19d6f4dc7b329e0e7bba0"),
+    "EPianos": ("sfzinstruments/GregSullivan.E-Pianos", "8c3e581acda3594b553948ff0222d4f84a698376"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -97,6 +105,15 @@ TERMS = {
     "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
     "wind machine": ("Wind machine", "YleArkisto (Yleisradio), on Freesound; shortened and evened out here", "https://freesound.org/people/YleArkisto/sounds/455592/", "CC BY 4.0"),
+    # ---- keyboards (2026-12-22); the CC BY ones are cut, evened out and cleaned of hiss here
+    "Salamander": ("Salamander Grand Piano V3", "Alexander Holm; FLAC mapping by kinwie (sfzinstruments)", "https://github.com/sfzinstruments/SalamanderGrandPiano", "CC BY 3.0"),
+    "Headroom": ("Headroom Piano", "Bengt Nilsson; mapping by sfzinstruments", "https://github.com/sfzinstruments/BengtNilsson.HeadroomPiano", "CC BY 4.0"),
+    "Osiris": ("Osiris Piano", "Versilian Studios and Karoryfer Samples", "https://github.com/sfzinstruments/Osiris_Piano", "CC0 1.0"),
+    "UprightKW": ("Upright Piano KW", "FreePats", "https://github.com/freepats/upright-piano-KW", "CC0 1.0"),
+    "PianoFB": ("Old Piano FB", "Piotr Barcz, FreePats", "https://github.com/freepats/old-piano-FB", "CC0 1.0"),
+    "jRhodes": ("jRhodes3d", "Jeff Learman", "https://github.com/sfzinstruments/jlearman.jRhodes3d", "CC BY 4.0"),
+    "EPianos": ("Greg Sullivan's E-Pianos", "Greg Sullivan; FLAC mapping by kinwie (sfzinstruments)", "https://github.com/sfzinstruments/GregSullivan.E-Pianos", "CC BY 3.0"),
+    "TinySOL": ("TinySOL (IRCAM Studio On Line)", "Carmine Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz; recorded at IRCAM", "https://zenodo.org/records/3685367", "CC BY 4.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -141,6 +158,16 @@ def kit(piece: str, stroke: str, levels, close: str | None = None, **more) -> Is
 def rusty(piece: str, stroke: str, levels, **more) -> Is:
     """The other kit, made for louder music: over it and close to it, added."""
     return Is(*[f"R:Samples/{piece}/cl/{stroke}_vl{k}_rr[12].* + R:Samples/{piece}/oh/{stroke}_vl{k}_rr[12].*" for k in levels], **more)
+
+
+def one_mic(sound: Is, channel: int = 0) -> Is:
+    """`sound` in mono from one microphone of a spaced pair, not both added:
+    added, a spaced pair cancels where the two are out of phase, by a
+    different amount on each key (Salamander's F#3 and A3 lost 5 dB, others
+    1, and up to 9 to 14 dB on Salamander's and Osiris's keys, 2026-12-22),
+    which the loudness, made even in stereo, kept as jumps."""
+    sound.mic = channel
+    return sound
 
 
 VI, VM = "V:Idiophones/Struck Idiophones", "V:Membranophones/Struck Membranophones"
@@ -420,6 +447,33 @@ SOUNDS: dict[str, Is] = {
     "trombonesecond": Is(rolls=["I:TenorTrombone.ff.*.stereo.aif"], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
     "bassoonsecond": Is(rolls=["I:Bassoon.ff.*.stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
     "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
+    # ---- keyboards (2026-12-22, NOTES.md "Keyboards"): one piano, one stop, one pedal state to a sound.
+    # Mono as the others are: a spaced pair from one of its microphones (`one_mic`), a near pair added.
+    # The player has no release samples and no string resonance: the libraries' are left out.
+    # Salamander's 16 layers measured 20 dB apart (K-weighted, A1, C4, A6); these six lie 3.7-4.4 dB apart.
+    "pianogrand": one_mic(Is(*[f"Salamander:Samples/*v{k}.flac" for k in (1, 2, 4, 8, 12, 16)], each=1, long=5.0, release=0.15, loud=0.85, pitch="note")),
+    "pianobright": one_mic(Is(*[f"Headroom:Samples/HEADROOM PIANO LEVEL{k} CLOSE *.flac" for k in (1, 2, 3, 4, 5)], each=1, long=5.0, release=0.15, loud=0.85, pitch="note")),
+    # white keys only: no key is more than a half tone from a recording (B3 of the soft layer: two)
+    "pianosoft": one_mic(Is(*[f"Osiris:UC/A/Piano_UC_MicA_*_vl{k}.flac" for k in (1, 2)], each=1, long=5.0, release=0.2, loud=0.85, pitch="note")),
+    "pianoupright": one_mic(Is(*[f"V:Chordophones/Zithers/Upright Piano, Knight/Sustains/Player_vl{k}_rr1_*" for k in (1, 2)], each=1, long=4.5, release=0.15, loud=0.85, pitch="note")),
+    "pianouprighthome": Is(*[f"UprightKW:samples/*v{k}.flac" for k in ("L", "H")], each=1, long=4.5, release=0.15, loud=0.85, pitch="note"),
+    "pianohonkytonk": Is("PianoFB:samples/[A-G]*.flac", each=1, long=4.5, release=0.15, loud=0.85, pitch="note"),
+    # layers 5, 4 and 2 are the soft, middle and loud ones every key has (1 and 3 stop at E5)
+    "pianorhodes": Is(*[f"jRhodes:jRhodes3d-mono/A_*_{k}.flac" for k in (5, 4, 2)], each=1, long=5.0, release=0.2, loud=0.85, pitch="note"),
+    "pianopianet": Is(*[f"EPianos:Pianet T/Samples/*_{k}.flac" for k in ("P", "FF")], each=1, long=4.0, release=0.12, loud=0.85, pitch="note"),
+    # harpsichords: every stop and manual its own sound, one level (no touch)
+    "harpsichordflemish": Is("V:Chordophones/Zithers/Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    "harpsichordflemishhigh": Is("V:Chordophones/Zithers/Harpsichord, Flemish/Sustains/High/HarpsiRH_High_Far_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    "harpsichordenglish": Is("V:Chordophones/Zithers/Harpsichord, English/Sustains/Normal/ZuckermannKitHarpsi_Normal_Sus_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    "harpsichordlute": Is("V:Chordophones/Zithers/Harpsichord, English/Sustains/Lute/ZuckermannKitHarpsi_Lute_Sus_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    "harpsichordchromatic": Is("V:Chordophones/Zithers/Harpsichord, Unk/Sustains/Harpsi4_Sus_Main_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    "harpsichorditalian": Is("V:Chordophones/Zithers/Harpsichord, Italian/Sustains/stop1/Harpsichord_stop1_*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, pitch="note"),
+    # the Renaissance organ's other two registrations, every note recorded (whole tones)
+    # a 4' stop sounds an octave over the key, as on the organ: measured 24 half tones over its names, 12 over the 8''s
+    "organrenaissance4": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/4'/RenOrgan_4foot_Room_*_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note", octaves=12),
+    "organrenaissancefull": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_*_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
+    # IRCAM's concert accordion, mf, its first recording of each note: its others lie 2.9-8.2 dB of colour from it, not takes
+    "accordionconcert": Is(rolls=["TinySOL:Keyboards/Accordion/ordinario/Acc-ord-*-mf-N-*.wav"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
 }
 
 # A sound that is another at a different pitch.
@@ -504,6 +558,55 @@ class Freesound(Pages):
 
     def url(self, path: str) -> str:
         return f"https://cdn.freesound.org/previews/{int(path.split('_')[0]) // 1000}/{path}-hq.ogg"
+
+
+class Archive(Pages):
+    """The files of one archive on a web server (`ARCHIVES`), unpacked once:
+    the archive is held to the checksum its host states, and each file to
+    the sum written down the first time it is read (`Pages.get`)."""
+
+    def __init__(self, key: str, cache: Path):
+        super().__init__(key, cache)
+        url, md5 = ARCHIVES[key]
+        self.root = self.cache / "files"
+        if not (self.cache / "done").exists():
+            import tarfile
+            got = hashlib.md5()
+
+            class Reading:              # the archive as it streams by, summed
+                def __init__(self, raw):
+                    self.raw = raw
+
+                def read(self, n=-1):
+                    data = self.raw.read(n)
+                    got.update(data)
+                    return data
+
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "python"}), timeout=600) as raw:
+                with tarfile.open(fileobj=Reading(raw), mode="r|gz") as tar:
+                    tar.extractall(self.root, filter="data")
+                while raw.read(1 << 20):
+                    pass
+            if got.hexdigest() != md5:
+                raise SystemExit(f"{url} is not the archive its host lists")
+            (self.cache / "done").write_text(md5, encoding="utf8")
+        self.files = [p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.suffix.lower() in (".wav", ".flac", ".aif", ".aiff")]
+
+    def listed(self):
+        return self.files
+
+    def get(self, path: str) -> Path:
+        here = self.root / path
+        got = hashlib.sha256(here.read_bytes()).hexdigest()
+        if self.sums.setdefault(f"{self.key}:{path}", got) != got:
+            raise SystemExit(f"{path} is not the file it was")
+        return here
+
+
+# Archives on a web server, by their keys in a sound's patterns: where, and the md5 the host gives.
+ARCHIVES = {
+    "TinySOL": ("https://zenodo.org/records/3685367/files/TinySOL.tar.gz?download=1", "36030a7fe389da86c3419e5ee48e3b7f"),
+}
 
 
 class Library:
@@ -592,6 +695,13 @@ def labelled(path: str) -> int | None:
     told = re.match(r"([a-g])(b|#)?(\d)_", path.rsplit("/", 1)[-1])     # "ab2_looped_p.wav", in small letters
     if told:
         return 12 * (int(told[3]) + 1) + STEPS[told[1].upper()] + {"#": 1, "b": -1, None: 0}[told[2]]
+    told = re.match(r"(\d{3})-[A-G]#?\d-|.* LEVEL\d \w+ (\d{2,3})\.", path.rsplit("/", 1)[-1])     # "027-D#1-F.flac", "... LEVEL3 CLOSE 60.flac": MIDI
+    if told:
+        return int(told[1] or told[2])
+    told = re.match(r"([A-G])(#?)(\d)v\w+\.|\w+-\w+-([A-G])(#?)(\d)-", path.rsplit("/", 1)[-1])     # "D#1v8.flac", "Acc-ord-C#4-mf-N-N.wav"
+    if told:
+        letter, sharp, number = (told[1], told[2], told[3]) if told[1] else (told[4], told[5], told[6])
+        return 12 * (int(number) + 1) + STEPS[letter] + (1 if sharp else 0)
     found = re.search(r"[_. ]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
     return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + {"#": 1, "b": -1, "": 0}[found[2]]
 
@@ -831,6 +941,12 @@ TAKES = {
     "shakersmall": r"(down|up)",       # the same
     "bassrub": r"rub\d+",              # VCSL numbers its three rubs; used as three strengths
     "flexatone": r"flexatone\d",       # two takes
+    "pianogrand": r"[a-g]?#?\d+v\d+",  # "D#1v8": note and layer joined
+    "pianouprighthome": r"[a-g]?#?\d+v[hl]",
+    "pianobright": r"level\d",         # its five strengths
+    "pianosoft": r" [a-g]$",           # "A-1": what is left of a note in the octave under 0
+    "pianoupright": r" [a-g]$",
+    "accordionconcert": r" (n|t\d+[ud])$",    # "T17u": IRCAM retuned it 17 cents up, "N": not retuned
 }
 
 
@@ -872,7 +988,8 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         hiss = hiss_of(raw)
         clip = cleaned(trimmed(raw, sound, held, hiss), hiss)
         if not sound.stereo:
-            clip = np.repeat(clip.mean(axis=1, keepdims=True), 2, axis=1)
+            mic = getattr(sound, "mic", None)       # `one_mic`
+            clip = np.repeat(clip.mean(axis=1, keepdims=True) if mic is None else clip[:, [mic]], 2, axis=1)
         peak = np.abs(clip).max()
         clip = clip * (0.8 / peak)
         # a stroke by its loudest moment, what goes on by how it goes on
@@ -1108,6 +1225,13 @@ def even_keys(name: str, made: dict, audio: np.ndarray | None = None) -> dict:
     return made
 
 
+def libraries_at(cache: Path) -> dict:
+    """Every library a sound's patterns can name, by key, read from `cache`.
+    The one list `main` here and `tools/sound_alternation.py` both use."""
+    return {**{key: Library(key, cache) for key in SOURCES}, "I": Iowa("I", cache), "F": Freesound("F", cache),
+            **{key: Archive(key, cache) for key in ARCHIVES}}
+
+
 def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("cache", type=Path)
@@ -1118,7 +1242,7 @@ def main() -> None:
     asked = ask.parse_args()
     global OUT
     OUT = asked.out or OUT
-    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
+    libraries = {} if asked.even else libraries_at(asked.cache)
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
         if (not asked.only or name in asked.only.split(",")) and (not asked.even or name in made):

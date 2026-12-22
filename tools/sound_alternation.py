@@ -239,7 +239,7 @@ def main() -> None:
     ask.add_argument("--json", type=Path)
     ask.add_argument("--write", action="store_true", help="write tools/sounds.check.json, which tests/test_sound_sessions.py holds the sounds to")
     asked = ask.parse_args()
-    libraries = {**{key: ms.Library(key, asked.cache) for key in ms.SOURCES}, "I": ms.Iowa("I", asked.cache), "F": ms.Freesound("F", asked.cache)}
+    libraries = ms.libraries_at(asked.cache)
     made = json.loads(ms.LISTED.read_text(encoding="utf8"))["sounds"]
     found = []
     for name in made:
