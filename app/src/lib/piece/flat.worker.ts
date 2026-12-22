@@ -53,15 +53,19 @@ async function drawn(svg: string, width: number, height: number): Promise<Offscr
   return canvas;
 }
 
-const png = async (canvas: OffscreenCanvas) => (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
-const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes], { type: "image/png" }));
+// WebP at quality 1 is lossless in Chrome (every byte the same after, held
+// on the PC), half a PNG's size and as quick to decode: a page
+// 160 KB against 310, 35-60 ms against 40-60 on the tablet.  A browser that
+// has no WebP to write gives a PNG, which decodes the same way.
+const packed = async (canvas: OffscreenCanvas) => (await canvas.convertToBlob({ type: "image/webp", quality: 1 })).arrayBuffer();
+const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes]));
 
 /** The picture compressed, and small. */
 async function shotOf(canvas: OffscreenCanvas): Promise<Shot> {
   const small = new OffscreenCanvas(SMALL, Math.max(1, Math.round((SMALL * canvas.height) / canvas.width))), ctx = small.getContext("2d")!;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(canvas, 0, 0, small.width, small.height);
-  return { small: await png(small), full: await png(canvas) };
+  return { small: await packed(small), full: await packed(canvas) };
 }
 
 /** Pictures asked for now and not answered: getting others ready waits for them. */
@@ -117,6 +121,7 @@ async function textOf(key: string): Promise<string | null> {
 async function keep({ id, keep: { key, width, height, aspect } }: Keep) {
   try {
     await free();
+    const began = performance.now();
     const svg = shelf ? await textOf(key) : null;
     if (!svg) { say({ id, kept: false }); return; }
     // (a page of another shape is another size: asked again with it)
@@ -130,7 +135,7 @@ async function keep({ id, keep: { key, width, height, aspect } }: Keep) {
       await shelf!.put(name, shot);
     }
     const bitmap = await decode(shot.small);
-    say({ id, kept: true, bitmap }, [bitmap]);
+    say({ id, kept: true, bitmap, ms: performance.now() - began }, [bitmap]);
   } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); }
 }
 

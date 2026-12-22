@@ -130,7 +130,7 @@ function bench(): Worker | null {
     try {
       const now = performance.now();
       if (refused) performance.measure?.("picture refused", { start: now, detail: refused });
-      else if (ms !== undefined) performance.measure?.(kept ? "picture decoded aside" : "picture drawn aside", { start: now - ms, end: now, detail: ms });
+      else if (ms !== undefined) performance.measure?.(name && name.includes("|") ? "picture got ready" : kept ? "picture decoded aside" : "picture drawn aside", { start: now - ms, end: now, detail: ms });
     } catch { /* a measure is never worth a page */ }
   };
   // A worker that cannot start (its script refused, say) is not asked again.

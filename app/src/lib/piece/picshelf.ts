@@ -12,7 +12,7 @@
 
 /** On the device at most; the one used longest ago goes first. */
 export const ON_DEVICE = 128 * 1024 * 1024;
-/** In memory at most: a page is 50 to 250 KB, so several hundred.  Of a part
+/** In memory at most: a page is 60 to 160 KB, so two hundred and more.  Of a part
  *  longer than that the pages used longest ago are read from the device. */
 export const IN_HAND = 32 * 1024 * 1024;
 

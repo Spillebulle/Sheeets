@@ -57,7 +57,7 @@ const PAGE = `(() => {
 
 // The library first, then the pieces let go of where that is wanted, and the app loaded anew.
 await ev(`location.hash = "#/"; true`); await sleep(1500);
-const toFirst = async () => { if (address.startsWith("piece/")) await ev(`(() => { const k = "sheeets.view.${address.slice(6)}", was = JSON.parse(localStorage.getItem(k) ?? "null"); localStorage.setItem(k, JSON.stringify({ hidden: [], bar: null, ...(was ?? {}), surface: "score", page: 1 })); return true; })()`); };
+const toFirst = async () => { if (address.startsWith("piece/")) await ev(`(() => { const k = "sheeets.view.${address.slice(6)}", was = JSON.parse(localStorage.getItem(k) ?? "null"); localStorage.setItem(k, JSON.stringify({ hidden: [], ...(was ?? {}), surface: "score", page: 1, bar: null })); return true; })()`); };
 await toFirst();
 const versions = (option("--versions", "") || "").split(",").filter(Boolean);
 if (forget !== "none") {
