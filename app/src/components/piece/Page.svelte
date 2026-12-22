@@ -1174,8 +1174,10 @@
     const done: Placed2[] = [];
     for (const { was, now, others, around } of list) {
       const el = behind.has(was.measure) ? null : barEl(layer, was.measure);
+      // (a tie into the first bar of the page after: that bar is drawn there)
+      if (!el && done.length && !behind.has(was.measure) && done[done.length - 1].was.measure === was.measure - 1 && done[done.length - 1].was.part === was.part) continue;
       const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => { const next = el && barEl(layer, was.measure + by); return next?.parentElement === el?.parentElement ? next : null; };
-      const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name!, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]] }) : null;
+      const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name!, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]], after: around[1] && { bar: around[1], el: beside(1) } }) : null;
       if (!got) { for (const d of done.reverse()) d.undo(); return null; }
       done.push({ ...got, el: el!, row, was });
     }

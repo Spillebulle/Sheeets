@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { foresee, refusal } from "./foresee";
-import { besideOf, cases, refusals, said, voiceOf } from "./foresee.cases";
+import { foresee, foreseeOver, refusal } from "./foresee";
+import { besideOf, cases, overs, refusals, said, voiceOf } from "./foresee.cases";
 
 // The bar a press makes is worked out in the app so that it can be drawn in
 // the press's own frame; what is saved is the Python code's.  The two must
@@ -32,6 +32,30 @@ describe("the bar a press makes", () => {
     told.forEach((t, k) => { if (t !== null) expect(t, JSON.stringify(no[k].op)).toBe(no[k].said); });
     expect(told.filter((t) => t !== null).length).toBeGreaterThan(no.length * 0.8);
     for (const c of all) expect(refusal(c.bar, c.op), said(c)).toBeNull();
+  });
+
+  it("is two bars for a tie over the barline, both as the Python code makes them", () => {
+    let seen = 0;
+    for (const c of overs()) {
+      expect(foresee(c.bar, c.op, voiceOf(c), besideOf(c)), said(c)).toBeNull();
+      expect(refusal(c.bar, c.op, besideOf(c)), said(c)).toBeNull();
+      const got = foreseeOver(c.bar, c.op, c.beside[1]);
+      if (!got) continue;
+      seen += 1;
+      got.forEach(({ bar }, k) => {
+        const want = k ? c.next : c.after;
+        expect({ events: bar.events, length: bar.length, adds_up: bar.adds_up, voices: bar.voices }, said(c)).toEqual({ events: want.events, length: want.length, adds_up: want.adds_up, voices: want.voices });
+      });
+      expect(got[0].select, said(c)).toEqual(c.select);
+    }
+    expect(seen).toBeGreaterThan(30);
+  });
+
+  it("says at once that no same note follows over the barline, and nothing where the bar after is not known", () => {
+    const c = overs().find((one) => one.op.on)!, away = { ...c.beside[1]!, events: c.beside[1]!.events.map((e) => ({ ...e, spelled: "B9" })) };
+    expect(refusal(c.bar, c.op, () => away)).toContain("A tie needs the same note");
+    expect(refusal(c.bar, c.op, () => null)).toContain("A tie needs the same note");
+    expect(refusal(c.bar, c.op)).toBeNull();
   });
 
   it("says which of the bar's notes each one was", () => {

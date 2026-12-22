@@ -19,7 +19,7 @@ import { printAddress } from "../desk";
 import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
 import type { Version } from "../types";
 import type { DeskLike, Drawing } from "./drawing.svelte";
-import { foresee, refusal, type Foreseen } from "./foresee";
+import { foresee, foreseeOver, refusal, type Foreseen } from "./foresee";
 import { stateKey } from "./kept";
 import { lineOf, withLine, type Line } from "./line";
 
@@ -327,7 +327,9 @@ export class EditSession {
     for (const op of step) {
       const at = `${op.part} ${op.measure}`, bar = seen.has(at) ? undefined : [...this.known.values()].find((b) => b.part === op.part && b.measure === op.measure);
       seen.add(at);                                // (an operation before it in the same bar may have made it possible)
-      const no = bar ? refusal(bar, op) : null;
+      const over = (by: -1 | 1) => (bar!.measure + by < 0 || (this.preview && bar!.measure + by >= this.preview.measures) ? null
+        : [...this.known.values()].find((b) => b.part === op.part && b.measure === bar!.measure + by));
+      const no = bar ? refusal(bar, op, step.length > 1 ? undefined : over) : null;
       if (no) return no;
     }
     return null;
@@ -363,11 +365,15 @@ export class EditSession {
         return null;
       };
       const beside = (by: -1 | 1) => (measure + by < 0 || measure + by >= now.measures ? null : at(op.part, measure + by));
-      const got = foresee(bar, op, voice, beside);
-      if (!got) return null;
-      const before = made.get(bar.id);
-      made.set(bar.id, { was: before?.was ?? bar, now: before ? { ...got, from: got.from.map((i) => (i === null ? null : before.now.from[i])), counted: got.counted || before.now.counted } : got });
-      last = got.select;
+      const alone = foresee(bar, op, voice, beside), after = alone || op.op !== "tie" ? null : beside(1), both = after ? foreseeOver(bar, op, after) : null;
+      if (!alone && !both) return null;
+      const put = (bar: Bar, got: Foreseen) => {
+        const before = made.get(bar.id);
+        made.set(bar.id, { was: before?.was ?? bar, now: before ? { ...got, from: got.from.map((i) => (i === null ? null : before.now.from[i])), counted: got.counted || before.now.counted } : got });
+      };
+      put(bar, alone ?? both![0]);
+      if (both) put(after!, both[1]);
+      last = (alone ?? both![0]).select;
     }
     if (!made.size) return null;
     const all = [...this.known.values()];

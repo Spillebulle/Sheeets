@@ -10,6 +10,13 @@ export function cases(): Case[] {
   const whole = <T extends Bar | null>(b: T): T => (b ? { ...b, events: b.events.map((e) => ({ ...usual, ...e })) } : b);
   return cases.map((c) => ({ ...c, bar: whole(c.bar), after: whole(c.after), beside: [whole(c.beside[0]), whole(c.beside[1])], others: c.others?.map(whole) }));
 }
+/** Ties over a barline: `next` is the bar after once tied, `wasNext` and `nowNext` its drawing before and after. */
+export type Over = Case & { next: Bar; wasNext: string; nowNext: string };
+export function overs(): Over[] {
+  const { usual, over } = fixture as unknown as { usual: object; over: Over[] };
+  const whole = <T extends Bar | null>(b: T): T => (b ? { ...b, events: b.events.map((e) => ({ ...usual, ...e })) } : b);
+  return over.map((c) => ({ ...c, bar: whole(c.bar), after: whole(c.after), next: whole(c.next), beside: [whole(c.beside[0]), whole(c.beside[1])], others: c.others?.map(whole) }));
+}
 /** Presses the Python code refuses, with what it says. */
 export function refusals(): { bar: Bar; op: Op; said: string }[] {
   const { usual, refused } = fixture as unknown as { usual: object; refused: { bar: Bar; op: Op; said: string }[] };

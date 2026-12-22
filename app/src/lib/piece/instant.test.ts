@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../editor";
-import { foresee } from "./foresee";
-import { besideOf, cases, said, voiceOf, type Case } from "./foresee.cases";
+import { foresee, foreseeOver } from "./foresee";
+import { besideOf, cases, overs, said, voiceOf, type Case } from "./foresee.cases";
 import { drawBar } from "./instant";
 
 // The bar drawn in the press's own frame against the same bar as the engraver
@@ -65,6 +65,37 @@ describe("a bar drawn in the press's own frame", () => {
         }
       });
       expect(got, said(c)).toEqual(want);
+    }
+  });
+
+  const curves = (measure: Element) => [...measure.querySelectorAll(".tie path")].map((p) => numbers(p.getAttribute("d")));
+  it("has a new tie where the engraver has it, in the bar and over the barline", () => {
+    let seen = 0;
+    const alike = (got: number[][], want: number[][], what: string) => {
+      expect(got.length, what).toBe(want.length);
+      const by = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1];
+      got.sort(by); want.sort(by);
+      got.forEach((p, k) => p.forEach((v, i) => expect(Math.abs(v - want[k][i]), `${what}: ${p} and ${want[k]}`).toBeLessThanOrEqual(15)));   // (a staff space is 180)
+    };
+    for (const c of overs()) {
+      const both = foreseeOver(c.bar, c.op, c.beside[1]);
+      if (!both) continue;
+      const measure = group(c.was!), next = group(c.wasNext!), on = c.line![1], before = measure.outerHTML;
+      const got = drawBar(measure, c.bar, both[0], c.row!, "x", { others: c.others, around: [c.line![0] ? c.beside[0] : null, on ? c.beside[1] : null], after: { bar: both[1].bar, el: on ? next : null } });
+      if (!got) { expect(measure.outerHTML, said(c)).toBe(before); continue; }
+      seen += 1;
+      alike(curves(measure), curves(group(c.now!)), said(c));
+      expect(drawBar(next, c.beside[1]!, both[1], c.row!, "x", { previous: on ? measure : null, around: [on ? both[0].bar : null, null] }), said(c)).not.toBeNull();
+      alike(curves(next), curves(group(c.nowNext!)), said(c));
+      alike(curves(measure), curves(group(c.now!)), said(c));
+      got.undo();
+      expect(measure.outerHTML, said(c)).toBe(before);
+    }
+    expect(seen).toBeGreaterThan(20);
+    for (const { c, now } of all.filter((o) => o.c.op.op === "tie")) {
+      const measure = group(c.was!);
+      draw(c, now!, measure);
+      alike(curves(measure), curves(group(c.now!)), said(c));
     }
   });
 

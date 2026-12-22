@@ -121,7 +121,9 @@ function together(slot: Slot, all: Slot[]): boolean {
 
 /** What is beside the bar: the group of the bar before on its line, for ties that
  *  end in this one; the same bar in the parts beside it; the bars before and after on its line. */
-export type Near = { previous?: Element | null; others?: Bar[]; around?: [Bar | null, Bar | null] };
+export type Near = { previous?: Element | null; others?: Bar[]; around?: [Bar | null, Bar | null];
+  /** The bar after, for a tie into it: its group too, null where it begins another line. */
+  after?: { bar: Bar; el: Element | null } | null };
 
 type Staff = { y0: number; lines: number; left: number; right: number; el: Element; top: number };
 /** The bar as it stands on the page, read off its drawing. */
@@ -207,7 +209,7 @@ function stands(measure: Element, old: Bar, first: number): Stood | null {
  * page's glyphs are called after.
  */
 export function drawBar(measure: Element, old: Bar, made: Foreseen, first: number, name: string, near: Near = {}): Drawn | null {
-  const stood = readBar(measure, old, first), now = { ...made, bar: heard(made.bar) }, { previous = null, others = [], around = [null, null] } = near;
+  const stood = readBar(measure, old, first), now = { ...made, bar: heard(made.bar) }, { previous = null, others = [], around = [null, null], after: onward = null } = near;
   if (!stood) return null;
   const { was, staves, byId, heldBy, beamsBefore, oldBeam, rows } = stood, before = [...stood.before];
   const after = slotsOf(now.bar, now.from);
@@ -525,7 +527,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   }
 
   ledgers();
-  tied();
+  if (!tied()) { for (let k = steps.length - 1; k >= 0; k--) steps[k][1](); STOOD.set(measure, stood); return null; }
   return { boxes,
     // (as it was read: what is on the page is again the bar `old`, for the next drawing of it)
     undo: () => { for (let k = steps.length - 1; k >= 0; k--) steps[k][1](); STOOD.set(measure, stood); },
@@ -562,8 +564,9 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     }
   }
 
-  /** Ties go with the notes they join, and are gone where one of them is. */
-  function tied(): void {
+  /** Ties go with the notes they join, and are gone where one of them is.
+   *  False where a new one cannot be drawn as the engraver will. */
+  function tied(): boolean {
     const by = new Map<number, { e: Ev; x: number; y: number; s: Slot }>(), joined = new Set<Ev>(), plain = new Set<number>();
     for (const s of after) s.events.forEach((e, k) => {
       const box = boxes.get(e.id), i = s.from[k];
@@ -571,14 +574,14 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     });
     const curves = (el: Element | null) => (el ? [...el.children].filter((c) => c.classList.contains("tie")) : []);
     const heads = before.filter((s) => heldBy.get(s.events[0].i) === s && !s.events[0].rest).flatMap((s) => s.events.map((e) => ({ s, e, x: s.x!, y: height(rowOf(s), locOf(s, e)) })));
-    const here = curves(measure), reaches = (by: number) => [45, 112, 202].some((d) => Math.abs(Math.abs(by) - d) < 12);     // (a dotted note's tie goes over its dot)
+    const here = curves(measure), reaches = (by: number) => [45, 112, 135, 202].some((d) => Math.abs(Math.abs(by) - d) < 12);     // (a dotted note's tie goes over its dot, a short one begins over the head)
     // (two the file ties and the page does not: left as the page has them)
     before.forEach((s, k) => s.events.forEach((e) => { if (e.tie_start && before.slice(k + 1).find((o) => o.row === s.row)?.events.some((o) => o.tie_stop && o.position === e.position)) plain.add(e.i); }));
     for (const tie of [...here, ...curves(previous)]) {
       const path = tie.querySelector("path"), d = path?.getAttribute("d") ?? "", all = (d.match(/-?[\d.]+/g) ?? []).map(Number);
       if (!path || all.length < 14) continue;
       const [x1, y1, x2, y2] = [all[0], all[1], all[6], all[7]];
-      const start = here.includes(tie) ? heads.find((h) => h.e.tie_start && x1 > h.x + 120 && x1 < h.x + 420 + 135 * h.e.dots && reaches(y1 - h.y)) : undefined;
+      const start = here.includes(tie) ? heads.find((h) => h.e.tie_start && x1 > h.x + 100 && x1 < h.x + 420 + 135 * h.e.dots && reaches(y1 - h.y)) : undefined;
       const stop = heads.find((h) => h.e.tie_stop && x2 > h.x - 200 && x2 < h.x + 160 && reaches(y2 - h.y));
       if (!start && !stop) continue;
       if (start && stop) plain.delete(start.e.i);
@@ -599,17 +602,61 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       });
       change(() => path.setAttribute("d", next), () => path.setAttribute("d", d));
     }
-    // A tie that is new, where both its notes are in this bar.
+    // A tie that is new: from the middle of one head to the middle of the next where they are near, and
+    // else from after the one to before the other; over a line's end to the end of its staff.  (Verovio 6's
+    // numbers, off 1,418 ties, 2026-12-22.)
     for (let k = 0; k < after.length; k++) for (const e of after[k].events) {
       const i = after[k].from[after[k].events.indexOf(e)];
       if (!e.tie_start || joined.has(e) || (i !== null && plain.has(i))) continue;
       const next = after.slice(k + 1).find((s) => s.row === after[k].row), to = next?.events.find((o) => o.tie_stop && o.position === e.position && o.alter === e.alter);
+      if (!next && i !== null && !heldBy.get(i)?.events.find((o) => o.i === i)?.tie_start) { if (!over(after[k], e)) return false; continue; }
       if (!next || !to) continue;
-      const x = (s: Slot, o: Ev) => boxes.get(o.id)?.x ?? s.was!.x!, y0 = height(rowOf(next), locOf(next, e));
-      const x1 = x(after[k], e) + 271, x2 = x(next, to) - 45, wide = Math.max(60, x2 - x1), s = wayOf(after[k], null) ? 1 : -1;
-      const y = y0 + s * (e.dots ? (s < 0 && locOf(after[k], e) % 2 === 0 ? 202 : 112) : 45), [out, back] = [Math.max(20, wide * 0.25 - 13), wide * 0.25 + 14].map(Math.round);
+      if (!into(after[k], e, headX(next, to), to, next.events)) return false;
+    }
+    return true;
+
+    function headX(s: Slot, o: Ev): number { return boxes.get(o.id)?.x ?? s.was!.x!; }
+    /** Over the barline, to the first note of its voice there. */
+    function over(s: Slot, e: Ev): boolean {
+      if (!onward) return false;
+      const { bar, el } = onward, from = headX(s, e), row = rowOf(s);
+      const all = heard(bar).events.filter((o) => o.staff === e.staff && o.voice === e.voice && !o.grace), first = all.filter((o, k) => !k || (o.chord && o.onset === all[0].onset));
+      const to = first.find((o) => o.tie_stop && o.position === e.position);
+      if (!to) return false;
+      if (el) {
+        const head = at(headAt(el.querySelector(`[id="${to.id}"]`) ?? undefined));
+        return !!head && into(s, e, head.x, to, first);
+      }
+      // (a new clef, key or time is told at the end of the line before it, and the tie goes to that)
+      const is = (b: Bar) => JSON.stringify([b.clefs[String(e.staff)], b.keys[String(e.staff)], b.time]);
+      if (is(bar) !== is(was)) return false;
+      const room = row.right - from - 135 * e.dots, near = room < 565;
+      if (room > 565 && room < 690) return false;        // (which of the two it is has not been seen in between)
+      return curve(s, e, from + 135 * e.dots * (near ? 0 : 1), near, row.right - 71);
+    }
+    /** To a head at `x`.  One with an accidental of its own is gone round, as high as that takes: only the engraver knows. */
+    function into(s: Slot, e: Ev, x: number, to: Ev, mates: Ev[]): boolean {
+      const from = headX(s, e), near = x - from - 316 < 180;
+      return !to.accidental && !tight(mates) && curve(s, e, from, near, near ? x + 113 : x - 45);
+    }
+    /** Two heads a step apart stand on either side of the stem, and their ties begin elsewhere. */
+    function tight(mates: Ev[]): boolean {
+      const at = mates.map((o) => o.position!).sort((a, b) => a - b);
+      return at.some((p, k) => k > 0 && p - at[k - 1] < 2);
+    }
+    /** Away from the stem; in a chord the upper ones up and the lower ones down; with two voices on the staff to its own side. */
+    function curve(slot: Slot, e: Ev, from: number, near: boolean, x2: number): boolean {
+      const loc = locOf(slot, e), stem = kept.has(slot) && slot.was!.up !== null ? slot.was!.up : wayOf(slot, beamsAfter.get(slot.events[0].beam ?? "") ?? null);
+      const paired = beside(slot, after), upper = paired && slot.events[0].layer === Math.min(...after.filter((o) => o.events[0].staff === e.staff).map((o) => o.events[0].layer));
+      const under = slot.events.filter((o) => o.position! < e.position!).length * 2 + 1 - slot.events.length;
+      if ((paired || slot.events.length > 1) && (near || (e.dots && slot.events.length > 1) || (paired && (slot.events.length > 1 || stem !== upper))) || tight(slot.events)) return false;
+      const up = paired ? !upper : under ? under < 0 : stem, s = up ? 1 : -1;
+      const x1 = from + (near ? 113 : 271), wide = Math.max(60, x2 - x1), online = loc % 2 === 0;
+      const y = height(rowOf(slot), loc) + s * (near ? 135 : !e.dots ? 45 : online ? (up && !paired ? 45 : 202) : 112), [out, back] = [Math.max(20, wide * 0.25 - 13), wide * 0.25 + 14].map(Math.round);
+      const [go, far, come, close] = up ? [back, 107, out, 154] : [out, 153, back, 106];       // (its upper edge first)
       put(measure, make("g", { class: "tie" }, make("path", { "stroke-width": 9, "stroke-linecap": "round", "stroke-linejoin": "round",
-        d: `M${x1},${y} C${x1 + out},${y + s * 153} ${x2 - out},${y + s * 153} ${x2},${y} C${x2 - back},${y + s * 107} ${x1 + back},${y + s * 107} ${x1},${y}` })));
+        d: `M${x1},${y} C${x1 + go},${y + s * far} ${x2 - go},${y + s * far} ${x2},${y} C${x2 - come},${y + s * close} ${x1 + come},${y + s * close} ${x1},${y}` })));
+      return true;
     }
   }
 }

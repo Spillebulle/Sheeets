@@ -83,6 +83,52 @@ def pieces():
     yield edits.finish(tree)
 
 
+def ties_over(each=3):
+    """A tie from a bar's last note to the next bar's first, put on and taken off again: both bars, and
+    both as drawn, on one line and from the end of one to the beginning of the next."""
+    rng, out = random.Random(7), []
+    for tree in pieces():
+        tree = edits.begin(tree)
+        for want in (True, False):
+            found = 0
+            for _ in range(60):
+                if found == each:
+                    break
+                now, model = copy.deepcopy(tree), edits.model(tree)
+                bar = rng.choice([b for b in model if b["events"]][:24])
+                mate = next((b for b in model if b["part"] == bar["part"] and b["measure"] == bar["measure"] + 1), None)
+                last = next((e for e in reversed(bar["events"]) if not e["rest"] and not e["grace"]), None)
+                if not mate or not last or last["unpitched"] or last["tie_start"]:
+                    continue
+                first = next((e for e in mate["events"] if e["voice"] == last["voice"] and not e["grace"]), None)
+                step, octave = STEPS[last["position"] % 7], last["position"] // 7
+                try:
+                    if first is None:
+                        continue
+                    edits.apply(now, {"op": "note" if first["rest"] else "pitch", "part": bar["part"], "measure": mate["measure"], "notes": [first["i"]], "step": step, "octave": octave})
+                    if last["alter"] is not None:
+                        edits.apply(now, {"op": "accidental", "part": bar["part"], "measure": mate["measure"], "notes": [first["i"]], "alter": last["alter"]})
+                    op = {"op": "tie", "part": bar["part"], "measure": bar["measure"], "notes": [last["i"]], "on": True}
+                    done = copy.deepcopy(now)
+                    said = edits.apply(done, op)
+                except edits.Refused:
+                    continue
+                was, then = drawn(now), drawn(done)
+                m, on = bar["measure"], was[bar["measure"]][0] == was.get(bar["measure"] + 1, (None,))[0]
+                if on != want:
+                    continue
+                found += 1
+                for a, b, da, db, put in ((now, done, was, then, True), (done, now, then, was, False)):
+                    before, after = ({b["id"]: b for b in edits.model(t)} for t in (a, b))
+                    out.append({"bar": before[bar["id"]], "op": {**op, "on": put}, "after": after[bar["id"]], "next": after[mate["id"]], "select": [f'n-{bar["id"][2:]}-{last["i"]}'],
+                                "voices": {}, "beside": [next((b for b in before.values() if b["part"] == bar["part"] and b["measure"] == m - 1), None), before[mate["id"]]],
+                                "row": sum(b["staves"] for b in before.values() if b["measure"] == m and b["p"] < bar["p"]),
+                                "others": [b for b in before.values() if b["measure"] == m and b["p"] != bar["p"]],
+                                "line": [(m - 1) in da and da[m - 1][0] == da[m][0], on],
+                                "was": text(da[m][1]), "now": text(db[m][1]), "wasNext": text(da[m + 1][1]) if m + 1 in da else None, "nowNext": text(db[m + 1][1]) if m + 1 in db else None})
+    return out
+
+
 def main(to):
     ET.register_namespace("", SVG[1:-1])
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -119,8 +165,9 @@ def main(to):
             cases.append(case)
         if rng.random() < 0.6:
             trees[k] = new
+    over = ties_over()
     # Fields every note or bar has alike are written once.
-    events = [e for c in cases for b in (c["bar"], c["after"], *c["beside"], *c.get("others", [])) if b for e in b["events"]]
+    events = [e for c in (*cases, *over) for b in (c["bar"], c["after"], *c["beside"], *c.get("others", [])) if b for e in b["events"]]
     usual = {f: json.loads(max(values, key=values.count)) for f in events[0] if (values := [json.dumps(e.get(f)) for e in events])}
 
     def small(value):
@@ -129,10 +176,10 @@ def main(to):
         if isinstance(value, dict):
             return {f: small(v) for f, v in value.items()}
         return [small(v) for v in value] if isinstance(value, list) else value
-    lines, refused = (",\n".join(json.dumps(small(c), separators=(",", ":")) for c in some) for some in (cases, no))
+    lines, refused, tied = (",\n".join(json.dumps(small(c), separators=(",", ":")) for c in some) for some in (cases, no, over))
     with open(to, "w", encoding="utf-8", newline="\n") as f:
-        f.write(f'{{"usual":{json.dumps(usual, separators=(",", ":"))},\n"cases":[\n{lines}\n],\n"refused":[\n{refused}\n]}}\n')
-    print(len(cases), "cases", had, len(no), "refused")
+        f.write(f'{{"usual":{json.dumps(usual, separators=(",", ":"))},\n"cases":[\n{lines}\n],\n"refused":[\n{refused}\n],\n"over":[\n{tied}\n]}}\n')
+    print(len(cases), "cases", had, len(no), "refused", len(over), "ties over a barline")
 
 
 if __name__ == "__main__":

@@ -343,9 +343,12 @@ type Beside = (by: -1 | 1) => Bar | null | undefined;
 
 const placeOf = (op: Op): number => STEPS.indexOf(op.step as string) + 7 * (op.octave as number);
 
+/** Whether a note's voice goes to another staff too, where the Python code follows it by its name alone. */
+const crosses = (ev: Ev, ...bars: (Bar | undefined)[]): boolean => bars.some((b) => b?.events.some((e) => e.voice === ev.voice && e.staff !== ev.staff));
+
 /** Why `op` cannot be made, in the Python code's words, where that is certain
  *  here: said in the press's own frame, and nothing asked.  Null otherwise. */
-export function refusal(bar: Bar, op: Op): string | null {
+export function refusal(bar: Bar, op: Op, beside: Beside = () => undefined): string | null {
   if (op.op !== "accidental" && op.op !== "tie") return null;
   if (op.part !== bar.part || op.measure !== bar.measure) return null;
   const picked = (op.notes ?? (typeof op.note === "number" ? [op.note] : [])) as number[], notes = picked.map((i) => bar.events[i]);
@@ -354,9 +357,33 @@ export function refusal(bar: Bar, op: Op): string | null {
   if (notes.some((ev) => ev.rest)) return notes[0].rest ? "A rest cannot be tied." : null;
   if (op.on !== undefined && !op.on) return null;
   const list = [...(read(bar)?.values() ?? [])].find((slots) => slots.some((s) => s.notes.some((n) => n.from === notes[0].i)));
-  const at = list?.findIndex((s) => s.notes.some((n) => n.from === notes[0].i)) ?? -1, next = list?.[at + 1];
-  // (to the next bar's first note it is the Python code that sees)
-  return next && !next.notes.some((n) => n.ev.spelled === notes[0].spelled) ? "A tie needs the same note straight after it in the same voice, and there is none." : null;
+  if (!list) return null;
+  const at = list.findIndex((s) => s.notes.some((n) => n.from === notes[0].i));
+  let next: Slot | null | undefined = list[at + 1];
+  if (!next) {                                     // (over the barline; null: nothing of its voice follows)
+    const bar = beside(1), voices = bar && read(bar);
+    next = bar === null ? null : voices && crosses(notes[0], bar) === false ? voices.get(`${notes[0].staff} ${notes[0].voice}`)?.[0] ?? null : undefined;
+  }
+  return next !== undefined && !next?.notes.some((n) => n.ev.spelled === notes[0].spelled) ? "A tie needs the same note straight after it in the same voice, and there is none." : null;
+}
+
+/** A tie from a bar's last note to the first of the bar after, put on or taken
+ *  off: both bars; null where that is not certain here, or where it is within the bar. */
+export function foreseeOver(bar: Bar, op: Op, after: Bar | null | undefined): [Foreseen, Foreseen] | null {
+  const picked = (op.notes ?? (typeof op.note === "number" ? [op.note] : [])) as number[], on = op.on === undefined || !!op.on;
+  if (op.op !== "tie" || picked.length !== 1 || !after || after.part !== bar.part || after.measure !== bar.measure + 1) return null;
+  if ([bar, after].some((b) => !b.time || b.pickup || b.multi_rest > 1)) return null;
+  const here = read(bar), there = read(after);
+  if (!here || !there) return null;
+  const chosen = (n: N) => n.from === picked[0];
+  const [name, list] = [...here].find(([, slots]) => slots.some((s) => s.notes.some(chosen))) ?? [], last = list?.[list.length - 1], n = last?.notes.find(chosen);
+  const first = name === undefined ? undefined : there.get(name)?.[0];
+  if (!n || n.ev.rest || !first || crosses(n.ev, bar, after)) return null;
+  const follows = first.notes.filter((o) => o.ev.spelled === n.ev.spelled);
+  if (on && !follows.length) return null;
+  n.ev = { ...n.ev, tie_start: on };
+  follows.forEach((o, i) => { o.ev = { ...o.ev, tie_stop: on && !i }; });
+  return [written(bar, here, chosen, false), written(after, there, () => false, false)];
 }
 
 /** What `op` makes of its bar; null where that is not certain here.
