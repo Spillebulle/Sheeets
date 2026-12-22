@@ -72,12 +72,12 @@ function writtenDrawing() {
 }
 
 /** A drawing that shows these drawings of every page in turn, as `go` says. */
-function drawingsOf(svgs: string[]) {
+function drawingsOf(svgs: string[], lined?: number) {
   const state = $state({ at: 0 });
   const held = new Map<string, Preview>();
   const now = (page: number) => {
     const key = `${page}/${state.at}`;
-    if (!held.has(key)) held.set(key, { ...preview(page), svg: svgs[state.at] });
+    if (!held.has(key)) held.set(key, { ...preview(page), svg: svgs[state.at], ...(state.at === lined ? { lined: true } : {}) });
     return held.get(key)!;
   };
   const drawing = new (class { now = now; keepReady = () => {}; })();
@@ -152,6 +152,31 @@ describe("the page stack", () => {
     await afterTurn();
     await quiet();
     expect(copy()!.querySelector(".note path")!.getAttribute("d")).toBe("M0 2");   // the redo's, now
+  });
+
+  it("one step back from a page is the page before the press, not the line drawn ahead of it, laid out whole or not", async () => {
+    HTMLImageElement.prototype.decode = () => Promise.reject(new Error("no picture"));
+    const note = (y: number) => `<g id="n-0-1-0" class="note"><path d="M0 ${y}"/></g>`;
+    const inner = (svg: string, box = "0 0 700 990") => svg.replace("</defs>", `</defs><svg class="definition-scale" viewBox="${box}"><g class="page-margin">`).replace("</svg>", "</g></svg></svg>");
+    const page = (id: string, y: number, more: string[] = [], box?: string) => inner(vpage(id, [[vbar("m-0-0", 10), vbar("m-0-1", 20, note(y))], [vbar("m-0-2", 40), ...more]]), box);
+    const quiet = () => new Promise((done) => setTimeout(done, 900));
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    // (the second drawn for a page of another size: laid out whole, 2026-12-22 on the owner's tablet a delete that broke the lines anew)
+    for (const [last, kept] of [[page("hhhhhh", 3), ".ink.copy"], [page("hhhhhh", 3, [], "0 0 700 995"), ".ink.near"]]) {
+      const svgs = [page("ffffff", 1), page("gggggg", 2), last], drawings = drawingsOf(svgs, 1);
+      const s = stack({ arrangement: "desk", desk: 5, drawing: drawings.drawing, deskExtras: { ...plain(), edit } });
+      drawings.go(1); flushSync();
+      drawings.go(2); flushSync();
+      expect(s.deskEl()!.querySelector(".ink:not(.off, .copy, .near) .note path")!.getAttribute("d")).toBe("M0 3");
+      await quiet();
+      expect(s.deskEl()!.querySelector(`${kept} .note path`)?.getAttribute("d")).toBe("M0 1");
+      const sheet = (made as unknown as { deskSheetOf: () => { turnTo: (p: Preview) => boolean; landed: () => void } }).deskSheetOf();
+      expect(sheet.turnTo({ ...preview(5), svg: svgs[0] })).toBe(true);
+      sheet.landed();
+      drawings.go(0); flushSync();
+      expect(s.deskEl()!.querySelector(".ink:not(.off, .copy, .near) .note path")!.getAttribute("d")).toBe("M0 1");
+      unmount(made!); made = null; document.body.innerHTML = "";
+    }
   });
 
   it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first and the next before the one behind", async () => {

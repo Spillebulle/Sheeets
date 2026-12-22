@@ -141,6 +141,8 @@
     building?: Slices | null;
     /** The drawings it was before and, gone back, after this one: each with the way there (`putIn`'s turn), nearest last. */
     back?: Turned[]; on?: Turned[];
+    /** How many of the last of `back` are lines drawn ahead of their page (`overLines`). */
+    lined?: number;
     /** It is wanted on the screen: put in a few systems a frame, not behind Play in quiet moments. */
     hurried?: boolean;
     /** The page's picture, over it until the last system is in. */
@@ -221,7 +223,7 @@
     // (only the same page: the desk's page after a turn is another page, and
     // finding that out by comparing the two took 24-60 ms of the tablet, 2026-12-21)
     const page = preview.page;
-    if (!layer && kind === "dom" && current?.kind === "dom" && current.page === page && (turnedTo(current, text) || patched(current, text))) layer = current;
+    if (!layer && kind === "dom" && current?.kind === "dom" && current.page === page && (turnedTo(current, text) || overLines(current, text))) layer = current;
     if (!layer) {
       let el: HTMLElement, name: string | undefined, parts: ReturnType<typeof inParts> = null, whole = "";
       if (kind === "picture") el = document.createElement("canvas");
@@ -337,7 +339,7 @@
 
   /** The drawing one the layer was before (an undo) or, gone back, was after
    *  (a redo): the same bars put back, with no page read, compared or measured. */
-  function turnedTo(layer: Layer, text: string): boolean {
+  function turnedTo(layer: Layer, text: string, said = true): boolean {
     for (const [from, to] of [["back", "on"], ["on", "back"]] as const) {
       const path = layer[from] ?? [], k = path.map((t) => t.svg).lastIndexOf(text);
       if (k < 0) continue;
@@ -347,12 +349,27 @@
         one.turn();
         (layer[to] ??= []).push({ svg: layer.svg, geo: layer.geo, at: layer.at, turn: one.turn });
         layer.svg = one.svg; layer.geo = one.geo; layer.at = one.at;
+        layer.lined = from === "back" ? Math.max(0, (layer.lined ?? 0) - 1) : 0;
       }
       layer.boxes = undefined;
-      performance.measure?.("page turned back", { start: began });
+      if (said) performance.measure?.("page turned back", { start: began });
       return true;
     }
     return false;
+  }
+
+  /** The page put over the lines drawn ahead of it (`lined`): made from the
+   *  page as it was before them, so that one step back is that page.  Made
+   *  from the line, what an undo shows was two steps back, or, with the page
+   *  laid out whole, nowhere: 150 ms on the owner's tablet (2026-12-22). */
+  function overLines(layer: Layer, text: string): boolean {
+    const under = !preview.lined && layer.lined ? layer.back?.[layer.back.length - layer.lined] : undefined;
+    if (!under) return patched(layer, text);
+    const line = layer.svg;
+    turnedTo(layer, under.svg, false);
+    if (patched(layer, text)) return true;
+    if (!turnedTo(layer, line, false) || !patched(layer, text)) { turnedTo(layer, under.svg, false); return false; }
+    return true;
   }
 
   /** The drawing a laid-out layer holds made into `text` in place, where
@@ -370,6 +387,7 @@
     if (!p || !turn) return false;
     layer.back = [...(layer.back ?? []), { svg: layer.svg, geo: layer.geo, at: layer.at, turn }].slice(-12);
     layer.on = [];
+    layer.lined = preview.lined ? (layer.lined ?? 0) + 1 : 0;
     layer.svg = text;
     layer.geo = null;
     layer.at = 0;

@@ -522,7 +522,7 @@ export class EditSession {
           if (!svg) continue;
           const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
           this.known = new Map([...this.known, ...fresh]);
-          this.preview = { ...this.preview, svg, bars: this.preview.bars.map((b) => fresh.get(b.id) ?? b) };
+          this.preview = { ...this.preview, svg, lined: true, bars: this.preview.bars.map((b) => fresh.get(b.id) ?? b) };
           for (const m of drawn) this.unshown?.delete(m);
         } while (this.linedAgain);
       } finally { this.lining = false; }

@@ -52,6 +52,8 @@ export type Flag = {
 };
 
 export type Preview = {
+  /** Only the line pressed is drawn again on it: the page itself comes behind (`EditSession.lineSoon`). */
+  lined?: boolean;
   pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
   /** The first bar after the page, and what the parts are called. */
