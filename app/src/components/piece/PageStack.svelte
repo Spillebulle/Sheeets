@@ -207,9 +207,12 @@
   // change's frame on the tablet, both ways (traced 2026-12-07).  A size read
   // while on the desk is the desk's and is not the stand's.
   let standW = $state(untrack(() => stageW)), standH = $state(untrack(() => stageH));
+  let roomHeld = $state(false);
+  /** The stand's room is about to change and its pages are not to follow yet. */
+  export function holdRoom(on: boolean) { roomHeld = on; }
   $effect.pre(() => {
     const w = stageW, h = stageH;
-    if (untrack(() => desk)) return;
+    if (roomHeld || untrack(() => desk)) return;
     if (w !== standW) standW = w;
     if (h !== standH) standH = h;
   });
@@ -408,18 +411,101 @@
   // what is on the stand changes at once: the animation only moves pages that
   // exist, on the compositor, and a second turn does not wait for it.
   const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let running: { stop(): void } | null = null;
+  let running: { stop(): void; turned?: boolean } | null = null;
   const shift = (x: number) => `translateX(${x}px)`;
   const screenEls = (s: number): HTMLElement[] => box ? [...box.querySelectorAll<HTMLElement>(`.spot[data-screen="${s}"]`)] : [];
   function unstyle(els: HTMLElement[]) {
     for (const el of els) { el.style.visibility = ""; el.style.translate = ""; el.style.transform = ""; el.style.zIndex = ""; }
   }
 
+  // The two turns there may be, made ahead: the page shown and the one that
+  // would take its place each have their move as an animation that stands
+  // paused at its beginning.  A turn then only starts it, which the
+  // compositor does alone: no style, layout or paint, and no layers worked
+  // out again, which was the most of a turn's frame (23 ms on the owner's
+  // tablet, 9 of them that, and drawn 87 ms after the finger lifted,
+  // 2026-12-22).  What the turn changes on the stand comes after that frame
+  // (`Stand.step`), under the animation, which holds the pages where they are
+  // until it is let go.
+  type Way = { to: number; kind: "slide" | "fade" | "none"; moves: Animation[]; raised: HTMLElement[] };
+  let ahead: { from: number; ways: Map<1 | -1, Way> } | null = null;
+  const STEP_MS = 1000;                     // (a turn with no motion: shown from its first instant, held until let go)
+
+  const undrawn = (els: HTMLElement[]) => els.some((el) => !el.isConnected || el.querySelector('.paper.waiting, [data-drawn="0"]') || !el.firstElementChild);
+  /** Make the turns from the screen shown ready.  Asked when nothing is
+   *  pressed.  False where a page either side is not drawn yet: ask again. */
+  export function prepareTurns(kind: "slide" | "fade" | "none"): boolean {
+    forgetTurns();
+    if (desk || tall || half || fold !== null || zoom.z > 1 || !stageW || off["no-animation"]) return true;
+    if (running) return false;
+    const wide = stageW + 16, a = screenEls(screen), ways = new Map<1 | -1, Way>(), how = calm ? "none" : kind;
+    if (!a.length || typeof a[0].animate !== "function") return true;
+    let whole = true, fading: Animation[] | null = null;
+    for (const way of [1, -1] as const) {
+      const b = screenEls(screen + way), moves: Animation[] = [];
+      // (a page not drawn yet is turned to the ordinary way, which says which page it is)
+      if (undrawn(b)) whole = false;
+      if (!b.length || undrawn(b)) continue;
+      const from = `${way * wide}px 0px`, here = "0px 0px";
+      const put = (el: HTMLElement, frames: Keyframe[], easing = "linear") => {
+        const m = el.animate(frames, { duration: how === "none" ? STEP_MS : ANIMATION_MS[how], easing, fill: "both" });
+        m.pause();
+        moves.push(m);
+      };
+      const at = (one: Keyframe, two: Keyframe) => [{ ...one, offset: 0 }, { ...two, offset: 0.0001 }, { ...two, offset: 1 }];
+      const ease = "cubic-bezier(.2, .7, .2, 1)";
+      if (how === "fade") {
+        // The page shown fades out over the other, which stays beside the
+        // stand until then: lying over the page shown, not seen, it took its taps.
+        fading ??= a.map((el) => { el.style.zIndex = "1"; const m = el.animate([{ opacity: 1, translate: here }, { opacity: 0, translate: here }], { duration: ANIMATION_MS.fade, easing: ease, fill: "both" }); m.pause(); return m; });
+        moves.push(...fading);
+        for (const el of b) put(el, at({ translate: from }, { translate: here }));
+      } else {
+        // (the page shown has a move for each way: two of one property would hide each other, so one is
+        // its `translate` and the other its `transform`)
+        const step = how === "none", out = way === 1 ? [{ translate: here }, { translate: `${-wide}px 0px` }] : [{ transform: "translateX(0px)" }, { transform: `translateX(${wide}px)` }];
+        for (const el of a) put(el, step ? at(out[0], out[1]) : out, step ? "linear" : ease);
+        for (const el of b) put(el, step ? at({ translate: from }, { translate: here }) : [{ translate: from }, { translate: here }], step ? "linear" : ease);
+      }
+      ways.set(way, { to: screen + way, kind: how, moves, raised: how === "fade" ? a : [] });
+    }
+    // (going back, the page shown is held in its place by the other way's move, whatever its class says:
+    // with no page after it, there is none, and one is made)
+    if (how !== "fade" && ways.has(-1) && !ways.has(1)) for (const el of a) { const m = el.animate([{ translate: "0px 0px" }, { translate: "0px 0px" }], { duration: STEP_MS, fill: "both" }); m.pause(); ways.get(-1)!.moves.unshift(m); }
+    if (ways.size) ahead = { from: screen, ways };
+    return whole;
+  }
+  const letGo = (ways: Iterable<Way>) => { for (const w of ways) { for (const m of w.moves) m.cancel(); for (const el of w.raised) el.style.zIndex = ""; } };
+  /** The turns made ready are not wanted any more; one being shown is left alone. */
+  export function forgetTurns() { const was = ahead; ahead = null; if (was) letGo(was.ways.values()); }
+  /** Show a turn made ready, at once.  False where it was not: `settle` then.
+   *  `done` is called when it has been let go, after `turned`. */
+  export function turnAhead(from: number, to: number, direction: 1 | -1, done: () => void): boolean {
+    const way = ahead?.from === from ? ahead.ways.get(direction) : undefined;
+    if (!ahead || !way || way.to !== to || undrawn(screenEls(to))) return false;
+    const all = [...ahead.ways.values()];
+    ahead = null;
+    for (const m of way.moves) {
+      // (begun a frame in, so that the first frame shows it: the browser draws the first at the time it starts from)
+      m.currentTime = way.kind === "none" ? STEP_MS / 2 : 16;
+      m.play();
+    }
+    const mine = { stop() { if (running !== mine) return; running = null; letGo(all); done(); }, turned: way.kind === "none" };
+    running = mine;
+    if (!mine.turned) Promise.all(way.moves.map((m) => m.finished)).then(() => { if (running === mine) { mine.stop(); performance.mark("sheeets-turn-settled"); } }, () => {});
+    return true;
+  }
+  /** The stand now shows the page turned to: a turn with no motion has nothing left to hold. */
+  export function turned() { if (running?.turned) { running.stop(); performance.mark("sheeets-turn-settled"); } }
+  $effect.pre(() => { if (desk) untrack(forgetTurns); });
+  $effect(() => forgetTurns);
+
   /** Move the screen `from` out and the screen `to` in, as the viewer's
    *  `settle`; `startX` is how far a finger has already dragged them.  `to`
    *  null: back to where it was. */
   export function settle(from: number, to: number | null, direction: 1 | -1, startX = 0, kind: "slide" | "fade" | "none" = "slide") {
     running?.stop();
+    forgetTurns();
     const a = screenEls(from), b = to === null ? screenEls(from + direction) : screenEls(to);
     const wide = stageW + 16;
     if (calm || off["no-animation"] || !a.length || !stageW || (kind === "none" && !startX) || (to !== null && !b.length)) { unstyle([...a, ...b]); return; }
@@ -448,6 +534,7 @@
    *  it; at either end (`to` null) the page gives a little and no more. */
   export function follow(dx: number, to: number | null) {
     const way = dx < 0 ? 1 : -1;
+    forgetTurns();
     for (const el of screenEls(screen)) el.style.transform = shift(to === null ? dx * 0.25 : dx);
     if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.translate = "none"; el.style.transform = shift(dx + way * (stageW + 16)); }
   }

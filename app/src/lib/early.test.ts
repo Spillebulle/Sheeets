@@ -2,7 +2,7 @@
 // The library's questions asked as the app starts, taken once by the library.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { route, session, way } from "./client.svelte";
-import { askEarly, takeEarly } from "./early";
+import { askEarly, takeCopy, takeEarly } from "./early";
 
 const answers: Record<string, unknown> = { "/api/pieces": [{ id: "p" }], "/api/formats": { export: [] }, "/api/setlists": [] };
 const asked: string[] = [];

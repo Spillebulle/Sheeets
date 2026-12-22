@@ -10,7 +10,7 @@
   // Correcting in place (from "Reading is wrong"), a strip at the top says
   // what is being corrected, with "Done" for when the bar matches the
   // original (the owner, 2026-12-10).
-  import { flushSync, tick, untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { Check, History, Undo2, X } from "@lucide/svelte";
   import { about, warningsSaid } from "../../lib/about";
   import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage, type Choice } from "../../lib/choices";
@@ -25,7 +25,8 @@
   import { afterFrame } from "../../lib/after.svelte";
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
-  import { AFTER_PRESS, inSlices } from "../../lib/quiet";
+  import { InSight } from "../../lib/insight.svelte";
+  import { AFTER_PRESS } from "../../lib/quiet";
 
   let { checking, active, editing, session, bar, scanUrl, scanPage, pictureOf, place = null, offline = false, pin = null, onunpin, onfix, ondone, onstop, onhistory }: {
     checking: Checking;
@@ -108,27 +109,19 @@
   // (a choice online is made within a round trip: said only while it really waits)
   const waits = (d: Doubt) => offline && checking.waiting.includes(d.index);
 
-  // The list's rows are made a screenful first and the rest a few at a time,
-  // in slices that give way to a turn (`inSlices`): made behind Play in one
-  // go, the sidebar was 510 ms of a 1,011 ms task on the tablet (DoubtRow
-  // 393 ms for 300 doubts), and a turn waited behind it (2026-12-11).
-  // Made behind Play, even the first screenful comes in slices; on the screen
-  // (opened straight into Check, or entered before they are made) a
-  // screenful is made at once.
-  const FIRST_ROWS = 20, MORE_ROWS = 4;
-  let rowsMade = $state(untrack(() => (active ? FIRST_ROWS : 0)));
-  $effect.pre(() => { if (active && untrack(() => rowsMade) < FIRST_ROWS) rowsMade = FIRST_ROWS; });
-  $effect(() => {
-    const n = order.length;
-    if (untrack(() => rowsMade) >= n) return;
-    const steps = (function* () {
-      while (rowsMade < n) { rowsMade = Math.min(n, rowsMade + MORE_ROWS); flushSync(); yield; }
-    })();
-    // (on the screen nothing is waited for but a press; behind Play, the stand's pictures and a quiet moment)
-    const run = inSlices(steps, { quiet: untrack(() => active) ? 0 : AFTER_PRESS });
-    return () => run.stop();
-  });
-  const rows = $derived(rowsMade >= order.length ? order : order.slice(0, rowsMade));
+  // The list is in blocks of a few rows, each with its place in it from the
+  // start, and only those in sight or a list's height away are made, in slices
+  // that give way to a press (`InSight`).  Made behind Play too, once it is
+  // quiet: Check is then only shown.  All of them made was the largest part of
+  // what the sidebar cost, for a list of 300 of which eight are in sight.
+  const BLOCK = 6;
+  const blocks = $derived(Array.from({ length: Math.ceil(order.length / BLOCK) }, (_, k) => order.slice(k * BLOCK, (k + 1) * BLOCK)));
+  const near = new InSight<number>({ quiet: () => (active ? -1 : AFTER_PRESS) });
+  $effect(() => (rowsBox ? near.scroller(rowsBox) : undefined));
+  // (on the screen before anything of it is made: what is in sight at once)
+  $effect.pre(() => { if (active && order.length) near.make([0, 1]); });
+  /** About how tall a block is before it is made, in rows and headings. */
+  const heightOf = (block: Doubt[]) => `${block.length * 52 + block.filter((d) => heads.has(d.index)).length * 84}px`;
 
   // The selected doubt's row is brought to the top of the list, the page left as it is.
   $effect(() => {
@@ -136,7 +129,7 @@
     if (at === null) return;
     // (made at once where it is not yet: a doubt picked far down the list)
     const k = untrack(() => order.findIndex((d) => d.index === at));
-    if (k >= untrack(() => rowsMade)) rowsMade = k + MORE_ROWS;
+    if (k >= 0) near.make([Math.floor(k / BLOCK)]);
     const bring = () => {
       const row = rowsBox?.querySelector<HTMLElement>(`[data-doubt="${at}"]`);
       if (!row || !rowsBox) return;
@@ -312,12 +305,19 @@
           {#each warnings as warning}<p>{warning}</p>{/each}
         </details>
       {/if}
-      {#each rows as d (d.index)}
-        {@const head = heads.get(d.index)}
-        {#if head}<div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>{/if}
-        <DoubtRow doubt={d} {parts} selected={(going ?? checking.selected) === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
-          onselect={() => goTo(d)} onstate={(state) => checking.answer(d, state)}
-          oninstrument={(key) => void checking.take(d.index, key)} onchoose={(c) => void checking.choose(c)} onlarger={() => (larger = true)} onfix={() => onfix(d)} />
+      {#each blocks as block, k (k)}
+        {@const made = near.has(k)}
+        <div style:min-height={made ? null : heightOf(block)} {@attach near.place(k)}>
+          {#if made}
+            {#each block as d (d.index)}
+              {@const head = heads.get(d.index)}
+              {#if head}<div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>{/if}
+              <DoubtRow doubt={d} {parts} selected={(going ?? checking.selected) === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
+                onselect={() => goTo(d)} onstate={(state) => checking.answer(d, state)}
+                oninstrument={(key) => void checking.take(d.index, key)} onchoose={(c) => void checking.choose(c)} onlarger={() => (larger = true)} onfix={() => onfix(d)} />
+            {/each}
+          {/if}
+        </div>
       {:else}
         <p class="empty">No doubts. Still put the reading beside the original before trusting it.</p>
       {/each}

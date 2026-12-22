@@ -5,7 +5,7 @@ import "./lib/touch";
 import App from "./App.svelte";
 import { startCopy } from "./lib/offline/link.svelte";
 import { guardUnsent } from "./lib/outbox";
-import { askEarly } from "./lib/early";
+import { askEarly, readCopy } from "./lib/early";
 import { showPresses } from "./lib/pressed";
 import { startSender } from "./lib/piece/sender.svelte";
 
@@ -26,4 +26,5 @@ await startCopy();
 askEarly();
 // Edits kept on the device for a piece not open are sent without opening it.
 startSender();
+await readCopy();
 mount(App, { target: document.getElementById("app")! });

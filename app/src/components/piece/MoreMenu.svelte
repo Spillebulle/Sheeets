@@ -2,6 +2,7 @@
   // What the piece screen keeps under More, in every mode: the files of the
   // reading, reading the original again, deleting the piece, and its history;
   // in Check, everything said about the piece and sending it.
+  import { untrack } from "svelte";
   import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
   import { playPaper, printPiece } from "../../lib/printpdf";
   import { loadPrefs } from "../../lib/prefstore";
@@ -13,7 +14,7 @@
   import type { Piece, Version } from "../../lib/types";
   import type { Job } from "../../lib/progress";
 
-  let { piece, version, surface = "score", place, setlist = null, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted }: {
+  let { piece, version, surface = "score", place, setlist = null, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted, open = true }: {
     piece: Piece; version: Version | null;
     /** What Play shows of the piece, and the place it has for a page: what a PDF is printed as. */
     surface?: "score" | "scan"; place?: { width: number; height: number }; setlist?: string | null;
@@ -27,6 +28,8 @@
     onjob?: (job: Job) => void;
     onerror: (why: string) => void;
     onclose: () => void;
+    /** Seen: the menu is made before it is opened, and asks for the settings again when it is. */
+    open?: boolean;
     ondeleted: () => void;
   } = $props();
 
@@ -42,7 +45,7 @@
     } catch (e) { onerror((e as Error).message); }
   }
   let prefs = $state<AllPrefs | null>(null);
-  loadPrefs(api).then((all) => (prefs = all), () => {});
+  $effect(() => { if (open || !untrack(() => prefs)) loadPrefs(api).then((all) => (prefs = all), () => {}); });
   const paper = $derived(playPaper(prefs, piece.id, setlist));
   /** The piece as a PDF, as Play shows it (`printpdf.ts`). */
   async function print(onPaper: boolean) {

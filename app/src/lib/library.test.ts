@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { accepts, alphabetical, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadPlace, matches, pickOrder, pickPlace, rowsFor, savePlace, source, type VersionRow } from "./library";
+import { accepts, alphabetical, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadPlace, matches, pickOrder, pickPlace, savePlace, source, type VersionRow } from "./library";
 import type { Piece } from "./types";
 
 describe("the collator kept", () => {
@@ -129,9 +129,9 @@ describe("what a row says", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws enough rows to reach where the list was scrolled, and no more than a screen past it", () => {
-    expect(rowsFor(0, 1280)).toBe(21);
-    expect(rowsFor(1900, 1280)).toBe(51);
+  it("keeps the row that was at the top, for a list whose rows are not all made", () => {
+    expect(pickPlace({ scroll: 900, top: { id: "p7", by: -12 } })).toEqual({ query: "", scroll: 900, open: null, top: { id: "p7", by: -12 } });
+    expect(pickPlace({ scroll: 900, top: { id: 7, by: 0 } }).top).toBeUndefined();
   });
 
   it("names a download after the piece, without what a file name cannot hold", () => {

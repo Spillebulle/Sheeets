@@ -94,7 +94,7 @@ export function fileName(title: string, extension: string): string {
 /** Where the library was left: its search, how far it was scrolled and which
  *  row was unfolded.  Kept for this tab (`sessionStorage`), so a piece opened
  *  from a search and left again, or a reload, comes back to the same list. */
-export type Place = { query: string; scroll: number; open: string | null };
+export type Place = { query: string; scroll: number; open: string | null; top?: { id: string; by: number } | null };
 const PLACE_KEY = "sheeets.library.place";
 const NOWHERE: Place = { query: "", scroll: 0, open: null };
 
@@ -105,6 +105,7 @@ export function pickPlace(saved: unknown): Place {
     query: typeof s.query === "string" ? s.query : "",
     scroll: typeof s.scroll === "number" && Number.isFinite(s.scroll) && s.scroll > 0 ? s.scroll : 0,
     open: typeof s.open === "string" ? s.open : null,
+    ...(s.top && typeof s.top.id === "string" && Number.isFinite(s.top.by) ? { top: { id: s.top.id, by: s.top.by } } : {}),
   };
 }
 export function loadPlace(): Place {
@@ -113,10 +114,6 @@ export function loadPlace(): Place {
 export function savePlace(place: Place): void {
   try { sessionStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch { /* not kept */ }
 }
-/** How many rows to draw at once to show a list scrolled `scroll` px down in
- *  a window `height` tall: rows are at least 64 px, so this many reach it. */
-export const rowsFor = (scroll: number, height: number) => Math.ceil((scroll + height) / 64) + 1;
-
 /** What an unfolded row of the library asks: the current version alone, not
  *  every version with its doubts (4.3 s and 42 kB for a piece of 238
  *  versions, 2026-12-20).  Older versions are in the piece's History. */

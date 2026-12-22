@@ -15,8 +15,9 @@
   // original and the sidebar kept, until "Done" says the bar matches the
   // original (the owner, 2026-12-10, who also had the "Correct" switch in the
   // bar taken away: correcting begins at "Reading is wrong").
-  import { afterFrame } from "../lib/after.svelte";
-  import { tick, untrack } from "svelte";
+  import { afterFrame, following } from "../lib/after.svelte";
+  import { Ahead } from "../lib/piece/ahead";
+  import { flushSync, tick, untrack } from "svelte";
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { api, before, desk as engine, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
@@ -378,15 +379,42 @@
   function onmode(to: Mode) {
     if (to === mode || !modes.includes(to) || older) return;
     timed("mode: asked");
-    replaceRoute(addressFor(to));
+    settleMode();
+    if (to === mode) return;
+    if (!ahead.show(to)) { replaceRoute(addressFor(to)); return; }
+    const work = () => { owed = null; replaceRoute(addressFor(to)); flushSync(); ahead.forget(); };
+    owed = { off: afterFrame(work), work };
   }
+  // A mode made ready is shown before it is changed to (`ahead.ts`): the change
+  // is owed until that frame is drawn, or until something asks for it.
+  const ahead = new Ahead();
+  let owed: { off: () => void; work: () => void } | null = null;
+  function settleMode() { const was = owed; if (was) { was.off(); was.work(); } }
+  $effect.pre(() => () => { owed?.off(); ahead.forget(); });
+  $effect(() => {
+    const now = mode, bar = stand?.topBar();
+    void surface; void layoutEl; void side; void checking; void modes;
+    if (older || editingInCheck || !bar || !place) return;
+    const off = whenQuiet(() => untrack(() => {
+      const root = document.querySelector(".piece"), edit = root?.querySelector(".editor"), check = root?.querySelector("[data-check]");
+      const top = bar.shown ? [bar.el] : [], of = { play: top, edit: [edit], check: [check] };
+      // (only its bar goes at once: the rest stays until the change, or the room it had would stand empty for a frame)
+      const bars = { play: top, edit: [edit?.querySelector(":scope > .top")], check: [check?.querySelector(":scope > .head")] };
+      const come: Partial<Record<Mode, (Element | null | undefined)[]>> = {};
+      for (const m of modes) if (m !== now) come[m] = of[m];
+      ahead.ready(bars[now], come);
+    }), 400, 300);
+    return () => { off(); if (!owed) ahead.forget(); };
+  });
   function onback() {
+    settleMode();
     stand?.leave();
     void editing.flushAll();
     go(entries.setlistId ? `setlists/${entries.setlistId}` : "library");
   }
   function onkeydown(e: KeyboardEvent) {
     if (older) return;
+    settleMode();
     const to = modeKey(e, mode === "edit" || editingInCheck);
     if (to) { e.preventDefault(); onmode(to); return; }
     // Check's pages turn with the keys a pedal sends; its doubts' keys are the sidebar's.
@@ -643,7 +671,11 @@
   const chosenDrawn = $derived(checking?.bar ? draftIndex(origins, checking.bar.measure) : null);
   // (several bars selected together are all outlined; a multi-bar rest is one drawn bar already)
   const chosenTo = $derived(checking?.bar?.wide ? draftIndex(origins, checking.bar.upTo) : null);
-  const checkMarks = $derived(checking && mode === "check" ? { tones: { look: toneOf, chosen: chosenDrawn, chosenTo }, ontapbar: tapMusic } : null);
+  // The bars' colours come a frame after Check is entered: a rectangle for every
+  // bar was the largest part of the press's own frame (36 of 52 ms of script on
+  // the PC at x6, 2026-12-22).  Left, they go at once (`Stand.perPage` asks for Check).
+  const toned = following(() => mode === "check");
+  const checkMarks = $derived(checking && toned.now ? { tones: { look: toneOf, chosen: chosenDrawn, chosenTo }, ontapbar: tapMusic } : null);
 
   // Where the bars are on the original, as rows CheckLayout taps through:
   // a part's staves counted from the top, as the reading's.
@@ -784,17 +816,19 @@
 
 <svelte:window {onkeydown} />
 
-{#snippet menu(close: () => void, version: Version | null)}
+{#snippet menu(close: () => void, version: Version | null, open = true, onlist: (() => void) | undefined = undefined)}
   {#if piece}
-    <MoreMenu {piece} {version} surface={entry?.surface} place={entries.sheet} setlist={entries.setlistId || null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
-      onlist={mode === "check" && checking && !older ? () => (listOpen = true) : undefined} onhistory={() => (historyOpen = true)}
+    <MoreMenu {piece} {version} {open} surface={entry?.surface} place={entries.sheet} setlist={entries.setlistId || null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
+      {onlist} onhistory={() => (historyOpen = true)}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}
 {/snippet}
-{#snippet more(close: () => void)}{@render menu(close, entry?.version ?? null)}{/snippet}
+{#snippet more(close: () => void, open: boolean)}{@render menu(close, entry?.version ?? null, open)}{/snippet}
+{#snippet moreInCheck(close: () => void, open: boolean)}{@render menu(close, entry?.version ?? null, open, checking && !older ? () => (listOpen = true) : undefined)}{/snippet}
 
+<!-- (each mode's bar names its own mode, whatever is shown: brought in a frame before the change, it is right) -->
 {#snippet bar(play: { tools: import("svelte").Snippet; sub: string; away: boolean } | null)}
-  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? (readingLine || play.sub) : `${play.sub} · ${line}`) : said || readingLine} {mode} {modes} {onmode} {onback}
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? (readingLine || play.sub) : `${play.sub} · ${line}`) : said || readingLine} mode="play" {modes} {onmode} {onback}
     tools={play?.tools} more={piece ? more : undefined} overlay={!!play} away={play?.away ?? false} />
 {/snippet}
 {#snippet editBar(edit: { tools: import("svelte").Snippet; sub: string })}
@@ -804,12 +838,12 @@
          toolbar again under the resting editor, 23 ms of a 70 ms entry at x6 on the PC, Task 21) -->
     <div class="edit-strip">{@render edit.tools()}</div>
   {:else}
-    <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said || readingLine} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
+    <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said || readingLine} mode="edit" {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
   {/if}
 {/snippet}
 {#snippet checkBar()}
-  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || readingLine || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}
-    more={piece ? more : undefined} />
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || readingLine || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} mode="check" {modes} {onmode} {onback}
+    more={piece ? moreInCheck : undefined} />
 {/snippet}
 {#snippet original()}
   {#if scanUrl}<img src={scanUrl} alt={`The original, page ${scanPage}`} draggable="false" />{/if}

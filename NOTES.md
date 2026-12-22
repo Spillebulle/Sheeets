@@ -20527,3 +20527,71 @@ Opening Check straight from the library did not get better on the PC (longest fr
 
 Tools: `app/tools/press-cost.mjs` (every press), `start-walk.mjs` (opening and turning), `press-walk.mjs` (the library,
 opening Edit and Check).
+
+### Round two: Check's loop, rows near sight, turns and modes made ahead (2026-12-22)
+
+Measured on the tablet in battery saver first (0.8.2-beta.4): Check of a real piece with 295 doubts held the thread
+3.9 to 4.1 s; all 166 library rows were there after 3.3 to 3.6 s; a turn's frame was 23 ms and drawn 87 ms after the
+lift. **Every figure below is from the PC** (Edge, x6, frame there about 33 ms), on an invented piece of 29 pages and
+321 doubts beside 165 small ones (`tools/seed-doubts.mjs`; keep it for every later measurement). Nothing in this
+section has been measured on the tablet.
+
+- **Check's 4 s was not the list of doubts.** It was a circle. A piece last left on its *original* and opened in
+  Check has a drawing with no pages known yet; the stand then showed a card instead of a page, a card is only played,
+  so the mode fell back to Play, which showed the original's page, which is Check again: 500 times, until Svelte
+  stopped it (`effect_update_depth_exceeded`), each time making and removing the page's buttons. `lib/piece/surface.ts`
+  now says what is shown and how many pages it has as soon as either is known. Longest task 3,020 -> 105 ms. A piece
+  left on its reading never did it, which is why the PC had not shown it: open a piece from both bookmarks.
+- **The list of doubts** makes only what is near sight (`lib/insight.svelte.ts`, blocks of six rows): 18 rows at first
+  of 301. The order of 45 presses of the arrow, the count and a doubt picked at the far end are the same as before at
+  390, 800 and 1440 px.
+- **The library** reads the device's copy before anything is mounted (`early.ts`, 250 ms at most), and every row has
+  its place and its title from the start; the rest of a row is made near sight. First rows 577 -> 469 ms. A flick
+  straight after the start: 2,881 -> 3,984 px, 144 -> 415 frames drawn, one row in one frame still without its
+  buttons. The later rows could be felt before: the list ended at the last one made. *Making the others in quiet time
+  was tried and taken out*: opening a piece then had to take all 166 down again, 75 ms in one task.
+- **A turn is made ahead** (`PageStack.prepareTurns`): the page shown and the next have their moves as animations that
+  stand paused; a press sets their time and plays them, and what the turn changes follows after the frame. Setting the
+  same `translate` in the press cost a new layer tree, 4 to 10 ms, which was the largest part. Held up for 600 ms on
+  purpose, the thread did not stop it: the page turned to was in the frame presented 2 to 8 ms after the press. Not
+  made on the desk, zoomed, at fit to width, for half turns, or while the page next door is not drawn: those turn as
+  before. Two faults found by looking: a page waiting to fade in must stay beside the stand and not lie unseen over
+  the page shown (it took its taps), and an animation left over must be let go by resize, drag and desk.
+- **A change of mode is shown before it is made** (`lib/piece/ahead.ts`), the same way: the new mode's screen comes in
+  and only the old mode's bar goes, or the room it had would stand empty for a frame. It is in the frame presented 3
+  to 7 ms after the press; the change itself, 60 to 70 ms, is in the next. Check's coloured bars come a frame after that.
+- **Drawing tools and Done** come and go over the page's foot; the page is fitted to its new room a frame later, and
+  Edit's page under it no longer with it (59 ms of layout, for a page nobody sees). **More** is made ahead and kept
+  hidden. **Viewer settings** go in a few rows at a time. **Details** shows its dialog, then its fields. An unfolded
+  row asks `opened.has(id)`: `open === id` was worked out again in every row.
+
+| ms at x6, before (db5e385) and after, interleaved | before | after |
+|---|---|---|
+| turn by tap, handler to the frame's end (no motion / slide) | 26.1 / 23.1 | 4.2 / 5.9 |
+| turn by pedal (no motion / slide) | 23.1 / 21.2 | 5.7 / 5.1 |
+| Check opened, piece left on its original: longest task | 3,020 | 105 |
+| into Edit, finger lifts to its frame | 124 | 61 |
+| into Check | 177 | 70 |
+| into Play | 66 | 38 |
+| drawing tools | 164 | 67 |
+| Done | 137 | 85 |
+| More | 87 | 79 |
+| Viewer settings | 95 | 88 |
+| details of a piece | 58 | 45 |
+| a doubt's row | 88 | 69 |
+| opening a piece from the library: this thread's own time | 290 | 237 |
+
+(From the finger's lift the tool counts wall time, the browser's own finding of what lies under the finger too, 20 to
+50 ms over a page of notation. Traced from the click: More 26, tools 25, Done 32, into Check 9; into Play was not
+traced again.  The opening's row is processor time, unslowed, of three traced pairs, 286-297 against 235-240: by the clock the
+two builds could not be told apart on a PC with other work on it, and the first runs said the opposite.)
+
+**Still over one frame.** The second frame of a mode change (60 to 70 ms): style, paint and layers of a screen not
+shown before; less only by keeping all three painted. Sorting: marked in the first frame, the rows move in the next,
+95 to 160 ms, because a moved row is styled anew; it would take rows that stay and change what they say. Viewer
+settings' own frame (sheet and tabs, 48 traced): it would have to be kept made. Tapping a note, Edit's page on and its
+tabs belong to Edit's own work. The browser's list (`select`) is not ours. Opening Check: 105 to 160 ms tasks remain, the
+kept page read and the screen mounted.
+
+Tools: `turn-walk.mjs`, `library-walk.mjs`, `seed-doubts.mjs`; `press-cost.mjs` no longer asks what is under the
+finger (that was its own cost, 20 to 30 ms on a page).

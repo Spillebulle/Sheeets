@@ -2,7 +2,7 @@
 // The viewer's settings in tabs, mounted in the test's document: one tab's
 // groups shown at a time, the tab remembered, a mark on the tabs that hold
 // something set at this level, and the level's own line on every tab.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import { NOTHING, type AllPrefs, type Scope } from "../../lib/prefs";
 import { PREF_TAB_KEY, PREF_TABS, TAB_KEYS, type PrefTab } from "../../lib/tabs";
@@ -19,14 +19,16 @@ function show(all: AllPrefs, scope: Scope) {
   flushSync();
   return target;
 }
+/** Once every row of the tab is there: they go in a few at a time. */
+const whole = async <T extends HTMLElement>(box: T): Promise<T> => { await vi.waitFor(() => { if (box.querySelector<HTMLElement>(".prefs")?.dataset.whole !== "1") throw new Error("rows to come"); }, { interval: 5 }); return box; };
 const tab = (box: HTMLElement, id: PrefTab) => box.querySelector<HTMLButtonElement>(`[role=tab][data-tab="${id}"]`)!;
 /** Past the frame that marks the tab pressed: its settings are made in the next. */
-const nextPage = async () => { await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5))); flushSync(); };
+const nextPage = async () => { await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5))); flushSync(); await whole(document.body); };
 const keysShown = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("[data-setting]")].map((r) => r.dataset.setting!);
 
 describe("the viewer's settings in tabs", () => {
-  it("show the first tab's groups and no other's, where no tab was chosen before", () => {
-    const box = show(NOTHING, { level: "common" });
+  it("show the first tab's groups and no other's, where no tab was chosen before", async () => {
+    const box = await whole(show(NOTHING, { level: "common" }));
     expect(tab(box, "layout").getAttribute("aria-selected")).toBe("true");
     expect([...box.querySelectorAll<HTMLElement>("[data-group]")].map((g) => g.dataset.group)).toEqual(["Layout", "Paper and colours"]);
   });
@@ -74,6 +76,14 @@ describe("the viewer's settings in tabs", () => {
     }
   });
 
+  it("shows the first settings at once and the others a few at a time, and a value chosen makes none of them again", async () => {
+    const box = show(NOTHING, { level: "common" }), first = keysShown(box);
+    expect(first.length).toBeGreaterThan(0);
+    await whole(box);
+    expect(keysShown(box).length).toBeGreaterThan(first.length);
+    expect(keysShown(box).slice(0, first.length)).toEqual(first);
+  });
+
   it("move to the next tab with the arrow key", () => {
     const box = show(NOTHING, { level: "common" });
     tab(box, "layout").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
@@ -85,36 +95,36 @@ describe("the viewer's settings in tabs", () => {
 describe("the built-in value (owner, 2026-12-07)", () => {
   const row = (box: HTMLElement, key: string) => box.querySelector<HTMLElement>(`[data-setting="${key}"]`)!;
 
-  it("has a small Reset beside Chosen at common, only on a row that is chosen, and none below", () => {
+  it("has a small Reset beside Chosen at common, only on a row that is chosen, and none below", async () => {
     const all: AllPrefs = { ...NOTHING, common: { fit: "width", print: 140 }, pieces: { p: { fit: "width" } } };
-    const box = show(all, { level: "common" });
+    const box = await whole(show(all, { level: "common" }));
     expect(row(box, "fit").querySelector("[data-revert]")).not.toBeNull();
     expect(row(box, "margin").querySelector("[data-revert]")).toBeNull();            // never chosen
     expect(row(box, "print").querySelector("[data-source]")?.textContent).toContain("Chosen");
     unmount(shown!); shown = null; document.body.innerHTML = "";
-    const lower = show(all, { level: "piece", id: "p" });
+    const lower = await whole(show(all, { level: "piece", id: "p" }));
     expect(row(lower, "fit").querySelector("[data-revert]")).toBeNull();
     expect(row(lower, "fit").querySelector("[data-inherit]")).not.toBeNull();
   });
 
-  it("puts the setting back to the built-in value when Reset is pressed, and says so", () => {
+  it("puts the setting back to the built-in value when Reset is pressed, and says so", async () => {
     const set: [string, unknown][] = [];
     const target = document.createElement("div");
     document.body.append(target);
     shown = mount(ViewerPrefs, { target, props: { all: { ...NOTHING, common: { fit: "width" } }, scope: { level: "common" }, onset: (key: string, value: unknown) => set.push([key, value]) } });
-    flushSync();
+    flushSync(); await whole(target);
     row(target, "fit").querySelector<HTMLButtonElement>("[data-revert]")!.click();
     expect(set).toEqual([["fit", undefined]]);
   });
 
-  it("reads Built-in, with no Reset, where the stored value is the built-in one", () => {
-    const box = show({ ...NOTHING, common: { print: 100 } }, { level: "common" });
+  it("reads Built-in, with no Reset, where the stored value is the built-in one", async () => {
+    const box = await whole(show({ ...NOTHING, common: { print: 100 } }, { level: "common" }));
     expect(row(box, "print").querySelector("[data-source]")?.textContent).toContain("Built-in");
     expect(row(box, "print").querySelector("[data-revert]")).toBeNull();
   });
 
   it("marks the built-in segment with a ring and names the built-in value of a toggle that is not on it", async () => {
-    const box = show({ ...NOTHING, common: { fit: "width", doubts: false } }, { level: "common" });
+    const box = await whole(show({ ...NOTHING, common: { fit: "width", doubts: false } }, { level: "common" }));
     const rings = [...row(box, "fit").querySelectorAll("button")].filter((b) => b.querySelector(".ring")).map((b) => b.textContent!.trim());
     expect(rings).toEqual(["Whole page, built-in"]);
     tab(box, "stand").click();
@@ -122,20 +132,20 @@ describe("the built-in value (owner, 2026-12-07)", () => {
     expect(row(box, "doubts").querySelector("[data-built-in]")?.textContent).toBe("Built-in: on");
   });
 
-  it("shows the print size as a slider with the built-in value marked, in percent", () => {
-    const box = show({ ...NOTHING, common: { print: 120 } }, { level: "common" });
+  it("shows the print size as a slider with the built-in value marked, in percent", async () => {
+    const box = await whole(show({ ...NOTHING, common: { print: 120 } }, { level: "common" }));
     const range = row(box, "print").querySelector<HTMLInputElement>("input[type=range]")!;
     expect([range.min, range.max, range.step, range.value]).toEqual(["75", "200", "5", "120"]);
     expect(row(box, "print").querySelector("[data-figure]")?.textContent).toBe("120%");
     expect(row(box, "print").querySelector(".tick")?.textContent).toBe("Built-in 100%");
   });
 
-  it("asks for nothing while the slider moves, and once when it is let go", () => {
+  it("asks for nothing while the slider moves, and once when it is let go", async () => {
     const set: [string, unknown][] = [];
     const target = document.createElement("div");
     document.body.append(target);
     shown = mount(ViewerPrefs, { target, props: { all: NOTHING, scope: { level: "common" }, onset: (key: string, value: unknown) => set.push([key, value]) } });
-    flushSync();
+    flushSync(); await whole(target);
     const range = row(target, "print").querySelector<HTMLInputElement>("input[type=range]")!;
     for (const v of ["105", "110", "115"]) { range.value = v; range.dispatchEvent(new Event("input", { bubbles: true })); }
     flushSync();

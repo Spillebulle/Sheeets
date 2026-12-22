@@ -1621,7 +1621,7 @@
      (mounting it at the change was 270 ms of a frame at x6, Task 12).  Moved
      aside, not hidden: visibility is inherited, and showing it restyled all
      of it (as with the pages in Task 9). */
-  .editor.resting { translate: 0 -300vh; }
+  .editor.resting { translate: 0 -110vh; }    /* (just off the screen: `ahead.ts`) */
   .top, .foot { flex: none; pointer-events: auto; }
   .foot { display: flex; flex-direction: column; }
   .hole { position: relative; flex: 1; min-height: 0; }

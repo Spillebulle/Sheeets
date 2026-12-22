@@ -22,7 +22,7 @@
     said?: string;
     busy?: boolean;
     /** More, given this version (its files are this version's). */
-    more: Snippet<[() => void, Version | null]>;
+    more: Snippet<[close: () => void, version: Version | null, open: boolean]>;
     onmake: () => void;
     /** Back to the current version. */
     onback: () => void;
@@ -39,7 +39,7 @@
   const entry = $derived(entries.list[0] ?? null);
 </script>
 
-{#snippet here(close: () => void)}{@render more(close, entry?.version ?? null)}{/snippet}
+{#snippet here(close: () => void, open: boolean)}{@render more(close, entry?.version ?? null, open)}{/snippet}
 {#snippet bar(play: { tools: Snippet; sub: string })}
   <PieceBar title={entry?.title || title} sub={play.sub} mode="play" modes={["play"]} onmode={() => {}} onback={onclose} tools={play.tools} more={here} overlay />
 {/snippet}

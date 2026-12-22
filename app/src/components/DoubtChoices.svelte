@@ -130,7 +130,7 @@
     {#if writes.length && onwrite}
       <div class="more" data-write>
         <p class="ask">Or write {writes.length === 1 ? "it" : "one"} in the reading</p>
-        {#each writes as text (text)}
+        {#each writes as text, k (k)}
           {#if waitsHere(text)}
             <div class="waits" data-writing>
               <p class="hint">Tap the bar of the reading, or of the original, where “{text}” is printed. It is written over the staff there.</p>

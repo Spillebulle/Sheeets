@@ -8,6 +8,7 @@
 
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, History, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
@@ -16,18 +17,19 @@
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
-  import { accepts, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadOrder, loadPlace, rowsFor, saveOrder, savePlace, source, type Formats, type Order, type VersionPage, type VersionRow } from "../lib/library";
+  import { accepts, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadOrder, loadPlace, saveOrder, savePlace, source, type Formats, type Order, type VersionPage, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
-  import { takeEarly } from "../lib/early";
+  import { takeCopy, takeEarly } from "../lib/early";
   import { deviceFirst } from "../lib/first";
   import { full, relative } from "../lib/time";
   import { playPaper, printPiece } from "../lib/printpdf";
   import { loadPrefs } from "../lib/prefstore";
   import type { AllPrefs } from "../lib/prefs";
   import { following } from "../lib/after.svelte";
-  import { inSlices } from "../lib/quiet";
+  import { InSight } from "../lib/insight.svelte";
   import type { Piece } from "../lib/types";
 
+  if (!last || last.token !== session.token) { const all = takeCopy<Piece[]>("/api/pieces"); if (all) last = { token: session.token, pieces: listed(all) }; }
   const kept = last && last.token === session.token ? last.pieces : null;
   let pieces = $state<Piece[]>(kept ?? []);
   let loaded = $state(kept !== null);
@@ -39,6 +41,14 @@
   let error = $state("");
   let note = $state("");
   let open = $state<string | null>(place.open);
+  // The same, asked by a row of itself alone: `open === piece.id` in 171 rows
+  // was worked out again in every one of them at each press (2026-12-22).
+  const opened = new SvelteSet<string>(place.open ? [place.open] : []);
+  function unfold(id: string | null) {
+    if (open !== null && open !== id) opened.delete(open);
+    if (id !== null) opened.add(id);
+    open = id;
+  }
   // An unfolded row's current version and how many there are: never the
   // whole list, which is the piece's History (a piece had 238 versions).
   let latest = $state<Record<string, { current: VersionRow | null; total: number }>>({});
@@ -57,41 +67,17 @@
   const shown = $derived(arrange(pieces, query, ordered.now));
   /** The row unfolded, as its arrow says at once; what is in it comes a frame later. */
   const unfolded = following(() => open);
-  // Rows are drawn a screenful first: all 171 at once (nine icons a row) held
-  // the owner's tablet 1.1-1.4 s before the library showed (2026-12-09).  A
-  // row is at least 64 px tall, so this many fill the window (20 on the
-  // tablet upright, where 14 are seen).  The rest follow a row at a time
-  // after each frame (`inSlices`), never while a finger is down: a press
-  // waits for one row at most (it was 70 ms of rows until 2026-12-22).  A
-  // scroll that comes near the last row drawn draws a screenful more at once.
-  // Not in idle time: the tablet's WebView ran an idle callback only on its
-  // timeout, 230-390 ms apart, while it was idle (2026-12-11).
-  const FIRST = Math.max(8, Math.ceil((typeof innerHeight === "number" ? innerHeight : 1280) / 64));
-  let limit = $state(FIRST);
-  const drawn = $derived(shown.slice(0, limit));
-  $effect(() => {
-    const all = shown.length;
-    if (untrack(() => limit) >= all) return;
-    const run = inSlices((function* () { while (limit < all) { limit += 1; flushSync(); yield; } })(), { quiet: -1 });
-    return () => run.stop();
-  });
-  /** The last row drawn is near what is in sight: a screenful more. */
-  function reach(scroller: HTMLElement) {
-    if (limit < shown.length && scroller.scrollTop + 2 * scroller.clientHeight > scroller.scrollHeight) limit = Math.min(shown.length, limit + FIRST);
-  }
-
-  // Every row laid out once: from here on those out of sight are neither styled,
-  // laid out nor painted (`content-visibility`), each keeping the height it had.
-  // Sorting 150 rows did all of it for all of them in the frame that answers the
-  // press: 222 ms on the tablet (2026-12-21).  Not before: a row never laid out
-  // has a height guessed for it, and the place scrolled to would be another row's.
-  let settled = $state(false);
-  $effect(() => {
-    if (settled || !shown.length || limit < shown.length) return;
-    const t = setTimeout(() => { settled = true; }, 300);
-    return () => clearTimeout(t);
-  });
-
+  // Every row has its place from the start, as tall as such a row usually is,
+  // and its title in it; the rest of a row (nine icons) is made once it is near
+  // (`InSight`), a screenful at once and those around it a few a frame.  All
+  // 171 at once held the owner's tablet 1.1-1.4 s before the library showed
+  // (2026-12-09); a row a frame from the top took 2.4 s, and until then the
+  // list ended at the last row made.  Rows never come near are never made:
+  // made in quiet time, all of them had to be taken down again as a piece was
+  // opened (75 ms at x6 on the PC, 2026-12-22) and moved as the list was sorted.
+  const FIRST = Math.max(6, Math.ceil(((typeof innerHeight === "number" ? innerHeight : 1280) - 180) / 74));
+  const rows = new InSight<string>({ ahead: 2, budget: 12 });
+  $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
   /** What was asked as the app started (`lib/early.ts`), the first time; else asked now. */
   function ask<T>(path: string): Promise<T> {
     const early = takeEarly<T>(path);
@@ -135,17 +121,29 @@
 
   // Kept as it changes (a few bytes; the screen may go before any teardown could read the scroll).
   let list: HTMLElement | undefined = $state();
-  let scrolled = place.scroll;
-  $effect(() => savePlace({ query, open, scroll: untrack(() => scrolled) }));
+  let scrolled = place.scroll, top = place.top;
+  $effect(() => savePlace({ query, open, scroll: untrack(() => scrolled), top: untrack(() => top) }));
   $effect(() => {
     const scroller = list?.closest("main");
     if (!scroller) return;
-    const keep = () => { reach(scroller); scrolled = scroller.scrollTop; savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled }); };
+    const keep = () => { scrolled = scroller.scrollTop; top = topOf(scroller); savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled, top }); };
     scroller.addEventListener("scroll", keep, { passive: true });
-    return () => scroller.removeEventListener("scroll", keep);
+    const off = rows.scroller(scroller);
+    return () => { scroller.removeEventListener("scroll", keep); off(); };
   });
-  // Put back once, when the list is first there: enough rows drawn to reach
-  // the place (not all of them), then scrolled to it.
+  /** The row at the top of what is seen, and how far down its top is: a row
+   *  not made yet has a height guessed for it, so the scroll alone is not the place. */
+  function topOf(scroller: HTMLElement): { id: string; by: number } | null {
+    const all = list?.children;
+    if (!all?.length) return null;
+    const edge = scroller.getBoundingClientRect().top;
+    let lo = 0, hi = all.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].getBoundingClientRect().bottom > edge) hi = mid; else lo = mid + 1; }
+    const el = all[lo] as HTMLElement;
+    return { id: el.dataset.piece ?? "", by: Math.round(el.getBoundingClientRect().top - edge) };
+  }
+  // Put back once, when the list is first there: the rows at the place made
+  // (not those before it), then scrolled to it.
   let placed = place.scroll === 0;
   $effect(() => {
     if (placed || !list || !shown.length) return;
@@ -153,16 +151,19 @@
     untrack(() => {
       const scroller = list!.closest("main");
       if (!scroller) return;
-      limit = Math.max(limit, Math.min(shown.length, rowsFor(place.scroll, scroller.clientHeight)));
+      const k = place.top ? shown.findIndex((p) => p.id === place.top!.id) : -1;
+      if (k >= 0) rows.make(shown.slice(k, k + FIRST).map((p) => p.id));
       flushSync();
       scroller.scrollTop = place.scroll;
+      const at = k >= 0 ? list!.children[k] : null;
+      if (at) scroller.scrollTop += at.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top!.by;
     });
   });
   // An unfolded row kept from before has its current version asked again.
   if (place.open) void loadVersions(place.open);
 
   async function toggle(piece: Piece) {
-    open = open === piece.id ? null : piece.id;
+    unfold(open === piece.id ? null : piece.id);
     if (open) await loadVersions(piece.id);
   }
 
@@ -224,8 +225,8 @@
       if (!made) return;
       touched++; pieces = [made, ...pieces.filter((p) => p.id !== made.id)];
       note = `${made.title} was made. It is open below, and in no set list.`;
-      open = made.id;
-      limit = Math.max(limit, shown.findIndex((p) => p.id === made.id) + 1);
+      unfold(made.id);
+      rows.make([made.id]);
       await tick();
       document.querySelector(`[data-piece="${made.id}"]`)?.scrollIntoView({ block: "nearest" });
       await loadVersions(made.id);
@@ -334,16 +335,18 @@
 {#if note}<p class="note" role="status">{note}</p>{/if}
 
 {#if shown.length}
-  <div class="card list" class:settled bind:this={list}>
-    {#each drawn as piece (piece.id)}
-      {@const state = piece.job?.state}
-      {@const who = byline(piece)}
-      {@const printed = offeredTitle(piece)}
-      <div class="piece" class:open={open === piece.id} data-piece={piece.id}>
+  <div class="card list" bind:this={list}>
+    {#each shown as piece (piece.id)}
+      {@const made = rows.has(piece.id)}
+      <div class="piece" class:open={opened.has(piece.id)} data-piece={piece.id} class:unmade={!made} {@attach rows.place(piece.id)}>
+        {#if made}
+        {@const state = piece.job?.state}
+        {@const who = byline(piece)}
+        {@const printed = offeredTitle(piece)}
         <div class="row">
-          <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={open === piece.id}
+          <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={opened.has(piece.id)}
             aria-label={`Downloads of ${piece.title}`} title="Download, set lists and import">
-            {#if open === piece.id}<ChevronDown size={18} strokeWidth={1.5} />{:else}<ChevronRight size={18} strokeWidth={1.5} />{/if}
+            {#if opened.has(piece.id)}<ChevronDown size={18} strokeWidth={1.5} />{:else}<ChevronRight size={18} strokeWidth={1.5} />{/if}
           </button>
           <div class="grow">
             {#if renaming === piece.id}
@@ -386,7 +389,7 @@
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
         </div>
-        {#if unfolded.now === piece.id && open === piece.id}
+        {#if opened.has(piece.id) && unfolded.now === piece.id}
           {@const known = latest[piece.id]}
           <div class="versions">
             {#if known?.current}
@@ -432,6 +435,7 @@
             </div>
           </div>
         {/if}
+        {:else}<div class="title bare">{piece.title}</div>{/if}
       </div>
     {/each}
   </div>
@@ -453,8 +457,14 @@
   .search .field { padding-left: 34px; }
   .note { margin: var(--s2) 0 0; font-size: var(--text-control); color: var(--text-muted); }
   .list { margin-top: var(--s3); max-width: 1100px; overflow: hidden; }
-  .piece { border-bottom: 1px solid var(--line-soft); contain-intrinsic-height: auto 90px; }
-  .settled > .piece:not(.open) { content-visibility: auto; }
+  /* A row out of sight is neither styled, laid out nor painted, and keeps the
+     height it had: sorting 150 rows did all of it for all of them in the frame
+     that answers the press, 222 ms on the tablet (2026-12-21). */
+  .piece { border-bottom: 1px solid var(--line-soft); contain-intrinsic-height: auto var(--row-about); }
+  .list { --row-about: 74px; }                 /* about how tall a row is before it is made or laid out (measured) */
+  .unmade { min-height: var(--row-about); }
+  .bare { padding: 12px var(--s3) 0 56px; }        /* (where the row's own title will be) */
+  .piece:not(.open) { content-visibility: auto; }
   .piece:last-child { border-bottom: 0; }
   .piece.open { background: var(--dock); }
   .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }
@@ -476,11 +486,13 @@
     .row { flex-wrap: wrap; }
     .acts { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
     .versions { padding-left: var(--s3); }
+    .list { --row-about: 120px; }
   }
   /* On a phone the row's buttons do not fit one line: the named ones on the
      first, the icons together on the second, rather than off the left edge. */
   @media (max-width: 480px) {
     .acts::before { content: ""; order: 1; flex-basis: 100%; height: 0; }
     .acts .icon { order: 2; }
+    .list { --row-about: 160px; }
   }
 </style>
