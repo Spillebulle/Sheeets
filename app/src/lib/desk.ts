@@ -41,6 +41,8 @@ const HELD = 3;
 /** How long the way chosen is waited for before the other is asked too: twice
  *  what it takes, and at least this. */
 const SLOW_MS = 300;
+/** And the server at most this long. */
+const SERVER_LATE_MS = 800;
 const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
 
 /** How `view` (what the editor is drawn as) is asked for in an address. */
@@ -427,7 +429,9 @@ export class Desk {
     let late: Promise<{ got: T } | { error: unknown }> | null = null;
     const answered = (work: Promise<T>) => work.then((got) => ({ got }), (error: unknown) => ({ error }));
     const chosen = answered(first());
-    const wait = Math.max(SLOW_MS, 2 * typical(this.took[way]));
+    // (this device's worker has nothing else to do meanwhile: it is asked soon after the server is late, not at twice its
+    // time, which a slow answer or two made 4 s on the owner's tablet, 2026-12-22)
+    const wait = Math.max(SLOW_MS, way === "there" ? Math.min(SERVER_LATE_MS, 1.2 * typical(this.took.there)) : 2 * typical(this.took.here));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const slow = opts.later ? new Promise<null>(() => {}) : new Promise<null>((done) => { timer = setTimeout(() => done(null), wait); });
     let answer = await Promise.race([chosen, slow]);

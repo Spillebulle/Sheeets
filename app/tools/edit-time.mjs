@@ -125,7 +125,11 @@ for (let k = 0; k < n; k++) { await timed("pick a note", () => tap(".spot.desk-r
 for (let k = 0; k < n; k++) await timed("pitch up", () => key("ArrowUp"));
 for (let k = 0; k < n; k++) await timed("pitch down", () => key("ArrowDown"));
 for (let k = 0; k < n; k++) await timed("length", () => key(k % 2 ? "5" : "4"));
+// (an accidental is for a note with a pitch: one further down, on an instrument that has them; on a drum it is refused and said)
+if (await evaluate(`document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead").length > 100`)) await tap(".spot.desk-row .ink:not(.off) g.note .notehead", 100);
+await idle();
 for (let k = 0; k < n; k++) await timed("accidental", () => key(k % 2 ? "=" : "+"));
+await tap(".spot.desk-row .ink:not(.off) g.note .notehead", 12 + n - 1); await idle();
 for (let k = 0; k < 3; k++) await timed("dot", () => key("."));
 for (let k = 0; k < 2; k++) await timed("tie", () => key("t"));
 for (let k = 0; k < n; k++) { await timed("delete", () => key("Delete")); await timed("undo", () => key("z", { ctrl: true })); }

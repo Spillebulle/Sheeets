@@ -305,7 +305,8 @@
     // battery saver, and the toolbar, the history and the questions to the
     // desk were as much work as the bar (2026-12-22).
     const ahead = session.foreseen(step);
-    if (ahead && sheet()?.sketch(step, ahead, how.keep ? pickedIds : ahead[0].now.select)) {
+    const stays = how.keep && pickedIds.some((id) => { const b = ahead?.find((a) => id.startsWith(`n-${a.was.id.slice(2)}-`)); return !b || !!findEvent([b.now.bar], id); });
+    if (ahead && sheet()?.sketch(step, ahead, stays ? pickedIds : ahead[0].now.select)) {
       await session.held(painted());
       sheet()?.landed();
       session.push(step);
@@ -350,7 +351,11 @@
       range = null; sign = null;
       ids = got.select; anchor = ids[0] ?? null;
     } else sign = null;
-    if (!range) ids = ids.filter((id) => findEvent(all, id));
+    if (!range && ids.length) {
+      // (the last note of a bar deleted: the one before it, where nothing was left selected and the next Delete did nothing)
+      const left = ids.filter((id) => findEvent(all, id));
+      ids = left.length ? left : got.select.filter((id) => findEvent(all, id));
+    }
     await settle();
     return true;
   }
