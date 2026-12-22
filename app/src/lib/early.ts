@@ -41,3 +41,31 @@ export function takeEarly<T>(path: string): Promise<T | null> | null {
   if (!early.answers.size) early = null;
   return answer ?? null;
 }
+
+// What the first screen opens on is read from the device's copy before the
+// app is put together, both answers at once, so that the first thing drawn is
+// the library with its rows.  Each screen reading its own when it was up was
+// an empty page, then the frame of the app, then the rows, with a frame and a
+// wait for the store between (at x6 on the PC 300 ms after the first of them).
+let copy: { token: string | null; base: string; answers: Map<string, unknown> } | null = null;
+/** Never in the start's way for long: a store that does not answer is not waited for. */
+const COPY_WAIT = 250;
+
+export async function readCopy(): Promise<void> {
+  if (!shell || !server.base) return;
+  const wanted = ["/api/setup", ...(session.token && (route.parts[0] ?? "library") === "library" ? ["/api/pieces"] : [])];
+  const mine = copy = { token: session.token, base: server.base, answers: new Map<string, unknown>() };
+  const read = Promise.all(wanted.map(async (path) => {
+    const r = await way.kept(path).catch(() => null);
+    if (r) mine.answers.set(path, await r.json().catch(() => undefined));
+  }));
+  await Promise.race([read, new Promise((r) => setTimeout(r, COPY_WAIT))]);
+}
+
+/** What the copy had for `path` as the app started, once, for this server and token; else null. */
+export function takeCopy<T>(path: string): T | null {
+  if (!copy || copy.token !== session.token || copy.base !== server.base) return null;
+  const answer = copy.answers.get(path) as T | undefined;
+  copy.answers.delete(path);
+  return answer ?? null;
+}

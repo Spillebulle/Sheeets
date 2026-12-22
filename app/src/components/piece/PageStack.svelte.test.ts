@@ -4,7 +4,7 @@
 // elements after a change: that a change of arrangement mounts and draws
 // nothing is the point of the stack (a mode change took 536 ms on the owner's
 // tablet when it drew its page, 2026-12-05).
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import type { Preview } from "../../lib/editor";
 import { off } from "../../lib/measure.svelte";
@@ -446,5 +446,111 @@ describe("the page stack", () => {
     flushSync();
     expect(other.asked.at(-1)).toEqual([5, 6, 4]);
     expect(s.asked.at(-1)).toEqual([]);
+  });
+
+  describe("a turn made ready", () => {
+    // jsdom has no sizes and no animations: a stage 800 wide, and moves that note what is done to them
+    type Move = { el: Element; frames: Keyframe[]; state: "paused" | "running" | "gone"; currentTime: number; end: () => void };
+    let moves: Move[] = [];
+    beforeEach(() => {
+      moves = [];
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800);
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1200);
+      Element.prototype.animate = function (this: Element, frames: unknown) {
+        let end = () => {};
+        const finished = new Promise<void>((done) => { end = done; });
+        const m = { el: this, frames: frames as Keyframe[], state: "running" as Move["state"], currentTime: 0, end, finished,
+          pause() { m.state = "paused"; }, play() { m.state = "running"; }, cancel() { m.state = "gone"; } };
+        moves.push(m);
+        return m as unknown as Animation;
+      };
+    });
+    afterEach(() => { vi.restoreAllMocks(); delete (Element.prototype as Partial<Element>).animate; });
+    type Turning = { prepareTurns(kind: string): boolean; turnAhead(from: number, to: number, way: 1 | -1, done: () => void): boolean; turned(): void; follow(dx: number, to: number | null): void };
+    const turning = () => made as unknown as Turning;
+    /** The stand with its pages drawn (no picture is made here: the sign that one is waited for is taken away). */
+    function drawn(screen = 4) {
+      const s = stack({ screen });
+      for (const el of s.target.querySelectorAll(".waiting")) el.classList.remove("waiting");
+      return s;
+    }
+    const leafOf = (m: Move) => Number(m.el.closest<HTMLElement>(".spot")!.dataset.leaf);
+    const live = (state: Move["state"]) => moves.filter((m) => m.state === state).map(leafOf).sort();
+
+    it("stands paused until it is asked for, then only the two pages of that turn move, and all is let go when it is shown", () => {
+      drawn();
+      expect(turning().prepareTurns("none")).toBe(true);
+      expect(live("paused")).toEqual([3, 4, 4, 5]);
+      const done = vi.fn();
+      expect(turning().turnAhead(4, 5, 1, done)).toBe(true);
+      expect(live("running")).toEqual([4, 5]);
+      expect(done).not.toHaveBeenCalled();
+      turning().turned();
+      expect(live("gone")).toEqual([3, 4, 4, 5]);
+      expect(done).toHaveBeenCalledOnce();
+    });
+
+    it("a slide is held until it has run, not let go by the stand's change", async () => {
+      drawn();
+      turning().prepareTurns("slide");
+      const done = vi.fn();
+      turning().turnAhead(4, 3, -1, done);
+      turning().turned();
+      expect(live("running")).toEqual([3, 4]);
+      for (const m of moves) m.end();
+      await settled();
+      expect(live("gone")).toHaveLength(4);
+      expect(done).toHaveBeenCalledOnce();
+    });
+
+    it("a page that will fade in stays beside the stand until it is turned to, so it takes no taps from the page shown", () => {
+      drawn();
+      turning().prepareTurns("fade");
+      const others = moves.filter((m) => leafOf(m) !== 4);
+      expect(others.map(leafOf).sort()).toEqual([3, 5]);
+      for (const m of others) expect(Math.abs(parseInt(String(m.frames[0].translate)))).toBeGreaterThan(800);
+      expect(moves.filter((m) => leafOf(m) === 4)).toHaveLength(1);      // (one fading out, whichever way)
+      turning().turnAhead(4, 3, -1, () => {});
+      expect(live("running")).toEqual([3, 4]);
+    });
+
+    it("is refused for another page, for a screen that has changed, and where the page is not drawn yet", () => {
+      const s = drawn();
+      turning().prepareTurns("none");
+      expect(turning().turnAhead(4, 9, 1, () => {})).toBe(false);
+      expect(turning().turnAhead(5, 6, 1, () => {})).toBe(false);
+      s.target.querySelector('.spot[data-leaf="5"] .paper')!.classList.add("waiting");
+      expect(turning().turnAhead(4, 5, 1, () => {})).toBe(false);
+      expect(turning().prepareTurns("none")).toBe(false);          // (ask again)
+      expect(turning().turnAhead(4, 3, -1, () => {})).toBe(true);  // (the other way is ready all the same)
+    });
+
+    it("is forgotten when a finger drags the page and when the desk is shown, and none is made on the desk", () => {
+      const s = drawn();
+      turning().prepareTurns("none");
+      turning().follow(-20, 5);
+      expect(live("paused")).toEqual([]);
+      expect(turning().turnAhead(4, 5, 1, () => {})).toBe(false);
+      turning().prepareTurns("none");
+      expect(live("paused")).toHaveLength(4);
+      s.props.arrangement = "desk"; flushSync();
+      expect(live("paused")).toEqual([]);
+      turning().prepareTurns("none");
+      expect(live("paused")).toEqual([]);
+    });
+
+    it("a page whose picture is not in its canvas yet is not turned to this way", () => {
+      const s = drawn();
+      s.target.querySelector('.spot[data-leaf="5"]')!.insertAdjacentHTML("beforeend", '<div class="page" data-drawn="0"></div>');
+      expect(turning().prepareTurns("none")).toBe(false);
+      expect(turning().turnAhead(4, 5, 1, () => {})).toBe(false);
+    });
+
+    it("at the first and the last page there is one way only", () => {
+      drawn(0);
+      expect(turning().prepareTurns("none")).toBe(true);
+      expect(turning().turnAhead(0, -1, -1, () => {})).toBe(false);
+      expect(turning().turnAhead(0, 1, 1, () => {})).toBe(true);
+    });
   });
 });

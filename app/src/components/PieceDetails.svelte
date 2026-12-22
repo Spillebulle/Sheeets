@@ -2,6 +2,7 @@
   // A piece's details in the library: set them, or take what the page was
   // read as saying.  What is saved here is the person's from then on.
   import { untrack } from "svelte";
+  import { afterFrame } from "../lib/after.svelte";
   import { X } from "@lucide/svelte";
   import { api } from "../lib/client.svelte";
   import { FIELDS, changes, draftOf, movementName, offers, type Draft } from "../lib/details";
@@ -15,6 +16,10 @@
   let draft = $state<Draft>(draftOf(untrack(() => piece)));
   let error = $state("");
   let busy = $state(false);
+  // The dialog in the press's own frame, its fields in the next (40 ms of
+  // script at x6 on the PC, 2026-12-22); as tall from the start as it will be.
+  let filled = $state(false);
+  $effect(() => afterFrame(() => { filled = true; }));
 
   const offered = $derived(offers({ ...piece, ...draft }));
   const changed = $derived(Object.keys(changes(piece, draft)).length > 0);
@@ -34,7 +39,7 @@
 </script>
 
 <div class="over-all" data-closes use:over={onclose}>
-<dialog open aria-labelledby="details-title">
+<dialog open class:filled aria-labelledby="details-title">
   <form onsubmit={save}>
     <header>
       <h2 id="details-title">Details</h2>
@@ -42,6 +47,7 @@
     </header>
     <p class="lede">What you set here is kept: reading the piece again does not change it.
       {#if piece.current_version_id}It is also written into the reading, as a new version.{/if}</p>
+    {#if filled}
     {#each FIELDS as f (f.api)}
       {@const offer = offered.find((o) => o.api === f.api)}
       <label class="line">
@@ -67,6 +73,7 @@
       <button type="button" class="btn outline" onclick={onclose}>Cancel</button>
       <button class="btn primary" disabled={busy || !changed}>Save</button>
     </footer>
+    {/if}
   </form>
 </dialog>
 </div>
@@ -74,6 +81,7 @@
 <style>
   dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: var(--r-card);
     background: var(--chrome); color: var(--text); }
+  dialog:not(.filled) { min-height: min(476px, calc(100vh - 32px)); }
   form { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); }
   header { display: flex; align-items: center; justify-content: space-between; }
   h2 { margin: 0; font-size: var(--text-title, 18px); color: var(--text-strong); }
@@ -90,6 +98,7 @@
   .eyebrow { margin-top: var(--s2); }
   footer { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2); }
   @media (max-width: 520px) {
+    dialog:not(.filled) { min-height: min(547px, calc(100vh - 32px)); }
     .line { flex-direction: column; align-items: stretch; gap: 2px; }
     .name { flex: none; }
     .offer, .hint.indent { margin-left: 0; }

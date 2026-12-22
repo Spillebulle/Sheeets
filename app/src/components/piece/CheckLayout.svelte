@@ -249,7 +249,8 @@
   /* Over the pages, which are the screen's: only what is drawn here takes a
      press, the room for the music lets every press through to the pages. */
   .check { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; pointer-events: none; }
-  .check.resting { translate: 0 -300vh; }
+  /* (Just off the screen, not far: what comes in is then drawn already, `ahead.ts`.) */
+  .check.resting { translate: 0 -110vh; }
   .head { flex: none; pointer-events: auto; }
   .body { flex: 1; min-height: 0; display: grid; grid-template: "swap" auto "main" 1fr "side" 45% / 1fr; }
   .folded .body { grid-template-rows: auto 1fr auto; }

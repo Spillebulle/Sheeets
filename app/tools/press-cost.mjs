@@ -52,9 +52,11 @@ const inPage = () => {
   new MutationObserver((list) => { if (P.on && list.some((m) => { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; return e && !e.closest?.("head"); })) changed = true; })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   void LOOK;
+  // (a turn or a mode shown by an animation made ahead changes nothing in the document in its frame)
+  const play = Animation.prototype.play; Animation.prototype.play = function () { if (P.on) changed = true; return play.call(this); };
   const watch = (kind) => (e) => {
     if (!P.on || P.got[kind] || !e.isTrusted) return;
-    const t0 = performance.now(), rec = (P.got[kind] = { wait: t0 - e.timeStamp, cost: 0, frame: 0, seen: false, what: String(document.elementFromPoint?.(e.clientX ?? 0, e.clientY ?? 0)?.className?.toString?.() ?? "") });
+    const t0 = performance.now(), rec = (P.got[kind] = { wait: t0 - e.timeStamp, cost: 0, frame: 0, seen: false });
     changed = false;
     let ended = 0;
     rec.end = () => { const m = new MessageChannel(); m.port1.onmessage = () => { if (!rec.frame) ended = performance.now(); }; m.port2.postMessage(0); };

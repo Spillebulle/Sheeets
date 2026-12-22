@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, leaveServer, replaceRoute, route, server, session, shell } from "./lib/client.svelte";
+  import { takeCopy } from "./lib/early";
   import { deviceFirst } from "./lib/first";
   import { pieceRoute, redirectOf } from "./lib/piece/route";
   import { applyTheme, loadTheme, paintBars } from "./lib/theme";
@@ -36,7 +37,9 @@
     return () => dark.removeEventListener("change", paintBars);
   });
 
-  let setupNeeded: boolean | null = $state(null);
+  // (the copy's answer at the start: the first thing drawn is then the screen itself)
+  let known = takeCopy<{ needed: boolean }>("/api/setup")?.needed === false;
+  let setupNeeded: boolean | null = $state(known ? false : null);
   let unreachable = $state("");
 
   // In the app nothing is asked until there is a server to ask, and it is
@@ -47,7 +50,8 @@
   $effect(() => {
     void tries;
     if (waiting) return;
-    setupNeeded = null;
+    if (!known) setupNeeded = null;
+    known = false;
     unreachable = "";
     const asked = server.base;
     // (an account that was there is there: the first screen does not wait to hear it again)

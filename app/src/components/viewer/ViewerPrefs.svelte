@@ -10,6 +10,8 @@
   // tab is remembered on the device, and a tab holding something set at this
   // level carries the same dot as a row set here.  The level's own line and
   // the tabs stay at the top while the rows scroll.
+  import { flushSync, untrack } from "svelte";
+  import { inSlices } from "../../lib/quiet";
   import { following } from "../../lib/after.svelte";
   import Tabs from "../Tabs.svelte";
   import Slider from "../Slider.svelte";
@@ -166,13 +168,28 @@
   /** The groups shown: a frame behind their tab, which is marked at once. */
   const page = following(() => tab);
   const inTab = $derived(groups.filter((g) => PREF_TABS.find((t) => t.id === page.now)!.groups.includes(g.name)));
+  // The rows go in a few at a time, those at the top first: a tab's all at once
+  // held a press for 130 ms at x6 on the PC (2026-12-22).  Their place in the
+  // tab, counted through its groups; as many as `made` are there.
+  const FIRST = 3;
+  let made = $state(FIRST);
+  $effect.pre(() => {
+    void page.now;                          // (a value chosen makes nothing again)
+    const total = untrack(() => inTab.reduce((n, g) => n + g.rows.length, 0));
+    made = FIRST;
+    const steps = (function* () { for (let n = FIRST; n < total; n++) { yield; made = n + 1; flushSync(); } })();
+    const run = untrack(() => inSlices(steps, { quiet: -1, budget: 12 }));
+    return () => run.stop();
+  });
+  const whole = $derived(made >= inTab.reduce((n, g) => n + g.rows.length, 0));
+  const before = $derived.by(() => { let n = 0; return new Map(inTab.map((g) => { const at = n; n += g.rows.length; return [g.name, at]; })); });
   const markSays = $derived(scope.level === "common" ? "Something in this tab is chosen here."
     : `Something in this tab is set for ${scope.level === "piece" ? "this piece" : "this set list"}.`);
   // Each group's rows are the settings `lib/tabs.ts` puts in it.
   if (import.meta.env.DEV) for (const g of groups) console.assert(g.rows.every((r) => GROUP_KEYS[g.name]?.includes(r.key)), `the group ${g.name} differs from lib/tabs.ts`);
 </script>
 
-<div class="prefs" data-scope={scope.level} data-tab={tab}>
+<div class="prefs" data-whole={whole ? "1" : "0"} data-scope={scope.level} data-tab={tab}>
   <div class="top">
     {#if scope.level !== "common"}
       <div class="level" data-own={level.count}>
@@ -185,7 +202,7 @@
   <div class="panel" role="tabpanel" id="prefs-panel" aria-labelledby="prefs-tab-{tab}">
   <p class="note legend" data-legend><span class="ring" aria-hidden="true"></span> marks the built-in value.</p>
   {#each inTab as group (group.name)}
-    {@const shown = group.rows.filter((r) => !r.when || r.when(valueAt))}
+    {@const shown = group.rows.filter((r) => !r.when || r.when(valueAt)).slice(0, Math.max(0, made - before.get(group.name)!))}
     {#if shown.length}
       <section class="group" data-group={group.name}>
         <div class="eyebrow">{group.name}</div>

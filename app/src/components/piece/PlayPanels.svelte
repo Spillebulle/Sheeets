@@ -218,11 +218,12 @@
       <p class="hint">{level === "common" ? "For every piece, on every device, unless a set list or a piece has its own."
         : level === "setlist" ? `Only while ${entries.setlist?.name ?? "this set list"} is played. A piece's own settings still win.`
         : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
-      <!-- (the panel in the first frame, its 100 ms of rows at x6 in the next) -->
+      <!-- (the panel in the first frame, its rows from the next on, a few at a time) -->
       {#if scopeNow && filled.now}
         <ViewerPrefs all={coming ?? entries.prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
           onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} />
       {/if}
+      {#if filled.now}
       <div class="device">
         <div class="eyebrow">This device only</div>
         <div class="devrow">
@@ -237,6 +238,7 @@
         </div>
       </div>
       <p class="hint">{!awakeWanted ? "The screen is not kept on (see Keep the screen on)." : awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
+      {/if}
     {:else if panel === "goto"}
       <form class="goto" onsubmit={(e) => { e.preventDefault(); goTo(); }}>
         <label class="stack">Page (1 to {entry ? pagesOf(entry) : 0})<input class="field tall" inputmode="numeric" bind:value={gotoPage} /></label>

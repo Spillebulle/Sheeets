@@ -11,6 +11,8 @@
   // its bars are is measured off each drawn page (`Page.staffBoxes`) instead
   // of read from the server's index of pictures it drew.  A bar the edits not
   // sent yet put in has no stored number and carries no marking.
+  import { afterFrame } from "../../lib/after.svelte";
+  import { density } from "../../lib/density.svelte";
   import { AFTER_PRESS, whenQuiet } from "../../lib/quiet";
   import type { Snippet } from "svelte";
   import { flushSync, tick, untrack } from "svelte";
@@ -38,6 +40,7 @@
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import type { PlayPlace } from "../../lib/piece/handover";
   import { aspectOf, readyPages } from "../../lib/piece/stack";
+  import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import { keepOut } from "../../lib/piece/pastlayer";
@@ -117,8 +120,8 @@
 
   const landscape = $derived(stageW > stageH);
   /** The surface an entry shows: in Check the reading, wherever it has one. */
-  const surfaceOf = (e: Entry): "score" | "scan" => (check && e.drawing ? "score" : e.surface);
-  const pagesOf = (e: Entry): number => (surfaceOf(e) === "score" ? e.drawing?.pages || e.counted : e.scanPages);
+  const surfaceOf = (e: Entry) => surfaceIn(e, check);
+  const pagesOf = (e: Entry) => pagesIn(e, check);
   const all = $derived(leaves(pieces.map(pagesOf), effs.map((v) => v.card)));
   // The entry whose settings are in force, as a state written when it changes.
   // `cur` derived straight from `at` was marked on every turn, and with it all
@@ -226,10 +229,10 @@
     return (p && aspectOf(p.svg)) || 1.414;
   }
   /** A leaf's size on the stand, from its shape and how many share its screen. */
-  const size = (aspect: number, count: number) => {
+  const size = (aspect: number, count: number, room = { w: stageW, h: stageH }) => {
     const margin = MARGINS[cur.margin];
-    const slot = count > 1 ? (stageW - 8) / 2 + margin : stageW;
-    return pageSize(aspect, slot, stageH, two ? "page" : cur.fit, margin);
+    const slot = count > 1 ? (room.w - 8) / 2 + margin : room.w;
+    return pageSize(aspect, slot, room.h, two ? "page" : cur.fit, margin);
   };
   const doubtsOf = (l: Leaf): Rect[] => (l.kind === "page" && effs[l.entry]?.doubts && pieces[l.entry] ? places.doubtsOn(pieces[l.entry], l.page) : []);
 
@@ -325,13 +328,14 @@
   });
   let playBack: typeof played | null = null;
   let checkFrom = 0;                        // the leaf Check opened on: turned from, Play follows
+  let owed = $state(false);                 // Check's first page waits for the reading to know its pages
   $effect.pre(() => {
     const on = check;
     untrack(() => {
       if (on && !playBack) {
         playBack = played;
         half = false;
-        if (played.scan) at = leafOf(all, played.entry, checkPage);
+        if (played.scan) { at = leafOf(all, played.entry, checkPage); owed = !!entry && !pagesKnown(entry); }
         checkFrom = at;
       } else if (!on && playBack) {
         const back = playBack;
@@ -341,6 +345,25 @@
       }
     });
   });
+  // The reading's pages known: to the page of the bar last seen, unless Check was turned meanwhile.
+  $effect.pre(() => {
+    if (!owed || !check || !entry || !pagesKnown(entry)) return;
+    untrack(() => {
+      owed = false;
+      if (at !== checkFrom || !entry) return;
+      const bar = entry.piece ? loadBookmark(entry.piece.id)?.bar ?? null : null;
+      at = checkFrom = leafOf(all, leaf?.entry ?? 0, (bar === null ? null : entries.pageOfStored(entry, bar)) ?? 1);
+    });
+  });
+  /** Opened straight into Check: a piece left on its original is there again in Play. */
+  function openedInCheck(entryAt: number, page: number) {
+    const e = pieces[entryAt];
+    if (!check || !playBack || e?.surface !== "scan") return;
+    const inPlay = leaves(pieces.map((p) => pagesIn(p, false)), effs.map((v) => v.card));
+    playBack = { at: leafOf(inPlay, entryAt, page), half: false, entry: entryAt, scan: true };
+    at = checkFrom = leafOf(all, entryAt, 1);
+    owed = true;
+  }
   /** Check's turns: the stand's, from the top of the page turned to. */
   export async function turnBy(by: 1 | -1) {
     await step(by);
@@ -355,8 +378,29 @@
     stack?.settle(from, to, direction, startX, kind);
   const stopMoving = () => stack?.stop();
 
+  // A turn made ready is shown before anything else is done: what it changes
+  // here is owed until its frame is drawn, or until something asks for it.
+  let owes: { work: () => void; off: () => void } | null = null;
+  function settleTurn() {
+    const was = owes;
+    owes = null;
+    if (was) { was.off(); was.work(); }
+  }
+  let turnsShown = $state(0);
+  $effect(() => {
+    const a = stack, kind = cur.animation;
+    void turnsShown; void screen; void list; void stageW; void stageH; void density.now;
+    if (!a || !(active || check) || half || halves || zoom.z > 1 || entries.loading || !placed || tool !== "none") return;
+    let off = () => {};
+    // (a page either side still being drawn: asked again, a few times, until it is there)
+    const ask = (left: number) => { off = whenQuiet(() => { if (!untrack(() => a.prepareTurns(kind)) && left) ask(left - 1); }, 150 + 150 * (10 - left), 250); };
+    ask(10);
+    return () => { off(); a.forgetTurns(); };
+  });
+
   async function step(direction: 1 | -1, startX = 0) {
     timed("turn: asked");
+    settleTurn();
     if (writing) commitText();
     const box = stack?.scrollBox();
     if (cur.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
@@ -366,9 +410,23 @@
     }
     const next = turn({ screen, half }, direction, list, all, halves);
     if (next.screen === screen && next.half === half) { if (startX) settle(screen, null, direction, startX); return; }
+    const moved = next.screen !== screen;
+    if (moved && !half && !next.half && !startX && stack?.turnAhead(screen, next.screen, direction, () => { turnsShown++; })) {
+      await new Promise<void>((done) => {
+        const work = () => {
+          chrome = false; panel = panel === "list" ? panel : null;
+          selected = null; whole();
+          at = list[next.screen]?.[0] ?? at;
+          flushSync();
+          stack?.turned();
+          done();
+        };
+        owes = { work, off: afterFrame(() => { owes = null; work(); }) };
+      });
+      return;
+    }
     chrome = false; panel = panel === "list" ? panel : null;
     selected = null; whole();
-    const moved = next.screen !== screen;
     if (moved && !half && !next.half) settle(screen, next.screen, direction, startX);
     else stopMoving();
     at = list[next.screen][0];
@@ -383,6 +441,7 @@
   }
 
   function jump(leafIndex: number) {
+    settleTurn();
     stopMoving();
     at = Math.max(0, Math.min(leafIndex, all.length - 1));
     half = false; selected = null; whole();
@@ -405,11 +464,14 @@
     return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry ? surfaceOf(entry) : "score", zoom: check ? WHOLE : zoom, two,
       card: leaf?.kind === "card" };
   }
-  export function deskSize() { return { size: (aspect: number) => size(aspect, two ? 2 : 1), paper: cur.paper }; }
+  /** The bar over the page, and whether Play shows it: a change of mode brings it in or takes it away (`ahead.ts`). */
+  export function topBar(): { el: HTMLElement | null; shown: boolean } { return { el: frame?.querySelector<HTMLElement>(":scope > .top") ?? null, shown: barShown && barMade }; }
+  export function deskSize() { return { size: (aspect: number) => size(aspect, two ? 2 : 1, deskRoom), paper: cur.paper }; }
 
   /** Before another mode: a text box committed, a drag let go, a pinch ended
    *  at the whole page, listening stopped, markings not yet sent sent (no other request). */
   export function leave() {
+    settleTurn();
     if (writing) commitText();
     cancelWork();
     // A pinch cut short by the change leaves the page whole.
@@ -430,6 +492,7 @@
   let turned = 0;                               // the page it last turned to: who turns on from there is let be
 
   async function startListening() {
+    settleTurn();
     if (!entry?.versionId || !leaf) return;
     listening = { entry: leaf.entry, versionId: entry.versionId };
     heard = goOn = null; turned = 0; panel = null;
@@ -545,9 +608,29 @@
 
   $effect(() => {
     if (!stage) return;
-    const watch = new ResizeObserver(() => { stageW = stage!.clientWidth; stageH = stage!.clientHeight; });
+    const watch = new ResizeObserver(() => { if (!roomHeld) readRoom(); });
     watch.observe(stage);
     return () => watch.disconnect();
+  });
+  const readRoom = () => { if (stage) { stageW = stage.clientWidth; stageH = stage.clientHeight; } };
+  // The drawing tools take room from the page and give it back.  They come and
+  // go in the frame of the press, over the page's foot; the pages are fitted to
+  // the new room in the next one.  Both at once were 60 ms of layout in the
+  // press's own frame (PC at x6, 2026-12-22).
+  let roomHeld = false, roomOff = () => {};
+  function holdRoom() {
+    roomOff();
+    roomHeld = true; stack?.holdRoom(true);
+    roomOff = afterFrame(() => { roomHeld = false; roomOff = () => {}; readRoom(); stack?.holdRoom(false); });
+  }
+  $effect(() => () => roomOff());
+  // Edit's page, under the stand, is as large as the room without the tools: it
+  // is never seen beside them, and sized with them it was laid out twice for nothing.
+  let deskRoom = $state.raw({ w: 0, h: 0 });
+  $effect.pre(() => {
+    const w = stageW, h = stageH;
+    if (roomHeld || (tool !== "none" && active)) return;   // (held: the room is still the tools's)
+    untrack(() => { if (deskRoom.w !== w || deskRoom.h !== h) deskRoom = { w, h }; });
   });
 
   const measure = () => ({ width: frame?.clientWidth || innerWidth, height: frame?.clientHeight || innerHeight });
@@ -565,7 +648,7 @@
   $effect(() => {
     if (opened || !frame || !opens) return;
     opened = true;
-    untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) { at = leafOf(all, got.entry, got.page); placed = true; } }); });
+    untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) { at = leafOf(all, got.entry, got.page); openedInCheck(got.entry, got.page); placed = true; } }); });
   });
   $effect(() => { entries.onprefs = (take) => { void remap(take); }; return () => { entries.onprefs = null; }; });
   let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
@@ -598,6 +681,7 @@
   }
 
   async function remap(change: () => void | Promise<void>) {
+    settleTurn();
     // Keep the player on the same music while what is turned through changes.
     const l = leaf, e = entry;
     const bar = l?.kind === "page" && e?.surface === "score" ? firstStoredOn(e, l.page) : null;
@@ -708,10 +792,12 @@
 
   const canDraw = $derived(!still && leaf?.kind === "page");
   function startAnnotating(first: Tool = "pen") {
+    holdRoom();
     tool = first; chrome = false; panel = null; half = false;
   }
   function stopAnnotating() {
     if (writing) commitText();
+    holdRoom();
     tool = "none"; selected = null; panel = null; overTools = false; cancelWork(); whole();
     syncAll();
   }
@@ -805,6 +891,7 @@
   // alone while it is the desk's: two handlers must not act on one press
   // (carried from Task 8).
   function onpointerdown(e: PointerEvent) {
+    settleTurn();
     if (!active) return;
     if (e.pointerType === "pen") penSeen = true;
     const box = stack?.scrollBox();
@@ -1305,7 +1392,7 @@
   .keys.hidden { display: none; }
   .lift { display: contents; }
   .top { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
-  .top.away { translate: 0 -300vh; }
+  .top.away { translate: 0 -110vh; }     /* (just off the screen: `ahead.ts`) */
   .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }
   .fold.trying { border-top-width: 3px; opacity: 1; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
