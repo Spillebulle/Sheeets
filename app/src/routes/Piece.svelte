@@ -36,7 +36,7 @@
   import { Editing } from "../lib/piece/editing.svelte";
   import type { Entry } from "../lib/piece/entries.svelte";
   import { forgetPictures } from "../lib/piece/pictures";
-  import { warmPictures } from "../lib/piece/flatpic";
+  import { letPicturesGo, warmPictures } from "../lib/piece/flatpic";
   import { BarBoxes } from "../lib/piece/barboxes.svelte";
   import { forgetBoxes, keepBoxesFor, spannedOf, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
   import type { Piece as PieceRow, Version } from "../lib/types";
@@ -129,7 +129,7 @@
     editing.close(); entries.close();
     for (const c of checks.values()) { c.checking.close(); c.scans.close(); }
     // (the stand's pictures kept for a turn back, about 54 MB: carried from Task 12)
-    forgetPictures(); forgetBoxes();
+    forgetPictures(); letPicturesGo(); forgetBoxes();
   });
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
 
@@ -878,7 +878,7 @@
   <Stand bind:this={stand} {entries} {stack} active={mode === "play" && !older} opens={standOpens} check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
     {#if layout}
       <PageStack bind:this={stack} drawing={layout.drawing} arrangement={editNow ? "desk" : "stand"} leaves={layout.leaves} list={layout.list} screen={layout.screen}
-        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom bind:checkZoom bind:checkWidth {perPage} {desk} inset={stackInset} check={mode === "check"} />
+        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom bind:checkZoom bind:checkWidth {perPage} drawingAt={(i) => stand?.drawingAt(i) ?? null} {desk} inset={stackInset} check={mode === "check"} />
     {/if}
   </Stand>
 

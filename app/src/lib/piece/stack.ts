@@ -227,3 +227,51 @@ export function spannedOf(boxes: PageIndex["boxes"], through: number, unit: numb
   performance.mark?.("check spans worked out");
   return made;
 }
+
+/** Pages past the ones a turn reaches whose drawings are held, ahead and behind. */
+const AHEAD = 5, BEHIND = 2;
+/** Of those, pictures finished: with the pages a turn reaches, `pictures.KEPT` in all. */
+const PICTURED = 8;
+/** Pages got ready whatever pieces they are of: a set list of one-page pieces. */
+const FAR_AHEAD = 12, FAR_BEHIND = 8;
+/** At most, over all (`pictures.SMALLS`). */
+const FAR_MOST = 80;
+
+/** What to get ready beyond `readyPages` (`nearby.ts`), pages turned `way`.
+ *  `near`: the next pages that way and a few the other, their drawings held,
+ *  `picture` for those whose pictures are finished too.  `far`: every page of
+ *  the piece shown, of the one before and the one after, and of as many
+ *  pieces as twelve pages ahead and eight behind are, the nearest first and
+ *  those ahead before those behind.  Counted in pages, not pieces. */
+export function aheadPages(list: number[][], all: Leaf[], screen: number, way: 1 | -1): { near: { leaf: number; picture: boolean }[]; far: number[] } {
+  const reach = readyPages(list, all, screen, false), have = new Set(reach.map((r) => r.leaf));
+  const held = reach.filter((r) => r.kind === "page").length;
+  const walk = (dir: 1 | -1, most: number) => {
+    const out: number[] = [];
+    for (let s = screen + 2 * dir; list[s] && out.length < most; s += dir) {
+      for (const leaf of dir === 1 ? list[s] : [...list[s]].reverse()) if (!have.has(leaf) && !out.includes(leaf) && all[leaf]?.kind === "page" && out.length < most) out.push(leaf);
+    }
+    return out;
+  };
+  const on = walk(way, AHEAD), back = walk(way === 1 ? -1 : 1, BEHIND);
+  // One behind is pictured as well, for a turn back and back again; the rest of the room is ahead's.
+  const room = Math.max(0, PICTURED - held), behind = back.length && room > 1 ? 1 : 0;
+  const near = [...on.slice(0, 2).map((leaf, k) => ({ leaf, picture: k < room - behind })), ...back.slice(0, 1).map((leaf) => ({ leaf, picture: behind === 1 })),
+    ...on.slice(2).map((leaf, k) => ({ leaf, picture: k + 2 < room - behind })), ...back.slice(1).map((leaf) => ({ leaf, picture: false }))];
+
+  const here = all[list[screen]?.[0]]?.entry ?? 0, first = list[screen]?.[0] ?? 0;
+  const side = (dir: 1 | -1, most: number) => {
+    const out: number[] = [];
+    for (let leaf = first + (dir === 1 ? 0 : -1), n = 0; all[leaf]; leaf += dir) {
+      const l = all[leaf];
+      if (l.kind !== "page") continue;
+      if (Math.abs(l.entry - here) > 1 && n >= most) break;
+      out.push(leaf); n++;
+    }
+    return out;
+  };
+  const after = side(1, FAR_AHEAD), before = side(-1, FAR_BEHIND), far: number[] = [];
+  // (two ahead for one behind)
+  while ((after.length || before.length) && far.length < FAR_MOST) far.push(...after.splice(0, 2), ...before.splice(0, 1));
+  return { near, far: far.slice(0, FAR_MOST) };
+}

@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// Pages turned at a set rate with real touches: is a page ever shown that is not there yet?
+//
+//   node app/tools/turn-rate.mjs <address> [--rate 4] [--rest 2000] [--turns n] [--back] [--forget none|pictures|pages]
+//        [--port 9229] [--check] [--tag x]
+//
+// <address>: piece/<id>, or play/<id> for a set list (made-up music only).  The app is loaded anew at its library, the piece opened from
+// its first page, left alone <rest> ms from its first page's coming, and then turned <rate> times a second to the end, and with
+// --back to the beginning again.  On the tablet the touches are Android's own (SHEEETS_TABLET, ADB: as tablet.mjs, which
+// `start`s the app first); with neither set, DevTools' touches in the browser on --port (an Edge begun with
+// --remote-debugging-port, slowed with --cpu n).
+//
+// After every frame is drawn it is asked, of every page with any part in sight (one sliding in is): is it a placeholder (its
+// music not here), or a page with nothing drawn on it?  Printed: how many frames had one, and each time how long it lasted.
+//
+// --forget pages: this address's pieces' pages are let go from the device first (no others), so every one comes from the
+// server; pictures: only the pictures kept of them.  --check: at every turn what is drawn is held against the same page
+// drawn slowly afterwards, which costs time: not for timing.
+import { execFileSync } from "node:child_process";
+
+const args = process.argv.slice(2);
+const option = (name, or) => { const k = args.indexOf(name); return k < 0 ? or : args.splice(k, 2)[1]; };
+const flag = (name) => { const k = args.indexOf(name); if (k >= 0) args.splice(k, 1); return k >= 0; };
+const rate = +option("--rate", 4), rest = +option("--rest", 2000), most = +option("--turns", 0), port = +option("--port", 9229), forget = option("--forget", "none"),
+  tag = option("--tag", ""), cpu = +option("--cpu", 0), back = flag("--back"), check = flag("--check"), verbose = flag("--verbose");
+const [address] = args;
+if (!/^(piece|play)\/[\w-]+$/.test(address ?? "")) throw new Error("node tools/turn-rate.mjs piece/<id> | play/<set list id> [--rate 4] ...");
+const S = process.env.SHEEETS_TABLET, ADB = process.env.ADB, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const target = (await (await fetch(`http://localhost:${port}/json/list`)).json()).find((t) => t.type === "page");
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((ok) => (ws.onopen = ok));
+let id = 0; const waiting = new Map();
+ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } };
+ws.onclose = () => { console.error("the app's DevTools socket closed"); process.exit(2); };
+const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, (m) => (m.error ? no(new Error(m.error.message)) : ok(m.result))); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+const until = async (x, ms, what) => { const end = Date.now() + ms; while (!(await ev(x).catch(() => false))) { if (Date.now() > end) throw new Error(`waited ${ms} ms for ${what}`); await sleep(60); } };
+
+const PAGE = `(() => {
+  // What is in sight, once the frame is drawn: [placeholder or blank, which page, what].
+  const see = () => { let bad = "", page = "", w = innerWidth, h = innerHeight;
+    for (const s of document.querySelectorAll(".piece .spot[data-screen]")) { const r = s.getBoundingClientRect();
+      if (r.right <= 1 || r.left >= w - 1 || r.bottom <= 1 || r.top >= h - 1 || !r.width) continue;
+      const p = s.querySelector(".page, .paper"), mid = r.left < w / 2 && r.right > w / 2; if (mid || !page) page = s.dataset.leaf;
+      if (!p) { if (!s.firstElementChild) bad = bad || "nothing"; continue; }
+      if (p.classList.contains("waiting")) bad = p.querySelector("canvas, img") ? bad || "small" : "placeholder";
+      else if (p.dataset.drawn === "0") bad = p.querySelector("canvas.small, img.small") ? bad || "small" : bad || "blank";
+    } return [bad, page]; };
+  const o = window.__rate = { frames: [], ups: [], long: [], on: true };
+  const c = new MessageChannel();
+  c.port1.onmessage = () => { if (o.on) o.frames.push([Math.round(performance.now()), ...see()]); };
+  const tick = () => { if (!o.on) return; c.port2.postMessage(0); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  addEventListener("pointerup", (e) => { if (o.on) o.ups.push(Math.round(e.timeStamp)); }, true);
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) o.long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: "long-animation-frame" }); } catch {}
+  return true; })()`;
+
+// The library first, then the pieces let go of where that is wanted, and the app loaded anew.
+await ev(`location.hash = "#/"; true`); await sleep(1500);
+const toFirst = async () => { if (address.startsWith("piece/")) await ev(`(() => { const k = "sheeets.view.${address.slice(6)}", was = JSON.parse(localStorage.getItem(k) ?? "null"); localStorage.setItem(k, JSON.stringify({ hidden: [], bar: null, ...(was ?? {}), surface: "score", page: 1 })); return true; })()`); };
+await toFirst();
+const versions = (option("--versions", "") || "").split(",").filter(Boolean);
+if (forget !== "none") {
+  if (forget === "pages" && !versions.length) throw new Error("--forget pages wants --versions <version id,...>: only theirs are let go");
+  console.log("let go:", await ev(`(async () => { const out = {}; for (const { name } of await indexedDB.databases()) { if (name !== "sheeets-pictures" && !(name === "sheeets-drawings" && ${forget === "pages"})) continue;
+    const db = await new Promise((ok, no) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    for (const store of db.objectStoreNames) { const s = db.transaction(store, "readwrite").objectStore(store), keys = await new Promise((ok) => { const q = s.getAllKeys(); q.onsuccess = () => ok(q.result); }); let n = 0;
+      for (const k of keys) if (name === "sheeets-pictures" || ${JSON.stringify(versions)}.some((v) => String(k).startsWith(v))) { db.transaction(store, "readwrite").objectStore(store).delete(k); n++; } out[name + "/" + store] = n; } db.close(); } return JSON.stringify(out); })()`));
+}
+await ev(`setTimeout(() => location.reload(), 50); true`); await sleep(2500);
+await until(`!!document.querySelector("[data-piece], .library, main")`, 30000, "the library");
+await sleep(forget === "none" ? 2500 : 800);
+await toFirst();          // (written again as the piece was left, by an app slow to do it)
+if (cpu) await send("Emulation.setCPUThrottlingRate", { rate: cpu });
+if (!S) await send("Page.bringToFront");
+await ev(PAGE);
+await ev(`window.__asked = performance.now(); location.hash = "#/${address}/${address.startsWith("play/") ? 0 : "play"}"; true`);
+await until(`(() => { const f = __rate.frames.at(-1); return document.querySelector(".piece .spot.seen") && f && !f[1] && f[2] !== ""; })()`, 60000, "the first page");
+const opened = await ev(`Math.round(performance.now() - __asked)`);
+await sleep(rest);
+const count = most || await ev(`(() => { const t = document.querySelector(".piece")?.textContent.match(/(\\d+) (?:of|\\/) (\\d+)/); return t ? +t[2] - 1 : 0; })()`) || 14;
+const box = await ev(`JSON.stringify([innerWidth, innerHeight, devicePixelRatio])`).then(JSON.parse), dpr = box[2];
+const gap = 1000 / rate, way = async (n, x) => {
+  if (S) { const at = `${Math.round(x * box[0] * dpr)} ${Math.round(0.55 * box[1] * dpr)}`;
+    execFileSync(ADB, ["-s", S, "shell", `n=0; while [ $n -lt ${n} ]; do input tap ${at} & sleep ${(gap / 1000).toFixed(3)}; n=$((n+1)); done; wait`], { encoding: "utf8", timeout: 170000 }); return; }
+  const began = performance.now();
+  for (let k = 0; k < n; k++) { const t = began + k * gap; await sleep(Math.max(0, t - performance.now()));
+    const p = { x: x * box[0], y: 0.55 * box[1] }; void send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] }).catch((e) => console.log(e.message)); await sleep(30); void send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
+};
+const from = await ev(`Math.round(performance.now())`);
+await way(count, 0.92);
+if (back) { await sleep(gap); await way(count, 0.08); }
+await sleep(1500);
+const got = JSON.parse(await ev(`(() => { __rate.on = false; return JSON.stringify(__rate); })()`));
+if (cpu) await send("Emulation.setCPUThrottlingRate", { rate: 1 });
+const frames = got.frames.filter((f) => f[0] >= from), ups = got.ups.filter((t) => t >= from), runs = [];
+frames.forEach((f, k) => { if (!f[1] || f[1] === "small") return; const last = runs.at(-1), end = frames[k + 1]?.[0] ?? f[0]; if (last && last.k === k - 1 && last.leaf === f[2]) { last.k = k; last.ms = end - last.at; last.frames++; } else runs.push({ k, at: f[0], ms: end - f[0], frames: 1, leaf: f[2], what: f[1] }); });
+const small = frames.filter((f) => f[1] === "small").length, seen = []; for (const f of frames) if (f[2] !== seen.at(-1)) seen.push(f[2]);
+const gaps = ups.slice(1).map((t, k) => t - ups[k]).sort((a, b) => a - b), long = got.long.filter(([t]) => t >= from).map(([, d]) => d).sort((a, b) => a - b);
+console.log(`${tag ? tag + ": " : ""}first page ${opened} ms, then ${rest} ms rest; ${ups.length} taps, one every ${gaps[gaps.length >> 1]} ms (${gaps[0]}-${gaps.at(-1)}); ${frames.length} frames in ${frames.at(-1)[0] - frames[0][0]} ms`);
+console.log(`  not there yet: ${runs.reduce((n, r) => n + r.frames, 0)} frames, ${runs.length} times, ${runs.reduce((n, r) => n + r.ms, 0)} ms in all, longest ${Math.max(0, ...runs.map((r) => r.ms))} ms; ${small} frames with a small picture`);
+console.log(`  long frames (over 50 ms): ${long.length}, longest ${long.at(-1) ?? 0} ms; ended on leaf ${frames.at(-1)[2]}; pages in order ${seen.join(" ")}`);
+if (verbose) for (const r of runs) console.log(`    leaf ${r.leaf}: ${r.what} for ${r.ms} ms, ${r.at - from} ms in`);
+ws.close(); process.exit(0);

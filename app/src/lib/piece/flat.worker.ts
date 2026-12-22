@@ -1,38 +1,141 @@
-// Pages drawn as pictures off the main thread (`flat.ts`, `flatpic.ts`).
+// Pages drawn as pictures off the main thread (`flat.ts`, `flatpic.ts`), and
+// the pictures kept (`picshelf.ts`): a page drawn once is only decoded after,
+// which is quick enough for a page turned to every quarter of a second.
+//
+// Two things are asked of it.  A page's picture now (`svg`): decoded where it
+// is kept, else drawn.  And a page of the open piece got ready (`keep`): the
+// page is read from the device's own store of drawings, so that not even its
+// text passes the main thread, and its compressed picture is made if it was
+// not and taken into memory; what comes back is the page small.
 import { drawFlat, facesIn, fontBytes } from "./flat";
+import { onDevice, pictureName, PicShelf, type Shot } from "./picshelf";
+import { aspectOf } from "./stack";
+import type { Body } from "./kept";
+import { unpack } from "../offline/shelf";
+
+declare const __DRAWER__: string;
 
 type Ask = { id: number; svg: string; width: number; height: number };
+type Keep = { id: number; keep: { key: string; width: number; height: number; aspect: number } };
+type Done = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number };
 type Fonts = { add(face: FontFace): void };
+const say = (what: Done, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(what, transfer);
+
+// Drawn by another build's code or another browser, a picture may differ: it is another's.
+const browser = /(?:Edg|Chrome|Firefox|Version)\/(\d+)/.exec(navigator.userAgent)?.[0] ?? "";
+const DRAWER = `${__DRAWER__}.${browser}`;
+const shelf = typeof crypto !== "undefined" && crypto.subtle ? new PicShelf(onDevice(), DRAWER) : null;
+const SMALL = 200;
 
 // The fonts drawings carry, loaded once each: by their source, so that two
 // drawings carrying different fonts under one name do not share one.
 const loaded = new Map<string, string>();
 
-self.onmessage = async (e: MessageEvent<Ask>) => {
-  const { id, svg, width, height } = e.data;
-  try {
-    if (typeof OffscreenCanvas === "undefined") throw new Error("no OffscreenCanvas in a worker");
-    const names: Record<string, string> = {};
-    for (const face of facesIn(svg)) {
-      let name = loaded.get(face.src);
-      if (!name) {
-        name = `carried${loaded.size}`;
-        // (from its bytes, never its data: url, which kills the tab in Edge 160: `fontBytes`)
-        const font = new FontFace(name, fontBytes(face.src));
-        await font.load();
-        (self as unknown as { fonts: Fonts }).fonts.add(font);
-        loaded.set(face.src, name);
-      }
-      names[face.family] = name;
+async function drawn(svg: string, width: number, height: number): Promise<OffscreenCanvas> {
+  if (typeof OffscreenCanvas === "undefined") throw new Error("no OffscreenCanvas in a worker");
+  const names: Record<string, string> = {};
+  for (const face of facesIn(svg)) {
+    let name = loaded.get(face.src);
+    if (!name) {
+      name = `carried${loaded.size}`;
+      // (from its bytes, never its data: url, which kills the tab in Edge 160: `fontBytes`)
+      const font = new FontFace(name, fontBytes(face.src));
+      await font.load();
+      (self as unknown as { fonts: Fonts }).fonts.add(font);
+      loaded.set(face.src, name);
     }
-    const began = performance.now();
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d canvas in a worker");
-    drawFlat(svg, ctx, width, height, names);
-    const bitmap = canvas.transferToImageBitmap();
-    (self as unknown as Worker).postMessage({ id, bitmap, ms: performance.now() - began }, [bitmap]);
-  } catch (error) {
-    (self as unknown as Worker).postMessage({ id, refused: error instanceof Error ? error.message : String(error) });
+    names[face.family] = name;
   }
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no 2d canvas in a worker");
+  drawFlat(svg, ctx, width, height, names);
+  return canvas;
+}
+
+const png = async (canvas: OffscreenCanvas) => (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
+const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes], { type: "image/png" }));
+
+/** The picture compressed, and small. */
+async function shotOf(canvas: OffscreenCanvas): Promise<Shot> {
+  const small = new OffscreenCanvas(SMALL, Math.max(1, Math.round((SMALL * canvas.height) / canvas.width))), ctx = small.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, 0, 0, small.width, small.height);
+  return { small: await png(small), full: await png(canvas) };
+}
+
+/** Pictures asked for now and not answered: getting others ready waits for them. */
+let urgent = 0;
+let unshot = 0;
+const waiting: (() => void)[] = [];
+const free = (): Promise<void> => (urgent ? new Promise((go) => waiting.push(go)) : Promise.resolve());
+
+async function picture({ id, svg, width, height }: Ask) {
+  urgent += 1;
+  let made: OffscreenCanvas | null = null, name = "";
+  try {
+    const began = performance.now();
+    name = shelf ? await pictureName(DRAWER, svg, width, height) : "";
+    const had = name ? await shelf!.get(name) : null;
+    if (had) {
+      const bitmap = await decode(had.full).catch(() => null);
+      if (bitmap && bitmap.width === width && bitmap.height === height) { say({ id, bitmap, kept: true, ms: performance.now() - began }, [bitmap]); return; }
+      bitmap?.close();
+    }
+    made = await drawn(svg, width, height);
+    const bitmap = shelf ? await createImageBitmap(made) : made.transferToImageBitmap();
+    say({ id, bitmap, ms: performance.now() - began }, [bitmap]);
+  } catch (error) {
+    say({ id, refused: error instanceof Error ? error.message : String(error) });
+    made = null;
+  } finally {
+    urgent -= 1;
+    if (!urgent) for (const go of waiting.splice(0)) go();
+  }
+  // (a page drawn is about 9 MB until it is compressed: two wait at most, others are drawn again when they are got ready)
+  if (!made || !name || unshot >= 2) return;
+  unshot += 1;
+  try { await free(); await shelf!.put(name, await shotOf(made)); } catch { /* drawn again next time */ } finally { unshot -= 1; }
+}
+// The device's store of drawings (`kept.ts`), read here and never written.
+let drawings: Promise<IDBDatabase | null> | null = null;
+const opened = () => (drawings ??= new Promise((ok) => {
+  const q = indexedDB.open("sheeets-drawings");
+  // (not made yet: `kept.ts` makes it, not this)
+  q.onupgradeneeded = () => q.transaction!.abort();
+  q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); drawings = null; }; ok(q.result); };
+  q.onerror = () => { drawings = null; ok(null); };
+}));
+async function textOf(key: string): Promise<string | null> {
+  const db = await opened();
+  if (!db) return null;
+  const body = await new Promise<Body | undefined>((ok, no) => { const q = db.transaction("pages").objectStore("pages").get(key); q.onsuccess = () => ok(q.result as Body | undefined); q.onerror = () => no(q.error); });
+  if (!body) return null;
+  return "packed" in body ? (JSON.parse(new TextDecoder().decode(await unpack(body.packed))) as { svg: string }).svg : body.svg;
+}
+
+async function keep({ id, keep: { key, width, height, aspect } }: Keep) {
+  try {
+    await free();
+    const svg = shelf ? await textOf(key) : null;
+    if (!svg) { say({ id, kept: false }); return; }
+    // (a page of another shape is another size: asked again with it)
+    const own = aspectOf(svg) ?? 1.414;
+    if (Math.abs(own - aspect) > 1e-9) { say({ id, kept: false, aspect: own }); return; }
+    const name = await pictureName(DRAWER, svg, width, height);
+    let shot = await shelf!.get(name);
+    if (!shot) {
+      await free();
+      shot = await shotOf(await drawn(svg, width, height));
+      await shelf!.put(name, shot);
+    }
+    const bitmap = await decode(shot.small);
+    say({ id, kept: true, bitmap }, [bitmap]);
+  } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); }
+}
+
+self.onmessage = (e: MessageEvent<Ask | Keep | { let: "go" | "all"; id?: number }>) => {
+  const m = e.data;
+  if ("let" in m) { if (m.let === "go") shelf?.close(); else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
+  if ("keep" in m) void keep(m); else void picture(m);
 };

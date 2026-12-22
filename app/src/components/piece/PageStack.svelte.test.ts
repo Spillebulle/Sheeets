@@ -10,7 +10,7 @@ import type { Preview } from "../../lib/editor";
 import { off } from "../../lib/measure.svelte";
 import type { Drawing } from "../../lib/piece/drawing.svelte";
 import type { Arrangement } from "../../lib/piece/stack";
-import { forgetPictures, keepBitmap } from "../../lib/piece/pictures";
+import { forgetPictures, keepBitmap, keepSmall } from "../../lib/piece/pictures";
 import { leaves, screens, WHOLE } from "../../lib/viewer";
 import PageStack, { type DeskPage, type PageExtras } from "./PageStack.svelte";
 
@@ -48,7 +48,7 @@ function fakeDrawing() {
   const now = (page: number) => { if (!held.has(page)) held.set(page, preview(page)); return held.get(page)!; };
   // a class's object, as a real drawing is: a plain one in the test's $state
   // would be proxied, and the stand's and the desk's would be two objects
-  const drawing = new (class { now = now; keepReady = (pages: number[]) => { asked.push(pages); }; })();
+  const drawing = new (class { now = now; keyOf = (p: number) => `fake|${p}`; keepReady = (pages: number[]) => { asked.push(pages); }; })();
   return { drawing: drawing as unknown as Drawing, asked };
 }
 
@@ -67,7 +67,7 @@ function writtenDrawing() {
     if (!held.has(key)) { const p = preview(page); held.set(key, { ...p, svg: p.svg.replace("<g ", `<g data-edit="${"x".repeat(state.edits)}" `) }); }
     return held.get(key)!;
   };
-  const drawing = new (class { now = now; keepReady = () => {}; })();
+  const drawing = new (class { now = now; keyOf = (p: number) => `fake|${p}`; keepReady = () => {}; })();
   return { drawing: drawing as unknown as Drawing, edit: () => { state.edits += 1; } };
 }
 
@@ -80,7 +80,7 @@ function drawingsOf(svgs: string[], lined?: number) {
     if (!held.has(key)) held.set(key, { ...preview(page), svg: svgs[state.at], ...(state.at === lined ? { lined: true } : {}) });
     return held.get(key)!;
   };
-  const drawing = new (class { now = now; keepReady = () => {}; })();
+  const drawing = new (class { now = now; keyOf = (p: number) => `fake|${p}`; keepReady = () => {}; })();
   return { drawing: drawing as unknown as Drawing, go: (at: number) => { state.at = at; } };
 }
 // Drawn as the editor draws (`patch.test.ts`): glyphs named after the drawing, Verovio's own names fresh each time.
@@ -190,8 +190,16 @@ describe("the page stack", () => {
   });
 
   it("a page turned to whose music is not here yet says which page it is, not white alone", () => {
-    const s = stack({ drawing: { now: () => null, keepReady: () => {} } as unknown as Drawing });
+    const s = stack({ drawing: { now: () => null, keepReady: () => {}, keyOf: (p: number) => `none|${p}` } as unknown as Drawing });
     expect(s.target.querySelector(".spot.seen .paper.waiting")?.textContent?.trim()).toBe("Page 5");
+  });
+
+  it("a page turned to whose music is not here yet is shown small where it is kept so", () => {
+    keepSmall("v|a|5", 10, 14, { width: 200, height: 283, close() {} } as ImageBitmap);
+    const s = stack({ drawing: { now: () => null, keepReady: () => {}, keyOf: (p: number) => `v|a|${p}` } as unknown as Drawing });
+    const paper = s.target.querySelector(".spot.seen .paper.waiting")!;
+    expect([paper.textContent?.trim(), paper.querySelector<HTMLCanvasElement>("canvas.small")?.width]).toEqual(["", 200]);
+    forgetPictures();
   });
 
   it("changing to the desk and back mounts nothing and draws nothing", async () => {
@@ -240,7 +248,7 @@ describe("the page stack", () => {
     // Put in in one go, a page turned in Edit was a frame of 280 ms at x6 on the PC (2026-12-22).
     const many = (id: string, from = 0) => vpage(id, [0, 1, 2, 3, 4].map((k) => [vbar(`m-0-${from + k}`, k * 10)]));
     const pages = new Map([[5, many("aaaaaa")], [6, many("bbbbbb", 5)]].map(([n, svg]) => [n as number, { ...preview(n as number), svg: svg as string }]));
-    const drawing = new (class { now = (page: number) => pages.get(page) ?? preview(page); keepReady = () => {}; })() as unknown as Drawing;
+    const drawing = new (class { now = (page: number) => pages.get(page) ?? preview(page); keyOf = (p: number) => `fake|${p}`; keepReady = () => {}; })() as unknown as Drawing;
     const edit = { selection: ["m-0-6"], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as never);
     keepBitmap(pages.get(6)!.svg, 700, 990, { width: 700, height: 990, close: () => {} } as unknown as ImageBitmap);

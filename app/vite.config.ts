@@ -1,4 +1,5 @@
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -6,6 +7,10 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { lightIconSource } from "./src/lib/iconsource.ts";
 
 const OUT = "../src/sheeets/server/web";
+
+// The code that draws a page's picture, as a name: pictures kept on a device by any other are let go
+// (`lib/piece/picshelf.ts`).  Worked out from the files, so that no number has to be remembered.
+const DRAWER = ["flat.ts", "flat.worker.ts"].reduce((h, f) => h.update(readFileSync(new URL(`./src/lib/piece/${f}`, import.meta.url), "utf8").replace(/\r/g, "")), createHash("sha256")).digest("hex").slice(0, 12);
 
 // The build's source maps, kept beside the checkout and never served or
 // shipped: the measuring run names the script a long frame spent its time in
@@ -73,6 +78,7 @@ function lightIcons(): Plugin {
 export default defineConfig({
   plugins: [lightIcons(), svelte(), mapsAside()],
   base: "./",
+  define: { __DRAWER__: JSON.stringify(DRAWER) },
   // The icons that several screens share in one file: they were a dozen of 1 kB,
   // each a request of its own before the first screen.
   build: { outDir: OUT, emptyOutDir: true, sourcemap: "hidden",

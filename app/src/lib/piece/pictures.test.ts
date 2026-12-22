@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetPictures, KEPT, keepPicture, keptPicture } from "./pictures";
+import { dropPicture, forgetPictures, forgetSmall, KEPT, keepBitmap, keepPicture, keepSmall, keptPicture, smallOf, smallPicture, SMALLS } from "./pictures";
 
 const made: { closed: boolean }[] = [];
 vi.stubGlobal("createImageBitmap", async () => { const b = { closed: false, close() { b.closed = true; } }; made.push(b); return b; });
@@ -32,5 +32,31 @@ describe("pictures kept after their page leaves the stand", () => {
     forgetPictures();
     expect(keptPicture("<svg>gone</svg>", 10, 10)).toBeNull();
     expect(made.every((b) => b.closed)).toBe(true);
+  });
+});
+
+describe("pages kept small", () => {
+  const bitmap = () => { const b = { closed: false, close() { b.closed = true; } }; return b as unknown as ImageBitmap & { closed: boolean }; };
+  it("are found by the page's name on the device alone: another version, edit, print or page has none", () => {
+    const one = bitmap();
+    keepSmall("v1|a|1", 10, 14, one);
+    expect(smallPicture("v1|a|1")).toBe(one);
+    for (const other of ["v2|a|1", "v1+hash|a|1", "v1|b|1", "v1|a|11", "v1|a|2"]) expect(smallPicture(other)).toBeNull();
+    expect([smallOf("v1|a|1", 10, 14), smallOf("v1|a|1", 20, 28)]).toEqual([true, false]);
+    forgetSmall("v1|a|1");
+    expect([smallPicture("v1|a|1"), one.closed]).toEqual([null, true]);
+  });
+  it(`are ${SMALLS} at most, and go with the piece`, () => {
+    const all = Array.from({ length: SMALLS + 1 }, bitmap);
+    all.forEach((b, k) => keepSmall(`v|a|${k}`, 1, 1, b));
+    expect([all[0].closed, all[1].closed]).toEqual([true, false]);
+    forgetPictures();
+    expect(all.every((b) => b.closed)).toBe(true);
+  });
+  it("a picture two asked for is closed only where neither keeps it", async () => {
+    const wanted = bitmap(), not = bitmap();
+    dropPicture(wanted); dropPicture(not); keepBitmap("<svg>w</svg>", 1, 1, wanted);
+    await settle();
+    expect([wanted.closed, not.closed]).toEqual([false, true]);
   });
 });

@@ -44,7 +44,7 @@
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
-  import { anyPicture, keepBitmap, keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { anyPicture, dropPicture, keepBitmap, keepPicture, keptPicture, putSmall } from "../../lib/piece/pictures";
   import { flatPicture } from "../../lib/piece/flatpic";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
@@ -87,7 +87,7 @@
    *  are selected together).  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, small = null }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
@@ -97,6 +97,8 @@
     soon?: boolean;
     /** Beside the stand, waiting to be turned to. */
     waiting?: boolean;
+    /** The page small, shown until its picture is drawn. */
+    small?: ImageBitmap | null;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
     onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
@@ -504,6 +506,8 @@
       onpresented();
       return;
     }
+    // (turned to before its picture was here: the page small until it is, never a white sheet)
+    if (small && !layer.painted) putSmall(canvas, small);
     const ticket = ++layer.ticket;
     layer.making = `${target}@${dense}`;
     // (work behind Play waits for it: `quiet.ts`)
@@ -518,7 +522,7 @@
       if (!bitmap) { theOldWay(); return; }
       if (ticket === layer.ticket) layer.making = undefined;
       // (kept even when no longer wanted here: the same page at this size may be asked for again)
-      if (gone) bitmap.close(); else keepBitmap(layer.svg, size.width, size.height, bitmap);
+      if (gone) dropPicture(bitmap); else keepBitmap(layer.svg, size.width, size.height, bitmap);
       madeNow();
       if (stale()) return;
       const drawing = performance.now();
