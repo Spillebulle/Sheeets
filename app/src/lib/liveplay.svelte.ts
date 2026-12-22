@@ -26,8 +26,8 @@ import { typed, TYPING_DO } from "./playkeys";
 import { keysOf, soundOf } from "./written";
 import { back, count, enter, find, marked, move, type Item, type Place } from "./hid/menu";
 import { plain } from "./percussion";
-import { anyHad, listed, named } from "./samples";
-import { failed, onFetching } from "./soundfiles";
+import { listed } from "./samples";
+import { failed } from "./soundfiles";
 import { Owner } from "./hid/owner";
 
 /** Who plays the keyboard now: the last to `attach`. */
@@ -67,6 +67,8 @@ export class LivePlay {
   text = $state("");
   loading = $state(false);
   loadingText = $state("");
+  /** The instrument's recordings downloading: bytes had of all. */
+  having = $state.raw<{ got: number; total: number } | null>(null);
   lost = $state(0);
   /** Why the app's own recording of the instrument is not here (no network,
    *  not on the server): a stand-in sounds meanwhile.  "" where it is. */
@@ -253,19 +255,16 @@ export class LivePlay {
     if (!chosen) return;
     this.loading = true;
     this.loadingText = "";
+    this.having = null;
     this.unhad = "";
     const names = isKit(chosen.key) ? [...new Set(Object.values(kitNotes(chosen.key, gm)))] : [chosen.key];
-    // the app's own sounds come from the server the first time (lossless, kept after: `soundfiles.ts`)
-    const MB = (n: number) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
-    const stop = onFetching((now) => {
-      if (!now.length) return;
-      const got = now.reduce((a, f) => a + f.got, 0), total = now.reduce((a, f) => a + f.total, 0);
-      this.loadingText = `downloading, ${total ? `${MB(got)} of ${MB(total)} MB` : `${MB(got)} MB`}; kept on this device after`;
-    });
+    // The app's own sounds come from the server the first time (lossless, kept after: `soundfiles.ts`), the
+    // whole instrument before a key plays: nothing sounds in place of a recording on its way (the owner,
+    // 2026-12-23: "I never want to hear the wrong sound, it should then show "Downloading..." with a progress bar").
     try {
-      this.lost = await live.load(names, (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
-    } finally { stop(); this.loading = false; }
-    const all = await listed(), keys = names.map((n) => named(all, n)?.key).filter((k): k is string => !!k), away = keys.filter((k) => !anyHad(all, k));
+      this.lost = await live.load(names, (done, of) => (this.loadingText = `${done} of ${of} recordings ready`), (h) => { if (h.total && h.got < h.total) this.having = { got: h.got, total: h.total }; });
+    } finally { this.loading = false; this.having = null; }
+    const away = live.missing;
     if (away.length) this.unhad = failed.get(away[0]) ?? "It could not be had.";
     this.awake = live.awake;
     if (this.out.port && this.out.live && this.out.programs && chosen.pitched) this.sendOut(program(this.out.channel, gmProgramOf(chosen.key)));
@@ -295,6 +294,8 @@ export class LivePlay {
     const chosen = this.chosen;
     if (!chosen) return;
     if (!live.awake) { live.wake(); this.awake = live.awake; }
+    // no key sounds until its recordings are here: never another sound in their place
+    if (this.loading) return;
     const set = this.set, level = curved(velocity, set.curve, set.fixed), sending = this.sending, here = !sending || this.out.alsoHere;
     if (drums || !chosen.pitched) {
       const what = drums || !this.imported ? drumOf(drums && !isKit(chosen.key) ? KIT : chosen.key, note, gm) : chosen.key;

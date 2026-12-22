@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-// every clip decoded (`samples.placeOf`)
-vi.mock("./samples", async (original) => ({ ...(await original<typeof import("./samples")>()), placeOf: () => ({ buffer: { numberOfChannels: 1, length: 48000 * 6, sampleRate: 48000 }, at: 0, length: 5.1 }) }));
+// every clip decoded (`samples.placeOf`), unless a test says not yet; then decoded when asked (`whenPlaced`)
+const decoded = { now: true, asked: 0 };
+vi.mock("./samples", async (original) => ({ ...(await original<typeof import("./samples")>()),
+  placeOf: () => (decoded.now ? { buffer: { numberOfChannels: 1, length: 48000 * 6, sampleRate: 48000 }, at: 0, length: 5.1 } : null),
+  whenPlaced: async () => { decoded.asked++; await Promise.resolve(); decoded.now = true; return true; } }));
 const { Voices } = await import("./voices");
 import type { Recordings } from "./samples";
 
@@ -68,5 +71,29 @@ describe("takes of one stroke", () => {
     expect(got.some((g, k) => k > 0 && g === got[k - 1])).toBe(true);
     // not a strict turn: some take follows itself and some step goes backwards
     expect(got.some((g, k) => k > 0 && g === (got[k - 1] + 2) % 3)).toBe(true);
+  });
+});
+
+describe("a recording not decoded yet", () => {
+  // the owner, 2026-12-23: "I never want to hear the wrong sound"
+  it("plays nothing in its place in a piece, neither another recording nor a stand-in", () => {
+    const { c } = context();
+    const voices = new Voices(c as unknown as BaseAudioContext, {} as AudioBuffer, () => ({}) as AudioNode, () => all);
+    decoded.now = false;
+    expect(voices.tone("crotales", 0, 1, 84, 80, 0)).toBeNull();
+    expect(voices.list).toEqual([]);           // and no oscillator: the context here has none to make
+    decoded.now = true;
+  });
+  it("live, sounds its own recording as soon as its part is decoded, and a key let go before then still sounds", async () => {
+    const { c } = context();
+    const voices = new Voices(c as unknown as BaseAudioContext, {} as AudioBuffer, () => ({}) as AudioNode, () => all);
+    decoded.now = false;
+    const pressed = voices.press("crotales", 0, 84, 100, 0);
+    expect(voices.list).toEqual([]);
+    pressed.release(0.01);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(decoded.asked).toBe(1);
+    expect(voices.list.length).toBe(1);
+    expect(voices.list[0].note).toBe(84);
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { levelAt, struck } from "./player";
-import { choose, forgetHeld, holding, layers, named, nearestHad, needsOf, partsWantedBy, placeOf, prepare, setListed, setMost, stretches, wantedBy, type Clip, type Recordings } from "./samples";
+import { choose, forgetHeld, holding, layers, named, needsOf, prepareNames, whenPlaced, partsWantedBy, placeOf, prepare, setListed, setMost, stretches, wantedBy, type Clip, type Recordings } from "./samples";
 import { forgetOpened, setWays } from "./soundfiles";
 import made from "./sounds.json";
 
@@ -131,12 +131,32 @@ describe("having a piece's parts", () => {
     expect(placeOf(parted, "bells", parted.sounds.bells.clips[2])).toBeNull();
     expect(placeOf(parted, "bells", parted.sounds.bells.clips[8])).not.toBeNull();
   });
-  it("plays a decoded recording of the same note at the nearest touch in place of one not yet here, else the nearest note, never further than four half tones", async () => {
+  it("starts a piece only once every part it plays is decoded, saying how far it is", async () => {
     decoder();
-    await prepare({ notes: [[0, 9, 60, 100, 0, "bells"]], strokes: [], rolls: [] } as never, 100);
+    const seen: number[] = [];
+    const got = await prepare({ notes: [[0, 1, 60, 40, 0, "bells"], [200, 1, 67, 100, 0, "bells"]], strokes: [], rolls: [] } as never, 100, { told: (h) => seen.push(h.got / h.total) });
+    expect(got.missing).toEqual([]);
     const c = parted.sounds.bells.clips;
-    expect(nearestHad(parted, "bells", c, c[0])?.[0]).toBe(c[6]);
-    expect(nearestHad(parted, "bells", c, c[2])?.[0]).toBe(c[6]);
-    expect(nearestHad(parted, "bells", c, tone(0, 40, 66))).toBeNull();
+    expect(placeOf(parted, "bells", c[0])).not.toBeNull();
+    expect(placeOf(parted, "bells", c[10])).not.toBeNull();         // played 200 s in: decoded before it starts too
+    expect(seen[seen.length - 1]).toBe(1);
+  });
+  it("says which sounds could not be had, and plays nothing in their place", async () => {
+    decoder();
+    setWays({ fetch: async () => new Response("{}", { status: 404 }) });
+    const got = await prepare({ notes: [[0, 1, 60, 40, 0, "bells"]], strokes: [], rolls: [] } as never, 100);
+    expect(got.missing).toEqual(["bells"]);
+    expect(placeOf(parted, "bells", parted.sounds.bells.clips[0])).toBeNull();
+  });
+  it("downloads all of an instrument before it is played live, and decodes a key's part when it is pressed", async () => {
+    const asked = decoder(), seen: number[] = [];
+    const got = await prepareNames(["bells"], 100, (h) => seen.push(h.got), 0);
+    expect(got.missing).toEqual([]);
+    expect(asked.sort()).toEqual(["1", "2", "3"]);
+    expect(seen[seen.length - 1]).toBe(30);
+    const c = parted.sounds.bells.clips;
+    expect(placeOf(parted, "bells", c[8])).toBeNull();               // nothing read ahead (`ahead` 0)
+    expect(await whenPlaced(parted, "bells", c[8], 100)).toBe(true);
+    expect(placeOf(parted, "bells", c[8])?.length).toBeCloseTo(2.1, 6);
   });
 });

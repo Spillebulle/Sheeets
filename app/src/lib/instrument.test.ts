@@ -5,7 +5,7 @@ import { catalogue, drumOf, fromKept, GM_DRUMS, KIT } from "./catalogue";
 import { cornerOf, curved, Live, touchless, wheelName, wheelOf } from "./instrument";
 import { BUILT_IN, loadPlaying, median, savePlaying, stepped } from "./playing";
 import { isBlack, layout, shown, typed, velocityAt } from "./playkeys";
-import { forgetHeld, type Recordings } from "./samples";
+import { forgetHeld, settled, type Recordings } from "./samples";
 import { forgetOpened, setWays } from "./soundfiles";
 
 const all = sounds as unknown as Recordings;
@@ -114,11 +114,12 @@ describe("playing live", () => {
     forgetOpened();
     forgetHeld();
     setWays({ fetch: async (path) => new Response(path), digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
-    // (each part as long as any of them: what is decoded of a clip is all of it, live)
-    vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async () => ({ numberOfChannels: 2, length: 8000 * 120, sampleRate: 8000 }) }; });
+    // (each part 30 s long: what is decoded of a clip live is all of it)
+    vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async () => ({ numberOfChannels: 2, length: 8000 * 30, sampleRate: 8000 }) }; });
     vi.useFakeTimers();
     const live = new Live();
     await live.load(names);
+    await settled();          // what is read ahead decoded (a key pressed before waits for its part: `Voices.later`)
     return { live, ...f };
   }
   it("rings a struck note until the key is let go, then as a written note ends", async () => {

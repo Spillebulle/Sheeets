@@ -4,7 +4,7 @@
 // brightness, a room.  A module, not a component: a held note and a connected
 // keyboard outlive a screen.  Nothing here runs until the first key or tap.
 import { sharedContext, overall } from "./audio";
-import { prepareNames, type Recordings } from "./samples";
+import { prepareNames, type Having, type Recordings } from "./samples";
 import { noiseOf, roomOf, standIn, TIMBRES, Voices, type Pressed, type Shaping } from "./voices";
 import { Sampler, IMPORTED } from "./sampler/play";
 import { makeReady } from "./sampler/bring";
@@ -144,14 +144,16 @@ export class Live {
 
   /** Have the recordings of what will be played; one brought in from a
    *  sample library is decoded from this device's copy (`said`: how far). */
-  async load(names: string[], said?: (done: number, of: number) => void): Promise<number> {
+  async load(names: string[], said?: (done: number, of: number) => void, told?: (h: Having) => void): Promise<number> {
     const c = this.wake();
     const own = names.filter((n) => !n.startsWith(IMPORTED)), other = names.filter((n) => n.startsWith(IMPORTED));
     let lost = 0;
     for (const n of other) lost += await makeReady(this.sampler, c, n, said);
-    if (own.length || !this.recorded) this.recorded = await prepareNames(own, c.sampleRate);
+    if (own.length || !this.recorded) { const got = await prepareNames(own, c.sampleRate, told); this.recorded = got; this.missing = got.missing ?? []; }
     return lost;
   }
+  /** The app's own recordings of the last `load` that could not be had (not on this device, no server). */
+  missing: string[] = [];
 
   /** The instrument as changed by a variant, or as recorded (null). */
   setChange(change: Change | null) { this.change = change; this.applyChange(); }

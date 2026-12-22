@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloading from "../components/Downloading.svelte";
   // The Instruments tab: every recording the app has, played from the keys on
   // the screen, a computer's keys or a MIDI keyboard.  How it is played, the
   // keyboards' knobs, buttons and screen included, is `liveplay.svelte.ts`,
@@ -177,8 +178,9 @@
     {:else if chosen}
       <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
-    {#if loading}<p class="muted small" aria-live="polite">Getting the recordings…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
-    {#if !loading && unhad}<p class="muted small">The recording is not on this device yet. {unhad} A plainer stand-in sounds until it is.</p>{/if}
+    {#if loading && play.having}<Downloading got={play.having.got} total={play.having.total} />
+    {:else if loading}<p class="muted small" aria-live="polite">Getting the recordings ready…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
+    {#if !loading && unhad}<p class="muted small">The recording is not downloaded yet. {unhad} Connect to the server to download it; nothing sounds until then.</p>{/if}
     {#if !loading && lost}<p class="error">{lost === 1 ? "One recording" : `${lost} recordings`} of this instrument could not be read on this device.</p>{/if}
     {#if sending}<p class="hint">Sent to {outPort?.name}{out.alsoHere ? ", and sounding here too" : ""}. Change it under MIDI.</p>{/if}
 

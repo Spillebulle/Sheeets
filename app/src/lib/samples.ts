@@ -7,7 +7,7 @@
 // dense orchestral piece's sounds 1.1 GB).
 import type { Sound } from "./player";
 import type { Shaping } from "./voices";
-import { soundBytes } from "./soundfiles";
+import { keptShas, onFetching, soundBytes } from "./soundfiles";
 
 /** Where it lies in the sound's whole file, for how hard a stroke it is (0 to
  *  127), whether it goes on (a roll, a blown note), its pitch, and how much to
@@ -209,8 +209,6 @@ const coming = new Map<string, Promise<Held | null>>();
 let MOST = 300e6;
 /** For tests: another limit. */
 export function setMost(bytes: number): void { MOST = bytes; }
-/** How many seconds of a piece from where it starts are decoded before it starts. */
-const LEAD = 8;
 /** Parts fetched and decoded at once. */
 const AT_ONCE = 3;
 let tick = 0;
@@ -348,19 +346,50 @@ function have(all: Recordings, key: string, part: Part, want: Map<number, number
 // whether what is decoded of a part holds as much of each clip as is wanted
 const enough = (h: Held, want: Map<number, number>) => [...want].every(([k, n]) => { const a = h.at.get(k); return !!a && (a[2] || a[1] >= n - 1e-6); });
 
-/** Get what a piece needs before it is played: the parts its first seconds
- *  from `from` play, the rest after, in the order they are first played, the
- *  piece playing meanwhile.  `adding`: more for the same piece (a part played
- *  otherwise), else what the piece before wanted may be let go.  What cannot
- *  be had is left out; the player has something in its place. */
-export async function prepare(sound: Sound, rate: number, o: { from?: number; speed?: number; shaping?: (part: number) => Shaping | null; adding?: boolean } = {}): Promise<Recordings> {
+// The owner, 2026-12-23: "I never want to hear the wrong sound, it should
+// then show "Downloading..." with a progress bar instead."  So nothing plays
+// in a recording's place while it is on its way: a piece starts once every
+// part it plays is decoded, an instrument is played live once all its parts
+// are on the device, and a key whose part is on the device but not decoded
+// yet sounds a moment late, never with another recording.
+
+/** How far getting something ready is: bytes of its parts' files had of all,
+ *  and the sounds of it that could not be had. */
+export type Having = { got: number; total: number; missing: string[] };
+
+/** A batch of parts being had, as `Having` for whoever shows it. */
+function tracker(parts: { key: string; part: Part }[], told?: (h: Having) => void) {
+  const total = parts.reduce((a, p) => a + p.part[1], 0), done = new Set<string>(), missing = new Set<string>();
+  const now = new Map<string, number>();
+  let last = 0;
+  const say = (force = false) => {
+    if (!told || (!force && performance.now() - last < 100)) return;
+    last = performance.now();
+    let got = 0;
+    for (const p of parts) got += done.has(p.part[0]) ? p.part[1] : Math.min(p.part[1], now.get(p.part[0]) ?? 0);
+    told({ got, total, missing: [...missing] });
+  };
+  const stop = told ? onFetching((list) => { for (const f of list) now.set(f.sha, f.got); say(); }) : () => {};
+  return {
+    one: (sha: string, key: string, ok: boolean) => { done.add(sha); if (!ok) missing.add(key); say(); },
+    end: (): Having => { stop(); const h = { got: total, total, missing: [...missing] }; told?.(h); return h; },
+  };
+}
+
+/** Get what a piece needs before it is played: every part its notes play,
+ *  decoded, each clip as long as it is played (`needsOf`), the first played
+ *  first.  `adding`: more for the same piece (a part played otherwise), else
+ *  what the piece before wanted may be let go.  `told`: how far it is.  The
+ *  sounds that could not be had are in what is returned; the player plays
+ *  nothing in their place (`Listen` does not start). */
+export async function prepare(sound: Sound, rate: number, o: { from?: number; speed?: number; shaping?: (part: number) => Shaping | null; adding?: boolean; told?: (h: Having) => void } = {}): Promise<Recordings & { missing?: string[] }> {
   const all = await listed();
   if (!o.adding) {
     wanted.clear();
     // what was queued for the piece before is not wanted now
     for (const j of queue.splice(0)) j.done.forEach((d) => d(null));
   }
-  const from = o.from ?? 0, jobs: { first: number; go: () => Promise<unknown> | null }[] = [];
+  const from = o.from ?? 0, jobs: { first: number; key: string; part: Part; want: Map<number, number> }[] = [];
   for (const [key, clips] of needsOf(all, sound, o.speed ?? 1, o.shaping)) {
     const is = all.sounds[key], m = mapOf(is), parts = partsOf(is), by = new Map<number, { want: Map<number, number>; first: number }>();
     for (const [clip, [seconds, first]] of clips) {
@@ -376,73 +405,64 @@ export async function prepare(sound: Sound, rate: number, o: { from?: number; sp
       const sha = parts[n][0], w = wanted.get(sha) ?? new Map<number, number>();
       for (const [k, s] of want) w.set(k, Math.max(s, w.get(k) ?? 0));
       wanted.set(sha, w);
-      jobs.push({ first, go: () => have(all, key, parts[n], want, rate) });
+      jobs.push({ first, key, part: parts[n], want });
     }
   }
   jobs.sort((a, b) => a.first - b.first);
-  const waits = jobs.map((j) => j.go());
-  // a short piece, or a few parts, all at once; else its first seconds
-  const now = jobs.length <= 24 ? waits : waits.filter((_, n) => jobs[n].first <= LEAD);
-  await Promise.all(now);
-  return all;
+  const t = tracker(jobs, o.told);
+  await Promise.all(jobs.map((j) => {
+    const w = have(all, j.key, j.part, j.want, rate);
+    if (!w) { t.one(j.part[0], j.key, true); return null; }
+    return w.then((h) => t.one(j.part[0], j.key, !!h && enough(h as Held, j.want)));
+  }));
+  return { ...all, missing: t.end().missing };
 }
 
-/** Get the recordings of some names, to play live: the nearest to a middling
- *  key and touch first (until about `soon` bytes are decoded, then it may be
- *  played), more after up to `ahead` bytes, and any key pressed before its
- *  part is here at once (`ask`), the nearest decoded clip sounding meanwhile. */
-export async function prepareNames(names: string[], rate: number, soon = 16e6, ahead = 96e6): Promise<Recordings> {
+/** Get the recordings of some names, to play live: every part of them on this
+ *  device first (`told`: how far; keys are not played until then), then the
+ *  nearest to a middling key and touch decoded, `soon` bytes before it
+ *  resolves and up to `ahead` bytes after; any other
+ *  key is decoded when it is pressed (`whenPlaced`).  The sounds that could
+ *  not be had are in what is returned. */
+export async function prepareNames(names: string[], rate: number, told?: (h: Having) => void, ahead = 96e6, soon = 16e6): Promise<Recordings & { missing?: string[] }> {
   const all = await listed(), keys = [...new Set(names.map((n) => named(all, n)?.key).filter((k): k is string => !!k))];
-  const jobs: { score: number; bytes: number; go: () => Promise<unknown> | null }[] = [];
-  for (const key of keys) {
+  const parts = keys.flatMap((key) => partsOf(all.sounds[key]).map((part) => ({ key, part })));
+  const t = tracker(parts, told), here = await keptShas();
+  const left = parts.filter((p) => { if (!here.has(p.part[0]) && !held.has(p.part[0])) return true; t.one(p.part[0], p.key, true); return false; });
+  // fetched three at a time, kept on the device; not decoded here
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let p = left.shift(); p; p = left.shift()) t.one(p.part[0], p.key, !!(await soundBytes(p.key, p.part[0], p.part[1])));
+  }));
+  const missing = t.end().missing;
+  const jobs = parts.filter((p) => !missing.includes(p.key)).map(({ key, part }) => {
     const is = all.sounds[key], ch = is.channels ?? 1;
-    partsOf(is).forEach((part) => {
-      const score = Math.min(...part[2].map(([k]) => { const c = is.clips[k]; return Math.abs(c[2] - 90) / 30 + (c[4] === null ? 0 : Math.abs(c[4] - 60) / 12); }));
-      const bytes = part[2].reduce((sum, [k]) => sum + is.clips[k][1] * rate * ch * 4, 0);
-      jobs.push({ score, bytes, go: () => have(all, key, part, new Map(part[2].map(([k]) => [k, Infinity])), rate) });
-    });
-  }
-  jobs.sort((a, b) => a.score - b.score);
-  const waits: Promise<unknown>[] = [];
-  let soonBytes = 0, total = 0;
+    const score = Math.min(...part[2].map(([k]) => { const c = is.clips[k]; return Math.abs(c[2] - 90) / 30 + (c[4] === null ? 0 : Math.abs(c[4] - 60) / 12); }));
+    return { key, part, score, bytes: part[2].reduce((sum, [k]) => sum + is.clips[k][1] * rate * ch * 4, 0) };
+  }).sort((a, b) => a.score - b.score);
+  // the nearest decoded before it may be played (about `soon` bytes), more after
+  let total = 0;
+  const first: Promise<unknown>[] = [];
   for (const j of jobs) {
     total += j.bytes;
     if (total > Math.min(ahead, MOST * 0.7)) break;
-    const w = j.go();
-    if (w && soonBytes < soon) waits.push(w);
-    soonBytes += j.bytes;
+    const w = have(all, j.key, j.part, new Map(j.part[2].map(([k]) => [k, Infinity])), rate);
+    if (w && total <= soon) first.push(w);
   }
-  await Promise.all(waits);
-  return all;
+  await Promise.all(first);
+  return { ...all, missing };
 }
 
-/** A clip asked for that is not decoded (a key pressed): its part first. */
-export function ask(all: Recordings, key: string, clip: Clip, rate: number): void {
+/** A clip of a part not decoded yet (a key pressed live): its part decoded
+ *  first of all, whole; resolves when the clip can be played (false: it
+ *  could not be). */
+export async function whenPlaced(all: Recordings, key: string, clip: Clip, rate: number): Promise<boolean> {
   const is = all.sounds[key];
-  if (!is) return;
+  if (!is) return false;
   const m = mapOf(is), k = m.index.get(clip);
-  if (k === undefined || m.part[k] < 0) return;
+  if (k === undefined || m.part[k] < 0) return false;
   const part = partsOf(is)[m.part[k]];
-  // what the piece being played wants of it, where it does (a note whose part is still coming); live, all of it
+  // what the piece being played wants of it, where it does; live, all of it
   const piece = wanted.get(part[0]);
-  void have(all, key, part, piece?.has(k) ? piece : new Map(part[2].map(([c]) => [c, Infinity])), rate, true);
-}
-
-/** Of a sound's clips (as a part's shaping leaves them), the decoded one
- *  nearest to one that is not yet: held as it is, of the same pitch at the
- *  nearest touch, else the nearest pitch within four half tones (as near as
- *  the recordings of a layer may lie, `tools/sound_quality.py`).  What a key
- *  plays until its own recording is decoded. */
-export function nearestHad(all: Recordings, key: string, clips: Clip[], want: Clip): [Clip, Place] | null {
-  let best: [Clip, Place] | null = null, score = Infinity;
-  for (const c of clips) {
-    if (c[3] !== want[3]) continue;
-    const off = c[4] === null || want[4] === null ? 0 : Math.abs(c[4] - want[4]);
-    if (off > 4) continue;
-    const s = off * 1000 + Math.abs(c[2] - want[2]);
-    if (s >= score) continue;
-    const p = placeOf(all, key, c);
-    if (p) { best = [c, p]; score = s; }
-  }
-  return best;
+  await have(all, key, part, piece?.has(k) ? piece : new Map(part[2].map(([c]) => [c, Infinity])), rate, true);
+  return !!placeOf(all, key, clip);
 }

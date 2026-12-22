@@ -2,7 +2,7 @@
 // (`src/sheeets/sounding.py`); here it is made into sound, out of recordings
 // of real instruments (`samples.ts`).  Where there is none, or it could not be
 // had, the browser's own oscillators and noise do for it.
-import { prepare, type Recordings } from "./samples";
+import { prepare, type Having, type Recordings } from "./samples";
 import { sharedContext, overall } from "./audio";
 import { noiseOf, roomOf, Voices, type Others, type Shaping } from "./voices";
 import type { ScoreOut } from "./midiout";
@@ -139,16 +139,19 @@ export class Player {
   /** Instruments brought in from sample libraries, for parts changed to one. */
   useOthers(others: Others | null) { this.others = others; if (this.voices) this.voices.others = others; }
 
-  /** Have the recordings a piece needs, before it is played: those of its
-   *  first seconds from `from` (a second of the piece), the rest coming while
-   *  it plays (`samples.prepare`).  `adding`: more for the same piece (its
-   *  parts played otherwise, `scoresound.ts`). */
-  async prepare(sound: Sound, adding = false, from = 0) {
-    if (!this.context) return;
+  /** Have the recordings a piece needs, before it is played: every part it
+   *  plays decoded (`samples.prepare`), the first from `from` (a second of the
+   *  piece) first; `told`: how far.  `adding`: more for the same piece (its
+   *  parts played otherwise, `scoresound.ts`).  Returns the sounds that could
+   *  not be had: a piece is not to be started without them. */
+  async prepare(sound: Sound, adding = false, from = 0, told?: (h: Having) => void): Promise<string[]> {
+    if (!this.context) return [];
     // parts played otherwise: their notes as they are played (another instrument, moved, another touch)
     if (this.changed.size && this.otherwise) sound = this.otherwise.asChanged(sound, this.changed);
     this.prepared = { sound, rate: this.rate };
-    this.recorded = await prepare(sound, this.context.sampleRate, { from, speed: this.rate, adding, shaping: (part) => this.changed.get(part)?.shaping ?? null });
+    const got = await prepare(sound, this.context.sampleRate, { from, speed: this.rate, adding, told, shaping: (part) => this.changed.get(part)?.shaping ?? null });
+    this.recorded = got;
+    return got.missing ?? [];
   }
   private prepared: { sound: Sound; rate: number } | null = null;
 
@@ -207,19 +210,17 @@ export class Player {
     return Math.max(this.began, this.at.piece + (this.context!.currentTime - this.at.clock) * this.rate);
   }
 
-  /** Slower or faster from what has not been set going yet. */
-  setRate(rate: number) {
+  /** Slower or faster from what has not been set going yet.  True where it
+   *  is now slower than the piece was got ready for: its notes are held
+   *  longer, so more of each recording is played than is decoded, and the
+   *  piece is to be got ready again (`prepare`) before it goes on. */
+  setRate(rate: number): boolean {
     if (this.playing) {
       const clock = this.at.clock + (this.done - this.at.piece) / this.rate;
       this.at = { piece: this.done, clock };
     }
     this.rate = rate;
-    // slower than it was got ready for: its notes are held longer, so more of each recording is played
-    const p = this.prepared;
-    if (p && rate < p.rate && this.context) {
-      p.rate = rate;
-      void prepare(p.sound, this.context.sampleRate, { from: this.done, speed: rate, adding: true, shaping: (part) => this.changed.get(part)?.shaping ?? null });
-    }
+    return !!this.prepared && rate < this.prepared.rate - 1e-9;
   }
 
   mute(part: number, on: boolean) {

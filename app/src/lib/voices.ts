@@ -3,7 +3,7 @@
 // Shared by score playback (`player.ts`, which says when) and live playing
 // (`instrument.ts`, which is told by a key).  Moved here unchanged from the
 // player; `player.trace.test.ts` holds score playback to what it was.
-import { ask, choose, layers, named, nearestHad, placeOf, stretches, type Clip, type Place, type Recorded, type Recordings } from "./samples";
+import { choose, layers, named, placeOf, stretches, whenPlaced, type Clip, type Place, type Recorded, type Recordings } from "./samples";
 
 /** How loud a roll is some seconds into it. */
 export function levelAt(levels: [number, number][], at: number): number {
@@ -170,16 +170,34 @@ export class Voices {
     return { ...found, is: s ? this.shaped(found.key, is, s) : is };
   }
 
-  /** One of the takes chosen (`take`), and where it is decoded.  Where its
-   *  part is not decoded yet (a key played live before it came, a piece's
-   *  part still on its way), that part is asked for first and the nearest
-   *  decoded clip plays meanwhile (`samples.nearestHad`); with none, null,
-   *  and the caller's stand-in sounds. */
+  /** One of the takes chosen (`take`), and where it is decoded; null where
+   *  it is not decoded.  Then nothing sounds in its place, neither another
+   *  recording nor a stand-in (the owner, 2026-12-23: "I never want to hear
+   *  the wrong sound"): a piece is not started before all of it is decoded
+   *  (`samples.prepare`), and a key live waits for its part (`press`). */
   private ready(r: Found, of: Clip[]): [Clip, Place] | null {
     const all = this.recorded()!, clip = this.take(of), place = placeOf(all, r.key, clip);
-    if (place) return [clip, place];
-    ask(all, r.key, clip, this.c.sampleRate);
-    return nearestHad(all, r.key, r.is.clips, clip);
+    return place ? [clip, place] : null;
+  }
+
+  /** A key whose recording is on the device but not decoded yet: it sounds
+   *  as soon as its part is (a few tens of milliseconds), as pressed then;
+   *  let go or stopped before that, as it was. */
+  private later(what: string, at: number, pitch: number | null, level: number, part: number, shift: number, rolled: boolean, r: Found, clip: Clip): Pressed {
+    let now: Pressed | null = null, gone: "release" | "stop" | null = null, bent = 0;
+    const c = this.c;
+    void whenPlaced(this.recorded()!, r.key, clip, c.sampleRate).then((ok) => {
+      if (!ok || gone === "stop") return;
+      now = this.press(what, Math.max(at, c.currentTime), pitch, level, part, shift, rolled);
+      if (bent) now.bend(bent, c.currentTime);
+      if (gone === "release") now.release(c.currentTime);
+    });
+    return {
+      release: (from) => (now ? now.release(from) : void (gone = "release")),
+      stop: (from) => (now ? now.stop(from) : void (gone = "stop")),
+      bend: (by, from) => (now ? now.bend(by, from) : void (bent = by)),
+      extend: (t) => (now ? now.extend?.(t) ?? false : gone !== "stop"),
+    };
   }
 
   private shaped(key: string, is: Recorded, s: Shaping): Recorded {
@@ -271,16 +289,18 @@ export class Voices {
     for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
     const r = this.recording(what, part), of = r ? choose(r.is.clips, false, level, null) : [];
     // no two strokes are quite alike
-    const other = r && of.length ? (of.length < 2 ? 2 ** ((Math.random() - 0.5) / 30) : 1) : 1, got = r && of.length ? this.ready(r, of) : null;
-    if (!r || !got) { this.drum(DRUMS[standIn(what)] ?? DRUMS.snare, at, loudness(level), this.out(part)); return null; }
+    if (!r || !of.length) { this.drum(DRUMS[standIn(what)] ?? DRUMS.snare, at, loudness(level), this.out(part)); return null; }
+    const other = of.length < 2 ? 2 ** ((Math.random() - 0.5) / 30) : 1, got = this.ready(r, of);
+    if (!got) return null;
     return this.start(what, r, got, at, 2 ** ((shift + r.off) / 12) * other, loudness(level) * (0.96 + 0.08 * Math.random()), part, null);
   }
 
   tone(what: string, at: number, length: number, pitch: number, level: number, part: number): Voice | null {
     if (this.others?.owns(what)) { this.others.tone(what, at, length, pitch, level, this.out(part), this.shaping?.(part) ?? null); return null; }
     const r = this.recording(what, part), hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
-    const got = r && (hit.length || held.length) ? this.ready(r, hit.length ? hit : held) : null;
-    if (!r || !got) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.out(part)); return null; }
+    if (!r || !(hit.length || held.length)) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.out(part)); return null; }
+    const got = this.ready(r, hit.length ? hit : held);
+    if (!got) return null;
     const clip = got[0], speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
     if (!clip[3]) {
       const end = at + length + (r.is.ring ?? 0);
@@ -305,13 +325,6 @@ export class Voices {
     const all = levels.map(([, l]) => l), ends = [...new Set([Math.min(...all), Math.max(...all)].flatMap((l) => { const { low, high } = layers(can, l); return [low, high]; }))].sort((a, b) => a - b);
     const used = [...new Set(can.map((c) => c[2]))].filter((l) => l >= ends[0] && l <= ends[ends.length - 1]).sort((a, b) => a - b);
     const got = used.map((layer) => [layer, this.ready(r, choose(can, true, layer, pitch))] as const).filter((g): g is readonly [number, [Clip, Place]] => !!g[1]);
-    if (!got.length) {
-      for (const [after, level] of struck(length, levels, hand)) {
-        if (pitch === null) this.stroke(what, at + after, level, part, shift);
-        else this.tone(what, at + after, length / Math.max(1, Math.round(length * 13)), pitch, level, part);
-      }
-      return;
-    }
     for (const [layer, place] of got) {
       const clip = place[0], speed = 2 ** (((pitch === null ? shift : pitch - clip[4]!) + r.off) / 12);
       const share = (level: number) => { const { low, high, share } = layers(can, level); return layer === low && layer === high ? 1 : layer === low ? Math.sqrt(1 - share) : layer === high ? Math.sqrt(share) : 0; };
@@ -342,12 +355,16 @@ export class Voices {
       for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
       // `rolled`: its recorded roll, where it has one, held as long as the key
       const hit = r && !(rolled && r.is.clips.some((c) => c[3])) ? choose(r.is.clips, false, level, null) : [], held = r && !hit.length ? choose(r.is.clips, true, level, null) : [];
-      const got = r && held.length ? this.ready(r, held) : null;
-      if (r && got) return this.loop(what, r, got, at, 2 ** ((shift + r.off) / 12), loudness(level), part);
+      if (r && held.length) {
+        const got = this.ready(r, held);
+        return got ? this.loop(what, r, got, at, 2 ** ((shift + r.off) / 12), loudness(level), part) : this.later(what, at, pitch, level, part, shift, rolled, r, held[0]);
+      }
+      if (r && hit.length && !hit.some((c) => placeOf(this.recorded()!, r.key, c))) return this.later(what, at, pitch, level, part, shift, rolled, r, hit[0]);
       const v = this.stroke(what, at, level, part, shift);
       return { release: () => {}, stop: (from) => v?.stop(from), bend: () => {} };
     }
     const hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
+    if (r && (hit.length || held.length) && !(hit.length ? hit : held).some((c) => placeOf(this.recorded()!, r.key, c))) return this.later(what, at, pitch, level, part, shift, rolled, r, (hit.length ? hit : held)[0]);
     const got = r && (hit.length || held.length) ? this.ready(r, hit.length ? hit : held) : null;
     if (!r || !got) {
       const is = TIMBRES[standIn(what)] ?? TIMBRES.piano, n = this.note(is, at, null, pitch, loudness(level), this.out(part));

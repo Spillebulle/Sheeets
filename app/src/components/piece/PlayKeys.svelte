@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloading from "../Downloading.svelte";
   // Play's keys: the Instruments tab's keys under the music, to play along
   // with the part on the stand.  The sound follows the part (its "To Xylo."
   // included) at the bar that plays, or in free play at the pages in view;
@@ -117,7 +118,9 @@
   {:else if chosen}
     <Pads pads={play.pads} down={play.down} onpress={(id, n, v) => play.press(id, n, v, undefined, false, true)} onrelease={(id) => play.release(id)} />
   {/if}
-  {#if play.loading}<p class="dim small" aria-live="polite">Getting the recordings…{play.loadingText ? ` ${play.loadingText}.` : ""}</p>{/if}
+  {#if play.loading && play.having}<Downloading got={play.having.got} total={play.having.total} />
+  {:else if play.loading}<p class="dim small" aria-live="polite">Getting the recordings ready…{play.loadingText ? ` ${play.loadingText}.` : ""}</p>{/if}
+  {#if !play.loading && play.unhad}<p class="dim small">Not downloaded yet: {play.unhad} Connect to the server to download it.</p>{/if}
   {#if !play.awake}<p class="dim small">Press a key to start the sound.</p>{/if}
 </section>
 

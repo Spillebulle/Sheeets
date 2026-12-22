@@ -13,7 +13,7 @@ const DB = "sheeets-builtin-sounds", FILES = "files";
 const HEX = /^[0-9a-f]+$/;
 
 /** A sound on its way: its name, bytes come and bytes in all (0: not said). */
-export type Fetching = { key: string; got: number; total: number };
+export type Fetching = { key: string; sha: string; got: number; total: number };
 
 /** Where a sound is fetched from, and the sha256 of some bytes: the app's
  *  server and the browser's own, or a test's. */
@@ -116,7 +116,7 @@ export function soundBytes(key: string, sha: string, total = 0): Promise<ArrayBu
 }
 
 async function fetched(key: string, sha: string, total: number): Promise<ArrayBuffer | null> {
-  const now: Fetching = { key, got: 0, total };
+  const now: Fetching = { key, sha, got: 0, total };
   fetching.set(sha, now);
   told();
   try {

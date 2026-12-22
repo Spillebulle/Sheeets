@@ -8,13 +8,14 @@ import { midi } from "./midi";
 import * as otherwise from "./otherwise";
 import { loadOut, ScoreOut } from "./midiout";
 import type { PartChange, Player, Sound } from "./player";
+import type { Having } from "./samples";
 import { keptInstruments, makeReady } from "./sampler/bring";
 import { Sampler } from "./sampler/play";
 import { changeOf, forScore, loadKept, saveKept } from "./variants";
 
 /** Set a player up for a piece as the owner chose: returns the port it is sent to, or why it is not. */
-export async function prepareFor(player: Player, got: Sound, changing: boolean, sending: boolean, from = 0): Promise<{ sentTo: string; missing: string }> {
-  let lost = 0;
+export async function prepareFor(player: Player, got: Sound, changing: boolean, sending: boolean, from = 0, told?: (h: Having) => void): Promise<{ sentTo: string; missing: string; unhad: string[] }> {
+  let lost = 0, unhad: string[] = [];
   player.otherwise = otherwise;
   if (changing) {
     const k = loadKept(), parts = new Map<number, PartChange>(), others = new Set<string>();
@@ -39,16 +40,16 @@ export async function prepareFor(player: Player, got: Sound, changing: boolean, 
     // the app's own recordings the changed parts are played with: as `otherwise.fill` plays them (another
     // instrument, other half tones, another touch, layers left out), only the parts of them their notes choose
     player.change(parts);
-    if (parts.size) await player.prepare(got, true, from);
+    if (parts.size) unhad = await player.prepare(got, true, from, told);
   }
   const gone = lost ? `${lost === 1 ? "A library" : `${lost} libraries`} chosen for a part could not be found: played as written.` : "";
-  if (!sending) return { sentTo: "", missing: gone };
+  if (!sending) return { sentTo: "", missing: gone, unhad };
   const o = loadOut();
-  if ((await midi.start()) !== "ready") return { sentTo: "", missing: gone || "MIDI devices could not be reached: playing here instead." };
+  if ((await midi.start()) !== "ready") return { sentTo: "", missing: gone || "MIDI devices could not be reached: playing here instead.", unhad };
   const port = midi.outputNamed(o.port);
-  if (!port) return { sentTo: "", missing: gone || `${o.port} is not plugged in: playing here instead.` };
+  if (!port) return { sentTo: "", missing: gone || `${o.port} is not plugged in: playing here instead.`, unhad };
   player.out = { to: new ScoreOut((d, at) => midi.send(port.id, d, at), got.parts, { programs: o.programs }), offset: o.offset, here: o.alsoHere };
-  return { sentTo: port.name, missing: gone };
+  return { sentTo: port.name, missing: gone, unhad };
 }
 
 /** What a part's sound may be played with instead, and what each is set to now. */
