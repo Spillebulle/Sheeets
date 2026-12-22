@@ -134,6 +134,13 @@ export function parseId(id: string): { p: number; measure: number; note: number 
 
 export const barId = (p: number, measure: number) => `m-${p}-${measure}`;
 
+/** What is selected after a press: what was, as far as it is still there; else what
+ *  the press selected.  (The last note of a bar deleted: the one before it.  With
+ *  nothing selected the next Delete did nothing, 2026-12-22.) */
+export function stillSelected(ids: string[], instead: string[], bars: Bar[]): string[] {
+  const left = ids.filter((id) => findEvent(bars, id));
+  return left.length ? left : instead.filter((id) => findEvent(bars, id));
+}
 export function findEvent(bars: Bar[], id: string): { bar: Bar; ev: Ev } | null {
   for (const bar of bars) {
     const ev = bar.events.find((e) => e.id === id);

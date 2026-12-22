@@ -40,7 +40,7 @@
   import { modeKey } from "../../lib/piece/modes";
   import type { Mode } from "../../lib/piece/route";
   import {
-    between, chordEnd, draftIndex, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour,
+    between, chordEnd, draftIndex, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour, stillSelected,
     LENGTHS, noteOps, pitchOf, placeAt, positionOf, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
   } from "../../lib/editor";
   import type { Autosave } from "../../lib/piece/autosave.svelte";
@@ -351,11 +351,7 @@
       range = null; sign = null;
       ids = got.select; anchor = ids[0] ?? null;
     } else sign = null;
-    if (!range && ids.length) {
-      // (the last note of a bar deleted: the one before it, where nothing was left selected and the next Delete did nothing)
-      const left = ids.filter((id) => findEvent(all, id));
-      ids = left.length ? left : got.select.filter((id) => findEvent(all, id));
-    }
+    if (!range && ids.length) ids = stillSelected(ids, got.select, all);
     await settle();
     return true;
   }

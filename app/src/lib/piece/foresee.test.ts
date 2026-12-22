@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stillSelected } from "../editor";
 import { foresee, foreseeOver, refusal } from "./foresee";
 import { besideOf, cases, overs, refusals, said, voiceOf } from "./foresee.cases";
 
@@ -56,6 +57,22 @@ describe("the bar a press makes", () => {
     expect(refusal(c.bar, c.op, () => away)).toContain("A tie needs the same note");
     expect(refusal(c.bar, c.op, () => null)).toContain("A tie needs the same note");
     expect(refusal(c.bar, c.op)).toBeNull();
+  });
+
+  it("leaves the note before selected when a bar's last note is deleted, so that Delete can be pressed again, down to the first", () => {
+    const c = all.find((one) => one.bar.events.length > 3 && one.bar.events.every((e) => !e.grace && !e.chord && !e.tuplet && !e.rest && !e.tie_start && !e.tie_stop && !e.slur_start && !e.slur_stop && e.layer === 1 && e.staff === 1))!;
+    let bar = c.bar, ids = [bar.events[bar.events.length - 1].id];
+    for (let left = bar.events.length - 1; left > 0; left--) {
+      const now = foresee(bar, { op: "delete", part: bar.part, measure: bar.measure, notes: [bar.events.findIndex((e) => e.id === ids[0])] }, voiceOf(c), besideOf(c))!;
+      bar = now.bar;
+      ids = stillSelected(ids, now.select, [bar]);
+      expect(bar.events).toHaveLength(left);
+      expect(ids).toEqual([bar.events[left - 1].id]);
+    }
+    // (one in the middle: the note that came into its place, which has its name)
+    const mid = foresee(c.bar, { op: "delete", part: bar.part, measure: bar.measure, notes: [1] }, voiceOf(c), besideOf(c))!;
+    expect(stillSelected([c.bar.events[1].id], mid.select, [mid.bar])).toEqual([mid.bar.events[1].id]);
+    expect(stillSelected(["n-9-9-9"], [], [bar])).toEqual([]);
   });
 
   it("says which of the bar's notes each one was", () => {
