@@ -8,7 +8,7 @@
 // `PLAYING` (`hid/owner.ts`): of two places that play, the last to `attach`.
 import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "./catalogue";
+import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, isKit, KIT, KIT_ENTRIES, kitNotes, type Instrument } from "./catalogue";
 import { bindings, detect, isDawPort, knobSteps, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "./controllers";
 import { curved, live, touchless, wheelName, wheelOf, type Curve } from "./instrument";
 import { changeOf, loadKept, type Kept, type Variant } from "./variants";
@@ -32,7 +32,6 @@ import { Owner } from "./hid/owner";
 /** Who plays the keyboard now: the last to `attach`. */
 export const PLAYING = new Owner<LivePlay>();
 
-const KIT_ENTRY: Instrument = { key: KIT, name: "Drum kit (General MIDI)", family: "Drum kit", pitched: false, low: 0, high: 0, held: false, layers: 0 };
 const gm = GM_DRUMS as Record<string, string>;
 const CURVES: Curve[] = ["soft", "normal", "hard", "fixed"];
 const pctOf = (v: number) => `${Math.round(v * 100)} %`;
@@ -44,7 +43,7 @@ const SHORT: Partial<Record<string, string>> = { velocity: "Touch", bpm: "Tempo"
 const CURVE_LEVEL: Partial<Record<Curve, number>> = { soft: 21, normal: 64, hard: 106 };
 
 export const iconOf = (i: Instrument): Screen["icon"] => i.set ? "sound"
-  : ["Drum kit", "Drums", "Skins played by hand", "Wood and stone", "Shaken and scraped", "Body"].includes(i.family) ? "drums"
+  : ["Drum kit", "Drums", "Skins played by hand", "Wood and stone", "Shaken and scraped", "Body"].includes(i.family) || i.family.startsWith("Drum kit") ? "drums"
   : i.family === "Mallets and keyboards" ? (/piano|organ|harpsichord|accordion|celesta/.test(i.key) ? "piano" : "bell")
   : ["Cymbals and gongs", "Metal"].includes(i.family) ? "bell" : i.family === "Strings" ? "guitar" : "sound";
 
@@ -93,7 +92,7 @@ export class LivePlay {
   // whether a brought-in instrument is played on keys or pads, where the person said (its guess is not always right)
   playedOn = $state<Record<string, "keys" | "pads">>((() => { try { return JSON.parse(localStorage.getItem("sheeets.brought.on") ?? "{}"); } catch { return {}; } })());
 
-  readonly list = $derived(this.all.length ? [KIT_ENTRY, ...this.all, ...this.brought] : []);
+  readonly list = $derived(this.all.length ? [...KIT_ENTRIES, ...this.all, ...this.brought] : []);
   /** The instrument's key played now. */
   readonly key = $derived.by(() => (this.where === "play" ? this.picked ?? this.follow ?? this.set.instrument : this.set.instrument));
   readonly chosen = $derived(this.list.find((i) => i.key === this.key) ?? this.list.find((i) => i.key === "piano") ?? null);
@@ -110,8 +109,8 @@ export class LivePlay {
   // a key is the note as written: a glockenspiel's octave 0 is its written one, two under what sounds (`written.ts`)
   readonly keys = $derived(this.chosen?.pitched ? keysOf(this.chosen) : null);
   readonly range = $derived(this.keys?.shown ?? [0, 0]);
-  readonly pads = $derived(!this.chosen || this.chosen.pitched ? [] : this.chosen.key === KIT
-    ? Object.keys(gm).map(Number).map((note) => ({ note, name: GM_NAMES[note] ?? gm[String(note)] }))
+  readonly pads = $derived(!this.chosen || this.chosen.pitched ? [] : isKit(this.chosen.key)
+    ? Object.entries(kitNotes(this.chosen.key, gm)).map(([note, what]) => ({ note: Number(note), name: GM_NAMES[Number(note)] ?? what }))
     : this.chosen.pads ?? [{ note: 60, name: this.chosen.name }]);
   readonly imported = $derived(!!this.chosen?.key.startsWith(IMPORTED));
   // the variant played here for the chosen instrument
@@ -251,7 +250,7 @@ export class LivePlay {
     this.loading = true;
     this.loadingText = "";
     try {
-      this.lost = await live.load(chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key], (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
+      this.lost = await live.load(isKit(chosen.key) ? [...new Set(Object.values(kitNotes(chosen.key, gm)))] : [chosen.key], (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
     } finally { this.loading = false; }
     this.awake = live.awake;
     if (this.out.port && this.out.live && this.out.programs && chosen.pitched) this.sendOut(program(this.out.channel, gmProgramOf(chosen.key)));
@@ -283,9 +282,9 @@ export class LivePlay {
     if (!live.awake) { live.wake(); this.awake = live.awake; }
     const set = this.set, level = curved(velocity, set.curve, set.fixed), sending = this.sending, here = !sending || this.out.alsoHere;
     if (drums || !chosen.pitched) {
-      const what = drums || !this.imported ? drumOf(drums ? KIT : chosen.key, note, gm) : chosen.key;
+      const what = drums || !this.imported ? drumOf(drums && !isKit(chosen.key) ? KIT : chosen.key, note, gm) : chosen.key;
       if (!what) return;
-      if (sending) { const n = drums || chosen.key === KIT || this.imported ? note : gmDrumOf(what); this.sendOut(noteOn(DRUM_CHANNEL, n, level)); this.sentOut.set(id, [DRUM_CHANNEL, n]); }
+      if (sending) { const n = drums || isKit(chosen.key) || this.imported ? note : gmDrumOf(what); this.sendOut(noteOn(DRUM_CHANNEL, n, level)); this.sentOut.set(id, [DRUM_CHANNEL, n]); }
       if (here) {
         // a brought-in kit is played by its keys; the app's own drums by name
         live.press(id, what, this.imported && !drums ? note : null, level, stamp);
@@ -344,7 +343,7 @@ export class LivePlay {
 
   heard(m: Message) {
     const chosen = this.chosen;
-    if (m.kind === "on") this.press(m.a, m.a + (m.channel === 10 ? 0 : 12 * this.set.octave + (this.keys?.home ?? 0)), m.b, m.time, m.channel === 10 && chosen?.key !== KIT && !!chosen?.pitched);
+    if (m.kind === "on") this.press(m.a, m.a + (m.channel === 10 ? 0 : 12 * this.set.octave + (this.keys?.home ?? 0)), m.b, m.time, m.channel === 10 && !isKit(chosen?.key ?? "") && !!chosen?.pitched);
     else if (m.kind === "off") this.release(m.a, m.time);
     else if (m.kind === "cc" || m.kind === "bend" || m.kind === "pressure") this.control(m);
     if (m.kind === "on") {

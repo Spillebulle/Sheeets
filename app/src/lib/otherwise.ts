@@ -5,6 +5,10 @@
 // with score playback's choices (`scoresound.ts`) and never at start.
 import type { PartChange, Player, Sound } from "./player";
 import { struck, type Voices } from "./voices";
+import { inKit, KITS } from "./catalogue";
+import GM_JSON from "./gmdrums.json";
+
+const GM = GM_JSON as Record<string, string>;
 
 /** What of the player this reads: its own, kept private to everything else. */
 type Inside = {
@@ -36,21 +40,24 @@ export function fill(player: Player, until: number, when: (t: number) => number)
   for (; next.note < sound.notes.length && sound.notes[next.note][0] < until; next.note++) {
     let [t, length, pitch, level, part, what] = sound.notes[next.note];
     const x = p.changed.get(part);
-    if (x) { pitch += x.pitchBy; level = x.level(level); what = x.base ?? what; }
+    if (x) { pitch += x.pitchBy; level = x.level(level); what = x.base && !KITS[x.base] ? x.base : what; }
     if (!out || out.here) p.voices.tone(what, when(t), length / p.rate, pitch, level, part);
     if (out && live(part)) out.to.note(ms(when(t)), (length / p.rate) * 1000, pitch, level, part, what);
   }
   for (; next.stroke < sound.strokes.length && sound.strokes[next.stroke][0] < until; next.stroke++) {
     let [t, what, level, part, shift] = sound.strokes[next.stroke];
     const x = p.changed.get(part);
-    if (x) { shift += x.pitchBy; level = x.level(level); }
+    if (x) { shift += x.pitchBy; level = x.level(level); if (x.base && KITS[x.base]) what = inKit(x.base, what, GM); }
     if (!out || out.here) p.voices.stroke(what, when(t), level, part, shift);
     if (out && live(part)) out.to.stroke(ms(when(t)), what, level);
   }
   for (; next.roll < sound.rolls.length && sound.rolls[next.roll][0] < until; next.roll++) {
     let [t, length, what, pitch, levels, part, shift, hand] = sound.rolls[next.roll];
     const x = p.changed.get(part);
-    if (x) { if (pitch !== null) { pitch += x.pitchBy; what = x.base ?? what; } else shift += x.pitchBy; levels = levels.map(([a, l]) => [a, x.level(l)]); }
+    if (x) {
+      if (pitch !== null) { pitch += x.pitchBy; what = x.base && !KITS[x.base] ? x.base : what; } else { shift += x.pitchBy; if (x.base && KITS[x.base]) what = inKit(x.base, what, GM); }
+      levels = levels.map(([a, l]) => [a, x.level(l)]);
+    }
     if (!out || out.here) p.voices.roll(what, when(t), length / p.rate, pitch, levels.map(([at, l]) => [at / p.rate, l]), part, shift, hand);
     if (!out || !live(part)) continue;
     // a roll as single strokes, as other programs have no roll of their own

@@ -3,6 +3,7 @@
 // sent over MIDI (`midiout.ts`).  Loaded by the stand's listening only when
 // something is chosen, so none of it is in what the app loads at start.
 import { sharedContext } from "./audio";
+import { KITS } from "./catalogue";
 import { midi } from "./midi";
 import * as otherwise from "./otherwise";
 import { loadOut, ScoreOut } from "./midiout";
@@ -36,7 +37,8 @@ export async function prepareFor(player: Player, got: Sound, changing: boolean, 
       for (const [n, ch] of parts) if (ch.base?.startsWith("imp:") && !have.has(ch.base)) parts.delete(n);
     }
     // the app's own recordings a part was moved to
-    const moved = [...parts.values()].map((x) => x.base).filter((b): b is string => !!b && !b.startsWith("imp:"));
+    const moved = [...parts.values()].map((x) => x.base).filter((b): b is string => !!b && !b.startsWith("imp:"))
+      .flatMap((b) => (KITS[b] ? Object.values(KITS[b].notes).concat(Object.values(KITS[b].also)) : [b]));
     if (moved.length) await player.prepare({ ...got, notes: moved.map((b) => [0, 0, 60, 64, 0, b]), strokes: [], rolls: [] });
     player.change(parts);
   }
@@ -54,6 +56,7 @@ export async function prepareFor(player: Player, got: Sound, changing: boolean, 
 export async function offers(): Promise<{ offered: { value: string; name: string }[]; choices: Record<string, string> }> {
   const k = loadKept(), brought = await keptInstruments();
   const offered = [...k.list.map((v) => ({ value: `v:${v.id}`, name: v.name })),
+    ...Object.entries(KITS).map(([key, kit]) => ({ value: `i:${key}`, name: kit.name })),
     ...[...brought.entries()].map(([key, { set, inst }]) => ({ value: `i:${key}`, name: `${inst.name} (${set.name})` }))];
   return { offered, choices: k.score };
 }
