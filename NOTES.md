@@ -20755,3 +20755,85 @@ tenor saxophone, and Weresax and Bear Sax an octave low (measured, +12 for every
 
 `sounds.check.json` is written by `sound_alternation.py --write` for the sounds checked only:
 with `--only` it drops every other sound.  Merge it with the file before (done here).
+## Mallets and percussion: more sounds, real recordings in full quality (sound-mallets, 2026-12-22)
+
+The owner (2026-12-22): more instruments and more variance, real recordings in lossless quality, CC0 and CC BY allowed
+(credited), sounds under the floor replaced, mallets a family of their own, and takes chosen at random, so that only
+true takes of one note may share it. Research: `sheeets-sound-research\mallets-percussion.md` (HOME-GAMING).
+
+**Iowa's octave files are the session of its 2012 singles.** Iowa's first mallet pages hold one file to an octave
+(`xylophone.rosewood.mf.C6B6.aif`: C6 to B6 struck in turn) at pp, mf and ff; its 2012 pages only ff singles. Each
+single's first 0.4 s lies in its octave file at a correlation of 0.995 (xylophone rosewood C6), 0.98 (marimba yarn C4,
+polarity turned), 0.97 (vibraphone C4), 0.99 (bells plastic C6), 7-14 dB louder (normalised). So the singles were cut
+from these files and the other strengths are the same session. The marimba's octave files are 96 kHz/24 (singles 44.1);
+the rest 44.1/24. The singles are also cut short: the xylophone's at a median 0.32 s (`xylophonesecond`, hard rubber
+0.35), where the octave files' cuts ring 0.75-1.0 s (the sound's own `long`).
+
+`make_sounds.IowaOctaves` (library `IO`) cuts each file where its strokes begin (`struck`: the N strongest rises of
+more than 10 dB over the 0.15 s before, at least 0.7 s apart, N = the notes the name holds) and refuses a file where a
+cut does not ring at its own note (`nearest_note`, the strongest of five half tones round it in any octave). On the
+first try 34 of 403 cuts were a half tone or two off, all in the marimba's yarn C2-B3 files (low notes ring into each
+other); 0 of 352 xylophone cuts. A cut is named `file@begin:end=pitch`, from 0.25 s before the stroke (for the hiss)
+to 0.05 s before the next.
+
+What the other strengths are worth, against the ff at the same key (stroke to room noise in 50 ms windows; colour as
+`sound_alternation.py` measures a layer against the next, after its gain):
+
+| set | ff | mf | pp | colour mf-ff (p90 / max) | colour pp-mf |
+|---|---|---|---|---|---|
+| xylophone rosewood | 50 dB | 46 | 34 | 5.0 / 6.8 summed; 9.8 / 14.0 one microphone (12 of 49 over 6) | 12.6 at the middle |
+| xylophone hard rubber | | | | 5.9 / 15.1 summed; 12.7 / 16.3 one microphone (20 of 49) | |
+| marimba yarn | 52 | 47 | 39 | 7.1 / 12.9 (12 of 67 over 6) | 13.1 p90; hiss 31 dB under a peak |
+| vibraphone sustain | 33 | | 23 | | |
+| bells plastic | 38 | | 21 | | |
+
+**A stereo pair summed to mono cancels differently at each key** (the lead, 2026-12-22, from the pianos). Measured on
+the first 0.3 s, the sum against its two channels: Dunleavy's Neumann pair 0.3 to 13.3 dB lost (median 3.3), Iowa's
+xylophone pairs 0.1 to 4.6. Kept as stereo instead, the check's mono decode showed the same 13 dB key to key. So these
+take one microphone (`Is(mic=0)`, the left). The percussion added below sums within 0.1-3.8 dB across its takes (and
+is evened by loudness afterwards) and stays summed.
+
+So: **on one microphone Iowa's xylophone mf is another colour than its ff** (12 and 20 keys of 49 over 6 dB; summed
+it had looked like a layer, 5 of 49), and **the xylophones stay one layer**, now cut from the octave files at ff
+(`xylophonesecond`, `xylophonehardrubber`): their strokes ring 0.91 s at the middle where the singles' rang 0.32.
+Every pp, the marimba's mf, the vibraphone's and the bells' other strengths are below the floor or another colour,
+and not used. Iowa's brass-mallet bells have one
+strength only and were already all used (`glockenspielbrass`).
+
+**Steel pan: the Dunleavy Double Seconds** (bitKlavier, CC BY 4.0, Princeton Studio A, denoised by its makers): E3-C#6
+every half tone, seven strengths of one mallet, three stereo pairs (the Neumann TLM 103 pair is used), 44.1/24.
+`steelpan` is now that, at v2-v7, left microphone: one layer against the next 1.9-3.1 dB apart in colour at the
+middle, over 6 at 2 keys of 200 (6.4); v1 was 6.8 from v2 at one key (summed) and its stroke 37 dB over the room, and
+is left out. Hiss 77 dB under the peak at worst; loudness key to key 1.1 dB at most.
+jSteelDrum (16-bit, a home-made C pan, C4-B5, one strength used) stays as `steelpantenor`. The archive is fetched
+from Google Drive (`Zipped`, `ARCHIVES`), held to its sha256.
+
+**Percussion from the libraries already used**, each its own sound, measured with `sound_alternation.py` (nothing
+flagged but one pair of takes):
+
+- `suspended2`, `cymbal2stick`: VCSL Suspended Cymbal 2 (soft mallets pp-fff, rolls pp/f/fff; sticks pp-mf).
+- `clash2`: VCSL Clash Cymbals 2 (mp, f, fff, two takes each but f). Iowa's five orchestral pairs, pp/mf/ff
+  each: `clashturkish` (15" Band-Turka), `clashmediumheavy` (17"), `clashfrench`, `clashgerman`, `clashviennese` (18").
+- `triangle3`, `triangle6` (VCSL, two strengths of two takes, a roll each), `triangle8` (Iowa 8", pp/mf/ff, rolls mf/ff).
+- `tambourine2` (VCSL Tambourine 2, two strokes, three rolls).
+- `bass2`, `bass2shut`: VCSL Bass Drum 3 (legacy), open (six strengths, a long roll) and damped (six).
+- `snare2`, `snare2off`: VCSL legacy snare drum 1, seven strengths with and without snares. Its fff takes without
+  snares are 6.4 dB apart in colour (`TURNS_LET`).
+- `logdrum1`-`logdrum4`: VSCO 1's log drum, four tongues, three strengths, three or four real takes each.
+
+Already in use before this, though named in the brief as unused: the rope-tension field drum (`field`, `fieldhigh`,
+`tabor`), the marching snare, both tenor drums, Tom 1/2, Clash Cymbals 1, anvil, ratchet, slapstick, flexatone,
+vibraslap, bongos, cajon, frame drums and the ocean drum.
+
+**Rejected, and why:**
+
+- FreePats Kalimba (CC0): 8 tines for F3-C#5 (a zone of 12 half tones on the top tine), tuned up to 40 cents off,
+  two Zoom H1s, mono. VCSL's Tanzania kalimba (27 recordings) stays.
+- SoH Gamelan balungan pelog (archive.org, CC0): an SF2 of 21 notes, 16-bit, one take, three instruments of seven
+  pelog notes each, not in Western tuning.
+- Iowa's pp at every instrument, its marimba mf, its vibraphone and bells other than ff: table above.
+- Freesound originals (sgossner's chromatic chimes, radwoc's handbells, josh.stovall's bowed crotales, pjcohen's bass
+  drum and tam-tam): they need a login, deferred to the owner; previews are lossy and not used.
+
+**Score instruments with no recording of their own are still the same three**: the piccolo snare (the snare a third
+up), the toms (two VCSL drums shifted) and the saucer (a damped triangle). No library used holds them.

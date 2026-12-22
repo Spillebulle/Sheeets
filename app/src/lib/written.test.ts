@@ -33,7 +33,7 @@ describe("each pitched sound is read as its instrument is written", () => {
   it("says which sounds hold to no range (sounding as their keys say, as before)", () => {
     const free = pitched.filter((i) => !readingOf(i.key)!.range).map((i) => i.key).sort();
     expect(free).toEqual(["accordion", "balafon", "clarinet", "clarinetbass", "glasses", "harpsichord", "horn", "hornmute", "hornsecond", "kalimba",
-      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetharmon", "trumpetmute", "trumpetsecond", "trumpetthird", "trumpetvibrato", "tunedgong",
+      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "steelpantenor", "trumpet", "trumpetharmon", "trumpetmute", "trumpetsecond", "trumpetthird", "trumpetvibrato", "tunedgong",
       // the keyboards of 2026-12-22
       "accordionconcert", "harpsichordchromatic", "harpsichordenglish", "harpsichordflemish", "harpsichordflemishhigh", "harpsichorditalian",
       "harpsichordlute", "organrenaissance4", "organrenaissancefull",

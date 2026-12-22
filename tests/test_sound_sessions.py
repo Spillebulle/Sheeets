@@ -58,9 +58,19 @@ ROLL_ELSEWHERE = {
     "timpani": "VCSL's Timpani 1 rolled; its Timpani 2, whose strokes these are, has no rolls",
     "brush": "a stir of the brushes, from the same snare and microphones",
     "tambourinebare": "FreePats' tambourine roll; the strokes are single recordings from Freesound",
+    "xylophonesecond": "Iowa's 2012 rolls; the strokes are cut from the octave files those singles were cut from",
+    "xylophonehardrubber": "Iowa's 2012 rolls; the strokes are cut from the octave files those singles were cut from",
 }
 # Mallet instruments: touch is only how loud (the owner, 0.8.0).
 MALLETS = re.compile(r"^(glockenspiel|crotales|xylophone|marimba|vibraphone|chimes|celesta|balafon|steelpan|handchimes|kalimba|tunedgong)")
+# ...unless the other strengths are the same session and mallet and sound like it: the colour of one layer
+# against the next at the same key within that of two takes (6 dB, `sound_alternation.ALIKE`) at nine
+# keys in ten (the owner, 2026-12-22; measured with `tools/sound_alternation.py --json`, its "layers").  Iowa's
+# xylophone mf against its ff, of one session, was not: over 6 dB at 12 and 20 keys of 49.
+LAYERS_LET = {
+    "steelpan": "Dunleavy's own strengths v2-v7 of one mallet, session and microphone: next layer 1.9-3.1 dB apart at "
+                "the middle, over 6 at 2 keys of 200 (6.4)",
+}
 # What the live engine plays in turn and the check flags, let stand.
 TURNS_LET = {
     "triangle": "two takes of one stroke, 6.4 dB apart in colour: a triangle rings differently where it is struck",
@@ -104,6 +114,7 @@ TURNS_LET = {
     # (median 0-1 dB apart).  Flagged on decay, which on a held note is how long it was held before the file
     # ends; an oboe's reed also moves its colour up to 7 dB from take to take
     "saxophonealtosecond": "Weresax's two takes of one held note, one microphone: decay is how long it was held",
+    "snare2off": "takes of one fff stroke with the snares off, 6.4 dB apart in colour",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer
@@ -147,7 +158,7 @@ def test_a_roll_from_another_folder_is_listed():
 
 
 def test_a_mallet_instrument_has_one_layer_so_touch_is_only_how_loud():
-    wrong = [name for name, made in MADE.items() if MALLETS.match(name) and len({c[2] for c in made["clips"] if not c[3]}) > 1]
+    wrong = [name for name, made in MADE.items() if MALLETS.match(name) and name not in LAYERS_LET and len({c[2] for c in made["clips"] if not c[3]}) > 1]
     assert not wrong, wrong
 
 
