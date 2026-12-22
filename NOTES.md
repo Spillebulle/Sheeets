@@ -20786,14 +20786,24 @@ only where it is certain; otherwise the page is drawn as before (`{"need": "page
   that spills into the first bar of the next line; staves of a system standing otherwise to one another. Each is "page".
 - How far a line reaches is told by where the bars after it begin. By how far everything drawn reaches, it came out a tenth of a pixel wrong.
 - A tie whose other end was made flat goes to a note far on. A page that came out shorter than it was thought to is not what the same edits drawn again give.
-- A page the server drew says nothing of how it was laid out; that is worked out from the same edits (`_frame_from_elsewhere`), for the server's page mostly comes first.
-  Not known there: whether the server had drawn it as a longer or shorter page before. No walk covers that.
+- A page that does not say how it was laid out (a 0.8.1 server's) is drawn, never told from. It was worked out from the same edits at first, and that
+  was wrong where the page was drawn before a save and told from after it: a bar that does not add up had made every bar wide, and no bar was marked any more
+  (a real part: a bar 4,537 wide for 4,991, lines 2-118 units off, the music the same). A server of this code always says it, so nothing is lost by it:
+  only 0.8.1's server with this editor code put on the tablet by hand is without, and that is what the figures "branch zip" below were taken with.
 - After a save the marks are gone and the page is spaced otherwise. The page of the version saved is drawn in that pause (`checkSoon(true)`) and the
   next press told from it.
 
 **Proof.** `tests/test_desk_settle.py` walks at random and holds each page told against the page drawn whole, line by line. The same walk on five real parts (not
-in the repository), the stress part, a piano piece and a score, 33 walks in the end, 1,547 pages told and 2,473 drawn: none other. Four faults were found by such walks after the tests were green, so walk again after any change here, on real parts. In the app, every page taken as exact held against
-Python's whole drawing of the same edits (`edit-check.mjs`): 118 pages, 111 the same; the other 7 all of one page, after edits on other pages: by their place in the code they were drawn and not told (a page's beginning goes by which pages were drawn before it), but that was read off, not recorded. Told of all presses: 63 % on the five real parts (17-89 by walk), 35 % on a made-up one-staff piece, 12 % on the stress part, 13 % on piano, none on a score.
+in the repository), the stress part, a piano piece and a score, 33 walks in the end, 1,547 pages told and 2,473 drawn: none other. Four faults were found by such walks after the tests were green, so walk again after any change here, on real parts. That walk never saved, though it had an argument for it.
+`tests/session_walk.py` does what the app does: saves with a pause after them or none, undo and redo to pages kept, pages by a server that drew other things before, pages
+turned to; and presses at the foot of a page (`at_the_foot`), which make it longer or shorter. Each told page is held against what that device or server would draw now.
+52 walks (real parts, made-up ones, stress): 1,568 told, 1,405 of them after a save, none other; 289 presses on a page that had come out longer or shorter, none told from.
+In the app, every page shown recorded with who drew it, from which version and edits, and held against a fresh drawing: five runs of `edit-check.mjs` with a server of this branch, 409 pages (one-staff, sparse and stress piece), all the same.
+Held against the version laid out anew 25 of them were not: an open editor keeps the lines of the version it opened after a save, on purpose.
+**The 7 of 118 were the check's fault.** On that walk 3 pages were drawn whole by the device and 4 were those shown again by an undo, none told. The app had asked for the
+version saved a moment ago and one to four edits; the check drew the version before it and all nineteen and more. Those two break their lines elsewhere (a bar that does not add
+up makes every bar wide until it is saved), and no note, sign, tie or stem differs. Held against what was asked all are the same, and f137095 and 0.8.1 give the same 7 on the same walk.
+A page shown has to be held against one of the same version and edits, by a desk that has drawn the same before. Told of all presses: 63 % on the five real parts (17-89 by walk), 35 % on a made-up one-staff piece, 12 % on the stress part, 13 % on piano, none on a score.
 
 **Work made less where the page is drawn** (node's Pyodide, a busy PC, medians of 6 presses, stress part):
 
