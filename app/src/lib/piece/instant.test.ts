@@ -76,6 +76,26 @@ describe("a bar drawn in the press's own frame", () => {
     }
   });
 
+  it("drawn beforehand and taken back, is put in again as it would be drawn, whatever was drawn beforehand between", () => {
+    const by = new Map<string, typeof all>();
+    for (const one of all) by.set(one.c.was!, [...(by.get(one.c.was!) ?? []), one]);
+    expect(Math.max(...[...by.values()].map((l) => l.length))).toBeGreaterThan(1);
+    for (const list of by.values()) {
+      const measure = group(list[0].c.was!), before = measure.outerHTML;
+      // (each press on the bar drawn ahead of any: as in a quiet moment, one after another)
+      const ready = list.map(({ c, now }) => { const d = draw(c, now!, measure)!; d.undo(); return d; });
+      expect(measure.outerHTML).toBe(before);
+      list.forEach(({ c, now }, k) => {
+        const fresh = group(c.was!), plain = draw(c, now!, fresh)!;
+        ready[k].again();
+        expect(measure.outerHTML, said(c)).toBe(fresh.outerHTML);
+        expect([...ready[k].boxes], said(c)).toEqual([...plain.boxes]);
+        ready[k].undo();
+        expect(measure.outerHTML, said(c)).toBe(before);
+      });
+    }
+  });
+
   it("asks the browser for no place, which would lay the page out in the press", () => {
     const real = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = () => { throw new Error("measured"); };

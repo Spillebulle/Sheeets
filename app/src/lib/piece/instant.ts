@@ -23,7 +23,9 @@ import { restLoc } from "./rests";
 
 /** Where a note stands on the drawing, in its own units. */
 export type Box = { x: number; y: number; w: number; h: number };
-export type Drawn = { undo: () => void; boxes: Map<string, Box> };
+/** `again`: what was drawn and taken back with `undo` put in once more, on the bar as it stood then, with nothing worked out:
+ *  a press drawn beforehand in a quiet moment is shown with it (`Page.drawBeforehand`). */
+export type Drawn = { undo: () => void; again: () => void; boxes: Map<string, Box> };
 
 const NS = "http://www.w3.org/2000/svg";
 const SCALE = 0.72;
@@ -207,7 +209,7 @@ function stands(measure: Element, old: Bar, first: number): Stood | null {
 export function drawBar(measure: Element, old: Bar, made: Foreseen, first: number, name: string, near: Near = {}): Drawn | null {
   const stood = readBar(measure, old, first), now = { ...made, bar: heard(made.bar) }, { previous = null, others = [], around = [null, null] } = near;
   if (!stood) return null;
-  const { was, staves, byId, before, heldBy, beamsBefore, oldBeam, rows } = stood;
+  const { was, staves, byId, heldBy, beamsBefore, oldBeam, rows } = stood, before = [...stood.before];
   const after = slotsOf(now.bar, now.from);
   for (const slot of after) {
     const first = slot.from.find((i) => i !== null);
@@ -351,7 +353,8 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   };
 
   // ------------------------------------------------------------ drawn
-  const undos: (() => void)[] = [];
+  const steps: [does: () => void, undoes: () => void][] = [];
+  const change = (does: () => void, undoes: () => void) => { does(); steps.push([does, undoes]); };
   const glyph = (code: string, x: number, y: number): Element =>
     make("path", { "data-glyph": `${code}-${name}`, "data-at": `translate(${x}, ${y}) scale(${SCALE}, ${SCALE})`, "stroke-width": SCALE,
       d: outlineAt((glyphs as Record<string, string>)[code], x, y, SCALE, SCALE)! });
@@ -461,13 +464,12 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   // ------------------------------------------------------------ put in
   // (everything is worked out: from here on nothing can fail, and what was read of the bar is of the past)
   STOOD.delete(measure);
-  const swap = (old: Element, next: Element) => { old.replaceWith(next); undos.push(() => next.replaceWith(old)); };
+  const swap = (old: Element, next: Element) => change(() => old.replaceWith(next), () => next.replaceWith(old));
   const take = (el: Element) => {
     const mark = document.createComment("");
-    el.replaceWith(mark);
-    undos.push(() => mark.replaceWith(el));
+    change(() => el.replaceWith(mark), () => mark.replaceWith(el));
   };
-  const put = (into: Element, el: Element) => { into.append(el); undos.push(() => el.remove()); };
+  const put = (into: Element, el: Element) => change(() => into.append(el), () => el.remove());
   const elOf = new Map(fresh.map(({ slot, el }) => [slot, el]));
   const used = new Set<Slot>([...kept].map((s) => s.was!));
   // Notes that stay are called what they are called now.
@@ -479,7 +481,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   let grace = 0;
   const graces = now.bar.events.filter((e) => e.grace);
   for (const e of was.events) if (e.grace) { const next = graces[grace++], el = byId.get(e.id); if (el && next && el.id !== next.id) names.push([el, next.id]); }
-  for (const [el, id] of names) { const old = el.id; el.id = id; undos.push(() => { el.id = old; }); }
+  for (const [el, id] of names) { const old = el.id; change(() => { el.id = id; }, () => { el.id = old; }); }
   const layerOf = (s: Slot): Element => {
     const mate = before.find((o) => o.row === s.row)?.el?.closest(".layer");
     if (mate) return mate;
@@ -493,7 +495,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       slots.forEach((s) => { used.add(s.was!); swap(s.was!.el!, elOf.get(s)!); });
       const old = [...el.children].filter((c) => c.tagName === "polygon");
       old.forEach(take);
-      polygons.forEach((p) => { el.prepend(p); undos.push(() => p.remove()); });
+      polygons.forEach((p) => change(() => el.prepend(p), () => p.remove()));
     } else put(holderOf(slots), make("g", { class: "beam" }, ...polygons, ...slots.map((s) => elOf.get(s)!)));
   }
   for (const s of alone) {
@@ -524,7 +526,10 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
 
   ledgers();
   tied();
-  return { undo: () => { STOOD.delete(measure); while (undos.length) undos.pop()!(); }, boxes };
+  return { boxes,
+    // (as it was read: what is on the page is again the bar `old`, for the next drawing of it)
+    undo: () => { for (let k = steps.length - 1; k >= 0; k--) steps[k][1](); STOOD.set(measure, stood); },
+    again: () => { STOOD.delete(measure); for (const [does] of steps) does(); } };
 
   /** Ledger lines of the heads that went, taken out, and of those that came, put in. */
   function ledgers(): void {
@@ -592,8 +597,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
         const i = k++, across = i % 2 === 0, x = all[across ? i : i - 1], t = Math.min(1, Math.max(0, (x - x1) / (x2 - x1 || 1)));
         return String(Math.round(all[i] + (across ? da[0] * (1 - t) + db[0] * t : da[1] * (1 - t) + db[1] * t)));
       });
-      path.setAttribute("d", next);
-      undos.push(() => path.setAttribute("d", d));
+      change(() => path.setAttribute("d", next), () => path.setAttribute("d", d));
     }
     // A tie that is new, where both its notes are in this bar.
     for (let k = 0; k < after.length; k++) for (const e of after[k].events) {

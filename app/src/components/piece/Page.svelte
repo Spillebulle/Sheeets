@@ -213,6 +213,7 @@
 
   function present(text: string, kind: "dom" | "picture") {
     presents += 1;
+    altered();
     for (const one of undos.reverse()) one.undo();
     undos = [];
     landed();
@@ -344,6 +345,7 @@
       const path = layer[from] ?? [], k = path.map((t) => t.svg).lastIndexOf(text);
       if (k < 0) continue;
       const began = performance.now();
+      altered();
       while (path.length > k) {
         const one = path.pop()!;
         one.turn();
@@ -979,7 +981,10 @@
         const now = el && row >= 0 ? foresee(b, { op: "move", part: b.part, measure: b.measure, notes: [note!.i], steps: 1 }) : null;
         if (!now) continue;
         rehearsed.done = true;
-        for (let k = 0; k < 3; k++) drawBar(el!, b, now, row, layer.name, { others: bars.filter((o) => o.measure === b.measure && o !== b) })?.undo();
+        for (let k = 0; k < 3; k++) {
+          const drawn = drawBar(el!, b, now, row, layer.name, { others: bars.filter((o) => o.measure === b.measure && o !== b) });
+          drawn?.undo(); drawn?.again(); drawn?.undo();
+        }
         return;
       }
     }), 600, 600);
@@ -1105,6 +1110,7 @@
   export function foretell(ops: Op[]): () => void {
     for (const op of ops) if (typeof op.measure === "number") behind.add(op.measure); else behind.add(-1);
     fresh();
+    altered();
     const layer = current, at = presents;
     if (!layer || layer.kind !== "dom" || !root) return () => {};
     wholeNow(layer);
@@ -1139,19 +1145,18 @@
     if (!layer || layer.kind !== "dom" || !layer.name || behind.has(-1)) return false;
     wholeNow(layer);
     noCopies((c) => !c.whole);                 // (one still being made would have this press in it)
-    const began = performance.now(), done: Placed2[] = [];
+    const began = performance.now();
     // (a note pulled by hand was only moved: it is drawn properly now)
     if (undos.length && !undos[undos.length - 1].ops.length) undos.pop()!.undo();
-    for (const { was, now, others, around } of list) {
-      const el = behind.has(was.measure) ? null : barEl(layer, was.measure);
-      const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => { const next = el && barEl(layer, was.measure + by); return next?.parentElement === el?.parentElement ? next : null; };
-      const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]] }) : null;
-      if (!got) { for (const d of done.reverse()) d.undo(); return false; }
-      done.push({ ...got, el: el!, row, was });
-    }
+    const ready = readied.find((r) => r.list === list && r.layer === layer)?.done;
+    if (ready) for (const d of ready) d.again();
+    const done = ready ?? barsDrawn(layer, list);
+    if (!done) return false;
+    altered();
     let geo: Drawn | null = null, held: typeof base = null, laid = false;
     undos.push({ ops, undo: () => {
-      for (const d of done.reverse()) d.undo();
+      for (const d of [...done].reverse()) d.undo();
+      altered();
       pending.push(() => { if (laid) { layer.geo = geo; base = held; } redrawn += 1; if (!copies.length && !undos.length) besideSoon(); });
     } });
     // Where they stand now, from the drawing's own numbers: measuring would lay the page out in the press.
@@ -1161,10 +1166,49 @@
       if (layer.geo) layer.geo = base?.geo ?? null;
       redrawn += 1;
     });
-    performance.measure?.("bar drawn ahead", { start: began });
+    performance.measure?.("bar drawn ahead", { start: began, detail: ready ? "beforehand" : "now" });
     return true;
   }
-  type Placed2 = { undo: () => void; boxes: Map<string, Rect>; el: Element; row: number; was: Bar };
+  /** These bars drawn into the page as it stands: all of them, or null and nothing touched. */
+  function barsDrawn(layer: Layer, list: Ahead[]): Placed2[] | null {
+    const done: Placed2[] = [];
+    for (const { was, now, others, around } of list) {
+      const el = behind.has(was.measure) ? null : barEl(layer, was.measure);
+      const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => { const next = el && barEl(layer, was.measure + by); return next?.parentElement === el?.parentElement ? next : null; };
+      const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name!, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]] }) : null;
+      if (!got) { for (const d of done.reverse()) d.undo(); return null; }
+      done.push({ ...got, el: el!, row, was });
+    }
+    return done;
+  }
+
+  // The presses that are likely next, drawn beforehand: each worked out, drawn
+  // into the page and taken back in one task of a quiet moment, so that the
+  // press only puts the same elements in again.  Drawing a full bar was 11 of
+  // the 17 ms of an accidental on the owner's tablet (2026-12-22).  Good for
+  // the page as it stood: anything done to it since (`altered`) forgets them.
+  let readied: { list: Ahead[]; layer: Layer; done: Placed2[] }[] = [];
+  function altered() { readied = []; }
+  /** `next`: what each of those presses makes, the likeliest first, worked
+   *  out when its turn comes (null: not certain, left to the desk).  What is
+   *  returned stops it. */
+  export function beforehand(next: (() => Ahead[] | null)[]): () => void {
+    altered();
+    let first = true;
+    const steps = (function* () {
+      for (const make of next) {
+        const layer = current;
+        if (gone || layer?.kind !== "dom" || layer.building || !layer.name || behind.size || pending.length || undos.at(-1)?.ops.length === 0) return;
+        const list = make(), done = list && barsDrawn(layer, list);
+        if (done) { for (const d of [...done].reverse()) d.undo(); readied.push({ list: list!, layer, done }); }
+        first = false;
+        yield;
+      }
+    })();
+    // (the likeliest soon: a key pressed again and again comes every quarter of a second)
+    return inSlices(steps, { quiet: () => (first ? 90 : 220), budget: 1 }).stop;
+  }
+  type Placed2 = { undo: () => void; again: () => void; boxes: Map<string, Rect>; el: Element; row: number; was: Bar };
   /** The places of a drawing with some bars' notes moved: units to pixels by the staff they stand on. */
   function placed(geo: Drawn, done: Placed2[]): Drawn {
     const heads = new Map(geo.heads);

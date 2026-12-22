@@ -41,7 +41,7 @@
   import type { Mode } from "../../lib/piece/route";
   import {
     between, chordEnd, draftIndex, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour,
-    noteOps, pitchOf, placeAt, positionOf, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
+    LENGTHS, noteOps, pitchOf, placeAt, positionOf, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
   } from "../../lib/editor";
   import type { Autosave } from "../../lib/piece/autosave.svelte";
   import type { Drawing } from "../../lib/piece/drawing.svelte";
@@ -75,7 +75,7 @@
     drawing: Drawing;
     /** The desk's page (`PageStack.sheet()`), to foretell an edit on and bring a bar into sight. */
     sheet: () => { foretell(ops: Op[]): () => void; sketch(ops: Op[], ahead: Ahead[], chosen: string[]): boolean; mark(chosen: string[]): boolean;
-      turnTo(p: Preview): boolean; landed(): void; takeBack(ops?: Op[]): boolean; show(measure: number): void } | null;
+      turnTo(p: Preview): boolean; landed(): void; takeBack(ops?: Op[]): boolean; beforehand(next: (() => Ahead[] | null)[]): () => void; show(measure: number): void } | null;
     /** The page to open on when Edit is entered (`handover.deskPage`). */
     page: number;
     /** Where to open: the number of a doubt, or a bar and which instrument's, "b12.0". */
@@ -543,12 +543,17 @@
   }
 
   /** Write the chosen note or rest over what is at a place, and go on. */
-  function put(b: Bar, staff: number, at: Frac, pitch: { step: string; octave: number; alter?: number; head?: string } | null) {
+  type Pitched = { step: string; octave: number; alter?: number; head?: string } | null;
+  function putOps(b: Bar, staff: number, at: Frac, pitch: Pitched): Op[] {
     const { type, dots, layer, cue } = palette;
     // On a drum staff a cymbal's place gets a cross where no head is chosen.
     const head = pitch ? pitch.head ?? headAt(b, staff, positionOf(pitch.step, pitch.octave), palette.head) : "normal";
     const what = pitch ? { step: pitch.step, octave: pitch.octave, ...(pitch.alter === undefined ? {} : { alter: pitch.alter }), ...(head === "normal" ? {} : { head }) } : { rest: true };
-    return act([{ op: "write", ...beside(b), staff, layer, onset: str(at), type, dots, ...what, ...(cue ? { cue } : {}) }], {
+    return [{ op: "write", ...beside(b), staff, layer, onset: str(at), type, dots, ...what, ...(cue ? { cue } : {}) }];
+  }
+  function put(b: Bar, staff: number, at: Frac, pitch: Pitched) {
+    const { type, dots } = palette;
+    return act(putOps(b, staff, at, pitch), {
       then: (got) => {
         const made = got.select[0] ? findEvent(got.bars, got.select[0]) : null;
         range = null; sign = null; ids = got.select; anchor = ids[0] ?? null;
@@ -674,10 +679,14 @@
     });
   }
 
+  /** The pitch a letter means here: the nearest to the note selected. */
+  function pitchFor(step: string) {
+    const last = picked[picked.length - 1], of = last ? findEvent(all, last.id)!.bar : bar;
+    return nearest(step, last?.position ?? (of ? (of.tops[String(rows[cursor?.row ?? 0]?.staff ?? 1)] ?? 38) - 4 : 34));
+  }
   function letter(step: string, chord: boolean): unknown {
     const last = picked[picked.length - 1], of = last ? findEvent(all, last.id)!.bar : bar;
-    const near = last?.position ?? (of ? (of.tops[String(rows[cursor?.row ?? 0]?.staff ?? 1)] ?? 38) - 4 : 34);
-    const pitch = nearest(step, near);
+    const pitch = pitchFor(step);
     if (chord && last && !last.rest) return act([{ op: "insert", ...beside(of!), after: last.i, chord: true, ...pitch }]);
     if (write && full) return atCursor((b, staff, at) => put(b, staff, at, pitch));
     if (write && of) {
@@ -964,22 +973,28 @@
 
   async function setLength(type: string | null, dots: number | null) {
     // A new value has no dots; a dot is put on the value there is.
-    palette = { ...palette, type: type ?? palette.type, dots: dots ?? (full ? 0 : palette.dots) };
-    if (!pickedIds.length || (write && full)) return;
+    const next = { ...palette, type: type ?? palette.type, dots: dots ?? (full ? 0 : palette.dots) };
+    if (!pickedIds.length || (write && full)) { palette = next; return; }
+    // (after the press's frame: the toolbar drawn again before it was more work than the note)
+    try { return await lengthen(type, dots); } finally { palette = next; }
+  }
+  async function lengthen(type: string | null, dots: number | null) {
     const fields = { ...(type ? { type } : {}), ...(dots !== null ? { dots } : full ? { dots: 0 } : {}) };
     if (!full) return on("duration", fields);
     await ensure(range);
-    // From the last to the first, so that what one lets go of is not counted
-    // among the next one's notes.
-    const list = pickedIds.map((id) => findEvent(all, id)!).filter((f) => !f.ev.chord && !f.ev.grace).reverse();
-    const held = stretch, apart = loose, places = list.map(({ bar: b, ev }) => ({ measure: b.measure, p: b.p, ev }));
-    return act(list.map(({ bar: b, ev }) => ({ op: "length", ...beside(b), note: ev.i, ...fields })), {
+    const list = lengthened(), held = stretch, apart = loose, places = list.map(({ bar: b, ev }) => ({ measure: b.measure, p: b.p, ev }));
+    return act(lengthOps(fields), {
       then: (got) => {
         sign = null;
         if (apart) { range = null; ids = again(got, places); }
         else if (held && list.length > 1) { range = held; ids = []; } else { range = null; ids = got.select; }
       } });
   }
+
+  /** The notes a length is given, from the last to the first, so that what one
+   *  lets go of is not counted among the next one's notes. */
+  const lengthened = () => pickedIds.map((id) => findEvent(all, id)!).filter((f) => !f.ev.chord && !f.ev.grace).reverse();
+  const lengthOps = (fields: Record<string, unknown>): Op[] => lengthened().map(({ bar: b, ev }) => ({ op: "length", ...beside(b), note: ev.i, ...fields }));
 
   /** Notes found again by where they stand, when their numbers have moved. */
   function again(got: Preview, places: { measure: number; p: number; ev: Ev }[]): string[] {
@@ -992,15 +1007,77 @@
     if (range) return act([{ op: "clear", ...rangeFields(range, rows) }], { keep: true });
     if (!ids.length) return;
     if (!full) return on("delete");
+    const steps = emptied();
+    if (!steps.length) { note = "It is a rest already. Whole bars are taken out with Remove bars."; return; }
+    return act(steps);
+  }
+  function emptied(): Op[] {
     // One note of a chord goes; a note that stood alone leaves a rest.
     const found = ids.map((id) => findEvent(all, id)!);
     const chordOf = (b: Bar, i: number) => { let a = i; while (b.events[a].chord) a -= 1; return b.events.slice(a, chordEnd(b, a) + 1).map((e) => e.id); };
     const alone = found.filter(({ bar: b, ev }) => !ev.grace && !ev.rest && chordOf(b, ev.i).every((id) => ids.includes(id))).map((f) => f.ev.id);
     const part = found.filter(({ ev }) => !ev.rest && !alone.includes(ev.id)).map((f) => f.ev.id);
-    const steps = [...noteOps(all, alone, "rest"), ...noteOps(all, part, "delete")];
-    if (!steps.length) { note = "It is a rest already. Whole bars are taken out with Remove bars."; return; }
-    return act(steps);
+    return [...noteOps(all, alone, "rest"), ...noteOps(all, part, "delete")];
   }
+
+  // What will most likely be pressed next for what is selected, as `carryOut`
+  // would ask for it: drawn beforehand (`Page.beforehand`).  One that is not
+  // what is then pressed is only wasted; the press goes by its own operations.
+  const REPEATS = { move: 1, letter: 1, length: 1, dot: 1, accidental: 1, tie: 1, delete: 1 };
+  let lastPressed: Command | null = null;
+  function stepFor(cmd: Command): Op[] | null {
+    const sounding = picked.filter((e) => !e.rest), each = (op: string, fields: Record<string, unknown>, only = true) =>
+      noteOps(all, only ? sounding.map((e) => e.id) : pickedIds, op, fields);
+    if (cmd.do === "letter" && write && full) {
+      const b = cursor && all.find((x) => x.p === rows[cursor!.row]?.p && x.measure === cursor!.measure);
+      return b ? putOps(b, rows[cursor!.row].staff, cursor!.at, pitchFor(cmd.step)) : null;
+    }
+    if (range || !pickedIds.length || (write && full && (cmd.do === "length" || cmd.do === "dot"))) return null;
+    const dots = cmd.do === "dot" ? (((shared(picked, "dots") as number | undefined) ?? 0) + 1) % 3 : 0;
+    switch (cmd.do) {
+      case "move": return moveOps(sounding, cmd.steps);
+      case "letter": return each("pitch", pitchFor(cmd.step), false);
+      case "length": { const fields = { type: cmd.type, ...(full ? { dots: 0 } : {}) }; return full ? lengthOps(fields) : each("duration", fields, false); }
+      case "dot": return full ? lengthOps({ dots }) : each("duration", { dots }, false);
+      case "accidental": return each("accidental", { alter: cmd.alter });
+      case "tie": return each("tie", { on: !sounding.every((e) => e.tie_start) });
+      case "delete": return full ? emptied() : each("delete", {}, false);
+    }
+    return null;
+  }
+  // The first press after a start took 11 ms more than the next, for code that
+  // had never run: what a press goes through is gone through once, with
+  // nothing to do, while nobody presses.
+  let warmed = false;
+  function warmUp() {
+    if (warmed) return;
+    warmed = true;
+    keyAction(new KeyboardEvent("keydown", { key: "F24" }));
+    void act([]);
+    sheet()?.mark(pickedIds);
+    void session.queue(() => carryOut({ do: "nothing" } as unknown as Command));
+  }
+  const LONGER: string[] = LENGTHS.map((l) => l.type);
+  function likely(): Command[] {
+    const signs = [1, -1, 0].map((alter): Command => ({ do: "accidental", alter }));
+    if (write && full) return [...[..."ABCDEFG"].map((step): Command => ({ do: "letter", step, chord: false })), ...signs, { do: "move", steps: 1 }, { do: "move", steps: -1 }, { do: "tie" }, { do: "delete" }];
+    const type = shared(picked, "type") as string | undefined, at = type ? LONGER.indexOf(type) : -1;
+    return [{ do: "move", steps: 1 }, { do: "move", steps: -1 },
+      ...[at - 1, at + 1].filter((k) => at >= 0 && LONGER[k]).map((k): Command => ({ do: "length", type: LONGER[k] })),
+      { do: "dot" }, { do: "delete" }, ...signs, { do: "tie" }];
+  }
+  $effect(() => {
+    void session.known; void preview?.svg; void cursor; void palette; void write; void full;
+    const some = pickedIds.length;
+    if (!active || question || some > 24 || !(some || (write && full))) return;
+    return untrack(() => {
+      const all = likely(), last = lastPressed, list = last && stepFor(last) ? [last, ...all.filter((c) => JSON.stringify(c) !== JSON.stringify(last))] : all;
+      return sheet()?.beforehand([() => { warmUp(); return null; }, ...list.map((cmd) => () => {
+        const step = stepFor(cmd);
+        return step?.length && !session.refusal(step) ? session.foreseen(step) : null;
+      })]);
+    });
+  });
   async function takeSign() {
     if (!sign) return;
     const held = sign, row = rowOf(rows, held.p, 1);
@@ -1088,6 +1165,7 @@
   }
 
   async function carryOut(cmd: Command): Promise<unknown> {
+    if (cmd.do in REPEATS) lastPressed = cmd;
     const none = !pickedIds.length, sounding = picked.filter((e) => !e.rest);
     switch (cmd.do) {
       case "undo": return stepBack();
@@ -1132,8 +1210,8 @@
       }
       case "head": {
         const now = none || (write && full) ? palette.head : shared(sounding, "head"), head = now === cmd.head ? "normal" : cmd.head;
-        palette = { ...palette, head };
-        return none || (write && full) ? undefined : on("head", { head }, true);
+        if (none || (write && full)) { palette = { ...palette, head }; return; }
+        try { return await on("head", { head }, true); } finally { palette = { ...palette, head }; }
       }
       case "accidental": return none ? undefined : on("accidental", { alter: cmd.alter }, true);
       case "tuplet": return tuplet(cmd.actual);

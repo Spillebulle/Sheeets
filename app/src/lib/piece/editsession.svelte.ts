@@ -336,6 +336,16 @@ export class EditSession {
   /** The bars a press makes, worked out here at once; null where one of its
    *  operations is not certain here, and the press waits for the desk's answer. */
   foreseen(step: Op[]): Ahead[] | null {
+    if (this.workedOut.known !== this.known) this.workedOut = { known: this.known, by: new Map() };
+    const key = JSON.stringify([this.preview?.measures, step]), had = this.workedOut.by.get(key);
+    if (had !== undefined) return had;
+    const made = this.foresee(step);
+    this.workedOut.by.set(key, made);
+    return made;
+  }
+  /** What the presses asked about make, of the bars there are now: asked beforehand (`Page.beforehand`), the press has it. */
+  private workedOut = { known: null as Map<string, Bar> | null, by: new Map<string, Ahead[] | null>() };
+  private foresee(step: Op[]): Ahead[] | null {
     const now = this.preview;
     if (!now || !this.desk.quick) return null;
     const made = new Map<string, { was: Bar; now: Foreseen }>();
