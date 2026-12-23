@@ -56,6 +56,7 @@ function world(pages: number, on: { still?: number; missing?: number[]; pictured
       return { kept: true, small: bitmap() };
     },
     isReady: (id, w, h) => ready.has(`${id} ${w}x${h}`), holdSmall: (id, sizes) => { small.add(id); for (const s of sizes) ready.add(`${id} ${s}`); },
+    glance: async (key) => { log.push(`glance ${key}`); small.add(`made ${key}`); on.pictured = [...(on.pictured ?? []), Number(key.split("|").pop())]; return true; },
     glances: async (ids) => { log.push(`glances ${ids.length}`); return ids.filter((id) => on.pictured?.includes(Number(id.split(".")[1]))).map((page) => ({ page, bitmap: bitmap(), aspect: 1.6, span: "", sizes: [] })); },
     hasSmall: (id) => small.has(id),
     still: () => state.still, now: () => state.now, rest: (names) => { rests.push([...names].filter((n) => n.startsWith("#"))); },
@@ -75,6 +76,14 @@ describe("getting them ready", () => {
     expect(w.log.filter((l) => l === "whole v1.1")).toHaveLength(2);
     expect(w.held).toEqual(new Set(["#v1.1"]));
     expect(w.closed).toHaveLength(1);
+  });
+  it("flicked by, pages never drawn are made small first, in the order a turn comes to them, and drawn whole once it stops", async () => {
+    const w = world(4, { still: 0 });
+    await w.near.look({ ...plan1(w, w.nears(2, 3), []), quick: true });
+    const log = w.log.filter((l) => /^(glance |make|bring)/.test(l));
+    expect(log.slice(0, 2)).toEqual(["glance v1|a|2", "glance v1|a|3"]);
+    expect(w.small).toContain("v1.3");
+    expect(log).toContain("make v1/2");
   });
   it("asks for a small picture again once its page's picture was made, and not before", async () => {
     const w = world(2), asked = () => w.log.filter((l) => /^glances/.test(l)).length;

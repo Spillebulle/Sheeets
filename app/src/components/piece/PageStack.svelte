@@ -77,7 +77,7 @@
   import { aheadPages, aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { nameOf, Nearby, SETTLED, type Near } from "../../lib/piece/nearby";
   import { stock } from "../../lib/piece/drawing.svelte";
-  import { flatPicture, glancesOf, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
+  import { flatPicture, glanceMade, glancesOf, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
   import { dropPicture, emptyCanvas, forgetPictures, keepBitmap, keepOnly, keepSmall, keptPicture, putPicture, smallOf, smallPicture, watchChip } from "../../lib/piece/pictures";
   import { sincePress } from "../../lib/quiet";
   import { pinches, swipeTurns } from "../../lib/touch";
@@ -215,6 +215,9 @@
     const small = smallPicture(id);
     return small && { bitmap: small, whole: false };
   }
+
+  /** The device has its drawing: its picture comes without the page being built. */
+  const known = (r: Ready): boolean => r.kind === "page" && !extras.get(r.leaf)?.scan && !!drawingOf(r.leaf)?.pictureId?.(r.page!);
 
   // A page not drawn yet takes the shape of a ready page that is.
   let lastAspect = 1.414;
@@ -367,7 +370,7 @@
         if (r.kind !== "page" || !ex || ex.scan) continue;
         // (flicked by: only a page there is no picture of)
         const at = flicked ? placed.find((p) => p.leaf === r.leaf) : undefined;
-        if (at && glanceAt(r, at)) continue;
+        if (at && (glanceAt(r, at) || known(r))) continue;
         const d = theirs(ex);
         if (d) asked.set(d, [...(asked.get(d) ?? []), r.page]);
       }
@@ -391,7 +394,7 @@
   // the screen, the drawings or what is on the device change.
   const nearby = new Nearby({
     has: (name, w, h) => !!keptPicture(name, w, h), make: flatPicture, whole: wholePicture, drop: dropPicture, ready: pictureReady,
-    hold: (name, w, h, bitmap) => { keepBitmap(name, w, h, bitmap); pictured += 1; }, glances: glancesOf, hasSmall: (id) => !!smallPicture(id),
+    hold: (name, w, h, bitmap) => { keepBitmap(name, w, h, bitmap); pictured += 1; }, glances: glancesOf, glance: glanceMade, hasSmall: (id) => !!smallPicture(id),
     isReady: smallOf, holdSmall: (id, sizes, small) => { keepSmall(id, sizes, small); pictured += 1; }, still: sincePress, now: () => performance.now(),
     rest: (names) => { keepOnly(names); renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
@@ -426,7 +429,7 @@
         return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
       };
       const first = ready.flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
-      void nearby.look({ shown: first.length, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
+      void nearby.look({ shown: first.length, quick, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
     }), 30);
   });
   /** A page small, until its own picture is here. */
@@ -773,7 +776,7 @@
           {:else}
             {@const preview = g.preview}
             {@const glance = preview && (g.leaving || built.has(r.leaf)) ? null : glanceAt(r, at)}
-            {#if preview && (g.leaving || built.has(r.leaf) || (at.visible && !(quick && glance)))}
+            {#if preview && (g.leaving || built.has(r.leaf) || (at.visible && !(quick && (glance || known(r)))))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} small={smallAt(r)} known={knownAt(r, preview)} />
             {:else}

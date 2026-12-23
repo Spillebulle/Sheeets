@@ -28,7 +28,9 @@ export type Near = { drawing: Pick<Drawing, "bring" | "now" | "keyOf" | "onDevic
   width: (aspect: number) => number };
 export type Plan = { near: { of: Near; picture: boolean }[]; far: Near[]; density: number;
   /** How many of the near ones are on the stand already, or a turn away: the first. */
-  shown: number };
+  shown: number;
+  /** Pages are being flicked by: a page with no picture is made small first, a third of the work. */
+  quick?: boolean };
 /** What a page's pictures are held under: what the device calls its drawing,
  *  or, of a page the device has not (an edit not saved yet), the drawing. */
 export const nameOf = (id: string | null, svg: string): string => (id ? `#${id}` : svg);
@@ -41,6 +43,8 @@ export type Hands = {
   drop(bitmap: Bitmap): void;
   ready(key: string, id: string, width: number, height: number, aspect: number): Promise<{ kept: boolean; small: Bitmap | null; aspect?: number; span?: string; refused?: boolean } | null> | null;
   isReady(id: string, width: number, height: number): boolean;
+  /** One page made small and kept, from its drawing on the device: whether it is. */
+  glance(key: string, id: string): Promise<boolean>;
   /** The pages of these names small, those the device has. */
   glances(ids: string[]): Promise<{ page: string; bitmap: Bitmap; aspect: number; span: string; sizes: string[] }[]>;
   hasSmall(id: string): boolean;
@@ -92,9 +96,18 @@ export class Nearby {
     };
     await Promise.all([named(), named()]);
     if (gone()) return;
+    // Flicked by, none of them made before: small ones, by the worker alone, the page shown and those next first.
+    // (Built and drawn whole for each page on the way, the first run through a piece was behind to its end.)
+    if (plan.quick) for (const k of [...missing].sort((a, b) => a - b)) {
+      const { of } = plan.near[k], id = of.drawing.pictureId(of.page);
+      if (!id || this.hands.hasSmall(id) || this.asking.has(id)) continue;
+      const made = await this.hands.glance(of.drawing.keyOf(of.page), id).catch(() => false);
+      if (made) { this.absent.delete(id); await this.glances({ ...plan, far: [], near: [plan.near[k]] }); }
+      if (gone()) return;
+    }
     // (a page whose picture has to be drawn is asked for at once, and its picture made)
-    const drawn = Promise.all(missing.sort((a, b) => a - b).slice(0, 2).map((k) => plan.near[k].of.drawing.bring(plan.near[k].of.page).catch(() => {})));
-    if (missing.length) await drawn; else await settled;
+    const drawn = plan.quick ? null : Promise.all(missing.sort((a, b) => a - b).slice(0, 2).map((k) => plan.near[k].of.drawing.bring(plan.near[k].of.page).catch(() => {})));
+    if (missing.length && drawn) await drawn; else await settled;
     if (gone()) return;
     // The drawings of all of them asked at once: those not on the device come from the server together.
     const here = plan.near.map(({ of }) => of.drawing.bring(of.page).catch(() => {}));

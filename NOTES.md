@@ -20971,6 +20971,7 @@ Tried and changed:
   bytes: ten of pages two to a screen) and each drawing canvas emptied when it is done with: 152 at rest, 251 2 s after
   turning there and back, 229 27 s after (beta.33). The app's own process, which holds the graphics memory: 152, 297, 167. So the six pictures
   did not bring the figure after turning down; the script's memory was 25 MB and did not grow.
+  (What did hold it was found later the same day: "Any rate a finger can reach", below.)
 - A page drawn was compressed straight after it: 330 ms in which the next page waited. One page of a first opening came 38 ms late. Now
   the pages drawn wait, two at most, until none has been asked for 600 ms.
 - The markings of a waiting page were painted only after 400 ms with no press, so of somebody turning quickly they came about 70 ms after the
@@ -21141,3 +21142,63 @@ yet**: the library drew them anew every time it came on the screen, 6 ms at a ti
   two pieces. They now go over the titles and no press on a row is let through; the tool says how many there were (one in about every third run).
 - `pictures-check.mjs` takes two and a half minutes. Under `timeout` it ends as "Target crashed", which looks like the app and is not.
 
+## Any rate a finger can reach, set lists, and what held the memory (idle-lean, 2026-12-23)
+
+The owner on beta.40: "I can still page turn faster than it loads, but much better than before", and "Opening a setlist takes longer than I would
+like, and here I can go to next page faster than it can load if I do many times in a row". After turning, the app held 450 to 700 MB for as
+long as Play was open. After an edit the first run through a part had 203 frames without its music.
+
+All figures of "after" are from the PC (Edge, processor slowed six times with `--cpu 6`, which does not slow the workers), made-up music. **The
+tablet has not run this code yet.** The tablet figures below are of beta.50, before it, in battery saver.
+
+**Turning.** `turn-rate.mjs`, begun the moment the first page shows, there and back; frames without music (times, ms in all):
+
+| | before | after |
+|---|---|---|
+| part of 15 pages, 6 a second | 23 (6, 2,485) | 0 |
+| 8 a second | 46 (10, 2,653) | 0 |
+| 10 a second; with the pedal's keys | 29 (5, 1,821); - | 0; 0 |
+| tablet, beta.50, 6.4 a second (as fast as adb taps), all kept | 0 | not run |
+| tablet, beta.50, the same, finished pictures forgotten | 48 (10, 1,268) | not run |
+| tablet, beta.50, set list, finished pictures forgotten | 44 (9, 1,128) | not run |
+
+So on the tablet the fault is a piece whose pictures were never made. Causes: a small picture was made only after 400 ms of quiet and never read back at
+opening; each page flicked by was built whole on the main thread; a picture could be found only by reading and hashing its page's 0.4 MB drawing. Now:
+
+- A picture is also found by what the device calls the drawing (`KeptStore.idOf`; another name each time a page is drawn), so nothing of the page is read.
+- A page turned to within 320 ms of the last turn is only its picture; the page (markings, what is tapped) is built 200 ms after the last turn.
+- Small pictures (200 px) are made in the library's quiet time for every page the device keeps, once per drawing and drawing code, read twelve at a time as a piece opens.
+- What is got ready was put off by every turn and every piece coming in: in a set list for 0.85 s. One look is now always on its way.
+
+A piece opened for the first time with nothing made ahead still shows page numbers: 141 frames of 8 a second before, about the same after. After 60 s in
+the library, 0.
+
+**Set lists.** Opening waited for every piece's row, index and markings. It opens on its first piece, the next beside it, the rest four at a time behind.
+List of 8: 892 and 649 ms before, 427 and 573 after; of 30: 2,376 and 4,817 before, 497 to 1,045 after (1,986 once, with the PC busy); one piece 269.
+Quick turning from the first page: list of 30, 6 to 10 a second: 0 to 3 times a page without music, 200 to 720 ms in all; list of 8: 0 and 1 (88 ms). The
+one left is mostly page 4 or 5, turned to within half a second of opening. Tablet, beta.50: a list of 43 pieces 1,310, 919 and 819 ms, one of 6 450.
+
+**Memory.** Found with `app/tools/what-holds.mjs`, which prints Chromium's own count by owner. Three things, each 9 MB a page:
+
+1. An image drawn on a canvas on the graphics chip is copied there and Chromium keeps the copy after `close()`: 16 to 22 pages. The canvas kind makes no difference
+   (2d, `willReadFrequently`, `bitmaprenderer`). Pixels put on an `OffscreenCanvas` with `putImageData` and handed over are not kept.
+2. `transferFromImageBitmap(null)` lays out an empty picture of the canvas's size. The canvas is made one pixel large first (12 canvases: 164 MB against 60).
+3. A canvas taken out of the page keeps its last picture until garbage is collected, whatever it is told. Drawn once more, one pixel large and in the page for a frame,
+   it gives it back (141 MB against 24); hidden or at opacity 0 it does not. `pictures.emptyCanvas` does it 400 ms after the last one.
+And one of ours: a picture asked for by two turns was never closed.
+
+Page's allocator and chip pictures 12 s after turning there and back: 185 and 98 MB in a bad round, 65 to 69 and 36 in every round after (3 of 3; before 3: 8 of 9 in one run, 1 of 2 in the next).
+Both processes 30 s after turning, on the PC: 620 and 605 MB before, 427 to 521 after 1 and 2 of ours were in and before 3; where the library alone is 515 to 558. Not measured
+whole since 3. Tablet, beta.50: library 168 + 138, 2 s after turning 327 + 289, 30 s after 316 + 228, back in the library 126 + 132.
+
+**After an edit.** A page the edit provably did not touch keeps its drawing, and so its pictures, under the new version's name: the edit's bars are all known, it
+changes notes inside them alone, the page holds the same bars, and none of them nor the one before or after is among those changed. Anything else is drawn again,
+by the device as Edit is left. One to five presses, saved, and turned through at 4 a second at once: before 605 frames without music (18 times, 4,091 ms); after 0, 0
+and 1 (77 ms). Checked: the 14 pages carried over three edits are the server's own drawing of the new version, to the letter but for Verovio's random ids.
+A version made on another device has nothing here and is fetched as before (357 frames in such a run).
+
+**The graphics chip losing its memory** (`Browser.crashGpuProcess`; Android can do it to an app in the background) left the page white, in the old code too. `pictures.watchChip`
+notices it and every page is had again.
+
+Traps: a build or a game on the PC makes every one of these figures worthless; look at the processor first. Two runs at once on one browser drive one page. A page not loaded again after
+a build measures the old one. The 2 s memory dump came with the bad rounds more often than not.
