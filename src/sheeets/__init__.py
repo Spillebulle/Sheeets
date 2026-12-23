@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 
 from .model import Band, DetectedPage, Extraction, PageImage, Segment, Staff, System
 from .paper import PageSetup

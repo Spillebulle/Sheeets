@@ -209,7 +209,7 @@ describe("the app's own sounds the pieces use", () => {
       if (path === "/api/versions/v/sound") { lib.went.push(path); return new Response(JSON.stringify(sound)); }
       return (lib.api as unknown as { fetcher: (p: string) => Promise<Response> }).fetcher(path);
     });
-    const local = { has: (p: string) => kept.has(p), paths: () => [...kept], prune: async () => {},
+    const local = { has: (p: string) => kept.has(p), trusts: (p: string) => kept.has(p), paths: () => [...kept], prune: async () => {},
       fact: async (name: string) => facts.get(name), setFact: async (name: string, v: unknown) => { facts.set(name, structuredClone(v)); } } as unknown as Local;
     const order: string[] = [];
     forgetOpened();

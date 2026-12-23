@@ -91,5 +91,6 @@ export default defineConfig({
   // line (`// @vitest-environment jsdom`; twelve files do).  Making jsdom 67
   // times was 83% of a 45 s run; without it the run is about 10 s, every file
   // still in its own worker (NOTES.md, "The developer's loop").
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // (some take 3 s alone, and more than the usual 5 where the PC is busy)
+  test: { environment: "node", testTimeout: 20_000, include: ["src/**/*.test.ts"] },
 });
