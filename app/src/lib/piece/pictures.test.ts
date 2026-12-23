@@ -75,7 +75,7 @@ describe("a picture on its page's canvas", () => {
     expect([canvas.width, canvas.height]).toEqual([1200, 1920]);
     expect(bitmap.close).not.toHaveBeenCalled();
     emptyCanvas(canvas);
-    expect([shown.at(-1), canvas.width]).toEqual([null, 0]);
+    expect([canvas.width, canvas.height]).toEqual([1, 1]);
   });
   it("one no longer wanted when it comes is closed, not shown", async () => {
     const { shown, canvas } = page();

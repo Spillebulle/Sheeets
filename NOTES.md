@@ -22139,13 +22139,16 @@ opening; each page flicked by was built whole on the main thread; a picture coul
 - Small pictures (200 px) are made in the library's quiet time for every page the device keeps, once per drawing and drawing code, read twelve at a time as a piece opens.
 - What is got ready was put off by every turn and every piece coming in: in a set list for 0.85 s. One look is now always on its way.
 
-A piece opened for the first time with nothing made ahead still shows page numbers: 141 frames of 8 a second before, about the same after. After 60 s in
-the library, 0.
+- Pages never drawn before are made small first while they are flicked by (the worker alone), and drawn whole when it stops.
+
+With this in, on the merged 0.9.1 code, 8 and 10 a second from the first page: part of 15, score of 41 pages and list of 30, the first two also with every picture
+forgotten: 0 frames without music in six runs. Of a piece never drawn, 17 of 28 and 49 of 60 pages were first seen small, which is blurred; stopped on, a page was sharp
+109 and 97 ms after the last turn (the PC, not slowed).
 
 **Set lists.** Opening waited for every piece's row, index and markings. It opens on its first piece, the next beside it, the rest four at a time behind.
 List of 8: 892 and 649 ms before, 427 and 573 after; of 30: 2,376 and 4,817 before, 497 to 1,045 after (1,986 once, with the PC busy); one piece 269.
-Quick turning from the first page: list of 30, 6 to 10 a second: 0 to 3 times a page without music, 200 to 720 ms in all; list of 8: 0 and 1 (88 ms). The
-one left is mostly page 4 or 5, turned to within half a second of opening. Tablet, beta.50: a list of 43 pieces 1,310, 919 and 819 ms, one of 6 450.
+Quick turning from the first page, list of 30: 0 in the last two runs, 8 and 10 a second; before the pages were made small on the way, 0 to 3 times
+a page without music, 200 to 720 ms in all, mostly page 4 or 5, turned to within half a second of opening. Tablet, beta.50: a list of 43 pieces 1,310, 919 and 819 ms, one of 6 450.
 
 **Memory.** Found with `app/tools/what-holds.mjs`, which prints Chromium's own count by owner. Three things, each 9 MB a page:
 
@@ -22157,13 +22160,16 @@ one left is mostly page 4 or 5, turned to within half a second of opening. Table
 And one of ours: a picture asked for by two turns was never closed.
 
 Page's allocator and chip pictures 12 s after turning there and back: 185 and 98 MB in a bad round, 65 to 69 and 36 in every round after (3 of 3; before 3: 8 of 9 in one run, 1 of 2 in the next).
-Both processes 30 s after turning, on the PC: 620 and 605 MB before, 427 to 521 after 1 and 2 of ours were in and before 3; where the library alone is 515 to 558. Not measured
-whole since 3. Tablet, beta.50: library 168 + 138, 2 s after turning 327 + 289, 30 s after 316 + 228, back in the library 126 + 132.
+Both processes 30 s after turning, on the PC: 620 and 605 MB before (library 515), with all of it 465, 429 and 428 (library 541 and 484), and 428 back in the
+library. The library's rows as pictures (0.9.1) are in the later figures. Tablet, beta.50: library 168 + 138, 2 s after turning 327 + 289, 30 s after 316 + 228, back in the library 126 + 132.
 
 **After an edit.** A page the edit provably did not touch keeps its drawing, and so its pictures, under the new version's name: the edit's bars are all known, it
 changes notes inside them alone, the page holds the same bars, and none of them nor the one before or after is among those changed. Anything else is drawn again,
 by the device as Edit is left. One to five presses, saved, and turned through at 4 a second at once: before 605 frames without music (18 times, 4,091 ms); after 0, 0
 and 1 (77 ms). Checked: the 14 pages carried over three edits are the server's own drawing of the new version, to the letter but for Verovio's random ids.
+Checked again later, the server drew the pages after the first each by itself, and those differ in spacing, their music does not (glyph, note and height of each). Two do: a page
+whose first line has a two-bar repeat sign over bars of the page before is drawn by itself as "Repeat the last 2 bars" over two rests. The page carried has the sign. That
+fault is in the page drawn alone (`one_page`), older than this, and not mended here.
 A version made on another device has nothing here and is fetched as before (357 frames in such a run).
 
 **The graphics chip losing its memory** (`Browser.crashGpuProcess`; Android can do it to an app in the background) left the page white, in the old code too. `pictures.watchChip`
