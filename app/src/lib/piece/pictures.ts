@@ -66,11 +66,48 @@ export function putPicture(canvas: HTMLCanvasElement, picture: ImageBitmap, stil
   });
 }
 
-/** A page's canvas done with: its picture given back now, not when the garbage is next collected. */
+/** A page's canvas done with: its picture given back soon, not when the
+ *  garbage is next collected, which in Play it is not for minutes.  Two
+ *  things, both seen in Chromium's own count of its memory (`what-holds.mjs`,
+ *  12 canvases of 9 MB):
+ *  - told to hold no picture (`transferFromImageBitmap(null)`) a canvas lays
+ *    out an empty one of its own size, 9 MB again: it is made small first;
+ *  - whatever it is told, what puts pages on the glass keeps its last picture
+ *    until the canvas is drawn with another or collected.  So once pages are
+ *    no longer being turned the canvases taken out are drawn once more, one
+ *    pixel large with nothing on it. */
 export function emptyCanvas(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("bitmaprenderer");
-  ctx?.transferFromImageBitmap?.(null);
-  canvas.width = canvas.height = 0;
+  const had = canvas.width > 1;
+  canvas.width = canvas.height = 1;
+  if (!ctx?.transferFromImageBitmap) { canvas.width = canvas.height = 0; return; }
+  if (!had || typeof OffscreenCanvas === "undefined") return;
+  done.push(canvas);
+  clearTimeout(clearing);
+  clearing = setTimeout(clearAway, CLEARED);
+}
+/** How long after the last canvas was done with. */
+const CLEARED = 400;
+let done: HTMLCanvasElement[] = [], clearing: ReturnType<typeof setTimeout> | undefined;
+function clearAway(): void {
+  const all = done.filter((c) => !c.isConnected);
+  done = [];
+  if (!all.length) return;
+  const room = document.createElement("div");
+  room.setAttribute("aria-hidden", "true");
+  // (not made invisible: what is not drawn keeps its picture)
+  room.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none";
+  for (const canvas of all) {
+    const one = new OffscreenCanvas(1, 1);
+    one.getContext("2d");
+    canvas.getContext("bitmaprenderer")?.transferFromImageBitmap(one.transferToImageBitmap());
+    canvas.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px";
+    room.append(canvas);
+  }
+  document.body.append(room);
+  const gone = () => { clearTimeout(late); room.remove(); };
+  const late = setTimeout(gone, 1000);               // (no frame comes to a screen nobody sees)
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(gone)));
 }
 
 /** Nothing has been pressed for long: only these pages' pictures stay, the
