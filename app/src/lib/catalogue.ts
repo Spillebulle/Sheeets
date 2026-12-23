@@ -6,6 +6,7 @@
 // The description is the recording's own (`Recorded`: clips by level, pitch
 // and whether they go on), so an instrument brought in later from a sample
 // library (SFZ zones, SF2 presets) needs only to be made into the same shape.
+import KITS_JSON from "./kits.json";
 import { PERCUSSION } from "./percussion";
 import type { Recordings } from "./samples";
 
@@ -55,6 +56,55 @@ const noteLabel = (n: number) => `${PITCH[n % 12]}${Math.floor(n / 12) - 1}`;
 /** The drum kit of General MIDI, played as one instrument. */
 export const KIT = "kit:gm";
 
+/** Whole kits beside it (`kits.json`, recordings by `tools/make_sounds.py`),
+ *  each played by its own map of General MIDI's drum notes; a note a kit has
+ *  nothing for plays the General MIDI kit's.  `also`: what the kit plays for
+ *  a recording of that kit no note of General MIDI names ("halfhat"). */
+export const KITS = KITS_JSON as Record<string, { name: string; notes: Record<string, string>; also: Record<string, string> }>;
+export const isKit = (key: string): boolean => key === KIT || key in KITS;
+
+const notesOf = new Map<string, Record<string, string>>();
+/** A kit's notes to recordings: its own over the General MIDI kit's. */
+export function kitNotes(kit: string, gm: Record<string, string>): Record<string, string> {
+  if (!KITS[kit]) return gm;
+  let got = notesOf.get(kit);
+  if (!got) notesOf.set(kit, (got = { ...gm, ...KITS[kit].notes }));
+  return got;
+}
+
+/** A recording of the General MIDI kit as another kit plays it (a part's kit
+ *  changed for score playback): what that kit plays on the note that plays
+ *  it, else the kit's own word for it, else the recording as it is. */
+export function inKit(kit: string, what: string, gm: Record<string, string>): string {
+  const own = KITS[kit];
+  if (!own) return what;
+  if (own.also[what]) return own.also[what];
+  for (const [note, was] of Object.entries(gm)) if (was === what && own.notes[note]) return own.notes[note];
+  return what;
+}
+
+/** The kits as instruments to choose. */
+export const KIT_ENTRIES: Instrument[] = [KIT, ...Object.keys(KITS)].map((key) => ({
+  key, name: key === KIT ? "Drum kit (General MIDI)" : KITS[key].name, family: "Drum kit", pitched: false, low: 0, high: 0, held: false, layers: 0,
+}));
+
+// A kit's own pieces, each an instrument too: named by the piece, grouped by the kit.
+const PIECES: [string, string, string][] = [["drsbrush", "Drum kit: DRSKit, brushes", "DRSKit brushes"], ["drs", "Drum kit: DRSKit", "DRSKit"],
+  ["unruly", "Drum kit: Unruly", "Unruly"], ["naked", "Drum kit: Naked Drums", "Naked Drums"]];
+const PIECE: Record<string, string> = {
+  kick: "Kick drum", snare: "Snare drum", "": "Snare drum", snare2: "Second snare drum", rim: "Snare drum, rim click", cross: "Snare drum, cross stick",
+  swirl: "Snare drum, swirl", tom: "Tom (14-inch snare drum)", tom1: "Tom 1", tom2: "Tom 2", tom3: "Tom 3", tom4: "Tom 4", tom5: "Tom 5", tomlow: "Tom, low (22-inch snare drum)",
+  tomhigh: "Tom, high (13-inch snare drum)", hat: "Hi-hat, closed", hattight: "Hi-hat, tight", halfhat: "Hi-hat, half open", openhat: "Hi-hat, open",
+  pedal: "Hi-hat, pedal", hatsplash: "Hi-hat, foot splash", ride: "Ride cymbal", ridebell: "Ride cymbal, the bell", crash: "Crash cymbal",
+  crash2: "Crash cymbal 2", splash: "Splash cymbal", splash2: "Splash cymbal 2", china: "China cymbal", china2: "China cymbal 2",
+  wood: "Wood block, high", woodlow: "Wood block, low",
+};
+function piece(key: string): [string, string] | null {
+  const kit = PIECES.find(([p]) => key.startsWith(p));
+  const rest = kit ? key.slice(kit[0].length) : null;
+  return kit && rest !== null && rest in PIECE ? [`${PIECE[rest]} (${kit[2]})`, kit[1]] : null;
+}
+
 const NAMES: Record<string, [string, string]> = {
   snareoff: ["Snare drum, snares off", "Drums"], cross: ["Snare drum, cross stick", "Drums"], rim: ["Snare drum, rim shot", "Drums"],
   tomlow: ["Concert tom, low", "Drums"], tomhigh: ["Concert tom, high", "Drums"], fieldhigh: ["Field drum, high", "Drums"], tenorhigh: ["Tenor drum, high", "Drums"],
@@ -84,20 +134,20 @@ const NAMES: Record<string, [string, string]> = {
   timbalehigh: ["Timbale, high", "Skins played by hand"], timbalelow: ["Timbale, low", "Skins played by hand"],
   darbukalow: ["Darbuka, low", "Skins played by hand"], darbukahigh: ["Darbuka, high", "Skins played by hand"],
   soloclap: ["Hand clap, one person", "Body"],
-  glockenspiel: ["Glockenspiel", "Mallets and keyboards"], crotalesbow: ["Crotales, bowed", "Mallets and keyboards"],
-  vibraphonebow: ["Vibraphone, bowed", "Mallets and keyboards"], vibraphonehard: ["Vibraphone, hard mallets", "Mallets and keyboards"],
-  vibraphoneshut: ["Vibraphone, dead strokes", "Mallets and keyboards"], marimbasoft: ["Marimba, soft mallets", "Mallets and keyboards"],
-  marimbahard: ["Marimba, hard mallets", "Mallets and keyboards"], marimbadead: ["Marimba, dead strokes", "Mallets and keyboards"],
-  xylophonesoft: ["Xylophone, soft mallets", "Mallets and keyboards"], xylophonemedium: ["Xylophone, medium mallets", "Mallets and keyboards"],
-  glockenspielbrass: ["Glockenspiel, brass mallets", "Mallets and keyboards"], glockenspielbow: ["Glockenspiel, bowed", "Mallets and keyboards"],
+  glockenspiel: ["Glockenspiel", "Mallets"], crotalesbow: ["Crotales, bowed", "Mallets"],
+  vibraphonebow: ["Vibraphone, bowed", "Mallets"], vibraphonehard: ["Vibraphone, hard mallets", "Mallets"],
+  vibraphoneshut: ["Vibraphone, dead strokes", "Mallets"], marimbasoft: ["Marimba, soft mallets", "Mallets"],
+  marimbahard: ["Marimba, hard mallets", "Mallets"], marimbadead: ["Marimba, dead strokes", "Mallets"],
+  xylophonesoft: ["Xylophone, soft mallets", "Mallets"], xylophonemedium: ["Xylophone, medium mallets", "Mallets"],
+  glockenspielbrass: ["Glockenspiel, brass mallets", "Mallets"], glockenspielbow: ["Glockenspiel, bowed", "Mallets"],
   harp: ["Harp", "Strings"], violins: ["Violins", "Strings"], cellos: ["Cellos", "Strings"], contrabass: ["Double basses", "Strings"],
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
-  flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
+  flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Tenor saxophone", "Woodwind"],
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
-  organ: ["Organ", "Mallets and keyboards"], organquiet: ["Organ, quiet stops", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
-  harpsichord: ["Harpsichord", "Mallets and keyboards"], accordion: ["Accordion", "Mallets and keyboards"],
-  glockenspielhard: ["Glockenspiel, plastic mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
-  glockenspielglissup: ["Glockenspiel, glissando up", "Mallets and keyboards"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets and keyboards"],
+  organ: ["Organ", "Keyboards"], organquiet: ["Organ, quiet stops", "Keyboards"], organrenaissance: ["Organ, Renaissance, full", "Keyboards"],
+  harpsichord: ["Harpsichord", "Keyboards"], accordion: ["Accordion", "Keyboards"],
+  glockenspielhard: ["Glockenspiel, plastic mallets", "Mallets"], marimbamedium: ["Marimba, medium mallets", "Mallets"],
+  glockenspielglissup: ["Glockenspiel, glissando up", "Mallets"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets"],
   kitbuzz: ["Kit snare, buzz", "Drum kit"], bassrub: ["Bass drum, rubbed", "Drums"], timpanisuperball: ["Timpani, superball", "Drums"],
   chinastick: ["China cymbal, sticks", "Cymbals and gongs"], windgongbow: ["Wind gong, bowed", "Cymbals and gongs"],
   brakebow: ["Brake drum, bowed", "Metal"], brakesoft: ["Brake drum, yarn mallets", "Metal"], cowbellshut: ["Cowbell, damped", "Metal"],
@@ -109,18 +159,86 @@ const NAMES: Record<string, [string, string]> = {
   piccolo: ["Piccolo", "Woodwind"], clarinetbass: ["Bass clarinet", "Woodwind"], saxophonealto: ["Alto saxophone", "Woodwind"],
   saxophonebaritone: ["Baritone saxophone", "Woodwind"],
   // Notes once put between other sounds' own, now sounds of their own (one recording session to a sound)
-  xylophonesecond: ["Xylophone, second set", "Mallets and keyboards"], hornsecond: ["Horn, second set (loud)", "Brass"],
-  trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
+  xylophonesecond: ["Xylophone, second set", "Mallets"], hornsecond: ["Horn, second set (loud)", "Brass"],
+  trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (dry)", "Woodwind"],
   // A library's other strokes, ways or mallets: sounds of their own, so that touch is only how loud (2026-12-21)
-  glockenspielsoftstroke: ["Glockenspiel, soft stroke", "Mallets and keyboards"], glockenspielloudstroke: ["Glockenspiel, loud stroke", "Mallets and keyboards"],
-  marimbasoftstroke: ["Marimba, soft stroke", "Mallets and keyboards"], marimbaloudstroke: ["Marimba, loud stroke", "Mallets and keyboards"],
-  vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets and keyboards"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets and keyboards"],
+  glockenspielsoftstroke: ["Glockenspiel, soft stroke", "Mallets"], glockenspielloudstroke: ["Glockenspiel, loud stroke", "Mallets"],
+  marimbasoftstroke: ["Marimba, soft stroke", "Mallets"], marimbaloudstroke: ["Marimba, loud stroke", "Mallets"],
+  vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets"],
   darbukapa: ["Darbuka, pa", "Skins played by hand"], marktreeup: ["Mark tree, upwards", "Metal"],
   eggshakersoft: ["Egg shaker, soft", "Shaken and scraped"], eggshakerfast: ["Egg shaker, fast", "Shaken and scraped"],
+  // Keyboards, their own family (2026-12-22): every piano, stop, manual and pedal state a sound of its own
+  piano: ["Piano", "Keyboards"], celesta: ["Celesta", "Keyboards"],
+  pianogrand: ["Grand piano, Yamaha C5", "Keyboards"], pianobright: ["Grand piano, Yamaha C3", "Keyboards"],
+  pianosoft: ["Grand piano, soft (Yamaha C2)", "Keyboards"], pianoupright: ["Upright piano", "Keyboards"],
+  pianouprighthome: ["Upright piano, in a living room", "Keyboards"], pianohonkytonk: ["Honky-tonk piano", "Keyboards"],
+  pianorhodes: ["Electric piano, Rhodes", "Keyboards"], pianopianet: ["Electric piano, Pianet", "Keyboards"],
+  harpsichordflemish: ["Harpsichord, Flemish", "Keyboards"], harpsichordflemishhigh: ["Harpsichord, Flemish, high register", "Keyboards"],
+  harpsichordenglish: ["Harpsichord, English", "Keyboards"], harpsichordlute: ["Harpsichord, English, lute stop", "Keyboards"],
+  harpsichordchromatic: ["Harpsichord, every key recorded", "Keyboards"], harpsichorditalian: ["Harpsichord, Italian", "Keyboards"],
+  organrenaissance4: ["Organ, Renaissance, 4 foot", "Keyboards"],
+  accordionconcert: ["Accordion, concert", "Keyboards"],
+  // Solo strings and guitars (2026-12-22): a way of playing, a pickup or a mute is a sound of its own
+  violinsolo: ["Violin, solo", "Strings"], violinsolopizz: ["Violin, solo, pizzicato", "Strings"],
+  violinsolotrem: ["Violin, solo, tremolo", "Strings"], violinsolospiccato: ["Violin, solo, spiccato", "Strings"],
+  violinsolopizzsecond: ["Violin, solo, pizzicato (second set)", "Strings"],
+  violasolo: ["Viola, solo", "Strings"], violasolopizz: ["Viola, solo, pizzicato", "Strings"],
+  cellosolostaccato: ["Cello, solo, staccato", "Strings"], cellosolopizz: ["Cello, solo, pizzicato", "Strings"],
+  contrabasssolo: ["Double bass, solo", "Strings"], contrabasssolopizz: ["Double bass, solo, pizzicato", "Strings"],
+  contrabassfinger: ["Double bass, quiet, finger", "Strings"], contrabasspluck: ["Double bass, quiet, plucked", "Strings"],
+  contrabassmute: ["Double bass, quiet, damped", "Strings"],
+  guitarelectric: ["Electric guitar, clean", "Strings"], guitararchtop: ["Archtop guitar", "Strings"],
+  guitararchtoppickup: ["Archtop guitar, pickup", "Strings"], guitarbass: ["Bass guitar", "Strings"],
+  guitarbanjo: ["Banjo (six-string)", "Strings"], ukulele: ["Ukulele", "Strings"],
+  // Brass (2026-12-22): one instrument, one way of playing and one room to a sound
+  trumpetsecond: ["Trumpet, second set", "Brass"], trumpetvibrato: ["Trumpet, second set, vibrato", "Brass"], trumpetthird: ["Trumpet, third set", "Brass"],
+  trumpetharmon: ["Trumpet, harmon mute", "Brass"], trombonebass: ["Bass trombone", "Brass"], tromboneold: ["Trombone, old instrument", "Brass"],
+  trombonefall: ["Trombone, falls", "Brass"], trombonebuzz: ["Trombone, buzzed", "Brass"], tubasecond: ["Tuba, second set", "Brass"],
+  tubastreet: ["Tuba, street band", "Brass"],
+  // Winds of 2026-12-22 (`tools/sound_winds.py`): another set is another recording of the instrument; "dry" is Iowa's
+  // anechoic room, "takes" a set with two or three takes of every note
+  flutealto: ["Alto flute", "Woodwind"], flutebass: ["Bass flute", "Woodwind"], clarineteb: ["E♭ clarinet", "Woodwind"],
+  saxophonesoprano: ["Soprano saxophone", "Woodwind"], saxophonesopranovib: ["Soprano saxophone, vibrato", "Woodwind"],
+  flutesecond: ["Flute, second set (dry)", "Woodwind"], oboesecond: ["Oboe, second set (dry)", "Woodwind"], clarinetsecond: ["Clarinet, second set (dry)", "Woodwind"],
+  saxophonealtothird: ["Alto saxophone, third set (takes)", "Woodwind"], clarinetthird: ["Clarinet, third set", "Woodwind"],
+  saxophonesopranosecond: ["Soprano saxophone, second set (takes)", "Woodwind"], oboethird: ["Oboe, third set (takes)", "Woodwind"],
+  saxophonealtosecond: ["Alto saxophone, second set (takes)", "Woodwind"], saxophonetenorsecond: ["Tenor saxophone, second set", "Woodwind"],
+  recordersoprano: ["Recorder, soprano", "Woodwind"], recorder: ["Recorder, alto", "Woodwind"], recordertenor: ["Recorder, tenor", "Woodwind"],
+  recorderbass: ["Recorder, bass", "Woodwind"],
+  // Mallets are a family of their own (the owner, 2026-12-22), and the sounds added that day
+  xylophone: ["Xylophone", "Mallets"], marimba: ["Marimba", "Mallets"], vibraphone: ["Vibraphone", "Mallets"], crotales: ["Crotales", "Mallets"],
+  chimes: ["Tubular bells", "Mallets"], handchimes: ["Hand bells or hand chimes", "Mallets"], balafon: ["Balafon", "Mallets"], kalimba: ["Kalimba", "Mallets"],
+  glasses: ["Glasses, bowed or rubbed", "Mallets"], tunedgong: ["Tuned gongs", "Mallets"], steelpan: ["Steel pan, double seconds", "Mallets"],
+  steelpantenor: ["Steel pan, tenor", "Mallets"],
+  suspended2: ["Suspended cymbal 2", "Cymbals and gongs"], cymbal2stick: ["Suspended cymbal 2, stick", "Cymbals and gongs"],
+  clash2: ["Crash cymbals 2", "Cymbals and gongs"], clashturkish: ["Crash cymbals, 15\" Band-Turka", "Cymbals and gongs"],
+  clashmediumheavy: ["Crash cymbals, 17\" medium heavy", "Cymbals and gongs"], clashfrench: ["Crash cymbals, 18\" French", "Cymbals and gongs"],
+  clashgerman: ["Crash cymbals, 18\" German", "Cymbals and gongs"], clashviennese: ["Crash cymbals, 18\" Viennese", "Cymbals and gongs"],
+  triangle3: ["Triangle 2", "Metal"], triangle6: ["Triangle 3", "Metal"], triangle8: ["Triangle, 8\"", "Metal"],
+  tambourine2: ["Tambourine 2", "Shaken and scraped"], bass2: ["Bass drum 2", "Drums"], bass2shut: ["Bass drum 2, damped", "Drums"],
+  snare2: ["Snare drum 2", "Drums"], snare2off: ["Snare drum 2, snares off", "Drums"],
+  logdrum1: ["Log drum, tongue 1", "Wood and stone"], logdrum2: ["Log drum, tongue 2", "Wood and stone"],
+  logdrum3: ["Log drum, tongue 3", "Wood and stone"], logdrum4: ["Log drum, tongue 4", "Wood and stone"],
+  // Freesound originals (2026-12-22): quartertone's snares, pjcohen's drums and cymbals, more bells
+  snaredeep: ["Snare drum, 14×8", "Drums"], snaredeepedge: ["Snare drum, 14×8, near the edge", "Drums"], snaredeeprimshot: ["Snare drum, 14×8, rim shot", "Drums"],
+  snaredeeprim: ["Snare drum, 14×8, on the rim", "Drums"], snaredeepcross: ["Snare drum, 14×8, cross stick", "Drums"], snaredeepoff: ["Snare drum, 14×8, snares off", "Drums"],
+  snaredeeploose: ["Snare drum, 14×8, loose snares", "Drums"], snaredeeplow: ["Snare drum, 14×8, tuned low", "Drums"],
+  snarepiccolo: ["Piccolo snare drum, 13×3", "Drums"], snarepiccolorimshot: ["Piccolo snare drum, 13×3, rim shot", "Drums"],
+  snarepiccolooff: ["Piccolo snare drum, 13×3, snares off", "Drums"],
+  bassconcert: ["Bass drum, 40-inch", "Drums"], tamtam28: ["Tam-tam, 28-inch", "Cymbals and gongs"], clashmarching: ["Crash cymbals, marching", "Cymbals and gongs"],
+  handbells: ["Hand bells", "Mallets"], glockenspieltoy: ["Glockenspiel, toy", "Mallets"], chimessoftstroke: ["Tubular bells, soft stroke", "Mallets"],
+  cabasaback: ["Cabasa, turned back", "Shaken and scraped"],
+  // pjcohen's udu (2026-12-23): its four strokes
+  udulow: ["Udu, low", "Skins played by hand"], uduhigh: ["Udu, high", "Skins played by hand"], udubend: ["Udu, bent", "Skins played by hand"],
+  udushell: ["Udu, on the shell", "Skins played by hand"],
+  // Strokes or rolls of another session, once under a sound's own: sounds of their own (2026-12-22)
+  timpanisecond: ["Timpani, second set", "Drums"], crashstick: ["Crash cymbal 18\", sticks", "Cymbals and gongs"],
+  sleighsecond: ["Sleigh bells, second set", "Metal"], shakerup: ["Shaker, upward stroke", "Shaken and scraped"],
+  shakersmallup: ["Shaker, small, upward stroke", "Shaken and scraped"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
-export const FAMILIES = ["Mallets and keyboards", "Drum kit", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
+export const FAMILIES = ["Mallets", "Keyboards", "Drum kit", "Drum kit: DRSKit", "Drum kit: DRSKit, brushes", "Drum kit: Naked Drums", "Drum kit: Unruly", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
   "Shaken and scraped", "Body", "Effects", "Strings", "Brass", "Woodwind", "Other"];
 
 /** Of the `like` names (another recording, some half tones off), the ones worth
@@ -129,9 +247,14 @@ const LIKED = ["glockenspielbow"];
 
 function own(key: string): [string, string] {
   if (NAMES[key]) return NAMES[key];
+  const kit = piece(key);
+  if (kit) return kit;
   const one = PERCUSSION.find((p) => p.heard.length === 1 && p.heard[0] === key) ?? PERCUSSION.find((p) => p.key === key);
   return one ? [one.name, one.family] : [key.charAt(0).toUpperCase() + key.slice(1), "Other"];
 }
+
+/** What a recording is called. */
+export const soundName = (key: string): string => own(key)[0];
 
 /** Every recording as an instrument, grouped in `FAMILIES` order, by name within. */
 export function catalogue(all: Recordings): Instrument[] {
@@ -167,8 +290,8 @@ export const GM_NAMES: Record<number, string> = {
   81: "Triangle", 82: "Shaker", 83: "Sleigh bells", 84: "Mark tree", 85: "Castanets", 86: "Bass drum", 87: "Bass drum 2",
 };
 
-/** What a key plays on an unpitched instrument: on the General MIDI kit its
- *  drum (nothing where it has none); on one sound, that sound. */
+/** What a key plays on an unpitched instrument: on a kit its drum (nothing
+ *  where it has none); on one sound, that sound. */
 export function drumOf(instrument: string, note: number, gm: Record<string, string>): string | null {
-  return instrument === KIT ? gm[String(note)] ?? null : instrument;
+  return isKit(instrument) ? kitNotes(instrument, gm)[String(note)] ?? null : instrument;
 }

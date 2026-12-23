@@ -59,10 +59,11 @@ export function envelopeOf(z: Zone, s: Shaping | null): Envelope {
   };
 }
 
-/** The zones one key and force sound: of the round robin's takes the one whose
- *  turn it is, of random ones the one the dice say; muted layers (a zone's top
- *  velocity) left out unless that leaves nothing. */
-export function picked(zones: readonly Zone[], key: number, velocity: number, turn: (slot: string) => number, dice: number,
+/** The zones one key and force sound: of the round robin's takes the one
+ *  `turn` says (`anyTake`: any of them, at random), of random ones the one the
+ *  dice say; muted layers (a zone's top velocity) left out unless that leaves
+ *  nothing. */
+export function picked(zones: readonly Zone[], key: number, velocity: number, turn: (slot: string, takes: number) => number, dice: number,
   muted: readonly number[] = [], release = false): Zone[] {
   let here = answering(zones, key, velocity, release).filter((z) => crossfade(z, velocity) > 0.001);
   if (muted.length) { const left = here.filter((z) => !muted.includes(z.hivel)); if (left.length) here = left; }
@@ -71,17 +72,22 @@ export function picked(zones: readonly Zone[], key: number, velocity: number, tu
     if (z.rand && !(dice >= z.rand[0] && dice < z.rand[1])) return false;
     if (!z.seq) return true;
     const slot = `${z.lokey} ${z.hikey} ${z.lovel} ${z.hivel} ${z.seq[0]}`;
-    if (!turns.has(slot)) turns.set(slot, turn(slot));
+    if (!turns.has(slot)) turns.set(slot, turn(slot, z.seq[0]));
     return turns.get(slot)! % z.seq[0] === z.seq[1] - 1;
   });
 }
+
+/** A round robin's takes played as the built-in sounds are: any take each
+ *  time, the same twice in a row too (the owner, 2026-12-22: "Fully random"),
+ *  not in the library's order. */
+export const anyTake = (random: () => number = Math.random) => (_slot: string, takes: number): number =>
+  Math.min(Math.max(1, takes) - 1, Math.floor(random() * Math.max(1, takes)));
 
 type Sounding = { zone: Zone; stop: (at: number) => void };
 
 /** Every brought-in instrument that has been made ready, played. */
 export class Sampler implements Others {
   private ready = new Map<string, Ready>();
-  private counts = new Map<string, number>();
   private sounding = new Map<string, Sounding[]>();     // per instrument, for choke groups
 
   constructor(private c: BaseAudioContext) {}
@@ -106,7 +112,7 @@ export class Sampler implements Others {
     if (!r) return nothing;
     const key = pitch === null ? 60 + Math.round(shift) : Math.round(pitch), cents = pitch === null ? (shift - Math.round(shift)) * 100 : (pitch - key) * 100;
     const velocity = Math.max(1, Math.min(127, Math.round(level)));
-    const turn = (slot: string) => { const n = this.counts.get(`${what} ${slot}`) ?? 0; this.counts.set(`${what} ${slot}`, n + 1); return n; };
+    const turn = anyTake();
     const zones = picked(r.inst.zones, key, velocity, turn, Math.random(), shaping?.muted ?? []);
     const playing = zones.map((z) => this.start(what, r, z, key, cents, velocity, at, out, shaping)).filter((v): v is Voice => !!v);
     let bent = 0;

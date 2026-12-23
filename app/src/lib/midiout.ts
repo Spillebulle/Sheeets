@@ -92,7 +92,9 @@ const PROGRAMS: [string, number][] = [["piano", 0], ["celesta", 8], ["glockenspi
   ["horn", 60], ["saxophone", 65], ["oboe", 68], ["bassoon", 70], ["clarinet", 71], ["flute", 73], ["glasses", 92], ["kalimba", 108], ["steelpan", 114],
   // the 0.8.0 recordings
   ["harpsichord", 6], ["accordion", 21], ["guitar", 24], ["violas", 41], ["violinstrem", 44], ["violastrem", 44], ["cellostrem", 44], ["contrabasstrem", 44],
-  ["violinspizz", 45], ["violaspizz", 45], ["cellospizz", 45], ["contrabasspizz", 45], ["trumpetmute", 59], ["saxophonebaritone", 67], ["piccolo", 72]];
+  ["violinspizz", 45], ["violaspizz", 45], ["cellospizz", 45], ["contrabasspizz", 45], ["trumpetmute", 59], ["saxophonebaritone", 67], ["piccolo", 72],
+  // the keyboards of 2026-12-22
+  ["pianobright", 1], ["pianohonkytonk", 3], ["pianorhodes", 4], ["pianopianet", 4]];
 
 /** The General MIDI program of a pitched sound (piano where none is known). */
 export function gmProgramOf(what: string): number {

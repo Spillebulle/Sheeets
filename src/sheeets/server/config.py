@@ -16,6 +16,8 @@ class Settings:
     max_import_bytes: int = 8 * 2**30
     # An account's sample libraries (`sounds`), each file counted once.
     sounds_bytes: int = 20 * 10**9
+    # The app's own sounds (`builtin_sounds`), lossless: 1-2 GB a set.
+    builtin_sounds_bytes: int = 5 * 10**9
     max_pages: int = 300
     lease_seconds: int = 600
     busy_seconds: float = 30
@@ -39,6 +41,7 @@ class Settings:
             max_upload_bytes=int(env.get("SHEEETS_MAX_UPLOAD_MB", "200")) * 2**20,
             max_import_bytes=int(env.get("SHEEETS_MAX_IMPORT_MB", "8192")) * 2**20,
             sounds_bytes=int(env.get("SHEEETS_SOUNDS_GB", "20")) * 10**9,
+            builtin_sounds_bytes=int(env.get("SHEEETS_BUILTIN_SOUNDS_GB", "5")) * 10**9,
             max_pages=int(env.get("SHEEETS_MAX_PAGES", "300")),
             lease_seconds=int(env.get("SHEEETS_LEASE_SECONDS", "600")),
             draw_processes=int(env.get("SHEEETS_DRAW_PROCESSES", "3")),

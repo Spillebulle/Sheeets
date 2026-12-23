@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RowPictures, drawRow, fitting, learn, type Face, type Look } from "./rowpics";
+import { shareOf, RowPictures, drawRow, fitting, learn, type Face, type Look } from "./rowpics";
 
 /** A pen whose letters are all 10 wide, and which remembers what it wrote. */
 function pen() {
@@ -11,7 +11,7 @@ function pen() {
 const face = (over: Partial<Face> = {}): Face => ({ id: "a", title: "March", sub: "", who: "", line: "today", tag: "", acts: ["open", "delete"], ...over });
 const act = (width: number, label = "") => ({ left: 0, width, height: 30, ground: "", edge: "", round: 0, label, at: 5, style: { font: "", color: "" }, icon: null });
 const line = { font: "", color: "", height: 20 };
-const look: Look = { ground: "#111", rule: "#222", width: 600, height: 75, text: 50, end: 10, gap: 8, between: 4, lines: { title: line, who: line, line }, sub: "", acts: new Map([["open", act(100, "Open")], ["delete", act(40, "x")]]) };
+const look: Look = { ground: "#111", rule: "#222", width: 600, height: 75, share: 1, text: 50, end: 10, gap: 8, between: 4, lines: { title: line, who: line, line }, sub: "", acts: new Map([["open", act(100, "Open")], ["delete", act(40, "x")]]) };
 
 const row = (id: string, made = true) => `<div class="piece" data-piece="${id}">${made ? `<div class="row"><button data-act="fold"></button><div class="grow"><div class="title">T</div><div class="who"></div><div class="meta">today</div></div><div class="acts"><a data-act="open">Open</a></div></div>` : ""}</div>`;
 function library(html: string) {
@@ -63,7 +63,7 @@ describe("the pictures of the library's rows", () => {
     expect(g.said.filter((s) => s.x === 50).map((s) => [s.text, s.y])).toEqual([["March", 120], ["Someone", 140], ["today", 160]]);
   });
   it("nothing is learned where no row is made", async () => {
-    expect(await learn(library(row("a", false)).list, ["open"])).toBeNull();
+    expect(await learn(library(row("a", false)).list, ["open"], 1)).toBeNull();
   });
   it("every row has its picture, those not made too, and one that says something new has a new one", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => pen()) as never);
@@ -112,5 +112,12 @@ describe("the pictures of the library's rows", () => {
     faces = faces.map((f) => (f.id === "b29" ? { ...f, title: "Another" } : f));
     await seen(2);
     await seen(3);
+  });
+  it("the pictures are as sharp as the screen, and less so only where they would fill the memory", () => {
+    vi.stubGlobal("devicePixelRatio", 1.5);
+    expect([20, 167, 400, 5000].map((rows) => shareOf(rows, 753, 76))).toEqual([1, 1, .75, .75]);
+    vi.stubGlobal("devicePixelRatio", 2);
+    expect(shareOf(400, 1200, 76)).toBe(.5);
+    vi.unstubAllGlobals();
   });
 });

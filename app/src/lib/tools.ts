@@ -252,9 +252,11 @@ export const INSTRUMENTS: { family: string; list: Instrument[] }[] = [
     one("Percussion", "Perc.", "percussion"), one("Drum kit", "Dr.", "percussion"), { name: "Snare drum", short: "S. Dr.", clefs: ["percussion"], lines: 1 }, { name: "Bass drum", short: "B. Dr.", clefs: ["percussion"], lines: 1 },
     { name: "Cymbals", short: "Cym.", clefs: ["percussion"], lines: 1 }, { name: "Triangle", short: "Tri.", clefs: ["percussion"], lines: 1 }, { name: "Tambourine", short: "Tamb.", clefs: ["percussion"], lines: 1 },
     { name: "Tam-tam", short: "T.-t.", clefs: ["percussion"], lines: 1 }, one("Toms", "Toms", "percussion"), one("Timpani", "Timp.", "bass") ] },
-  { family: "Mallets and keyboards", list: [
+  { family: "Mallets", list: [
     one("Glockenspiel", "Glock.", "treble", [14, 24]), one("Xylophone", "Xyl.", "treble", [7, 12]), one("Vibraphone", "Vib."), { name: "Marimba", short: "Mar.", clefs: ["treble", "bass"] },
-    one("Tubular bells", "T. B."), one("Crotales", "Crot.", "treble", [14, 24]), { name: "Piano", short: "Pno.", clefs: ["treble", "bass"] }, { name: "Celesta", short: "Cel.", clefs: ["treble", "bass"], transpose: [7, 12] }, { name: "Harp", short: "Hp.", clefs: ["treble", "bass"] } ] },
+    one("Tubular bells", "T. B."), one("Crotales", "Crot.", "treble", [14, 24]) ] },
+  { family: "Keyboards", list: [
+    { name: "Piano", short: "Pno.", clefs: ["treble", "bass"] }, { name: "Celesta", short: "Cel.", clefs: ["treble", "bass"], transpose: [7, 12] } ] },
   { family: "Brass band", list: [
     one("Soprano cornet in E♭", "Sop.", "treble", [2, 3]), one("Solo cornet in B♭", "Solo Cnt.", "treble", [-1, -2]), one("Repiano cornet in B♭", "Rep.", "treble", [-1, -2]), one("2nd cornet in B♭", "2nd Cnt.", "treble", [-1, -2]), one("3rd cornet in B♭", "3rd Cnt.", "treble", [-1, -2]),
     one("Flugelhorn in B♭", "Flug.", "treble", [-1, -2]), one("Solo horn in E♭", "Solo Hn.", "treble", [-5, -9]), one("1st horn in E♭", "1st Hn.", "treble", [-5, -9]), one("2nd horn in E♭", "2nd Hn.", "treble", [-5, -9]),
@@ -265,7 +267,7 @@ export const INSTRUMENTS: { family: string; list: Instrument[] }[] = [
     one("Alto saxophone", "A. Sax.", "treble", [-5, -9]), one("Tenor saxophone", "T. Sax.", "treble", [-8, -14]), one("Baritone saxophone", "B. Sax.", "treble", [-12, -21]),
     one("Horn in F", "Hn.", "treble", [-4, -7]), one("Trumpet in B♭", "Tpt.", "treble", [-1, -2]), one("Trumpet in C", "Tpt."), one("Trombone", "Tbn.", "bass"), one("Tuba", "Tba.", "bass") ] },
   { family: "Strings and voices", list: [
-    one("Violin", "Vln."), one("Viola", "Vla.", "alto"), one("Cello", "Vc.", "bass"), one("Double bass", "Db.", "bass", [-7, -12]), one("Guitar", "Gtr.", "treble8"), one("Bass guitar", "Bass", "bass", [-7, -12]),
+    one("Violin", "Vln."), one("Viola", "Vla.", "alto"), one("Cello", "Vc.", "bass"), one("Double bass", "Db.", "bass", [-7, -12]), one("Guitar", "Gtr.", "treble8"), one("Bass guitar", "Bass", "bass", [-7, -12]), { name: "Harp", short: "Hp.", clefs: ["treble", "bass"] },
     one("Soprano", "S."), one("Alto", "A."), one("Tenor", "T.", "treble8"), one("Bass voice", "B.", "bass"), one("Voice", "Voice") ] },
 ];
 

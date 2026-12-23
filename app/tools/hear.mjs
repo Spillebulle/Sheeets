@@ -18,7 +18,7 @@ const { piece } = await put.json();
 const browser = await chromium.launch({ channel: "msedge", args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
-if (without) await page.route("**/sounds/*.ogg*", (r) => r.abort());
+if (without) await page.route("**/api/sounds/builtin/*", (r) => r.abort());
 await page.addInitScript((t) => {
   localStorage.setItem("sheeets.token", t);
   const connect = AudioNode.prototype.connect;

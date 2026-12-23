@@ -8,7 +8,7 @@
 import type { Drawn } from "./rowpics";
 
 /** Raised when a row is drawn otherwise from the same `Look` and `Face`. */
-const DRAWN = 1;
+const DRAWN = 2;
 const NAME = "sheeets-rows", STORE = "rows", AT = "library";
 
 export type Shot<P> = { k: number; rows: string[]; look: Drawn; top: number; css: string; picture: P };

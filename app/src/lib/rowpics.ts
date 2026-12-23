@@ -6,7 +6,7 @@
 // empty in a third of the frames.  That was so with every row made, and tiles
 // were missing just as often with nothing in the rows at all: no row is cheap
 // enough.  A canvas is not painted in tiles: its picture is on the graphics
-// card already.  So every row's text and icons are drawn once, at half size,
+// card already.  So every row's text and icons are drawn once
 // on a dozen canvases under the list.  A row that is there hides its picture;
 // where one is not painted yet, or not made yet, the picture is what is seen.
 //
@@ -23,13 +23,19 @@ export type Face = { id: string; title: string; sub: string; who: string; line: 
 type Style = { font: string; color: string };
 type Line = Style & { height: number };
 type Act = { left: number; width: number; height: number; ground: string; edge: string; round: number; label: string; at: number; style: Style; icon: { drawn: CanvasImageSource; x: number; size: number } | null };
-export type Look = { ground: string; rule: string; width: number; height: number; text: number; end: number; gap: number; between: number; lines: { title: Line; who: Line; line: Line }; sub: string; acts: Map<string, Act> };
+export type Look = { ground: string; rule: string; width: number; height: number; share: number; text: number; end: number; gap: number; between: number; lines: { title: Line; who: Line; line: Line }; sub: string; acts: Map<string, Act> };
 
-const PER = 14;            // rows to a picture: about a screen of the tablet, 1.2 MB
+const PER = 14;            // rows to a picture: about a screen of the tablet, 7 MB
 const MOST = 30;           // pictures at a time, those nearest what is seen: 420 rows
 const REST = 300;          // ms without scrolling before anything is drawn again
 const MOVING = 40;         // ms drawn between two frames while the list moves: nothing can be pressed then, and the browser scrolls
                            // it without the page.  At 12 the first pictures took 1.7 s of a flick just after the start
+/** How much of the screen's sharpness the pictures of `rows` rows have.  All of it: at half the owner saw it (2026-12-23), and
+ *  the frames of a flick were the same.  167 rows are 86 MB on the tablet; where they would be many more, less. */
+export const shareOf = (rows: number, width: number, height: number): number => {
+  const mb = Math.min(rows, PER * MOST) * width * height * devicePixelRatio ** 2 * 4 / 1e6;
+  return mb <= 110 ? 1 : mb <= 220 ? .75 : .5;
+};
 const NARROW = 700;        // (below it a row's buttons go under its text: no pictures)
 const CLEAR = /^(transparent|rgba\(.*, 0\))$/;
 
@@ -57,8 +63,8 @@ function iconOf(svg: Element, color: string): Promise<CanvasImageSource | null> 
   return drawn;
 }
 
-/** How a row looks, off the rows of `list` that are made; null where none is.  `acts`: the buttons wanted. */
-export async function learn(list: HTMLElement, acts: Iterable<string>): Promise<Look | null> {
+/** How a row looks, off the rows of `list` that are made; null where none is.  `acts`: the buttons wanted; `rows`: how many there are to draw. */
+export async function learn(list: HTMLElement, acts: Iterable<string>, rows: number): Promise<Look | null> {
   const row = list.querySelector<HTMLElement>("[data-piece]:not(.open) > .row"), title = row?.querySelector(".title"), end = row?.querySelector(".acts"), line = row?.querySelector(".grow > .meta:last-child"), who = row?.querySelector(".who");
   if (!row || !title || !end || !line || !who) return null;
   const box = row.getBoundingClientRect(), at = end.getBoundingClientRect(), text = title.getBoundingClientRect();
@@ -79,8 +85,9 @@ export async function learn(list: HTMLElement, acts: Iterable<string>): Promise<
       icons.push(iconOf(svg, s.color).then((drawn) => { if (drawn) act.icon = { drawn, x: i.left - r.left, size: i.width }; }));
     }
   }
+  const high = row.parentElement!.getBoundingClientRect().height;
   const look: Look = {
-    ground: getComputedStyle(row).backgroundColor, rule: getComputedStyle(row.parentElement!).borderBottomColor, width: box.width, height: row.parentElement!.getBoundingClientRect().height,
+    ground: getComputedStyle(row).backgroundColor, rule: getComputedStyle(row.parentElement!).borderBottomColor, width: box.width, height: high, share: shareOf(rows, box.width, high),
     text: text.left - box.left, end: box.right - at.right, gap: parseFloat(getComputedStyle(row).columnGap) || 0, between: parseFloat(getComputedStyle(end).columnGap) || 0,
     lines: { title: lineOf(title), who: lineOf(who), line: lineOf(line) },
     sub: sub ? getComputedStyle(sub).color : getComputedStyle(line).color, acts: found,
@@ -304,7 +311,7 @@ export class RowPictures {
     const faces = this.faces();
     if (!faces.length || innerWidth <= NARROW) this.clear();
     else {
-      const look = await learn(this.list, faces.flatMap((f) => f.acts)).catch(() => null);
+      const look = await learn(this.list, faces.flatMap((f) => f.acts), faces.length).catch(() => null);
       if (look && !this.over) {
         this.run = inSlices(this.steps(faces, look), { quiet, budget: () => (quiet >= 0 ? 6 : performance.now() - this.scrolled < 100 ? MOVING : 12) });
         if (await this.run.done) { this.host.dataset.whole = ""; this.as = this.asNow(); this.save(); }
@@ -330,7 +337,7 @@ export class RowPictures {
     }
     parts.sort((a, b) => a.far - b.far).splice(MOST);
     // A row drawn before is put where it is now, not drawn again: a new order is a few ms.
-    const size = devicePixelRatio / 2, dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
+    const size = devicePixelRatio * look.share, dots = Math.round(look.height * size), drawn = new Map<string, { canvas: HTMLCanvasElement; y: number }>();
     for (const p of this.pictures.values()) if (stillSo(p.look, drawnAfter(look, p.rows.map((r) => JSON.parse(r) as Face)))) p.rows.forEach((row, i) => drawn.set(row, { canvas: p.canvas, y: i * dots }));
     const first = !this.pictures.size, next = new Map<number, Picture>(), round = getComputedStyle(this.host).borderTopLeftRadius;
     yield;

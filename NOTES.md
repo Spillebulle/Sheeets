@@ -20022,7 +20022,8 @@ full scale in every case at 96 and 48 kHz; single notes and chords of
 organ/strings left nearly untouched (-40 to -72 dB added), the pedal mash
 -22 to -26 dB (the limiter riding 240 notes).  Single notes are about 3.5 dB
 quieter than before by design (the old make-up gain); the volume knob is there.
-Score playback keeps its chain (`player.ts`, untouched).
+Score playback kept its chain then (`player.ts`); since 2026-12-22 it shares
+live's (`audio.overall`, "The way out, shared").
 
 **Touch was not flattened by the chain**: piano v30→v127 20.3 dB under the
 normal curve before, 21.2 after; soft 12, hard 33.  The owner's keyboard was
@@ -20307,6 +20308,974 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Lossless sounds on demand, random takes, and the way out shared (sound-delivery, 2026-12-22)
+
+The owner, 2026-12-22: takes of one note "Fully random"; "I prefer real
+recordings in full lossless quality. And make sure the sound quality we
+output, bitrate, stacking instruments etc. is the best we possibly can";
+delivery "On demand, kept" (the app ships small, each instrument's lossless
+file fetched the first time and kept; the offline copy fetches what the
+library's pieces use; no lossy fallback bundled).
+
+**Takes at random.**  `Voices.take` replaces the strict round robin
+(`next1`) everywhere it was used: strokes, notes, held notes, rolls and live
+keys; a brought-in library's round robin too (`sampler/play.ts` `anyTake`).
+The random source is `Voices.random` (Math.random), so the trace tests'
+fixed Math.random keeps them deterministic: dumped before and after, the
+same 3,056 lines, differing only in which take starts, its gain, and a
+stroke's detune drawn one later.  `tools/sound_alternation.py` now compares
+every two takes of a stroke, as any may follow any.
+
+**Lossless files.**  `make_sounds.py` writes FLAC, 48 kHz, 24 bits (mono or
+stereo as `Is.stereo` says), to `--out` outside the repository; the index
+keeps each file's full sha256, its bytes and channels, and no `thin`.  The
+same samples give the same bytes (no metadata, bitexact).  A round trip
+(`tests/test_sound_files.py`) is within 2^-23 of what was made.  Five sounds
+made so (`--only snare,ride,marimba,glockenspiel,piano`): piano 13.4 MB
+(193 s mono; Opus was 1.7 MB), ride 5.2 MB (32 s stereo), marimba 0.8 MB,
+glockenspiel 1.4 MB, snare 1.7 MB: 4 to 14 times their Opus files, 8.6 times
+in all, so the set of 59 MB is roughly 0.5 GB, more as sounds are added.  Opus at 64-96 kbps
+also overshot: the piano's peak 0.966 against the 0.95 it was made at.
+
+Edge 160 decodes 24-bit FLAC with `decodeAudioData` (48 kHz, its channels,
+sample for sample), and faster than Opus: piano 222-231 ms against 407-419,
+ride 63-69 against 101-107 (3 runs each, OfflineAudioContext at 48 kHz).
+Android's WebView is the same Chromium; not tried on the tablet.  The
+five, played through `Live` in Edge from the files by their sha256, come out
+within 0.2 dB of the Opus ones' peaks (piano single -8.43 / -8.60 dBFS).
+Decoded memory does not depend on the codec (float32 either way); without
+`thin`, the whole set decoded is 1,199 MB against 990 (marimbasoft 53 MB,
+vibraphonebow 50, piano 37).  `samples.ts` `MOST` (180 MB of sounds not in
+use kept decoded) is unchanged: on the tablet more are let go and decoded
+again from the device's copy when next needed.
+
+**Delivery.**  The server keeps the set in `<data>/builtin-sounds/<sha>.flac`
+(`server/builtin_sounds.py`; apart from `blobs/`, whose sweep lets go of what
+no row names), serves it to a signed-in device (`GET
+/api/sounds/builtin/<sha>`, immutable) and takes it in 8 MB pieces, kept only
+when the sha256 matches and the file begins `fLaC`, at most
+`SHEEETS_BUILTIN_SOUNDS_GB` (5).  `sheeets sounds-upload <folder> --server
+<address> --name <account>` checks every file against the index before
+sending anything, sends only what the server lacks, carries on where a run
+stopped, and lets go of the device it signed in as (`docker/README.md`).
+Nothing was sent to the owner's server.  On a device `soundfiles.ts` fetches
+a sound once however many ask, checks its sha256 (crypto.subtle, or the JS
+one where the page is not https), keeps it as a Blob in an IndexedDB of its
+own that signing out does not clear, and tells its progress; the offline
+copy's answer store keeps out of it (`local.ts` AROUND), or every sound
+would be kept twice.  `offline/keep.ts`, after the pieces, fetches the sounds
+they are played with, one at a time, each after `calm`; which sounds a piece
+uses is remembered with it (fact `sounds`), so an unchanged piece is asked
+for its sound once, not every start; a sound the server lacks leaves the copy
+not whole.  Kept sounds the app's index no longer names are let go.  The
+Instruments tab says "downloading, 3.1 of 13 MB; kept on this device after",
+and where a sound could not be had, why, and that a stand-in sounds.
+
+What is not done: the whole set is not yet made as FLAC (the sounds of
+another branch, sound-takes, change the table), so `sounds.json` still holds
+the Opus sums and `test_every_sound_in_the_index_is_named_by_the_sha256_of_
+its_flac_file` fails until it is; until then every built-in sound plays its
+stand-in.  The Opus files are out of the repository.
+
+**The way out, shared.**  Measured with `app/tools/mix-check.mjs` (score
+playback, `Player` itself, into an OfflineAudioContext in Edge at 48 kHz:
+`tutti` 18 parts ff, 8 loud chords with bass drum and crash; `quartet` four
+parts mf; `solo` a piano; `drums` a kit with mallets; `along` the tutti with
+ten-note piano chords on the keys at once) and `sound-check.mjs` (live keys),
+each against the same with every compressor and waveshaper a plain gain
+(`tools/sound_check.py against`, lined up for the limiter's 6 ms look-ahead
+and the edge's 2.7 ms; 50 ms windows within 40 dB of the loudest).  "Swing":
+5th to 95th percentile of the gain mapping plain onto the output; "added":
+what no gain explains, against the whole.  The 0.8 Opus files, before and
+after.
+
+| | before: peak dBFS, samples >= 0 dBFS, swing dB, added dB | after |
+|---|---|---|
+| tutti | +0.64, 28, 5.8, -26.9 | -0.63, 0, 6.1, -26.0 |
+| drums | -2.19, 0, 3.5, -27.0 | -1.43, 0, 2.4, -30.2 |
+| quartet | -4.92, 0, 1.4, -36.1 | -2.97, 0, 0.0, -46.4 |
+| solo | -3.43, 0, 1.6, -33.3 | -1.98, 0, 0.7, -38.5 |
+| live piano 10-note chord | -1.40, 0, 2.6, -31.8 | -1.89, 0, 3.5, -37.5 |
+| live piano pedal mash | -1.10, 0, 3.8, -23.9 | -1.23, 0, 4.3, -27.5 |
+| live marimba 10-note chord | -0.84, 0, 4.1, -27.4 | -1.07, 0, 5.1, -35.4 |
+| live marimba pedal mash | -0.81, 0, 6.7, -24.7 | -0.90, 0, 7.1, -29.1 |
+| live trombone 10-note chord | -0.89, 0, 4.3, -27.0 | -0.96, 0, 4.2, -29.6 |
+| playing along (tutti + keys) | +3.00, 271, -, - | -0.64, 0, 6.2, -25.8 |
+
+Score playback went master 1.8 -> the browser's DynamicsCompressor as it
+comes: it rode every note of a quiet quartet (its make-up gain +3 dB) and
+still let the tutti over full scale.  Live and playback each had their own
+limiter and were summed after them, so playing along reached +3.0 dBFS
+(the two outputs added; 271 samples a device clips).  Now `audio.overall` is
+the context's one way out: volume, then limiter, then rounded edge, for live
+keys, playback and the metronome alike.  Typical playback is as loud as
+before (quartet -18.8 -> -18.2, solo -18.8 -> -18.3 dB K-weighted): master
+1.8 into the limiter's own +3.4 dB make-up does what the old compressor's
+make-up did.
+
+The limiter's settings, each against the others on tutti, drums, and piano
+and marimba chords and pedal mash: release 0.25 -> 0.6 s took 3-8 dB off
+what is added on live chords (marimba ten-note -27.5 -> -35.5, piano pedal
+-23.9 -> -27.5, tutti -24.3 -> -26.0) for a little more swing; 1.0 s bought
+1-2 dB more and ducked longer.  Attack 1 ms added more (-23.1 on the piano
+pedal); 10 ms let more past (1,311 samples over -1 dBFS on the marimba pedal
+against 7).  The rounded edge starting at 0.85 instead of 0.7 changed what is
+added by 0.1 dB and let peaks 0.3 dB higher: kept at 0.7.  What is still
+added on dense chords is the limiter riding the gain inside 50 ms, not
+clipping; only less limiting (more headroom, a quieter app) takes it off.
+
+Trap: a measurement run in the background while `git stash` swapped the
+files Vite served rendered the stashed code for half its cases (gains of
+-36 dB that meant nothing). Do not stash while a render runs.
+
+## Keyboards: their own family, and what passed the floor (2026-12-22)
+
+The owner: "we only have 1 piano, really? ... please also split mallets and keyboards into their own categories";
+real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen at random. Research behind it:
+`C:\Users\spill\sheeets-sound-research\keyboards-strings.md` (keyboard part). Seventeen sounds added
+(`tools/make_sounds.py`, the block after `saxophonealto`), all in the new family "Keyboards" (`catalogue.ts`), where
+piano, celesta, the organs, harpsichord and accordion moved too.
+
+| key | layers | recordings | reach | from | terms |
+|---|---|---|---|---|---|
+| `pianogrand` | 6 | 180 | A0-C8 | Salamander Grand V3, Yamaha C5, 48 kHz 24 bit | CC BY 3.0 |
+| `pianobright` | 5 | 150 | A0-C8 | Headroom Piano, Yamaha C3, close pair, 44.1/16 | CC BY 4.0 |
+| `pianosoft` | 2 | 103 | A0-C8 | Osiris, worn Yamaha C2, soft pedal, pedal up, mic A, 48/16 | CC0 |
+| `pianoupright` | 2 | 90 | A0-C8 | VCSL Upright Piano, Knight, 44.1/24 | CC0 |
+| `pianouprighthome` | 2 | 66 | A0-C8 | FreePats Upright Piano KW (Kawai, living room), 44.1/24 | CC0 |
+| `pianohonkytonk` | 1 | 78 | Ab0-B7 | FreePats Old Piano FB (Francis Bacon player piano), 44.1/16 | CC0 |
+| `pianorhodes` | 3 | 45 | F1-C7 | jRhodes3d, Rhodes Mark I Stage 73, mono, 44.1/16 | CC BY 4.0 |
+| `pianopianet` | 2 | 33 | F1-E6 | Greg Sullivan's E-Pianos, Hohner Pianet T, mono, 44.1/16 | CC BY 3.0 |
+| `harpsichordflemish` | 1 | 28 | F#1-C6 | VCSL Harpsichord, Flemish, Low | CC0 |
+| `harpsichordflemishhigh` | 1 | 26 | F#2-C7 | VCSL Harpsichord, Flemish, High | CC0 |
+| `harpsichordenglish` | 1 | 28 | Bb1-E6 | VCSL Harpsichord, English (Zuckermann kit), Normal | CC0 |
+| `harpsichordlute` | 1 | 27 | Bb1-E6 | the same, lute stop | CC0 |
+| `harpsichordchromatic` | 1 | 61 | F1-F6 | VCSL Harpsichord, Unk: every key recorded | CC0 |
+| `harpsichorditalian` | 1 | 32 | F#1-B5 | VCSL Harpsichord, Italian, stop 1 (16 bit) | CC0 |
+| `organrenaissance4` | 1 | 27 | C2-E6 (keys) | VCSL Renaissance Organ, 4' | CC0 |
+| `organrenaissancefull` | 1 | 27 | C2-E6 | VCSL Renaissance Organ, full | CC0 |
+| `accordionconcert` | 1 | 82 | E1-C#8 | TinySOL (IRCAM), accordion, ordinario mf, mono 44.1/16 | CC BY 4.0 |
+
+Each is one recording session: one piano, one microphone set, one pedal state, one stop or manual
+(`test_sound_sessions` holds it; `TAKES` gained the libraries' ways of writing note and layer). Every sound has one
+recording to a key, so nothing is chosen at random within a key (`sound_alternation.py`: 0 turns, 0 flagged). The
+largest stretch from a recording is one half tone (Salamander, Headroom, Osiris, Knight, Piano FB, the chromatic
+harpsichord, the accordion), two (Upright KW's loud layer, Pianet, the Flemish high and English lute stops, where a
+note is missing) and three on the Rhodes (every fourth or fifth key recorded, as its own mapping uses them).
+Harpsichords, organs and accordions have one level: no touch (`touchless`). No library's release samples, hammer
+noises or string resonance are used: the player has none.
+
+**Layers.** Salamander's sixteen, K-weighted over the first 300 ms, averaged over A1, C4 and A6: v1 -33.5, v2 -29.2,
+v4 -25.2, v8 -21.5, v12 -17.1, v16 -13.0 dB (20.5 dB in all); those six are 3.7 to 4.4 dB apart. Headroom's five and
+Osiris's, Knight's and Upright KW's two are all they have. jRhodes3d names its softest layer `_5` and its loudest
+`_1` (its sfz), and `_1` and `_3` stop at E5, so `_5`, `_4`, `_2`: a layer that stops short would have the player
+stretch a far key's recording (`choose` takes the nearest layer first, then the nearest pitch in it).
+
+**Pitch, measured** (`pitch="note"`): Salamander, Headroom, Upright KW, Piano FB, jRhodes, Pianet and TinySOL are
+named as they sound; Osiris, Knight, every VCSL harpsichord and the Renaissance organ's full stop are named an octave
+low, the 4' two octaves: a 4' stop sounds an octave over its key, so it is keyed an octave under its sound
+(`octaves=12`), as on the organ. Files heard in another octave than their folder's vote: Salamander 23 of 180,
+Headroom 28 of 150, Osiris 17 of 103 (the bass, where the fundamental is weak); the vote is used.
+
+**A spaced stereo pair is not added to mono.** Built in stereo first, the pianos were even in stereo and jumped 8 to
+11 dB from key to key in the mono check (`sounds.check.json`, `JUMP` 3): Salamander's F#3 and A3 correlate -0.3
+left to right (C3 0.69), so their sum loses 5 dB where C3's loses 1. Summed to mono over every recording, the loss
+is median 2.2 / max 9.1 dB on Salamander (68 of 180 over 3 dB), 1.3 / 6.5 Headroom, 2.6 / 13.7 Osiris, 1.1 / 8.4
+Knight, against 0.6 / 3.6 and 0.7 / 3.7 for FreePats' near pairs (Zoom H1, H1n). The four spaced pairs are made from
+their left microphone (`one_mic`; left and right were alike: mean jump between neighbouring raw keys 2.4 against 2.5
+dB on Salamander); the near pairs are added as before. After: the largest jump from key to key 1.06-1.28 dB on every
+piano, 0.99-1.22 on the rest.
+
+**The floor** (`floor.py` in the session's scratchpad: format by ffprobe; flat tops at full scale; the quietest
+50 ms; the hiss as the median of the 2-10 kHz bins in the quietest 85 ms window, dB under the peak):
+
+- Salamander: 48 kHz 24 bit, no clipping in 25 files, hiss median -104 dB (worst -68, a 2.6 s top note).
+- Headroom: 44.1/16 FLAC, converted from the author's WAV. Osiris: 48/16, noise-reduced (digital silence after
+  the notes; its "noisy" set is not used). Italian harpsichord 44.1/16, the same.
+- Knight upright: 24 bit, hiss -76 (soft layer) and -89 dB under the peak.
+- Upright KW: every file normalised to touch full scale (84 samples in 66 files, never more than 2 in a row).
+  Piano FB: likewise, but A3's left channel has one flat top of 10 samples (0.2 ms), the only clip found.
+- VCSL harpsichords and the Renaissance organ: 24 bit, hiss -88 to -135 dB under the peak.
+- TinySOL accordion: 44.1/16 mono, quiet files (peaks near -25 dBFS), hiss -55 to -74 dB under the peak, a held
+  sound over it. Its other instances of a note (`alt1` to `alt5`) lie 2.9 to 8.2 dB of colour from the first at
+  E3, C4, A4 and C5 (takes of one stroke: 1.1-3.3): not takes, so only `N` is used.
+- jRhodes3d: hiss -98 to -102 dB under the peak, 13-20 s long, unlooped. Pianet T: hiss -84 to -97, no clipping.
+- After the build (`sounds.check.json`, struck clips): the noisiest hiss on a piano is -70 dB under its clip's peak
+  (Salamander's softest layer), on a harpsichord -81; `HISS_ROOM` is -60.
+
+**Rejected:**
+
+- Greg Sullivan's Wurlitzer EP200: notes of 1-3 s cut off while still sounding (the quietest 50 ms only 10-25 dB
+  under the peak), the pp layer 1 s long, hiss -71 dB under the peak at pp, and keys recorded irregularly (gaps of up
+  to 9 half tones in one layer).
+- Greg Sullivan's CP80: 7 and 8 half tones between recordings in the bass (D#1, B1, F#2 in the f layer: 4 half tones
+  stretched), the files end 24-45 dB under their peak (cut while sounding), and flat tops in the MP layer (21 samples
+  at C4).
+- VCSL Steinway B pedal-up (NoSus) as another sound: Salamander and Headroom are dry grands already. `piano` is
+  unchanged and is the Steinway's pedal-down (Sus) set only, one pedal state. It uses only C, E and G# (keys stretched
+  two half tones) at vl2 and vl4 where whole tones and vl3 exist; left to whoever owns the existing sounds.
+- Salamander's 30 hammer-release and 69 string-resonance files, VCSL's release files, Knight's pedal noises: the
+  player has no release samples.
+
+**Sizes** (Opus as built here; the delivery branch makes them FLAC): pianogrand 8.0 MB (883 s), pianobright 6.8,
+pianosoft 3.9, pianoupright 3.2, the rest 0.6-3.3 MB; 42 MB for the seventeen. In FLAC 48 kHz 24 bit mono the two
+grands alone are about 80 and 65 MB, which is why six of Salamander's sixteen layers and not more.
+
+Not done: nothing here has been listened to. Each sound's octave, evenness and hiss are measured; whether the
+Rhodes's three-half-tone stretches or the accordion's register changes across E1-C#8 are heard is for the owner.
+## Solo strings and guitars, and the guitar replaced (sound-strings, 2026-12-22)
+
+The owner asked for more instruments, real recordings, lossless, CC0 or CC BY. Twenty sounds added in
+`tools/make_sounds.py` (family "Strings"), and `guitar` replaced. What was measured, and why each is built
+as it is:
+
+**Iowa's runs, cut into notes.** Iowa's guitar, and its 2012 violin and viola at pp and mf, exist only as
+chromatic runs: one file to a string, a strength and a stretch of notes. `tools/sound_runs.py` finds every note
+and measures it (`tools/sounds.cuts.json`); `make_sounds.IowaRuns` lists them as
+`file@from-to=pitch`. Things that were wrong on the way:
+
+- The stretch in a file's name is not to be trusted ("Violin.arco.mf.sulG.C4B5" holds C4 to B4); every note is
+  found where it sounds, and a note heard out of the run's order is left out and said (the low E string's G#2
+  read 55.8, a partial an octave and more up).
+- Iowa edited its guitar and violin runs to digital silence between notes, and a guitar rings 40 dB under its
+  attack for ten seconds: a threshold over the quiet found 33 "notes" in an 8-note file. Silence of 40 ms 70 dB
+  down separates them. The viola runs were left as recorded (room 70-75 dB down, bumps to -59): there 15 dB over
+  the 30th percentile, 0.25 s apart.
+- **Iowa's 2012 viola files say 44.1 kHz in their headers and were recorded at 96.** Read as the headers say,
+  every note sounded 13.5 half tones low (C3 at 60 Hz); at 96 kHz every note lies where its name says
+  (`IowaRuns.RATE_IS`). The guitar files say 96 kHz and are; the violin run files are 16-bit 44.1 kHz.
+- **Iowa's guitar is tuned flat**: 0.06 to 0.36 of a half tone (5th-95th percentile, 340 notes), its low E
+  string up to 0.45. Its violin was played -0.19 to +0.30. So a cut note's label is the pitch measured (median
+  of its first eight partials), and the player bends it to the note asked for: in tune. A pizzicato's label is
+  its whole note: its first 0.4 s measured no better than 0.4 of a half tone either way (open strings ring with
+  it: a G-string pizzicato read 62.2, its open D).
+- One string to a note, the highest whose open string is at or under it (first position): Iowa recorded most
+  notes on two or three strings, and in name order the A string would have taken notes from the G and D in turn.
+- The viola's pp and mf pizzicato are too near the room to be told from it (6 and 17 notes of 46 found): ff only.
+  The violin's pizzicato is kept at pp, mf and ff (35-37 notes each, gaps in the top octave).
+- Coverage: guitar E2-B5 every note at pp, two missing at mf and ff; violin arco G3-E7, 0-3 missing a layer;
+  viola arco C3-A6, 0-3 missing.
+
+**Measured again as built** (each clip's first 0.5 s, its partials against the pitch sounds.json gives it):
+guitar 128 clips, 2 more than 0.35 off; violin arco 133 and viola arco 128, none, 90% within 0.05; violin pizz
+109, 7 (0.4 off; one pp clip 2 off); viola pizz 35, 1; the FreePats guitar it replaces: 18 clips, 14 off, median
+-0.43. Libraries read from names: archtop, electric guitar, ukulele, cello staccato and pizzicato, VSCO violin,
+none off; double bass arco 1 of 170, pizzicato 9 of 224 (C1 and A0, read 0.4 low: a low string's partials lie
+sharp, so the measure is not trusted there); bass guitar 7 of 224 (E1 and C#1, 0.4-0.6 sharp, the same);
+Sneakybass damped 107 of 148 (a damped note gives no pitch to measure; its names are those of the finger and
+pluck files, which read right).
+
+**The six-string banjo (ganjo) is tuned 0.44 of a half tone over its names** (35 of 48 notes more than 0.35
+off): its notes are set to the pitch heard (`HEARD`). Its numbered takes lie 6 to 9 dB apart in colour (another
+string or another place on one): one take a note.
+
+**Names an octave off**, from the measure: VSCO's solo violin tremolo and spiccato and the bigcat cello's
+staccato and pizzicato +12; Growlybass and the ganjo -12; Sneakybass -12 (e2, f2, a2 read 28.1, 29.0, 33.1:
+E1 is 41 Hz), set by hand because its higher notes read as rumble and the vote split 74 to 74. Meatbass is named
+as it sounds, down to a0 at 27.8 Hz.
+
+**Sneakybass's rumble.** Its quiet strokes have more power under 35 Hz than over it (finger C4: all but 0.3 dB;
+Meatbass and Growlybass 33-35 dB under): cut under 35 Hz before anything is measured (`LOW_CUT`).
+
+**One microphone of a spaced pair.** Added to mono, Iowa's violin and viola arco lost 0.3 to 4.0 dB in all and
+3-8 dB in an octave band, by a different amount each file; its guitar up to 8 dB in a band; VSCO's solo violin
+3.4 dB; Sneakybass 3.7 dB in a band. Those sounds take the left microphone (`ONE_MIC`); FreePats' electric
+guitar (at most 1.4 dB) stays added.
+
+**Takes that are not takes**, from `tools/sound_alternation.py`: FreePats electric G#5 take 2 (8.0-8.3 dB from
+its neighbours), Shinyguitar Eb5 vl2 rr1 (6.1-7.2), bigcat cello staccato Eb1 mp take 2 (6.4-6.8): left out
+(`LEFT_OUT`). What is let stand is in `test_sound_sessions.TURNS_LET`: decay 1.0-1.5 octaves apart between
+takes of a plucked string (damped sooner or later), and Meatbass's down and up bow.
+
+**Not made into sounds:** the bigcat cello's four "harmonics" files are 15 s each of natural harmonics along one
+string, an effect (pitch read as the open string throughout), not notes. Growlybass staccato: 12 of 70 notes
+read a half tone or more off their names. Rejected on licence: FS Kay banjo and FreePats FSS steel guitar
+(GPL), Terkelsen mandolin and the Ovation guitars (no licence), Project16 bass (forbids sample libraries).
+
+Sizes as built (Opus, before the move to FLAC): the archtops 10-11 MB each for 272 clips and 17 minutes of
+audio, Meatbass arco 7 MB (170 clips, five strengths, down and up bow), Growlybass 7 MB. As FLAC they will be
+roughly ten times that.
+## Brass: every half tone, three strengths, and the brass band's stand-ins (2026-12-22)
+
+The owner: "Brass is really lacking"; real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen
+at random, sounds under the floor replaced. Research behind it: `C:\Users\spill\sheeets-sound-research\brass-woodwind.md`
+(HOME-GAMING). Sources are in `tools/make_sounds.py` (`tinysol`, `Archive`, `IowaScales`, `FreesoundOriginals`, the
+block after `saxophonealto`).
+
+**The floor for brass:** every half tone recorded (or no key more than one away from a recording), the same notes in
+every strength layer, one player, room and microphone to a sound. VSCO's open trumpet, horn, trombone and tuba fail it
+(10, 11, 11 and 9 notes, three to seven half tones apart; the horn's loud layer at 8 notes of the soft one's 11, the
+tuba's at 7 of 9), so the four main sounds are now IRCAM's and VSCO's open brass is gone. VSCO's mutes stay: nothing
+else has them.
+
+| key | layers (notes each) | reach | from | terms |
+|---|---|---|---|---|
+| `trumpet` | pp 33, mf 32, ff 29 | F#3-D6 | TinySOL (IRCAM), trumpet in C, 44.1/16 mono | CC BY 4.0 |
+| `horn` | pp 41, mf 47, ff 42 | G1-F5 | TinySOL | CC BY 4.0 |
+| `trombone` | 39 each | A#1-C5 | TinySOL | CC BY 4.0 |
+| `tuba` | pp 35, mf 36, ff 36 | F#1-F4 | TinySOL, bass tuba | CC BY 4.0 |
+| `trumpetsecond` | pp 36, mf 35, ff 36 | E3-Eb6 | Iowa Bb trumpet, no vibrato (2003), anechoic, 16-bit mono | free for any use |
+| `trumpetvibrato` | 35 each | E3-D6 | Iowa, the same trumpet with vibrato | free for any use |
+| `trumpetthird` | p, mf, f, 29 each | F#3-A#5 | good-sounds (MTG), reference notes, Neumann, 48/24 | CC BY 3.0 |
+| `trumpetharmon` | 2 (8 each) | A#3-A5 (+ reach) | VSCO 2 CE harmon mute | CC0 |
+| `trombonesecond` | pp 32, mf 33, ff 33 | E2-C5 | Iowa tenor trombone (1997); was ff only | free for any use |
+| `trombonebass` | pp 44, mf 43, ff 40 | C1-G#4 | Iowa bass trombone (1997), new instrument | free for any use |
+| `tromboneold` | v1 30, v3 17, v5 32 takes over 15 notes | F2-F4 | VSCO 2 CE OldTrombone sustain, takes at random | CC0 |
+| `trombonefall` | 1 (22, two or three falls a note) | G2-B3 | VSCO 2 CE OldTrombone falls | CC0 |
+| `trombonebuzz` | 1 (13) | F2-D4 | VSCO 2 CE OldTrombone buzz, v2 (v1 lacks the top two notes) | CC0 |
+| `tubasecond` | pp 29, mf 37, ff 36 | C1-C4 | Iowa CC tuba (2003) | free for any use |
+| `tubastreet` | 1 (27) | F1-G3 | Karoryfer War Tuba sustains, `cnd` microphone | CC0 |
+
+Measured on the way:
+
+- **Iowa's older brass files** (`MISBbtrumpet` etc., not the "2012" pages): one file to a strength and an octave,
+  notes held with digital silence between (the bass trombone's keep a hiss 50 dB under the notes, so a note is also
+  where the level stands 12 dB over the file's quietest). `tools/sound_scales.py` cuts them and measures each note's
+  pitch (`tools/sounds.scales.json`). The names' ranges are only roughly right: `Trumpet.novib.mf.C4B4` holds C4-B4,
+  the horn's `C2B2` begins at D2 and its `C3B3` at Eb3, and pp/mf have no horn from C2 or C3 to B3 at all; the horn is
+  left out (`hornsecond` stays the ff 2012 cut). Notes heard out of their place were left out and said: bass trombone
+  ff Db1 (measured 25.5), tenor trombone pp G4, tuba ff Eb1 and pp F1, tuba pp C2 and G2-B2 (a 6-half-tone hole in
+  pp, filled by shifting 42 and 48). Iowa's players are within 30 cents; a measured pitch is used, held to 0.2 of a
+  half tone of its note (the bass trombone's pp F1 and F#1 measured 29.25 and 29.70, and a player took them as takes
+  of one note).
+- **Tuning** (partials 0.3-1.3 s into each note): TinySOL mf within ±13 cents of its names (IRCAM retuned 37-55 % of
+  each instrument, `T23u` in the name; the 10 files it made from the neighbouring note alone, `N-R100u`, are left out:
+  the player shifts the real neighbour itself). good-sounds' trumpet -42 to +27 cents (median +2 to +10 per strength,
+  its `sounds.json` says A = 440): played back at the pitch measured in each note (`TUNED`).
+- **good-sounds on CORA is not whole.** `good-sounds.zip` (2,168,063,959 bytes, CC BY 4.0) has no central directory:
+  its last entry is a clarinet file cut off mid-way, and it holds violin, saxophones and clarinet only (local headers
+  sampled at 47 offsets). The trumpet was taken from Freesound instead (user MTG, pack 20232, CC BY 3.0 each), as the
+  makers' originals (48 kHz 24-bit WAV) through the owner's OAuth login; its reference notes are sound ids
+  247056-247142, mf, p, f, 29 notes each, descending. Freesound answered 429 after about 30 downloads in a row: the
+  fetcher waits 2, 15, 60, 120, 300 s.
+- **VSCO's layer counts**, per folder (the "every other note" trap): OldTrombone sustain v1-v5 have 15, 16, 15, 15, 16
+  notes (G3 only in v2 and v5), so v1, v3, v5 at the 15 notes all have; Buzz v1 lacks C3 and D3, so v2 alone; Tenor
+  Trombone sus v1 11, v2 11, v3 9; F Horn sus v1 11, v2 8, v3 8, v4 2; Tuba sus v1 9, v2 7, v3 7.
+- **The check** (`tools/sound_alternation.py`): no sound jumps more than 1.3 dB in loudness from key to key; nothing
+  flagged but `tromboneold` (takes of one note: loudness within 1 dB, colour 2.4 dB, the decay differs because the
+  player held them for different lengths) and `trombonefall` (falls, each a gesture: 6.2-7.5 dB in colour), both let
+  stand in `test_sound_sessions.TURNS_LET`. `horn`'s jump exception went with VSCO's horn.
+- **Hiss** is not measurable the test's way on a held note (the quietest 50 ms is the note). On the sources, from the
+  research and here: TinySOL pp notes -66 to -87 dBFS in their last 50 ms; Iowa trumpet 71-82 dB under its notes'
+  peaks; Iowa bass trombone pp only 24-29 dB (16-bit, recorded at the level of ff), so `trombonebass` pp carries a
+  hiss `cleaned` turns down by at most 18 dB. If the owner hears it, its pp layer is the first thing to drop.
+
+**Brass band instruments with no free recording** (cornet, flugelhorn, tenor horn, baritone, euphonium, Eb and Bb
+bass, sousaphone; no CC0/CC BY recording anywhere, research section 2) play the nearest real sound and the list of
+parts in Listen says so ("No cornet recording: played with the trumpet"; `sounding.stand_in`, the part's `standin`).
+Cornet and flugelhorn: trumpet; tenor horn, baritone, euphonium: horn; Eb/Bb bass and sousaphone: tuba; bass trombone
+now has its own (`trombonebass`). Measured colour (harmonic centroid, the mean partial number weighted by power) of the
+only two references found, lossy Freesound previews used for measuring only: a flugelhorn at G4 2.4 against
+TinySOL's trumpet pp 1.7 and mf 3.3 and horn mf 1.0; a euphonium at F3 2.0 against the horn's mf 2.0 at G3 and the
+trombone's pp 1.8 and mf 2.5. Two amateur recordings are thin evidence; the mapping only keeps what was there.
+
+**Rejected:** good-sounds' trumpet from CORA (not in the archive, above); Iowa's older horn (holes in pp and mf); VSCO
+open brass (under the floor); a sousaphone named as such (none exists free; `tubastreet` is Karoryfer's street tuba,
+one strength, offered by name only). Still no free recording of trombone mutes, trumpet cup or plunger mutes, piccolo
+trumpet, stopped horn as a set, or any brass band instrument.
+## Winds: every note, in tune, and more of them (sound-winds, 2026-12-22)
+
+The owner asked for real lossless recordings, more instruments, and no sound that changes
+from note to note.  The woodwinds were VSCO's flute, oboe, clarinet and bassoon (a recording
+every three to five half tones, one strength), five piccolo notes, and Weresax and Bear Sax
+using one note in three of what they recorded.
+
+**Sources, as found.**  `tools/sound_winds.py` makes a file a note from three sources that do
+not come one file a note from a repository, and `make_sounds.py` reads them as libraries
+`Gs`, `Ts` and `Iw` (`sound_winds.libraries`).  Every note is measured and resampled to its
+exact pitch, so a sound's notes are `pitch="named"`; the list is `tools/sounds.winds.json`
+([file, from, to, measured, note]).
+
+- **TinySOL** (IRCAM, Zenodo 3685367, CC BY 4.0, MD5 checked): flute, oboe, Bb clarinet,
+  bassoon, alto saxophone, every half tone at pp, mf and ff, 44.1 kHz 16 bit.  576 notes,
+  none further than 20 cents from its name.  Peaks: ff -13 to -18 dBFS, pp -31 to -43; the
+  hiss of the pp notes lies 36-48 dB under their peak (cleaned at build).
+- **good-sounds** (UPF, CC BY 4.0).  CORA's zip (doi:10.34810/DATA2314) is cut off at 2.17 GB
+  of 13.9: no central directory, and no piccolo, oboe, flute or soprano saxophone at all; the
+  MD5 CORA lists is of the cut file.  Zenodo's copy (record 4588740) is whole, with a zip64
+  directory; where CORA's holds a member it is the same file (2,728 of 2,728 by CRC and size)
+  and the metadata files have the same MD5.  Members are read by range from Zenodo (429 at
+  more than about three at once).  Zenodo's page text says CC BY-NC; the terms used are CORA's
+  CC BY 4.0, the group's own later publication — **the owner should confirm this**.
+  Tuned to A=442: the notes measured 8-18 cents sharp (median), each put to 440.
+  The `semitone` field is MIDI - 12 on most packs; note and octave are right.  The baritone's
+  five passes are listed at notes they are not (one pass right, the others 1-24 half tones
+  off): not used.  Of the rest, 557 notes; oboe C6 and up and a few flute notes left out
+  (60-100 cents off, or not the listed note).
+- **Iowa's woodwinds before 2012** (one file to a strength and octave).  Not all gated to
+  digital silence: most gaps are the room's hiss (-68 dBFS under notes at -28), some runs
+  (oboe ff C4-B4) have no gap at all.  A note is where the level is 15 dB over the file's
+  quiet and within 20 dB of its loud, cut again where it dips 8 dB under the half second
+  either side (`runs`, `_parted`).  Each note's pitch is measured as the next note of the
+  run or one or two past it, and confirmed by YIN or its harmonics (`confirmed`): YIN alone
+  took an oboe's Bb4 as F6 and heard 2500 Hz in pp notes' hiss.  A note heard twice in a row
+  is a retake; the later is kept.  1,119 notes of 10 instruments; Iowa's flute ff is up to
+  42 cents sharp at the top (put in tune).
+
+Rejected: good-sounds' baritone (above); Karoryfer Squidpipes (a bagpipe whose bag is a
+squid's mantle, files named an octave high, a note 47 cents off, each file sounding from its
+first sample to its last); MTG.SoloSax (a trimmed and looped port of the same good-sounds
+files); FreePats clarinet (9 notes).  Still no free recording found of cor anglais,
+contrabassoon, alto or contrabass clarinet, bass saxophone: those parts play the nearest
+sound and say so (`sounding.STAND_INS`, the part's `instead`, shown in Listen).
+
+**What each key is now, and why** (built with `--only`, checked with `sound_alternation.py`; largest
+loudness step from one key to the next in a layer, dB):
+
+| key | source | layers | notes | step |
+|---|---|---|---|---|
+| `flute` | TinySOL | pp mf ff | B3-D7 | 1.9 |
+| `oboe` | TinySOL | pp mf ff | Bb3-A6 | 1.2 |
+| `clarinet` | TinySOL | pp mf ff | D3-G6 | 1.2 |
+| `bassoon` | TinySOL | pp mf ff | Bb1-Eb5 | 1.1 |
+| `saxophonealto` | TinySOL | pp mf ff | Db3-A5 | 1.6 |
+| `saxophone` (tenor) | good-sounds, 2 takes | one | Ab2-E5 | 1.1 |
+| `piccolo` | good-sounds, 3 takes | one | D5-A7 | 1.1 |
+| `clarinetbass` | Iowa | pp mf ff | Db2-Bb5 | 1.2 |
+| `saxophonebaritone` | Bear Sax, all 32 notes | p f | | 1.3 |
+| `bassoonsecond` | Iowa | pp mf ff | | 1.1 |
+| new: `flutealto`, `flutebass`, `clarineteb`, `saxophonesoprano`, `saxophonesopranovib` | Iowa | pp mf ff | | 1.1-1.4 |
+| new: `flutesecond`, `oboesecond`, `clarinetsecond` | Iowa | pp mf ff | | 1.1-1.3 |
+| new: `saxophonesopranosecond`, `saxophonealtothird`, `oboethird` | good-sounds, takes | one | | 0.8-1.1 |
+| new: `clarinetthird` | good-sounds | p mf f | | 2.3 |
+| new: `saxophonealtosecond` | Weresax, all 32 notes, 2 takes, one mic | p f | | 1.0 |
+| new: `saxophonetenorsecond` | VCSL (the old tenor), both strengths | 2 | | 1.1 |
+| new: `recordersoprano`, `recorder` (alto), `recordertenor`, `recorderbass` | VCSL baroque, a whole tone apart | one | | 0.9-1.7 |
+
+TinySOL is the main set wherever it has the instrument: the only source with every half
+tone at three real strengths, and its keys step least.  good-sounds' clarinet (p, mf, f,
+48 kHz 24 bit) stepped 2.3 dB against TinySOL's 1.2; the soprano saxophone is Iowa's for its
+three strengths.  good-sounds' takes are takes: one session and microphone, as loud as each
+other (median 0-1 dB, per pass against the first), so they are chosen at random.  Their
+flags are decay (how long a held note was held before its file ends) and an oboe's reed
+colour up to 7 dB; listed in `TURNS_LET`.  good-sounds' flute was built and dropped: 4.1 dB
+from key to key and 11 dB of colour between takes of one note.  VCSL names its recorders,
+tenor saxophone, and Weresax and Bear Sax an octave low (measured, +12 for every folder).
+
+`sounds.check.json` is written by `sound_alternation.py --write` for the sounds checked only:
+with `--only` it drops every other sound.  Merge it with the file before (done here).
+## Mallets and percussion: more sounds, real recordings in full quality (sound-mallets, 2026-12-22)
+
+The owner (2026-12-22): more instruments and more variance, real recordings in lossless quality, CC0 and CC BY allowed
+(credited), sounds under the floor replaced, mallets a family of their own, and takes chosen at random, so that only
+true takes of one note may share it. Research: `sheeets-sound-research\mallets-percussion.md` (HOME-GAMING).
+
+**Iowa's octave files are the session of its 2012 singles.** Iowa's first mallet pages hold one file to an octave
+(`xylophone.rosewood.mf.C6B6.aif`: C6 to B6 struck in turn) at pp, mf and ff; its 2012 pages only ff singles. Each
+single's first 0.4 s lies in its octave file at a correlation of 0.995 (xylophone rosewood C6), 0.98 (marimba yarn C4,
+polarity turned), 0.97 (vibraphone C4), 0.99 (bells plastic C6), 7-14 dB louder (normalised). So the singles were cut
+from these files and the other strengths are the same session. The marimba's octave files are 96 kHz/24 (singles 44.1);
+the rest 44.1/24. The singles are also cut short: the xylophone's at a median 0.32 s (`xylophonesecond`, hard rubber
+0.35), where the octave files' cuts ring 0.75-1.0 s (the sound's own `long`).
+
+`make_sounds.IowaOctaves` (library `IO`) cuts each file where its strokes begin (`struck`: the N strongest rises of
+more than 10 dB over the 0.15 s before, at least 0.7 s apart, N = the notes the name holds) and refuses a file where a
+cut does not ring at its own note (`nearest_note`, the strongest of five half tones round it in any octave). On the
+first try 34 of 403 cuts were a half tone or two off, all in the marimba's yarn C2-B3 files (low notes ring into each
+other); 0 of 352 xylophone cuts. A cut is named `file@begin:end=pitch`, from 0.25 s before the stroke (for the hiss)
+to 0.05 s before the next.
+
+What the other strengths are worth, against the ff at the same key (stroke to room noise in 50 ms windows; colour as
+`sound_alternation.py` measures a layer against the next, after its gain):
+
+| set | ff | mf | pp | colour mf-ff (p90 / max) | colour pp-mf |
+|---|---|---|---|---|---|
+| xylophone rosewood | 50 dB | 46 | 34 | 5.0 / 6.8 summed; 9.8 / 14.0 one microphone (12 of 49 over 6) | 12.6 at the middle |
+| xylophone hard rubber | | | | 5.9 / 15.1 summed; 12.7 / 16.3 one microphone (20 of 49) | |
+| marimba yarn | 52 | 47 | 39 | 7.1 / 12.9 (12 of 67 over 6) | 13.1 p90; hiss 31 dB under a peak |
+| vibraphone sustain | 33 | | 23 | | |
+| bells plastic | 38 | | 21 | | |
+
+**A stereo pair summed to mono cancels differently at each key** (the lead, 2026-12-22, from the pianos). Measured on
+the first 0.3 s, the sum against its two channels: Dunleavy's Neumann pair 0.3 to 13.3 dB lost (median 3.3), Iowa's
+xylophone pairs 0.1 to 4.6. Kept as stereo instead, the check's mono decode showed the same 13 dB key to key. So these
+take one microphone (`Is(mic=0)`, the left). The percussion added below sums within 0.1-3.8 dB across its takes (and
+is evened by loudness afterwards) and stays summed.
+
+So: **on one microphone Iowa's xylophone mf is another colour than its ff** (12 and 20 keys of 49 over 6 dB; summed
+it had looked like a layer, 5 of 49), and **the xylophones stay one layer**, now cut from the octave files at ff
+(`xylophonesecond`, `xylophonehardrubber`): their strokes ring 0.91 s at the middle where the singles' rang 0.32.
+Every pp, the marimba's mf, the vibraphone's and the bells' other strengths are below the floor or another colour,
+and not used. Iowa's brass-mallet bells have one
+strength only and were already all used (`glockenspielbrass`).
+
+**Steel pan: the Dunleavy Double Seconds** (bitKlavier, CC BY 4.0, Princeton Studio A, denoised by its makers): E3-C#6
+every half tone, seven strengths of one mallet, three stereo pairs (the Neumann TLM 103 pair is used), 44.1/24.
+`steelpan` is now that, at v2-v7, left microphone: one layer against the next 1.9-3.1 dB apart in colour at the
+middle, over 6 at 2 keys of 200 (6.4); v1 was 6.8 from v2 at one key (summed) and its stroke 37 dB over the room, and
+is left out. Hiss 77 dB under the peak at worst; loudness key to key 1.1 dB at most.
+jSteelDrum (16-bit, a home-made C pan, C4-B5, one strength used) stays as `steelpantenor`. The archive is fetched
+from Google Drive (`Zipped`, `ARCHIVES`), held to its sha256.
+
+**Percussion from the libraries already used**, each its own sound, measured with `sound_alternation.py` (nothing
+flagged but one pair of takes):
+
+- `suspended2`, `cymbal2stick`: VCSL Suspended Cymbal 2 (soft mallets pp-fff, rolls pp/f/fff; sticks pp-mf).
+- `clash2`: VCSL Clash Cymbals 2 (mp, f, fff, two takes each but f). Iowa's five orchestral pairs, pp/mf/ff
+  each: `clashturkish` (15" Band-Turka), `clashmediumheavy` (17"), `clashfrench`, `clashgerman`, `clashviennese` (18").
+- `triangle3`, `triangle6` (VCSL, two strengths of two takes, a roll each), `triangle8` (Iowa 8", pp/mf/ff, rolls mf/ff).
+- `tambourine2` (VCSL Tambourine 2, two strokes, three rolls).
+- `bass2`, `bass2shut`: VCSL Bass Drum 3 (legacy), open (six strengths, a long roll) and damped (six).
+- `snare2`, `snare2off`: VCSL legacy snare drum 1, seven strengths with and without snares. Its fff takes without
+  snares are 6.4 dB apart in colour (`TURNS_LET`).
+- `logdrum1`-`logdrum4`: VSCO 1's log drum, four tongues, three strengths, three or four real takes each.
+
+Already in use before this, though named in the brief as unused: the rope-tension field drum (`field`, `fieldhigh`,
+`tabor`), the marching snare, both tenor drums, Tom 1/2, Clash Cymbals 1, anvil, ratchet, slapstick, flexatone,
+vibraslap, bongos, cajon, frame drums and the ocean drum.
+
+**Rejected, and why:**
+
+- FreePats Kalimba (CC0): 8 tines for F3-C#5 (a zone of 12 half tones on the top tine), tuned up to 40 cents off,
+  two Zoom H1s, mono. VCSL's Tanzania kalimba (27 recordings) stays.
+- SoH Gamelan balungan pelog (archive.org, CC0): an SF2 of 21 notes, 16-bit, one take, three instruments of seven
+  pelog notes each, not in Western tuning.
+- Iowa's pp at every instrument, its marimba mf, its vibraphone and bells other than ff: table above.
+- Freesound originals (sgossner's chromatic chimes, radwoc's handbells, josh.stovall's bowed crotales, pjcohen's bass
+  drum and tam-tam): they need a login, deferred to the owner; previews are lossy and not used.
+
+**Score instruments with no recording of their own are still the same three**: the piccolo snare (the snare a third
+up), the toms (two VCSL drums shifted) and the saucer (a damped triangle). No library used holds them.
+## Whole drum kits: DRSKit (sticks and brushes), Naked Drums, Unruly Drums (sound-kits, 2026-12-22)
+
+Until now the app had one kit, "Drum kit (General MIDI)" (`kit:gm`, `gmdrums.json`), and it is pieced together:
+Virtuosity's kick, snare, toms, hats, ride and crash, Big Rusty's china and stacks, Swirly's splash, and the toms
+at four pitches made from two recordings (`LIKE`). Four whole kits are added beside it, each recorded in one room
+at one session, each played as one instrument by its own General MIDI map (`app/src/lib/kits.json`); a note a kit
+has nothing for (china on DRSKit, the hand percussion above 53) plays the General MIDI kit's.
+
+| kit | key | source | licence | pieces | layers × takes |
+|---|---|---|---|---|---|
+| DRSKit, sticks | `kit:drs` | DrumGizmo DRSKit, SFZ port (FLAC 44.1 kHz/24, from float32) | CC BY 4.0 | kick, snare, rim click, cross stick, 3 toms, hat closed/half/open/pedal, ride, ride bell, 2 crashes | 4-8 × 1-4 |
+| DRSKit, brushes | `kit:drsbrush` | the same ("whisker") | CC BY 4.0 | snare, swirl, 3 toms, hat closed/open, ride, 2 crashes; kick, pedal and cross stick from sticks | 4-5 × 1-5 |
+| Naked Drums | `kit:naked` | Wilkinson Audio, SFZ port (FLAC 44.1/24) | CC BY 4.0 | kick, 2 snares, cross stick, 5 toms, hat closed/tight/half/open/pedal, ride, ride bell, 2 crashes, 2 splashes, 2 chinas | 1-5 × 5 |
+| every drum with snares | `kit:unruly` | Karoryfer Unruly Drums (FLAC 44.1/16) | CC0 | kick (20", snares), snare 14", rim shot, cross stick, toms = snare drums 22"/14"/13" with snares on, hat closed/half/open/pedal/foot splash, ride, ride bell, crash, 2 wood blocks | 4-8 × 4 |
+
+- **One microphone mix to a kit, the same for every piece:** each piece's own microphones where it has them
+  (kick in and out or back and front, snare top and bottom, each tom's, the hat's, the ride's) and both overheads,
+  the left one on the left and the right on the right (`make_sounds`: a microphone pattern may start with `<` or
+  `>`; Unruly's kick, ride, crash and blocks have one stereo overhead file, used as it is). Crashes, splashes and
+  chinas have no microphone of their own in any of the three. Each microphone is added at 0.7, as the "a + b" of
+  the existing kit always was. DRSKit's own mixer has the hat and ride microphones at 0.1; here they are at the
+  same level as the rest, so the rule is one rule.
+- **Takes are the kit's own.** DrumGizmo sorts DRSKit's single strokes by strength and its SFZ port groups them in
+  velocity layers of 1 to 9; the middle 4 of each layer are kept (`drs`). Naked Drums has 10 round robins to every
+  layer, the first 5 kept; Unruly 4, all kept. `tools/sound_alternation.py`: 12 turns flagged of about 1,100, all
+  takes of one stroke - brush strokes on a tom at the softest layers (colour 6.0-6.9 dB, the limit is 6), a snare's
+  wires ringing 0.15 to 0.6 s from one stroke to the next (decay 1.0-1.8 octaves at the same loudness), two swirls.
+  They stand in `TURNS_LET`. One DRSKit ride-bell stroke (7) died 1.2 octaves sooner than the others and is left out.
+- **DRSKit's names, measured.** `Snare_rim` (its key 37) is quiet (-23 dB against -5 for a loud stroke at the top
+  microphone) and dies in 0.17 s: a click on the rim, played on GM 40. `Snare_rest` (key 40) is as quiet and rings
+  0.45 s: the stick resting on the head, the cross stick, played on GM 37. Neither is a rim shot; DRSKit has none.
+  `Kdrum_with_contact` is what DrumGizmo's own map puts on 36, so it is the kick.
+- **Naked Drums' files do not say what they are** ("-TopOne_Black_D2_10_one-NDOX.flac" is a stroke of the first
+  snare's first top microphone; the kick's files are named "Bottom" and "TopOne"). `tools/naked_map.py` reads the
+  port's `Data` (group, file and region files at the pinned commit) into `tools/sounds.naked.json`, which `naked`
+  builds from. A key's second group in a group file is its choke, not a stroke: the first version took it and
+  lost two of a crash's three layers. Its two snares are different drums (the loudest stroke's lowest peak at
+  187 Hz and 217 Hz).
+- **Fetching.** Through the SFZ ports on GitHub, every file held to its git hash, rather than DrumGizmo's 2.8 GB
+  zip: the port holds the same strokes as FLAC 24-bit at 44.1 kHz, one file per microphone, and only the files
+  used are fetched (2,995 files, 466 MB in the cache). The built kits are 20 MB in the current Opus files.
+- **Not used:** SM Drums (no licence file, the licence text not found), Salamander Drumkit, Sam's Sonor and the AVL
+  kits (CC BY-SA), MuldjordKit and DrumGizmo's metal kits (another rock kit was not needed beside Naked Drums).
+- **The existing kit against the floor:** Virtuosity is 48 kHz/24; Big Rusty (china, stacks, brushes) and Swirly
+  (splash, foot splash, djembe) are 44.1 kHz/16, lossless. Each of its sounds keeps one microphone set (kick and
+  snare close + overhead, toms and cymbals overhead only); none was changed here.
+- **In the app:** every kit is in the instrument list under "Drum kit" (`KIT_ENTRIES`), its pads its notes, a MIDI
+  keyboard's drum channel plays the chosen kit; each piece is also an instrument of its own under "Drum kit:
+  <kit>". Score playback can play a part with another kit ("What ... is played with"): each stroke of the General
+  MIDI kit becomes what the chosen kit plays on the note that plays it (`inKit`), and the kit's word for the rest
+  ("halfhat").
+## Freesound originals (sound-freesound, 2026-12-22)
+
+`tools/make_sounds.py` `Freesound` now fetches the file each uploader put on
+freesound.org (WAV/FLAC/AIFF) through the API with the owner's OAuth2 login
+(`~/.secrets/freesound.env` and `freesound.token.json`, read at run time; the
+`freesound-api` skill says how to log in again). Until now its `F:` sounds were
+the lossy previews (`-hq.ogg`). A path is a sound id (`F:512925`) or a pack and a
+name (`F:12231/chimes_c3_f*_1.wav`); `@0=60` gives a pitch where the name, in
+small letters, says none. Each sound's licence is read from the API and only CC0
+and CC BY pass; each file is pinned by sha256 in `tools/sounds.sums.json` (the
+preview sums were dropped). Re-fetched as originals: thunder, tambourinebare,
+rainstick, windmachine, crotalesbow (and glockenspielbow, its `like`),
+timpanisuperball — all CC0 but the wind machine (CC BY, credited).
+
+**Freesound allows 500 downloads a day to an account**, and every agent on the
+owner's login shares them. Measuring which files to use took most of a day's.
+A rebuild with an empty cache needs about 200 of them: copy the `F` folder of a
+filled cache (`C:\Users\spill\sheeets-sound-cache-freesound\F` on HOME-GAMING)
+instead; the sums make that safe. Past the limit the build stops that sound with
+"!! Freesound: ... (500/day)" when run with `--only`.
+
+Measured, and decided:
+
+- **Tubular bells**: sgossner's pack 12231 is the whole session VCSL's Tubular
+  Bells 1 holds nine notes of (C3_f_rr1 and c3_f_1 measure the same to 0.1 dB):
+  every half tone C3-F4 as named, two strengths. `chimes` is now its loud strokes,
+  18 notes, and `chimessoftstroke` its soft ones (17: the soft C3 is -68 dB, a
+  near-silent file). Strength labels run p/pp and f/ff/fff at random across
+  notes; one layer per sound, evened across keys. Its left and right correlate
+  about 0 (a spaced pair): summed to mono they cancel differently per key, so
+  only the left microphone is used (`ONE_MIC`). The octave stays pinned
+  (`octaves=24`): 11 of 18 strokes voted otherwise, as with VCSL's.
+- **Snares (quartertone)**: every file is normalised to its own peak (all 16
+  strengths of a stroke within 1.3 dB, tails cut to one length), so strengths
+  cannot be chosen by loudness. Six of sixteen, evenly by number (v01, 04, ...,
+  16), are the layers. Brightness falls from v01 to v16 (centroid 7,200 to
+  6,300 Hz), which fits v01 as the softest (more wire). Built: Tama 14x8 at
+  medium-high pitch with tight snares at the centre, the edge, a rim shot, on
+  the rim, cross stick, and at the centre with snares off and loose
+  (`snaredeep*`); the same drum tuned low (`snaredeeplow`); Pearl 13x3 piccolo
+  at high pitch, centre and rim shot (`snarepiccolo*`). VCSL's `snare` stays the
+  snare drum (it has the buzz rolls these lack), and `piccolosnare` stays VCSL's
+  snare three half tones up for the same reason.
+- **Bass drum (pjcohen 40")**: 42 levels, real loudness from -49 to -18 dB
+  (VCSL's eight files: -37 to -22). Vel07/08 and 33/35 are one stroke at two
+  gains (correlation over 0.98). Eight chosen about 4 dB apart (1, 2, 3, 7, 11,
+  20, 26, 30) as `bassconcert`. VCSL's `bass` stays: 24-bit, real takes,
+  rolls of the same drum, and its softest stroke's hiss 75 dB under its peak
+  against pjcohen's 61.
+- **Tam-tam (pjcohen 28")**: 01-03 are one stroke at three gains; 04-07 are
+  distinct strokes at one loudness (within 1.2 dB) and are used as takes.
+  Four strengths: (01, 04-07), (08-10), (11-13), (14-15): `tamtam28`, stereo.
+- **Marching hand cymbals (pjcohen)**: of 25 levels, 13 distinct recordings
+  (the rest the same crash at other gains). Eight, -45 to -16 dB:
+  `clashmarching`, stereo.
+- **Handbells (radwoc)**: 13 bells measured C6-C7 (named c1-c2, 84.16 to 96.03).
+  Kept stereo, the A-B pair jumped 3.3 dB from one key to the next in the mono
+  check; from the left microphone alone, under 3 dB.
+- **Toy glockenspiel (kilo one nine)**: 25 files, G5-G7 by half tones,
+  measured. `glockenspieltoy`.
+- **Cabasa (kinwie, git)**: 25 strengths x 5 takes each way, but the 25 span
+  only 5 dB. `cabasa` is now strength 02 and 23 turned forwards, five takes
+  each (was Virtuosity's 3 takes); `cabasaback` the other way.
+- **Rejected**: pjcohen's celesta (49 notes measure G2-G6 as named: no celesta
+  goes below C3-C4, it lacks the top octave and a half a celesta part reaches,
+  and its stereo correlates from +0.99 to -0.98 across the keys) — A Sampled
+  Celesta stays. josh.stovall's bowed crotales: nine files are three notes
+  (G#7, A7, Bb7, 20-30 cents sharp) three times, too few to play.
+  pjcohen's agogo, cowbell, maracas and doumbek: 16-bit, no takes, against
+  Virtuosity's and FreePats' 24-bit sets with 3-8 takes (the cowbell is another,
+  lower bell, 485 Hz against 697: an addition, not done).
+- **Waiting for the next day's downloads**: pjcohen's udu (low, high, bent,
+  shell, two takes each) and the piccolo snare with snares off. The entries
+  were written and taken out again; `UduLow1`-style names need a `TAKES` entry
+  (`r"\d$"`).
+
+`tools/sound_alternation.py --only ... --write` now keeps what was measured of
+the other sounds; before, it wrote only the ones named.
+## Takes at random, one stroke to a take, and a floor under every recording (sound-takes, 2026-12-22)
+
+The owner: "A lot of instruments like we noticed with the mallet percussion has the issue with every other note
+having a different sound byte. If this is thought of as variance it should be random, not literally every other note,
+and if it's not planned, then it should be split as a separate instrument. Please go through all the instruments, ALL
+of them"; "set some sort of quality floor ... I prefer real recordings in full lossless quality"; "feel free to go
+through and replace instruments that do not fit our quality standard". The app now picks a take at random (the
+`sound-delivery` work), so any take of a note can follow any other.
+
+**The check compares every two takes** (`tools/sound_alternation.py`; before, each with the next in the round robin).
+Thresholds as before: 2 dB loudness, 6 dB colour, an octave of decay, or another session. Every one of the 222 sounds,
+every layer and key, all 2,599 files: 11 sounds flagged, the 23 "let stand" before measured again, and the list of
+those let stand (`TURNS_LET`) is now empty.
+
+| sound | what the pair was | measured | done |
+|---|---|---|---|
+| shaker, shakersmall | down and up strokes, alternating in turn | flagged before; at random no pattern | split: `shakerup`, `shakersmallup` |
+| triangle | v1 rr1 / rr2 | colour 6.4 dB, centroid 7.7 / 6.5 kHz | v1 rr2 left out (`leave`) |
+| triangleshut | its two damped takes | 9.9 dB | one |
+| claves | v3 rr1 / rr2 | 6.1 dB, rr1 4.6 half tones brighter | v3 rr1 left out |
+| fingersnap | left hand rr1-6 | rr5 8.3-9.5 dB from three others, rr2-rr6 6.0 | rr1, 3, 4, 6 |
+| stomp | left foot vl2 rr2 | 6.6 dB, 14 half tones brighter than rr3 | left out |
+| eggshakerfast | fast_02 / fast_04 | decay 1.1 octaves (0.22 against 0.10 s) | fast_01, 03, 04 |
+| ocean, shakersmall roll | two takes of the gesture | decay 2.4 and 1.9 octaves | one take |
+| cymbalscrape | scrapes 1 / 2 | 6.3 dB | one scrape |
+| glockenspielglissdown | its three glissandi | 6.5-8.6 dB | one |
+| timpanisecond (Timpani 2) | 3B v3 rr1 / rr2; 7A v2 once taken from one side | decay 1.1 octaves each (3B 1.73 against 0.81 s) | the second take left out |
+
+The rest of the old list (darbuka, congas, bongos, egg shakers, castanets, thigh) no longer reaches a threshold.
+
+**Strengths taken as takes.** A new test holds every take of a note to one strength as the file names write it.
+It found three patterns that matched more than they meant: the bass drum's f layer was `bassdrum_hit_f*`, f and ff in
+turn; the big drum's pp was pp and ppp; `SoloClap_*` took its four strengths as four takes (now four layers).
+
+**Rolls from another session.** Re-judged with `ROLL_ELSEWHERE`:
+- timpani: VCSL's Timpani 2 strokes under Timpani 1 rolls. At one pitch the two sets lie 3.6-5.5 dB apart in colour
+  (takes of one drum 1.7-2.7), under the threshold but two sessions. `timpani` is now Timpani 1, strokes and rolls
+  (five drums, 42-54); Timpani 2's strokes (more tunings, no rolls) are `timpanisecond`.
+- sleigh: Virtuosity's strokes, VCSL's old "sleighbell1" shake. VCSL's old set 2 lies 8-9 dB from the strokes in
+  colour, so the old sets are other bells. `sleigh` is strokes only (a roll is struck from them); `sleighsecond` is
+  set 2's strokes and shake.
+- cymbalstick: VCSL's cymbal with Iowa's 18" crash rolled. Now strokes only; the Iowa crash with sticks, struck and
+  rolled (2012), is `crashstick`.
+- tambourineshake (Iowa's roll under VCSL's shakes) and tambourinebare (FreePats' fast pattern under Freesound's
+  strokes): the roll dropped, rolled from the sound's own strokes.
+- bongohigh, bongolow: Virtuosity's `perc/mid` bongo files are VCSL's own, sample for sample (v2 rr1 and rr2: 0.0 dB
+  apart in loudness and colour). One session; listed with that reason.
+The rest of the list is one library and folder (a long take, a fast turn, the same snare's brushes stirred).
+
+**Microphones added.** The 83 "a + b" sums pair the same stroke (the names match) and line up within 0 to 1.9 ms.
+But a sum can cancel, and so can a sound made mono from a spaced pair (the lead, after the keys work found 9-14 dB on
+some keys). Measured over every planned file (`sum_loss`, the first 1.5 s, third octaves, the sum against its parts'
+powers added: unrelated parts lose 0 dB, alike gain 3): of 1,673 files made mono, half lose more than 0.5 dB in their
+worst band and 5% more than 6.8; the worst sound loses 15.5 dB (saxophone), the piano 10.5. Kick and soft crash lose
+7.4 and 7.3 dB to their two microphones. Now (`SUM_ROOM`, 6 dB) a sound whose any file loses more takes its first
+microphone, or the side louder over all its files (the nearer microphone), for every file: 3 sounds one microphone, 37 one side (19 left, 18 right). The left side alone first left the tuba 6.3 dB uneven from F0 to A#0; the louder side did not. One mic is a whole
+recording, and every key from one side keeps the keys alike.
+
+One microphone (dB lost in the worst band): kick 7.4, soft crash 7.3, kit buzz 6.3. One side: saxophone 15.5,
+organrenaissance 15.6, contrabasspizz 14.9, vibraphoneshut 13.3, harpsichord 12.3, contrabass 11.3, piano 10.5,
+xylophonehardrubber 10.4, flute 10.3, organ 10.0, trombone 9.8, chimes 9.7, timpanisecond 9.7, agogolow 9.4, piccolo
+9.4, tuba 9.1, xylophonesecond 9.0, cuica 8.4, ratchet 8.3, cajon 8.2, clarinet 7.6, bassoon 7.6, organquiet 7.5,
+trumpetmute 7.4, cowbell 7.1, rim 6.9, bongohigh 6.9, violinspizz 6.9, vibraslap 6.8, softtomhigh 6.8, brakesoft 6.8,
+timpani 6.6, thigh 6.6, contrabasstrem 6.5, harp 6.4, triangle 6.3, vibraphonehard 6.3.
+
+**The floor** (`tools/sound_quality.py`, `C:\Users\spill\sheeets-sound-research\quality-audit.md`, every file of
+every sound): original lossless (no spectral wall under 20 kHz); at least 44.1 kHz and 16 bits used; a real recording
+of that instrument played that way; no run of 3 samples at full scale; hiss at least 50 dB under the file's peak
+(of 1,135 measurable stroke files the median is 74, 95% reach 53, the 28 under 50 lie at 45.4-50); not cut while it
+still sounds (last 50 ms 40 dB under its loudest, inside what is kept); recorded notes at most 4 half tones apart in a
+layer (two recordings differ 8-27 dB in colour key to key, one recording 1-3; Iowa's sets reach 1-2, 21 sounds sit at
+4, 26 at 5-14). Every file uses all its stored bits; 16 bits is the older VCSL and Karoryfer sets.
+
+Replaced or mended inside the sources already used:
+- slit1-7 (Ethan Winer, out of an SF2 at 32 kHz): VSCO's four slit drums, 44.1 kHz/24, three strengths, two takes.
+- organrenaissance (VCSL's 8' stop: spectral walls at 11-19 kHz in all 7 files): the same organ's full stop, all 27
+  notes.
+- guitar: every FreePats note from E2 up (39, was 18; largest gap 5 to 1).
+- cellostrem: `trem_D2_v2_1` left out (4 runs at full scale). handchimes: A#3 left out (hiss 49 dB under its peak).
+- temple1-4: the p layer left out (it ends 26-37 dB under its peak, cut while sounding); tenor mf rr2 and marching p
+  rr1 likewise.
+
+Under the floor still:
+- lossy: thunder, tambourinebare, rainstick, windmachine, crotalesbow (and glockenspielbow), timpanisuperball are
+  Freesound previews. The originals are lossless (WAV 44.1-96 kHz/16-24, FLAC 48/24) and `sound-freesound` is
+  switching `F:` to them through the owner's login.
+- gap over 4: glockenspiel and its two strokes (VCSL, 7-8), xylophone and its two mallets (7), marimba and its two
+  strokes (7), horn (14), trombone and bassoon (7), tuba, flute, oboe, clarinet (5), hornmute, trumpetmute, piccolo,
+  balafon, contrabasstrem, harpsichord (6), kalimba (5, its own tuning). Iowa's every-note sets of the first six are
+  already sounds (`glockenspielhard`, `-brass`, `xylophonesecond`, `-hardrubber`, `marimbasoft`, `-medium`, `-hard`,
+  `hornsecond`, `trombonesecond`, `bassoonsecond`); which one a written "Glockenspiel" plays is the owner's to choose,
+  and the VCSL ones were heard good on 2026-12-21. Iowa 2012 has every-note tuba, flute, oboe and clarinet pages not
+  yet fetched.
+- hiss: marimbahard (-52 dBFS), marimbamedium (-59), celesta D6, chimes C3 and E3; soft layers of quiet sets (cleaned,
+  under the test's 60 dB).
+- celesta: Digital Defiance's "compact mono subset" of A Sampled Celesta: whole tones only, L+R summed, every note cut
+  at 2.20 s (14 of 25 still sounding at -34 to -48 dB). The CC0 original holds an every-note stereo SF2.
+- `saucer` (a damped triangle 5 half tones up) and `glockenspielbow` (bowed crotales) are other instruments standing
+  in.
+
+**A make from nothing moves gains a little.** A full make gives the same bytes for every untouched file, but its
+`even_keys` gains differ from the checked-in ones by up to about 0.05 dB (glockenspiel 0.396 to 0.398): sounds.json
+keeps the checked-in entries of sounds whose audio and clips are unchanged.
+
+**Made alongside other branches.** Several of these sounds were replaced from new sources the same day on other
+branches (trumpet, horn, trombone, tuba, flute, oboe, clarinet, bassoon, saxophones, piccolo, steel pan, xylophone's
+Iowa sets, guitar, chimes, cabasa, every `F:`): where they win, what is said here of those sounds' old files is
+history. Those branches keep a stereo source stereo; `SUM_ROOM` acts only on a sound made mono, and on microphones
+added.
+
+**Not done.** Nobody has listened. The player's trace hashes were taken again (the timpani, triangle, claves and the
+rest changed).
+
+## The sound branches merged (sound-library, 2026-12-22)
+
+Nine branches (delivery, keys, strings, brass, winds, mallets, kits, freesound, takes) in that order. Built whole
+from one merged cache (21 GB, `C:\Users\spill\sheeets-sound-cache-merged`, copied from the branches' caches, nothing
+fetched again but the celesta's SF2): **391 sounds, 318 in stereo, 3,184 MB of FLAC** (48 kHz, 24-bit). The owner's
+guess before the work was 1-2 GB; stereo kept is most of the difference.
+
+**Stereo, and how it is measured.** A file whose sides differ by more than 40 dB under their sum keeps both
+(`two_sides`); a sound with any such file is stereo throughout; Iowa's old "stereo" files (one side twice) build
+mono. Spaced pairs are no longer summed into one, so they cannot cancel, and every check (`sound_alternation`,
+`sound_check`, `sound_audit`, `colour_of`) measures each side or the two by their powers added, never their sum.
+Three turns flagged only once each side was measured and let stand with their numbers: logdrum2 and logdrum4 (VSCO
+takes of one stroke, one pair 7.2 and 6.6 dB apart in colour) and drsbrushcrash (one of two soft brush strokes rings
+1.0 octave longer).
+
+**One way each, where the branches had several.** One `Archive` reads TinySOL (tar.gz, md5) and DS Dunleavy (zip,
+sha256); one `FreesoundOriginals` over `Freesound` serves the takes' named originals; one `libraries_at(cache)` is
+the list `make_sounds.main`, `sound_alternation`, `sound_quality` and the winds' TinySOL all use; one
+`--write --only` (keeps the others); one stand-in list (`sounding.STAND_INS`, field `standin`, one line in Listen);
+the three ways of taking one microphone (keyboards' `one_mic`, strings' and Freesound's `ONE_MIC`, mallets' `mic=0`)
+are gone with the pairs kept in stereo, and `SUM_ROOM` decides alone: a sound made mono whose microphones lose more
+than 6 dB in a third-octave takes its first. Every sound of several microphones is a drum kit's, and in stereo they
+keep the kit's own mix: fifteen lose 6.4 to 14.1 dB in a band (drscross 13.1, unrulytom 14.1), which is how a
+recorded kit sounds; the close microphone alone made them mono and dry, the overheads alone took 4.6 dB off one
+kick's 30-120 Hz. Mixed again, two pieces the close microphone had flagged (drscross, unrulyopenhat) were not.
+
+**The celesta** is now A Sampled Celesta's own SF2 (Neil Bickford, CC0, gitlab echoparallax, pinned commit): every
+note C4-C8 but F5, stereo, 16-bit 48 kHz, read by `make_sounds.SoundFont`; worst built clip's hiss 70.7 dB under its
+peak. The compact mono copy and its source are gone.
+
+**Left out**: the good-sounds files of Zenodo 4588740 (piccolo second, soprano saxophone second, oboe third) for the
+doubt over the page's non-commercial wording; piccolo stays VSCO. `organrenaissancefull` became `organrenaissance`.
+
+**Memory, decoded** (float32 at 48 kHz, channels counted; `samples.ts` `MOST` = 180 MB, a soft limit: what a piece
+wants is never let go): all 391 sounds 8.17 GB; the largest pianogrand 339 MB, pianobright 286, guitararchtoppickup
+202, guitar 201, guitararchtop 199, guitarelectric 189, steelpan 187, violinsolo 180, pianosoft 173. A dense
+orchestral piece (25 sounds: grand piano, strings, winds, brass, timpani, percussion, glockenspiel, xylophone,
+chimes) holds 1,172 MB (833 without the piano); a brass band 433 MB; the same orchestral piece on 0.8.1 about 161 MB.
+`MOST` was not raised. Whether a phone or the tablet holds 1.2 GB of decoded sound is not measured.
+
+**Not done.** Nobody has listened to the merged build. Not deployed or uploaded.
+
+## Filling the main mallets' gaps from another set: measured, not done (sound-mallet-merge, 2026-12-23)
+
+The owner, on the main Glockenspiel, Xylophone and Marimba (VCSL, a recording every 5-7 half tones, the keys between
+stretched): "If you think the recordings are reliable, so same strength, same mallets, just played lower or higher on
+the instrument, you can try to merge them, so each one only has to be pitch shifted a little bit."
+
+**How it was measured** (`tools/sound_same_mallet.py <cache> <main> <candidates...>`): each set made as `make_sounds`
+makes it (trimmed, hiss cleaned, octave measured) but before the colour is evened across keys, and each main
+recording held against the candidate's recording at the same key, shifted onto it, as `sound_alternation.py` hears two
+clips in turn: third-octave colour (takes 1.1-3.3 dB, two mallets 6.4-15.9), brightness (centroid, half tones), decay
+to -30 dB (octaves; takes within 0.5, flag at 1). Beside each, the candidate's own step from a key to the next (both
+heard at the upper key). A key passes at colour <= 3.3 dB, brightness within the set's own step (p90, at least 2 half
+tones), decay within 1 octave; a set is "the same" only if every compared key passes. VSCO's glockenspiel, marimba and
+xylophone are VCSL's files byte for byte (same git blob), so they fill nothing.
+
+**Result: no set passes, nothing merged, nothing built.** Main sound (its keys, measured) against each candidate,
+per key colour dB / brightness st (main minus candidate) / decay oct:
+
+| main | candidate (Iowa ff unless said) | keys passing | colour | brightness | decay |
+|---|---|---|---|---|---|
+| glockenspiel (VCSL medium, 79-108, 6 keys) | plastic (`glockenspielhard`) | 0 of 6 | 4.0-11.9 | +7.1 to +12.0 | -0.94 to +0.08 |
+| | brass (`glockenspielbrass`) | 0 of 6 | 4.0-13.0 | -2.9 to +7.3 | -0.93 to +0.01 |
+| | Ethan Winer glockenspiel (16-bit, 10 keys) | 0 of 6 | 1.6-15.0 | -5.7 to -2.6 | -1.08 to +1.07 |
+| xylophone (VCSL hard, ff, 67-108, 8 keys) | rosewood (`xylophonesecond`) | 0 of 8 | 0.6-7.4 | +1.7 to +20.8 | +0.70 to +1.91 |
+| | rosewood mf (octave files) | 0 of 8 | 1.6-8.5 | +2.0 to +26.2 | +0.42 to +1.65 |
+| | hard rubber (`xylophonehardrubber`) | 0 of 8 | 1.6-8.3 | +4.1 to +30.1 | +0.31 to +1.65 |
+| | hard rubber mf (octave files) | 0 of 8 | 1.6-9.2 | +4.2 to +32.0 | +0.05 to +1.59 |
+| marimba (VCSL Outrigger med, 41-96, 10 keys) | yarn (`marimbasoft`) | 1 of 10 | 0.0-8.5 | -4.1 to +14.8 | +0.03 to +3.02 |
+| | cord (`marimbamedium`) | 2 of 10 | 0.0-6.6 | -2.3 to +10.4 | +0.03 to +2.88 |
+| | rubber (`marimbahard`) | 1 of 10 | 0.0-6.8 | -3.4 to +6.6 | +0.22 to +2.88 |
+| | yarn, cord, rubber mf (octave files, C4 up) | 1 of 7 each | 0.0-12.9 | -31.7 to +6.7 | +0.56 to +2.54 |
+
+The candidates' own key-to-key steps (p90): glockenspiel plastic 7.7 dB / 6.3 st / 0.94 oct, brass 9.8 / 9.3 / 0.23;
+xylophone rosewood 4.3 / 4.4 / 0.48, hard rubber 3.3 / 3.1 / 0.39; marimba yarn 6.9 / 4.4 / 0.34, cord 6.8 / 3.8 /
+0.41, rubber 6.7 / 3.5 / 0.41.
+
+- **Glockenspiel**: VCSL's medium mallet is 7-12 half tones brighter than Iowa's plastic and 9-13 dB of colour from
+  both Iowa mallets at 79-96, and dies an octave sooner at 91-96. Two other mallets, as the owner heard in 0.8.0.
+- **Xylophone**: VCSL's hard mallet is 10-30 half tones brighter than any Iowa mallet at any strength under 96 (Iowa's
+  xylophone strokes are nearly all fundamental in their first 0.3 s; VCSL's "far" microphone hears the upper modes),
+  and rings 1.3-1.9 octaves longer to -30 dB from 72 up. Another instrument, room or microphone as well as another mallet.
+- **Marimba**: the closest. Colour alone would have let VCSL against Iowa's cord through above C5 (0.0-0.3 dB at
+  59-79), but there the third-octave measure sees only the fundamental and says nothing; decay does: VCSL's marimba
+  rings 0.9 octaves longer at 59-65 and 1-3 octaves longer from 72 up, on every Iowa mallet. Under 59 the colour
+  is 4-8.5 dB and VCSL 4-15 half tones brighter. Iowa's high marimba clips are cut short by their hiss (0.3-0.6 s at
+  81-92), but the -30 dB point (0.17-0.5 s) lies before the cut, and at 59-72 the clips run 0.9 s and more.
+- Iowa's bells at mf (`IO:bells.plastic.mf`) cannot be cut: strokes in C5B5 and C6B6 (84-86) do not ring at their
+  notes. Its ff is already 7-12 half tones duller than VCSL's medium, and mf would be duller still.
+
+So the main sounds stay as they were: a recording every 5-7 half tones, colour evened across keys. The every-note
+alternatives the owner can pick instead are unchanged: `glockenspielhard` (plastic), `glockenspielbrass`,
+`xylophonesecond` (rosewood), `xylophonehardrubber`, `marimbasoft` (yarn), `marimbamedium` (cord), `marimbahard`
+(rubber). Nothing to listen to from this branch.
+
+## Freesound originals, the second day: good-sounds' winds, the udu, a snares-off piccolo snare (sound-fs2, 2026-12-23)
+
+**good-sounds' piccolo, soprano saxophone and oboe** were left out of the merge over the Zenodo page's NC wording.
+MTG uploaded the same notes to Freesound themselves, CC BY 3.0 on every sound (packs 20220, 20251, 20216, user MTG;
+"single notes", not the "played badly" packs), 48 kHz 24-bit mono, Neumann U87. They are now read as those originals
+(`FreesoundOriginals`, names `goodsounds-<instrument>_<note>_<id>.wav`, credited in `TERMS` as "good-sounds on
+Freesound"). Each Freesound description carries the dataset's own id, and the API gives each original's md5
+(`fields=md5`, an ordinary call, not a download): all 224 Zenodo members are byte for byte Freesound's originals, so
+the cache was seeded from the dataset copy and no download was spent on them (the day's 500 were already used).
+
+- **Takes are takes.** Each pack is passes up the notes; loudness of the steady part, pass against pass, median
+  +0.5 dB (piccolo, IQR -1.8 to +2.0), -0.5 (soprano saxophone), +1.3 (oboe). No layers as the trumpet's p/mf/f
+  were. Built, the takes stand within 1.0 dB of each other in loudness (`sound_alternation`).
+- **Left out**, as `tools/sound_winds.py` measured the same files: the piccolo's first A7 (YIN finds no steady pitch),
+  its third pass's "A7" and "A#7" (62 and 64 cents flat of their names: a half tone slipped), the oboe's first pass
+  B5-E6 (no steady pitch; the second pass's are kept). Freesound's "midi note" is the dataset's `semitone`, MIDI - 12;
+  the names are right.
+- **In tune** (`TUNED`, partials 0.3-1.3 s in): measured +7 to +41 cents against A = 440 (the dataset is A = 442), each
+  note played at its own pitch. The octave is pinned (`octaves=0`): the vote of one note put the piccolo's C7, F#6
+  and G#6 and an oboe's E5 an octave off, and those then played at their names. `tuning` now measures in the pinned
+  octave where a sound has one.
+- **Checked**: loudness from key to key steps at most 1.1 dB (piccolo), 1.08 (soprano saxophone), 1.02 (oboe).
+  Flagged turns are decay (how long a held note was held) and, as the winds branch found, the oboe's reed: 7.1-7.6
+  dB of colour between its two takes at E4, F5, A5 and Bb5; one piccolo pair (F#6) 6.8 dB, each within 4.7 of the
+  third. All in `TURNS_LET` with their numbers.
+- **`piccolo` is now good-sounds'** (93 recordings, every half tone D5-A7, three takes, two at G#7, one at A7), and
+  VSCO's five notes are gone: a recording every five to seven half tones fails the floor the brass set (no key more
+  than one from a recording), as VSCO's open brass did. VSCO's stepped 0.85 dB key to key, over five recordings.
+  `saxophonesopranosecond` (G#3-E6, 2 takes, 66) and `oboethird` (Bb3-E6, 2 takes, 56; one take above A#5) are new.
+
+**Not yet built: pjcohen's udu and the Pearl piccolo snare with snares off.** Their entries are in `make_sounds.py`
+(`udulow`, `uduhigh`, `udubend`, `udushell`, two takes each, `TAKES` `\d$`; `snarepiccolooff`, v01-v16 in steps of
+three as its siblings) and named in `catalogue.ts`, but the account's 500 downloads for the day were spent before
+this branch began (429 "500/day" from 20:27; the day's first downloads were at 17:53, and Freesound's limit looks like
+a rolling 24 h). 14 downloads build them: `make_sounds.py <cache> --only udulow,uduhigh,udubend,udushell,snarepiccolooff`,
+then `sound_alternation.py --only ... --write`; measure first whether each udu pair is two strokes or one stroke at
+two gains (pjcohen's often are).
+
+## Sounds in parts, decoded only as played, and never the wrong sound (sound-memory, 2026-12-23)
+
+The merged library decoded would not fit a tablet: a dense orchestral piece held 1,057 MB of float32, measured
+(27 sounds of the piece in the PDMX set, "goddesses"; 1,172 MB was the index's estimate). Now:
+
+**Parts.** `make_sounds.py` cuts each sound into FLAC parts (`<out>/parts/<name>.<n>.flac`, sha256 each, listed
+in `sounds.json` as `parts: [[sha, bytes, [[clip, seconds in the part], ...]], ...]`). A part is the takes of one or
+more neighbouring notes of one layer, ordered by held, level, pitch: takes are never split, a part never crosses
+layers, a part is at least `PART_LEAST` = 1e6 decoded bytes, a sound under twice that is one part. Each clip starts
+on a whole millisecond with 0.1 s of silence after it. Whole files are still written (the tools read them, and
+`sounds.check.json` names a sound by its whole `sum`). `--parts-from <folder>` cuts the parts from whole files
+already made, checked against the index's sum. Full set: 5,259 parts (5,325 for the 393 sounds after the merge with sound-library), 1.3% more bytes than the whole files;
+`sounds.json` 358 -> 872 KB (`JSON.parse` 5.0 -> 9.1 ms on the PC). Every whole file and clip of the build was
+byte-identical to the one before, so `sounds.check.json` and `sounds.from.json` did not change and no alternation
+check was needed. `sounds-upload` sends the parts only.
+
+**Decoded as played.** `samples.ts` works out, for each clip a piece's notes choose (all takes of the note and
+layer), how many seconds of it can sound (`needsOf`, the same arithmetic as `Voices`: rate, ring, release, held
+or looped, rolls, muted layers) and keeps only those prefixes, end to end in one buffer per part (the whole part
+kept where more than 80% is wanted). Parts are let go least recently used under `MOST` = 300 MB, never one the
+current piece wants; three decode at once on one shared `OfflineAudioContext`. The trace tests' hashes were
+taken again (232, 189, 1,165, 1,192 calls): with buffers and start offsets set aside the traces are identical;
+6 starts are shorter because they stop at the end of what is kept.
+
+**"I never want to hear the wrong sound, it should then show "Downloading..." with a progress bar instead"**
+(the owner, 2026-12-23). No stand-in, nearest note or synth while a recording downloads or decodes. Play shows
+`Downloading.svelte` (house style, real MB) and starts only when every part the piece plays is decoded; seeking
+or slowing the same. A live instrument downloads all its parts before its keys play, decodes the nearest
+(about 16 MB) and the rest in the background; a key whose part is not decoded yet waits for it and plays its own
+recording (`voices.later`). A recording that cannot be had is said ("not downloaded yet, connect to the server
+to download it") and is silent. Named stand-ins (`STAND_INS`) stay.
+
+**Measured**, files served from the PC, Edge on the PC and Chrome on the tablet (TB330XU, battery saver, over
+wireless adb), a fresh tab each case:
+
+| | decoded before | decoded after | renderer before | renderer after | ready to start, fetched / kept |
+|---|---|---|---|---|---|
+| goddesses (dense orchestral, 27 sounds), PC | 1,057 MB | 267 MB (427 parts) | 1,202 MB | 598 MB | 3.6 s / 1.0 s |
+| same, tablet (PSS) | 1,057 MB | 267 MB | 1,641 MB* | 390 MB | 14.9 s / 4.6 s |
+| confection (brass band, 18 sounds), PC | 538 MB | 98 MB (153 parts) | 647 MB | 322 MB | 1.4 s / 0.4 s |
+
+The PC renderer stays above what is decoded (each part is decoded whole before its prefixes are copied, and
+Chromium does not give freed memory back at once); the tablet's PSS is close to what is held.
+Live pianogrand (180 parts, 332 MB whole): on the PC playable after 1.5 s (16 MB decoded), 98 MB read ahead by
+1.7 s, a key whose part is not decoded waits 7 ms (worst 10, 141 keys); every key at every touch 300 MB.
+On the tablet: playable after 6.4 s (16 MB), 98 MB ahead by 6.9 s; a key whose part is not decoded waits 40 ms
+(worst 116 ms, 141 keys), more than a frame: the first touch of a far key after choosing the instrument is late.
+Renderer 68 -> 423 MB with every key at every touch. *The tablet's "before" ran while another session was using
+the tablet; the after figures were taken again alone (21:45, 2026-12-22).
+
+**Sounds on this device** (the owner, 2026-12-23: download packs or the whole library ahead, and update them).
+Settings, device tab: downloaded and total size, free storage, persistent storage asked for; each pack (the
+Instruments tab's families) with its size, none/partly/all and Download/Remove; Download all / Remove all; one part
+at a time once the screen is left alone 1.5 s, pausable, cancelable, carried on at the next start
+(`soundpacks.svelte.ts`, remembered in localStorage `sheeets.soundpacks`). New or changed sounds in what was chosen:
+"N new or updated sounds, X MB, Update" and a line in Instruments; kept up to date by itself by default. Parts no
+sound in the index uses are let go at start. Downloads only; decoding stays on demand. **Not measured**: download
+speed and how the screen keeps up during a full download on the tablet (left for later, the owner, 2026-12-23).
+
+**Not done.** Nobody has listened to it. The parts are not uploaded (`sheeets sounds-upload
+C:\Users\spill\sheeets-sounds-built-chunks`); a server with only whole files serves no parts, so this needs the
+upload before the deploy. The first play of a dense piece waits several seconds on the tablet even when its parts
+are kept (decoding 267 MB); that wait is now shown rather than filled with the wrong sound.
 
 ## The device's copy first, the server behind it (local-first, 2026-12-21)
 

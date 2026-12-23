@@ -169,13 +169,40 @@ def test_a_drum_is_known_by_its_name(name, sounds):
 
 @pytest.mark.parametrize("name, sound", [
     ("Tubular Bells", "chimes"), ("Chimes", "chimes"), ("Wind Chimes", None), ("Mark Tree", None), ("Solo Cornet", "trumpet"), ("Tenor Horn", "horn"), ("Eb Bass", "tuba"),
-    ("Bass Trombone", "trombone"), ("Double Bass", "contrabass"), ("Vibraslap", None), ("Vibes", "vibraphone"), ("Bass Drum", None), ("Cowbell", None), ("Jingle Bells", None),
+    ("Bass Trombone", "trombonebass"), ("Trombone 1", "trombone"), ("Flugelhorn", "trumpet"), ("Euphonium", "horn"), ("Sousaphone", "tuba"), ("Double Bass", "contrabass"), ("Vibraslap", None), ("Vibes", "vibraphone"), ("Bass Drum", None), ("Cowbell", None), ("Jingle Bells", None),
     ("Harpsichord", "harpsichord"), ("Cembalo", "harpsichord"), ("Viola", "violas"), ("Violin II", "violins"), ("Bass Clarinet in Bb", "clarinetbass"),
     ("Clarinet in Bb", "clarinet"), ("Alto Saxophone", "saxophonealto"), ("Tenor Sax", "saxophone"), ("Piccolo", "piccolo"), ("Celesta", "celesta"),
     ("Guitar", "guitar"), ("Mandolin", "guitar"), ("Accordion", "accordion"), ("Baritone Saxophone", "saxophonebaritone"), ("Baritone", "horn"), ("Flute", "flute"),
-    ("Solo Cello", "cellosolo"), ("Violoncello", "cellos")])
+    ("Solo Cello", "cellosolo"), ("Violoncello", "cellos"),
+    ("Alto Flute", "flutealto"), ("Bass Flute", "flutebass"), ("Eb Clarinet", "clarineteb"), ("Clarinet in E♭", "clarineteb"), ("Soprano Saxophone", "saxophonesoprano"),
+    ("Recorder", "recorder"), ("Descant Recorder", "recordersoprano"), ("Tenor Recorder", "recordertenor"), ("Bass Recorder", "recorderbass"),
+    ("Cor Anglais", "oboe"), ("English Horn", "oboe"), ("Contrabassoon", "bassoon"), ("Alto Clarinet", "clarinet"), ("Contrabass Clarinet", "clarinetbass"),
+    ("Bass Saxophone", "saxophonebaritone"), ("Flugelhorn", "trumpet")])
 def test_what_has_a_pitch_is_known_by_its_name(name, sound):
     assert sounding._pitched_of(name) == sound
+
+
+@pytest.mark.parametrize("name, standin", [
+    ("Solo Cornet", "cornet"), ("Flugelhorn", "flugelhorn"), ("Tenor Horn 1", "tenor horn"), ("Euphonium", "euphonium"), ("Baritone 2", "baritone"),
+    ("Eb Bass", "brass band bass"), ("Bb Bass", "brass band bass"), ("Sousaphone", "sousaphone"),
+    ("Trumpet in Bb", None), ("Horn in F", None), ("Tuba", None), ("Bass Trombone", None), ("Baritone Saxophone", None), ("Bb Bass Clarinet", None)])
+def test_a_brass_band_instrument_with_no_recording_says_what_it_is_played_with(name, standin):
+    """No free recording of these was found anywhere (2026-12-22): they play the nearest real brass sound, and the list
+    of parts says so."""
+    assert (sounding.stand_in(name) or (None, None))[1] == standin
+
+
+def test_a_part_with_no_recording_of_its_own_says_what_stands_in():
+    """Cor anglais, contrabassoon, alto and contrabass clarinet and bass
+    saxophone have no free recording anywhere found (2026-12-22): the part is
+    played by the nearest sound, and says so."""
+    tree = score(FOUR)
+    named(tree, "Cor anglais")
+    made = sounding.sound(tree)
+    assert made["parts"][0] == {"name": "Cor anglais", "sound": "oboe", "standin": "cor anglais"}
+    assert heard(tree)[0][2] == 60 - 7              # written a fifth over what sounds
+    named(tree, "Oboe")
+    assert "standin" not in sounding.sound(tree)["parts"][0]
 
 
 def test_several_instruments_on_one_staff_are_told_by_place():
@@ -204,7 +231,8 @@ def test_a_file_that_says_which_drum_is_believed():
 
 
 def test_a_file_that_does_not_say_how_it_transposes_is_played_as_its_name_is_written():
-    for name, up in (("Glockenspiel", 24), ("Xylophone", 12), ("Marimba", 0), ("Solo Cornet", -2), ("Tenor Horn", -9), ("Horn in F", -7), ("Euphonium", -14)):
+    for name, up in (("Glockenspiel", 24), ("Xylophone", 12), ("Marimba", 0), ("Solo Cornet", -2), ("Tenor Horn", -9), ("Horn in F", -7), ("Euphonium", -14),
+                     ("Alto Flute", -5), ("Bass Flute", -12), ("Contrabass Clarinet", -26), ("Bass Clarinet", -14), ("Soprano Recorder", 12)):
         tree = score(FOUR)
         named(tree, name)
         assert heard(tree)[0][2] == 60 + up, name
