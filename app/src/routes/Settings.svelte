@@ -197,6 +197,12 @@
 </section>
 {/if}
 
+<section id="sounds">
+  <div class="eyebrow">Sounds on this device</div>
+  <!-- loaded with this tab: the list of sounds is not part of the app's start -->
+  {#await import("../components/settings/Sounds.svelte") then m}<m.default />{/await}
+</section>
+
 {#if shell}
 <section>
   <div class="eyebrow">Server</div>

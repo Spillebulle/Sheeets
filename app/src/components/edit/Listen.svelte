@@ -7,6 +7,9 @@
   import { Metronome, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
   import { GLYPHS } from "../../lib/glyphs";
   import { Player, rateWithin, startOf, tempoAt, type Sound } from "../../lib/player";
+  import type { Having } from "../../lib/samples";
+  import Downloading from "../Downloading.svelte";
+  import { soundName } from "../../lib/catalogue";
 
   let { load, from, onbar, onfail, onclose, small = false, onmore, onplaying }: {
     /** `small`: only the button, over the music; `onmore` asks for the rest. */
@@ -58,22 +61,51 @@
       const got = await load();
       if (mine !== wanted) return;
       if (!got.notes.length && !got.strokes.length && !got.rolls.length) { onfail("There is nothing to play yet."); return; }
-      await player.prepare(got);
-      await otherwise(got);
-      if (mine !== wanted) return;
+      const start = startOf(got, from());
+      if (!(await ready(got, start, mine))) return;
       sound = got;
       at = startOf(got, from());
       player.play(got, startOf(got, from()));
       playing = player.playing;
     } catch (e) { onfail((e as Error).message); }
-    finally { if (mine === wanted) opening = false; }
+    finally { if (mine === wanted) { opening = false; having = null; } }
   }
-  export function stop() { wanted++; opening = false; player.stop(); }
+  export function stop() { wanted++; opening = false; having = null; player.stop(); }
+
+  // Every recording the piece plays is decoded before it starts, the progress
+  // shown meanwhile; nothing plays in place of one that is not (the owner,
+  // 2026-12-23: "I never want to hear the wrong sound, it should then show
+  // "Downloading..." with a progress bar instead").
+  let having = $state<Having | null>(null);
+  async function ready(got: Sound, start: number, mine: number): Promise<boolean> {
+    const told = (h: Having) => { if (mine === wanted && h.total) having = h; };
+    const missing = await player.prepare(got, false, start, told);
+    missing.push(...(await otherwise(got, start, told)));
+    if (mine !== wanted) return false;
+    if (missing.length) {
+      const names = [...new Set(missing)].map(soundName);
+      onfail(`${names.length === 1 ? `The recording of ${names[0]} is` : `The recordings of ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are`} not on this device yet. Connect to the server to download ${names.length === 1 ? "it" : "them"}.`);
+      return false;
+    }
+    return true;
+  }
+  /** Slower than it was got ready for: got ready again from where it is, then on. */
+  async function again() {
+    const now = sound, from = player.position(), mine = ++wanted;
+    if (!now) return;
+    player.stop();
+    opening = true;
+    try {
+      if (!(await ready(now, from, mine))) return;
+      player.play(now, from);
+      playing = player.playing;
+    } finally { if (mine === wanted) { opening = false; having = null; } }
+  }
 
   /** Parts played otherwise than written, and the piece sent over MIDI, where
    *  the owner chose so.  Read from this device's settings before each play;
    *  nothing of it is loaded where nothing is chosen. */
-  async function otherwise(got: Sound) {
+  async function otherwise(got: Sound, start: number, told?: (h: Having) => void): Promise<string[]> {
     let kept: string | null = null, outs: string | null = null;
     try { kept = localStorage.getItem("sheeets.variants"); outs = localStorage.getItem("sheeets.midiout"); } catch { /* none */ }
     const changing = !!kept && /"score":\{"/.test(kept), sending = !!outs && /"score":true/.test(outs) && /"port":"/.test(outs);
@@ -81,10 +113,11 @@
     player.change(new Map());
     player.out = null;
     sentTo = "";
-    if (!changing && !sending) return;
-    const chose = await (await import("../../lib/scoresound")).prepareFor(player, got, changing, sending);
+    if (!changing && !sending) return [];
+    const chose = await (await import("../../lib/scoresound")).prepareFor(player, got, changing, sending, start, told);
     sentTo = chose.sentTo;
     if (chose.missing) onfail(chose.missing);
+    return chose.unhad;
   }
 
   /** The sounds a part may be given, once the list of parts is opened. */
@@ -96,7 +129,7 @@
   async function give(of: string, to: string) {
     choices = (await import("../../lib/scoresound")).give(of, to);
     // heard on from where it is, with the new sound
-    if (playing && sound) { const now = sound, at = player.position(); await otherwise(now); player.play(now, at); playing = player.playing; }
+    if (playing && sound) { const now = sound, at = player.position(); await otherwise(now, at); player.play(now, at); playing = player.playing; }
   }
 
   /** On from another bar, if it plays; else from there when it does. */
@@ -106,7 +139,7 @@
     if (playing) { player.play(sound, at); playing = player.playing; }
   }
 
-  function go(to: number) { rate = rateWithin(to, written?.[1] ?? null); player.setRate(rate); }
+  function go(to: number) { rate = rateWithin(to, written?.[1] ?? null); if (player.setRate(rate) && playing) void again(); }
   /** So many a minute from here; the tempos after it change by as much. */
   function set(to: number) { if (written && to > 0) go(to / written[1]); }
   function typed(e: Event) {
@@ -143,6 +176,7 @@
         {#each sound.parts as p, k}
           <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}</button>
             <button class="btn ghost" onclick={() => alone(k)}>Alone</button></div>
+          {#if p.standin}<p class="sent" data-standin={k}>No {p.standin} recording: played with the {soundName(p.sound).toLowerCase()}.</p>{/if}
           {#if offered.length}
             <Dropdown class="sound" label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onpick={(v) => give(p.sound, v)} data-part-sound={k}
               options={[{ value: "", label: "As written" }, ...offered.map((o) => ({ value: o.value, label: o.name }))]} />
@@ -180,13 +214,19 @@
 
 {/snippet}
 
+{#snippet loading()}
+  {#if opening && having}<div class="loading"><Downloading got={having.got} total={having.total} compact /></div>{/if}
+{/snippet}
+
 {#if onclose}
   <div class="listen docked" class:corner={small} data-listen>
+    {@render loading()}
     {#if small}<div class="line">{@render press()}<button class="vbtn small" onclick={onmore} title="How fast, and the rest" aria-label="How fast, and the rest"><SlidersHorizontal size={18} strokeWidth={1.75} /></button></div>
     {:else}{@render controls()}{/if}</div>
 {:else}
   {@render press()}
-  {#if playing}<div class="listen">{@render controls()}</div>{/if}
+  {#if playing}<div class="listen">{@render controls()}</div>
+  {:else if opening && having}<div class="listen">{@render loading()}</div>{/if}
 {/if}
 
 <style>
@@ -211,4 +251,5 @@
   .name.off { color: var(--text-dim); text-decoration: line-through; }
   .who > :global(.sound) { width: 100%; margin: 0 0 var(--s2); font-size: var(--text-small); }
   .sent { margin: var(--s1) 0; font-size: var(--text-small); color: var(--text-muted); }
+  .loading { padding: 10px 14px; min-width: 280px; }
 </style>

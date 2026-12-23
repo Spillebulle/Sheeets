@@ -6,23 +6,34 @@
 // carried on every 20 ms as the screen's timer does.
 import { Live, wheelOf, type Wheel } from "../src/lib/instrument";
 import { listed } from "../src/lib/samples";
+import { setWays } from "../src/lib/soundfiles";
+import { LIMIT } from "../src/lib/audio";
 
 type Event = [at: number, kind: "down" | "up" | "pedal" | "mod", id: number, pitch: number, level: number];
-type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel; full?: boolean; room?: number };
+type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel; room?: number; sums?: Record<string, string>; limit?: Partial<typeof LIMIT> };
 
 async function play(asked: Asked): Promise<{ left: string; right: string; rate: number; took: number }> {
   const { what, events, seconds, rate } = asked;
   // the same room and the same small differences between strokes every time
   let seed = 12345;
   Math.random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  // `limit`: the way out's limiter set otherwise, to compare (`LIMIT` in env as JSON)
+  if (asked.limit) Object.assign(LIMIT, asked.limit);
+  // the files served under the sums the index names (`sound-files.mjs`): an older index's sums are a sha256's first letters
+  if (asked.sums) {
+    const sums = asked.sums;
+    setWays({ digest: async (b) => { const d = [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join(""); return sums[d] ?? d; } });
+  }
   const c = new OfflineAudioContext(2, Math.round(seconds * rate), rate), live = new Live();
   // `plain`: every compressor left out, to see what it does
-  if (asked.plain) (c as unknown as { createDynamicsCompressor: () => AudioNode }).createDynamicsCompressor = () => Object.assign(c.createGain(), { threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 } });
+  if (asked.plain) {
+    const o = c as unknown as Record<string, () => AudioNode>;
+    o.createDynamicsCompressor = () => Object.assign(c.createGain(), { threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 } });
+    o.createWaveShaper = () => Object.assign(c.createGain(), { curve: null, oversample: "none" });
+  }
   live.wake(c);
   // `room`: the room turned to this (0: none), to hear what it adds
   if (asked.room !== undefined && asked.room !== null) live.setReverb(asked.room);
-  // `full`: decoded at the context's rate, not the lower one a sound is kept at to save memory
-  if (asked.full) delete (await listed()).sounds[what]?.thin;
   await live.load([what]);
   const real = window.setInterval;
   // the screen's timer, run on the context's clock below instead

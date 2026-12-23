@@ -2,15 +2,17 @@
 // Instruments screen plays them, and writes what comes out as 32-bit float
 // WAV files, one per instrument and way of playing, to be measured
 // (`tools/sound_check.py` beside the checkout's `tools/`).  No server, no
-// device: Vite serves the code, the recordings come from `public/sounds/`.
+// device: Vite serves the code, the recordings come from the folder
+// `tools/make_sounds.py` made them in (`SHEEETS_SOUND_FILES`; `sound-files.mjs`).
 // node tools/sound-check.mjs <out-dir> [rate=96000] [instruments,comma,separated] [ways: chord8,chord10,pedal,single,touch,ring,scale]
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { serveSounds } from "./sound-files.mjs";
 
 const [out, rateArg, only, waysArg] = process.argv.slice(2);
-const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL, full = process.env.FULL === "1", room = process.env.ROOM === undefined ? undefined : Number(process.env.ROOM);
+const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL, room = process.env.ROOM === undefined ? undefined : Number(process.env.ROOM);
 mkdirSync(out, { recursive: true });
 
 // C major spread over three octaves and more, as two hands and the pedal would hold it
@@ -34,7 +36,7 @@ const ways = {
   repeat: { seconds: 5, events: Array.from({ length: Number(process.env.TIMES ?? 8) }, (_, n) => [0, 2, 4].flatMap((d, k) => [[0.1 + n * 0.2, "down", k, Number(process.env.BASE ?? 84) + d, 100], [0.2 + n * 0.2, "up", k, Number(process.env.BASE ?? 84) + d, 0]])).flat() },
   // one key (`BASE`) at levels 20, 40, 64, 90, 110, 127, 1.5 s apart: does touch change only how loud
   levels: { seconds: 9.5, events: [20, 40, 64, 90, 110, 127].flatMap((l, k) => [[0.1 + 1.5 * k, "down", 1, Number(process.env.BASE ?? 84), l], [0.6 + 1.5 * k, "up", 1, Number(process.env.BASE ?? 84), 0]]) },
-  // up the keyboard a key at a time, loud, each held 0.8 s: thin and full decoding compared
+  // up the keyboard a key at a time, loud, each held 0.8 s
   run: { seconds: 0, events: [] },
   // a struck bar held, let go and left to ring, the modulation wheel a third of the way up
   ring: { seconds: 4, events: [[0.05, "mod", 0, 0, 40], [0.1, "down", 1, 84, 100], [1.0, "up", 1, 84, 0]] },
@@ -50,6 +52,7 @@ const base = "http://localhost:5199";
 const browser = await chromium.launch({ channel: "msedge" });
 const page = await (await browser.newContext()).newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
+const sums = await serveSounds(page);
 page.on("console", (m) => { if (m.type() === "error") console.log("console", m.text()); });
 await page.route(`${base}/sound-check.html`, (r) => r.fulfill({ contentType: "text/html", body: '<!doctype html><script type="module" src="/tools/sound-check.ts"></script>' }));
 await page.goto(`${base}/sound-check.html`);
@@ -96,8 +99,8 @@ for (const what of instruments) for (const [name, way] of Object.entries(ways).f
     seconds = t + 0.5;
     writeFileSync(join(out, `${what}-audit.json`), JSON.stringify({ what, clips: pitches, hits }));
   }
-  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, full, room });
-  writeFileSync(join(out, `${what}-${name}.wav`), wav(floats(got.left), floats(got.right), got.rate));
+  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, room, sums, limit: process.env.LIMIT ? JSON.parse(process.env.LIMIT) : undefined });
+  writeFileSync(join(out, `${what}-${name}${plain ? "-plain" : ""}.wav`), wav(floats(got.left), floats(got.right), got.rate));
   console.log(what, name, `${seconds.toFixed(1)} s of sound made in ${(got.took / 1000).toFixed(2)} s`);
 }
 await browser.close();

@@ -3,6 +3,10 @@ import { Api } from "../api";
 import { keepAll, LOOK_AGAIN, printsOf } from "./keep";
 import type { Local } from "./local";
 import { calm, QUIET, QUIET_ON_PIECE, waitFor, type Calm } from "./polite";
+import { forgetOpened, setWays } from "../soundfiles";
+import recordings from "../sounds.json";
+import { partsOf, partsWantedBy, type Recordings } from "../samples";
+import type { Sound } from "../player";
 
 /** A server with nothing in its library, and this answer for the editor. */
 function server(zip: () => Response) {
@@ -185,6 +189,55 @@ describe("a start of the app with the library kept", () => {
     await lib.run();
     expect(first).toBeGreaterThan(1700);
     expect(lib.went).toEqual(["/api/health", "/api/pieces", "/api/setlists", "/api/viewer-settings"]);
+  });
+});
+
+describe("the app's own sounds the pieces use", () => {
+  // the app carries none (the owner, 2026-12-22: "On demand, kept"): with no network a piece would play stand-ins
+  const all = recordings as unknown as Recordings, piece = { notes: [[0, 1, 60, 70, 0, "marimba"]], strokes: [[0, "floor", 60, 0, 0]], rolls: [] } as unknown as Sound;
+  // the parts the piece's notes play (a sound is fetched in parts, 2026-12-23), and the rest of those two sounds
+  const wanted = partsWantedBy(all, piece).map((p) => `/api/sounds/builtin/${p.sha}`);
+  const rest = ["marimba", "tomlow"].flatMap((k) => partsOf(all.sounds[k]).map(([sha]) => `/api/sounds/builtin/${sha}`)).filter((p) => !wanted.includes(p));
+  function played(fail = "") {
+    const lib = library();
+    const sound = { notes: [[0, 1, 60, 70, 0, "marimba"]], strokes: [[0, "floor", 60, 0, 0]], rolls: [] };
+    // a device that keeps what passes and its facts, and a server of one version
+    const kept = new Set<string>(), facts = new Map<string, unknown>();
+    const api = new Api("", () => "t", () => {}, async (path) => {
+      if (path !== "/api/health" && !path.includes("viewer-settings") && !path.includes("/annotations")) kept.add(path);
+      if (path === "/api/health") return new Response(JSON.stringify({ version: "0.8.2" }));
+      if (path === "/api/versions/v/sound") { lib.went.push(path); return new Response(JSON.stringify(sound)); }
+      return (lib.api as unknown as { fetcher: (p: string) => Promise<Response> }).fetcher(path);
+    });
+    const local = { has: (p: string) => kept.has(p), paths: () => [...kept], prune: async () => {},
+      fact: async (name: string) => facts.get(name), setFact: async (name: string, v: unknown) => { facts.set(name, structuredClone(v)); } } as unknown as Local;
+    const order: string[] = [];
+    forgetOpened();
+    setWays({ fetch: async (path) => { order.push(path); return path.endsWith(fail) && fail ? new Response("{}", { status: 404 }) : new Response(path); },
+      digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
+    return { api, local, went: lib.went, order };
+  }
+  it("are fetched after the pieces, one at a time, each after the owner is idle", async () => {
+    const { api, local, order } = played();
+    const whole = await keepAll(api, local, GUESSED, () => {}, () => false, async () => { order.push("turn"); });
+    expect(whole).toBe(true);
+    const fetched = order.filter((o) => o.startsWith("/api/sounds/builtin/"));
+    expect(wanted.length).toBe(2);
+    expect(fetched.slice(0, 2).sort()).toEqual([...wanted].sort());
+    expect(fetched.slice(2).sort()).toEqual([...rest].sort());
+    for (const f of fetched) expect(order[order.indexOf(f) - 1]).toBe("turn");
+  });
+  it("are remembered with the piece, so an unchanged piece is not asked for its sound again", async () => {
+    const { api, local, went } = played();
+    await keepAll(api, local, GUESSED, () => {}, () => false);
+    const asked = went.filter((p) => p.endsWith("/sound")).length;
+    await keepAll(api, local, GUESSED, () => {}, () => false);
+    expect(asked).toBe(1);
+    expect(went.filter((p) => p.endsWith("/sound")).length).toBe(1);
+  });
+  it("one the server does not have leaves the copy not whole, to be tried again", async () => {
+    const { api, local } = played(wanted[0].split("/").pop());
+    expect(await keepAll(api, local, GUESSED, () => {}, () => false)).toBe(false);
   });
 });
 

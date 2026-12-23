@@ -1,4 +1,16 @@
 <script lang="ts">
+  // new or changed sounds in the packs downloaded ahead and not kept up to date by themselves (`soundpacks.svelte.ts`)
+  let soundUpdate = $state("");
+  $effect(() => {
+    if (!/"(packs":\["|all":true)/.test(localStorage.getItem("sheeets.soundpacks") ?? "")) return;
+    void import("../lib/soundpacks.svelte").then(async (m) => {
+      if (m.packs.chosen.auto) return;
+      await m.look();
+      const u = m.updateOf(m.packs.list, m.packs.chosen, m.packs.kept);
+      if (u.sounds) soundUpdate = `${u.sounds} new or updated ${u.sounds === 1 ? "sound" : "sounds"} to download.`;
+    }).catch(() => {});
+  });
+  import Downloading from "../components/Downloading.svelte";
   // The Instruments tab: every recording the app has, played from the keys on
   // the screen, a computer's keys or a MIDI keyboard.  How it is played, the
   // keyboards' knobs, buttons and screen included, is `liveplay.svelte.ts`,
@@ -18,7 +30,7 @@
   import ResizeHandle from "../components/ResizeHandle.svelte";
   import { following } from "../lib/after.svelte";
   import { shell } from "../lib/client.svelte";
-  import { KIT } from "../lib/catalogue";
+  import { KIT, KITS } from "../lib/catalogue";
   import { bindings, HID_ROLES, isDawPort, ROLES } from "../lib/controllers";
   import { live, touchless, type Curve } from "../lib/instrument";
   import { loadKept, saveKept, type Kept } from "../lib/variants";
@@ -34,7 +46,7 @@
   const list = $derived(play.list), chosen = $derived(play.chosen), found = $derived(play.found), groups = $derived(play.groups);
   const keys = $derived(play.keys), range = $derived(play.range), pads = $derived(play.pads);
   const sending = $derived(play.sending), outPort = $derived(play.outPort), ports = $derived(play.ports), inputs = $derived(play.inputs);
-  const awake = $derived(play.awake), loading = $derived(play.loading), loadingText = $derived(play.loadingText), lost = $derived(play.lost);
+  const awake = $derived(play.awake), loading = $derived(play.loading), loadingText = $derived(play.loadingText), lost = $derived(play.lost), unhad = $derived(play.unhad);
   const ticking = $derived(play.ticking), pedal = $derived(play.pedal), learning = $derived(play.learning), allFull = $derived(play.allFull);
   const handled = $derived(play.handled), menu = $derived(play.menu), menuMarked = $derived(play.menuMarked), kept = $derived(play.kept), out = $derived(play.out);
   const choose = (key: string) => { listOpen = false; return play.choose(key); };
@@ -146,7 +158,7 @@
     <header class="head">
       <div class="title">
         <h1>{chosen?.name ?? "Instruments"}</h1>
-        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{keys?.shift ? ` The keys are the notes as written: each sounds ${keys.shift === 24 ? "two octaves higher" : keys.shift === 12 ? "an octave higher" : keys.shift === -12 ? "an octave lower" : `${keys.shift} half tones away`}.` : ""}{keys?.playable ? ` Keys past what the instrument has (${noteName(keys.playable[0])} to ${noteName(keys.playable[1])}, as written) play nothing.` : ""}{chosen.held ? " A key held sounds on." : ""}{:else}Struck: every key plays it.{/if}</p>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if KITS[chosen.key]}A whole kit on the pads, recorded together; a MIDI keyboard plays it on the usual keys of General MIDI, and what the kit has no drum for plays the General MIDI kit's.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{keys?.shift ? ` The keys are the notes as written: each sounds ${keys.shift === 24 ? "two octaves higher" : keys.shift === 12 ? "an octave higher" : keys.shift === -12 ? "an octave lower" : `${keys.shift} half tones away`}.` : ""}{keys?.playable ? ` Keys past what the instrument has (${noteName(keys.playable[0])} to ${noteName(keys.playable[1])}, as written) play nothing.` : ""}{chosen.held ? " A key held sounds on." : ""}{:else}Struck: every key plays it.{/if}</p>
       </div>
       <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
     </header>
@@ -180,7 +192,10 @@
     {:else if chosen}
       <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
-    {#if loading}<p class="muted small" aria-live="polite">Getting the recordings…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
+    {#if soundUpdate}<p class="muted small" data-sound-update>{soundUpdate} <a href="#/settings">Update in Settings</a></p>{/if}
+    {#if loading && play.having}<Downloading got={play.having.got} total={play.having.total} />
+    {:else if loading}<p class="muted small" aria-live="polite">Getting the recordings ready…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
+    {#if !loading && unhad}<p class="muted small">The recording is not downloaded yet. {unhad} Connect to the server to download it; nothing sounds until then.</p>{/if}
     {#if !loading && lost}<p class="error">{lost === 1 ? "One recording" : `${lost} recordings`} of this instrument could not be read on this device.</p>{/if}
     {#if sending}<p class="hint">Sent to {outPort?.name}{out.alsoHere ? ", and sounding here too" : ""}. Change it under MIDI.</p>{/if}
 
@@ -236,12 +251,12 @@
           <p class="hint" data-latency>{#if latency}Delay after a key: {ms(latency.base + latency.output + (handled ?? 0))} (the sound's buffer {ms(latency.base)}, the device {ms(latency.output)}{#if handled !== null}, taking in the key {ms(handled)}{/if}).{:else}The delay after a key is shown once the sound has started.{/if}</p>
         </div>
       {:else if page.now === "edit"}
-        {#if chosen && chosen.key !== KIT}
+        {#if chosen && chosen.key !== KIT && !KITS[chosen.key]}
           <EditSound instrument={chosen} {kept}
             onkept={(k) => { play.kept = k; play.hearing = null; }} onhear={(v) => (play.hearing = v)} />
         {:else}
           <h2 class="pane">Edit</h2>
-          <p class="hint">The drum kit of General MIDI is many instruments: choose one of its drums in the list to change it.</p>
+          <p class="hint">A drum kit is many instruments: choose one of its drums in the list to change it.</p>
         {/if}
       {:else if page.now === "keyboard"}
         <h2 class="pane">MIDI keyboard</h2>

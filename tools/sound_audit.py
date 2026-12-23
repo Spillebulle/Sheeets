@@ -48,7 +48,8 @@ def hz(pitch: float) -> float:
 def features(x: np.ndarray, rate: int, at: float, pitch: float) -> dict:
     a = int(at * rate)
     seg = x[a:a + int(0.35 * rate)]
-    spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+    # each side by its power, the two added (a spaced pair added cancels by key: 2026-12-22)
+    spec = np.sum(np.abs(np.fft.rfft(seg * np.hanning(len(seg))[:, None], axis=0)) ** 2, axis=1)
     f = np.fft.rfftfreq(len(seg), 1 / rate)
     f0 = hz(pitch)
     e = np.array([spec[(f >= lo * f0) & (f < min(hi * f0, 20000))].sum() for lo, hi in BANDS]) + 1e-20
@@ -56,7 +57,7 @@ def features(x: np.ndarray, rate: int, at: float, pitch: float) -> dict:
 
     def rms(t0: float, t1: float) -> float:
         s = x[a + int(t0 * rate):a + int(t1 * rate)]
-        return 20 * np.log10(np.sqrt(np.mean(s ** 2)) + 1e-12)
+        return 10 * np.log10(np.mean(np.sum(s ** 2, axis=1)) + 1e-24)
     return {"colour": colour, "decay": rms(0.03, 0.13) - rms(0.33, 0.43), "loud": rms(0.0, 0.2)}
 
 
@@ -73,7 +74,7 @@ def nearest(clips: list[int], pitch: int) -> int:
 
 def audit(wav: Path, plan: dict) -> dict:
     rate, x = wavfile.read(wav)
-    x = x.astype(float).mean(axis=1) if x.ndim == 2 else x.astype(float)
+    x = x.astype(float) if x.ndim == 2 else x.astype(float)[:, None]
     clips = sorted(set(plan["clips"]))
     hits = [{**h, **features(x, rate, h["at"], h["pitch"])} for h in plan["hits"]]
     keys = [h for h in hits if h["kind"] == "key"]

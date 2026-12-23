@@ -1,0 +1,29 @@
+{
+  "kit:drs": {
+    "name": "Drum kit, DRSKit (sticks)",
+    "notes": {"35": "drskick", "36": "drskick", "37": "drscross", "38": "drssnare", "40": "drsrim", "41": "drstom3", "42": "drshat", "43": "drstom2", "44": "drspedal",
+      "45": "drstom2", "46": "drsopenhat", "47": "drstom1", "48": "drstom1", "49": "drscrash", "50": "drstom1", "51": "drsride", "53": "drsridebell", "57": "drscrash2", "59": "drsride"},
+    "also": {"halfhat": "drshalfhat"}
+  },
+  "kit:drsbrush": {
+    "name": "Drum kit, DRSKit (brushes)",
+    "notes": {"35": "drskick", "36": "drskick", "37": "drscross", "38": "drsbrush", "40": "drsbrushswirl", "41": "drsbrushtom3", "42": "drsbrushhat", "43": "drsbrushtom2",
+      "44": "drspedal", "45": "drsbrushtom2", "46": "drsbrushopenhat", "47": "drsbrushtom1", "48": "drsbrushtom1", "49": "drsbrushcrash", "50": "drsbrushtom1",
+      "51": "drsbrushride", "53": "drsbrushride", "57": "drsbrushcrash2", "59": "drsbrushride"},
+    "also": {"halfhat": "drsbrushopenhat", "brush": "drsbrush"}
+  },
+  "kit:naked": {
+    "name": "Drum kit, Naked Drums (rock)",
+    "notes": {"35": "nakedkick", "36": "nakedkick", "37": "nakedcross", "38": "nakedsnare", "40": "nakedsnare2", "41": "nakedtom5", "42": "nakedhat",
+      "43": "nakedtom4", "44": "nakedpedal", "45": "nakedtom3", "46": "nakedopenhat", "47": "nakedtom2", "48": "nakedtom1", "49": "nakedcrash", "50": "nakedtom1",
+      "51": "nakedride", "52": "nakedchina", "53": "nakedridebell", "55": "nakedsplash", "57": "nakedcrash2", "59": "nakedride"},
+    "also": {"halfhat": "nakedhalfhat", "splash": "nakedsplash", "china": "nakedchina", "tighthat": "nakedhattight"}
+  },
+  "kit:unruly": {
+    "name": "Drum kit, every drum with snares (Unruly)",
+    "notes": {"35": "unrulykick", "36": "unrulykick", "37": "unrulycross", "38": "unrulysnare", "40": "unrulyrim", "41": "unrulytomlow", "42": "unrulyhat", "43": "unrulytomlow",
+      "44": "unrulypedal", "45": "unrulytom", "46": "unrulyopenhat", "47": "unrulytom", "48": "unrulytomhigh", "49": "unrulycrash", "50": "unrulytomhigh",
+      "51": "unrulyride", "53": "unrulyridebell", "57": "unrulycrash", "59": "unrulyride", "76": "unrulywood", "77": "unrulywoodlow"},
+    "also": {"halfhat": "unrulyhalfhat", "hatsplash": "unrulyhatsplash"}
+  }
+}

@@ -25,7 +25,7 @@ from functools import lru_cache
 
 # What the families are called, in the order a list shows them.
 FAMILIES = ("Drums", "Drum kit", "Cymbals and gongs", "Metal", "Wood and stone", "Shaken and scraped", "Skins played by hand",
-            "Mallets and keyboards", "Effects", "Body")
+            "Mallets", "Keyboards", "Effects", "Body")
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ darbuka | Darbuka | Darb. | darbouka, darabuka, darabukka, dumbek, doumbek, derb
 cajon | Cajon | Cajon | cajons, kajon, cajon box
 cuica | Cuica | Cuica | quica, friction drum, lion s roar, lions roar, string drum, lowengebrull, tambour a corde, rugghio di leone
 """,
-    "Mallets and keyboards": """
+    "Mallets": """
 glockenspiel | Glockenspiel | Glock. | glock, glockensp, glocken, glk, glsp, gspl, glockspl, orchestra bells, orch bells, bells, bls, song bells, campanelli, campanette, cmplli, jeu de timbres, j de t, stahlspiel, klokkespill, kl spill, keyed glockenspiel, bell lyre | 24 | treble
 xylophone | Xylophone | Xyl. | xylo, xyl, xylofon, xylophon, xilofono, silofono, xyloph, piccolo xylophone | 12 | treble
 vibraphone | Vibraphone | Vib. | vibes, vib, vibe, vibr, vbf, vibraharp, vibrafon, vibraphon, vibrafono, vbph | 0 | treble
@@ -177,7 +177,7 @@ def _rows(block: str, family: str):
                          int(more[0]) if more else None, tuple(more[1].split()) if more else ("percussion",))
 
 
-ALL: tuple[Instrument, ...] = tuple(one for family, block in _LISTED.items() for one in _rows(block, family)) + tuple(_rows(_KEYBOARDS, "Mallets and keyboards"))
+ALL: tuple[Instrument, ...] = tuple(one for family, block in _LISTED.items() for one in _rows(block, family)) + tuple(_rows(_KEYBOARDS, "Keyboards"))
 BY_KEY = {one.key: one for one in ALL}
 
 # What is said of how it is played: what comes after it is played that way
