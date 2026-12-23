@@ -10664,6 +10664,30 @@
 "K:Dim Cabasa Samples/bw_rr4_23.flac",
 "K:Dim Cabasa Samples/bw_rr5_23.flac"
 ],
+"udulow": [
+"F:23375/UduLow1.wav",
+"F:23375/UduLow2.wav"
+],
+"uduhigh": [
+"F:23375/UduHigh1.wav",
+"F:23375/UduHigh2.wav"
+],
+"udubend": [
+"F:23375/UduBend1.wav",
+"F:23375/UduBend2.wav"
+],
+"udushell": [
+"F:23375/UduShell1.wav",
+"F:23375/UduShell2.wav"
+],
+"snarepiccolooff": [
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v01.wav",
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v04.wav",
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v07.wav",
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v10.wav",
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v13.wav",
+"F:9034/SD13x03-Pearl-HP,0Sn-HdC-v16.wav"
+],
 "drskick": [
 "DG:DrumGizmo/DRSKit/Samples/Kdrum_with_contact/1-Kdrum_with_contact-Kdrum_back.flac + DG:DrumGizmo/DRSKit/Samples/Kdrum_with_contact/1-Kdrum_with_contact-Kdrum_front.flac + DG:<DrumGizmo/DRSKit/Samples/Kdrum_with_contact/1-Kdrum_with_contact-OHL.flac + DG:>DrumGizmo/DRSKit/Samples/Kdrum_with_contact/1-Kdrum_with_contact-OHR.flac",
 "DG:DrumGizmo/DRSKit/Samples/Kdrum_with_contact/2-Kdrum_with_contact-Kdrum_back.flac + DG:DrumGizmo/DRSKit/Samples/Kdrum_with_contact/2-Kdrum_with_contact-Kdrum_front.flac + DG:<DrumGizmo/DRSKit/Samples/Kdrum_with_contact/2-Kdrum_with_contact-OHL.flac + DG:>DrumGizmo/DRSKit/Samples/Kdrum_with_contact/2-Kdrum_with_contact-OHR.flac",

@@ -15303,6 +15303,60 @@ null,
 null
 ]
 },
+"udulow": {
+"sum": "b372623b983fc5817f0c3c2c147c7099fb173d09c3de77c0cded2dcc27796a90",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"uduhigh": {
+"sum": "e26ea980907a82844ef8ff6df4020d0279f2d216a877968fa3d2d5a5217d9729",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"udubend": {
+"sum": "63df60e186de00953299565fc27ea691c90a2363286231017290901e97da7764",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"udushell": {
+"sum": "3f732aedbc05a7e6a756cc15c17d195667fc08b817dc2cd6c3116c501e485559",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"snarepiccolooff": {
+"sum": "7cfcf69ef0b3799276234442c6aa99cba3d33448d6cbaae1788e8323a9daf9b1",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
 "drskick": {
 "sum": "0476b5e664f9baaf8dc514aee50ab8d6fb44f9230625754b0b270faaf2c85b42",
 "turns": 30,
