@@ -715,13 +715,7 @@ SOUNDS: dict[str, Is] = {
     "chimessoftstroke": Is(" | ".join(f"F:12231/chimes_{n}{3 + k // 12}_p*_1.wav@0={48 + k}" for k, n in enumerate("c c# d d# e f f# g g# a a# b c c# d d# e f".split()) if k),
                            each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime", octaves=24),   # its C3 is near silence (-68 dB)
     "cabasaback": Is(*[f"K:Dim Cabasa Samples/bw_rr[1-5]_{k:02}.flac" for k in (2, 23)], each=5, long=0.4, loud=0.55),
-}
-
-# Written and named, waiting for their files (Freesound's 500 downloads a day ran out on 2026-12-22; 14 files).
-# To finish: move these into SOUNDS, build them with --only, run sound_alternation --only ... --write, the tests,
-# and check whether each udu pair is two strokes or one stroke at two gains (pjcohen's often correlate > 0.98).
-PENDING = {
-    # pjcohen's udu: its four strokes (low, high, bent, on the shell), two takes of each, each a sound
+    # pjcohen's udu: its four strokes (low, high, bent, on the shell), two takes of each, each a sound (two strokes, not one at two gains: correlation 0.27, 0.00, 0.95, -0.06)
     **{f"udu{way}": Is(f"F:23375/Udu{file}[12].wav", each=2, long=long, release=0.1, loud=0.85)
        for way, file, long in (("low", "Low", 2.0), ("high", "High", 0.6), ("bend", "Bend", 0.8), ("shell", "Shell", 0.7))},
     # quartertone's Pearl 13x3 piccolo snare, snares off
