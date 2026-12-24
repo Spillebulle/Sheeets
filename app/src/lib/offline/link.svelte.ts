@@ -183,10 +183,13 @@ async function sendMarks(): Promise<void> {
 
 // ------------------------------------------------------- the shapes of pages
 
+/** Not what a keyboard leaves of one: the owner's tablet had 800 x 115 kept as its screen lying (2026-12-24). */
+const aScreen = (size: Shape | undefined): size is Shape => !!size && Math.min(size.width, size.height) >= 300;
+
 /** The viewer tells which screens it is drawn on, so that those are the ones
  *  kept.  Before it has been opened a tablet's whole screen is guessed. */
 export function shapeSeen(size: Shape): void {
-  if (!shell || !(size.width > 0 && size.height > 0)) return;
+  if (!shell || !aScreen(size)) return;
   const all = shapesSeen(), lie = size.width > size.height ? "lying" : "upright";
   const was = all[lie];
   if (was && was.width === size.width && was.height === size.height && (all.last ?? "upright") === lie) return;
@@ -201,7 +204,10 @@ function lastShape(): Shape {
 }
 
 function shapesSeen(): { upright?: Shape; lying?: Shape; last?: "upright" | "lying" } {
-  try { return JSON.parse(localStorage.getItem(SHAPES) ?? "{}") ?? {}; } catch { return {}; }
+  try {
+    const { upright, lying, last } = JSON.parse(localStorage.getItem(SHAPES) ?? "{}") ?? {};
+    return { ...(aScreen(upright) ? { upright } : {}), ...(aScreen(lying) ? { lying, last } : last === "lying" ? {} : { last }) };
+  } catch { return {}; }
 }
 
 function shapes(): Shape[] {

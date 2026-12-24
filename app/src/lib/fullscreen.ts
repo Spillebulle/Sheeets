@@ -20,8 +20,23 @@ export function onFull(tell: (on: boolean) => void): () => void {
   return () => { told.delete(tell); document.removeEventListener("fullscreenchange", changed); };
 }
 
+/** One change at a time: asked for while the last is on its way, it follows it. */
+let last: Promise<unknown> = Promise.resolve();
+let changing = 0;
+
+/** Full, and nothing on its way that will end it. */
+export function staysFull(): boolean { return isFull() && !changing; }
+
 /** False where it was not allowed. */
-export async function setFull(on: boolean): Promise<boolean> {
+export function setFull(on: boolean): Promise<boolean> {
+  if (!changing && isFull() === on) return Promise.resolve(true);
+  changing++;
+  const done = (changing > 1 ? last.then(() => change(on)) : change(on)).finally(() => { changing--; });
+  last = done;
+  return done;
+}
+
+async function change(on: boolean): Promise<boolean> {
   if (isFull() === on) return true;
   try {
     if (shell) {
@@ -33,6 +48,22 @@ export async function setFull(on: boolean): Promise<boolean> {
     else await document.exitFullscreen();
     return true;
   } catch { return false; }
+}
+
+let holders = 0;
+
+/** A piece on the screen.  The bars come back when the last one has gone, not
+ *  when one makes way for the next: from Play to another piece's Play the new
+ *  one found the screen full already and the old one then gave it back, so its
+ *  pages were 1110 x 1770 where 1200 x 1914 had been prepared (2026-12-24). */
+export function holdFull(): () => void {
+  holders++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false; holders--;
+    setTimeout(() => { if (!holders) void setFull(false); }, 0);
+  };
 }
 
 /** When the screen has had the same size for a moment: hiding a tablet's

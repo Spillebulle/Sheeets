@@ -18,7 +18,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { wheelTimes } from "../../lib/pc";
   import { api, go, shell } from "../../lib/client.svelte";
-  import { isFull, onFull, setFull, steady } from "../../lib/fullscreen";
+  import { holdFull, isFull, onFull, setFull, staysFull, steady } from "../../lib/fullscreen";
   import { shapeSeen } from "../../lib/offline/link.svelte";
   import { describe, type Action, type Hint } from "../../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../../lib/ink";
@@ -641,7 +641,7 @@
   // Waiting for three steady measurements every time was 170-180 ms of every
   // open on the owner's tablet, already full screen (2026-12-11).
   async function settled() {
-    if (settings.full && !full && await setFull(true)) await steady(measure, { width: window.screen.width, height: window.screen.height });
+    if (settings.full && !staysFull() && await setFull(true)) await steady(measure, { width: window.screen.width, height: window.screen.height });
     else await new Promise((r) => requestAnimationFrame(() => r(null)));
   }
   // Opened the first time Play is shown: Edit and Check opened straight from
@@ -721,8 +721,9 @@
   }
   $effect(() => {
     const stop = onFull((on) => { full = on; });
-    // However this is left, what comes after has its bars back.
-    return () => { stop(); if (!still) setFull(false); };
+    // However this is left, what comes after has its bars back (another piece has the whole screen still).
+    const leave = untrack(() => still) ? () => {} : holdFull();
+    return () => { stop(); leave(); };
   });
 
   // ------------------------------------------------------------------ closer

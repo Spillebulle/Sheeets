@@ -1,29 +1,34 @@
-// @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { steady } from "./fullscreen";
+import { beforeEach, expect, test, vi } from "vitest";
 
-describe("the screen settling after going full screen", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+const asked: boolean[] = [];
+vi.mock("./client.svelte", () => ({ shell: true }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (_: string, { on }: { on: boolean }) => { await new Promise((r) => setTimeout(r, 5)); asked.push(on); },
+}));
 
-  it("is settled as soon as the stand has the whole screen", async () => {
-    // On the owner's tablet the stand had all 800 x 1280 45 ms after going
-    // full screen, and three more steady looks were 130 ms of every open.
-    let size = { width: 800, height: 1181 };
-    setTimeout(() => { size = { width: 800, height: 1280 }; }, 45);
-    let done = false;
-    void steady(() => size, { width: 800, height: 1280 }).then(() => { done = true; });
-    await vi.advanceTimersByTimeAsync(60);
-    expect(done).toBe(true);
-  });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let full: typeof import("./fullscreen");
+beforeEach(async () => { vi.resetModules(); asked.length = 0; full = await import("./fullscreen"); });
 
-  it("otherwise waits until the size has stayed the same for 120 ms", async () => {
-    const size = { width: 800, height: 1181 };
-    let done = false;
-    void steady(() => size).then(() => { done = true; });
-    await vi.advanceTimersByTimeAsync(100);
-    expect(done).toBe(false);
-    await vi.advanceTimersByTimeAsync(40);
-    expect(done).toBe(true);
-  });
+test("a piece that makes way for the next leaves it the whole screen", async () => {
+  const first = full.holdFull();
+  await full.setFull(true);
+  first();                       // (the old goes first, in the same turn)
+  const second = full.holdFull();
+  await wait(20);
+  expect(full.staysFull()).toBe(true);
+  second();
+  await wait(40);
+  expect(asked).toEqual([true, false]);
+});
+
+test("a piece opened while the bars are on their way back takes the screen again", async () => {
+  const first = full.holdFull();
+  await full.setFull(true);
+  first();
+  await wait(2);
+  full.holdFull();
+  expect(full.staysFull()).toBe(false);
+  expect(await full.setFull(true)).toBe(true);
+  expect(full.staysFull()).toBe(true);
 });
