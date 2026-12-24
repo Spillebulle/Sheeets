@@ -196,12 +196,22 @@ export class Drawing {
    *  the page as it is now (`KeptStore.idOf`). */
   pictureId(page: number): string | null {
     if (off["no-kept"]) return null;
-    if (this.shown.has(page)) return this.fresh(page) ? this.ids.get(page) ?? null : null;
-    const key = this.keyOf(page), id = this.kept.idOf(key);
+    if (this.shown.has(page)) return this.fresh(page) ? this.ids.get(page) ?? this.untouchedId(page) : null;
+    const key = this.keyOf(page), id = this.kept.idOf(key) ?? this.untouchedId(page);
     if (!id || !this.starts.length) return id;
     const span = this.kept.spanOf(key);
     // (kept from before the pages moved: another page's bars are on it)
     return span === null || span === spanText(this.starts, this.origins.length, page) ? id : null;
+  }
+  /** The name of a page no edit has touched, not put under this state's name
+   *  yet: the one it had, which it keeps (`carry`).  They are put there one
+   *  after the other, and turned to at once after an edit most of a part had
+   *  no picture until then. */
+  private untouchedId(page: number): string | null {
+    const s = this.since;
+    if (!s?.pages.has(page)) return null;
+    const key = pageKey(s.state, this.print, page), id = this.kept.idOf(key);
+    return id && this.kept.spanOf(key) === spanText(s.starts, s.total, page) ? id : null;
   }
   /** The picture worker read the page and says which bars it holds. */
   spanIs(page: number, id: string, span: string): void { this.kept.spanIs(this.keyOf(page), id, span); }

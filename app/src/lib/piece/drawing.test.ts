@@ -472,6 +472,21 @@ describe("pages an edit did not touch", () => {
     expect(d.pictureId(6)).toBe(kept.idOf(pageKey("v2", "page", 6)));
     expect(d.pictureId(6)).not.toBe(kept.idOf(pageKey("v1", "page", 6)));
   });
+  it("are found by their pictures at once, before any of them is put under the new name", async () => {
+    // (put there one after the other: on the tablet pages 6 to 13 of 15 were turned to first, 2026-12-24)
+    const { kept, d } = await edited(LOCAL, [52]), was = (p: number) => kept.idOf(pageKey("v1", "page", p));
+    expect([d.pictureId(7), d.pictureId(20), d.pictureId(6)]).toEqual([was(7), was(20), null]);
+    unsent = [];
+    const saving = d.saved("v2");
+    expect(kept.has(pageKey("v2", "page", 20))).toBe(false);
+    expect([d.pictureId(7), d.pictureId(20), d.pictureId(6)]).toEqual([was(7), was(20), null]);
+    await saving;
+    expect(d.pictureId(20)).toBe(was(20));
+  });
+  it("one moved, or an edit that may have reached anywhere, is found by none", async () => {
+    const { d } = await edited(LOCAL, null);
+    expect([d.pictureId(6), d.pictureId(20)]).toEqual([null, null]);
+  });
   it("the page before or after a bar changed at its edge is not among them", async () => {
     const { kept, d } = await edited({ ...LOCAL, measure: 50 } as Op, [50]);
     unsent = [];
