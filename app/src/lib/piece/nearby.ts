@@ -75,6 +75,7 @@ export class Nearby {
   private aspect = 1.414;
   private failed = new Set<string>();        // pages the worker would not draw
   private took = 150;                        // how long a page takes to be drawn, ms
+  private told = new Set<string>();          // and answered: nothing more is asked of one it has not at this size
   private asked = new Set<string>();         // pages the device was asked about
   private sizes = new Map<string, Set<string>>();        // and the sizes each is kept in, those in the worker's memory
   constructor(private hands: Hands) {}
@@ -154,6 +155,7 @@ export class Nearby {
     const ids = [...pages.keys()];
     for (let k = 0; k < ids.length && !this.over; k += TOGETHER) {
       const some = ids.slice(k, k + TOGETHER), got = await this.hands.glances(some).catch(() => []);
+      for (const id of some) this.told.add(id);
       for (const g of got) {
         const of = pages.get(g.page)!;
         of.drawing.spanIs(of.page, g.page, g.span);
@@ -183,6 +185,8 @@ export class Nearby {
     if (!id) return false;
     const aspect = this.shapes.get(id) ?? this.aspect, { width, height } = pictureSize(of.width(aspect), aspect, density);
     if (width < 2 || this.hands.has(nameOf(id, ""), width, height)) return true;
+    // (asked at each turn for every page near, the answers were 100 ms of the tablet in which no page was drawn)
+    if (this.told.has(id) && !this.sizes.get(id)?.has(`${width}x${height}`)) return false;
     const got = await this.hands.whole(id, width, height);
     if (!got) return false;
     of.drawing.spanIs(of.page, id, got.span);

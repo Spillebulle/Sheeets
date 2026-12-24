@@ -148,7 +148,8 @@ async function picture({ id, svg, width, height }: Ask) {
       if (bitmap && bitmap.width === width && bitmap.height === height) { say({ id, bitmap, kept: true, ms: performance.now() - began }, [bitmap]); return; }
       bitmap?.close();
     }
-    made = await drawn(svg, width, height);
+    // (drawn by its name meanwhile: `keep`)
+    made = drew.get(name) ?? await drawn(svg, width, height);
     const bitmap = put(made);
     say({ id, bitmap, ms: performance.now() - began }, [bitmap]);
   } catch (error) {

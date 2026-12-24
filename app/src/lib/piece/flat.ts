@@ -124,6 +124,9 @@ function rules(css: string, id: string): Rule[] {
 
 const STYLE_PROPS = new Set(["font-weight", "font-style", "stroke", "fill", "color", "visibility", "stroke-width", "fill-opacity", "stroke-opacity", "opacity", "display"]);
 
+/** The attributes `styled` reads: an element with none of them, and no rule, is as what it is in. */
+const STYLING = new Set([...STYLE_PROPS, "style", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "font-size", "font-family", "text-anchor"]);
+
 // ------------------------------------------------------------------ drawing
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -155,9 +158,15 @@ function checked(n: Node) {
 const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
 const nums = (s: string) => (s.match(NUM) ?? []).map(Number);
 
+// (nearly every transform of a page is one of these two: read in one go)
+const N = "([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)";
+const PLACED = new RegExp(`^translate\\(${N}(?:,\\s*|\\s+)${N}\\)(?:\\s*scale\\(${N}(?:,\\s*|\\s+)${N}\\))?$`);
+
 /** A transform as a matrix [a b c d e f]; only translate, scale and matrix. */
 function matrix(t: string | undefined): DOMMatrix2DInit | null {
   if (!t) return null;
+  const quick = PLACED.exec(t);
+  if (quick) return { a: quick[3] === undefined ? 1 : +quick[3], b: 0, c: 0, d: quick[4] === undefined ? 1 : +quick[4], e: +quick[1], f: +quick[2] };
   let a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
   const one = /\s*(translate|scale|matrix|rotate)\s*\(([^)]*)\)\s*,?/y;
   let at = 0;
@@ -205,6 +214,12 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
   };
   gather(root);
   for (const r of sheet) for (const p in r.props) if (!STYLE_PROPS.has(p)) throw new Refused(`style ${p}`);
+  // The rules a tag can meet, and each glyph's outline read once: a page has some 2,800 elements, few of them
+  // styled, and 560 glyphs of about 40 kinds (0.9.2: 87 ms of the owner's tablet before).
+  const ruled = new Map<string, Rule[]>();
+  const rulesOf = (tag: string) => { let of = ruled.get(tag); if (!of) ruled.set(tag, (of = sheet.filter((r) => !r.tag || r.tag === tag))); return of; };
+  const outlines = new Map<string, Path2D>();
+  const outline = (d: string) => { let p = outlines.get(d); if (!p) outlines.set(d, (p = new Path2D(d))); return p; };
 
   // The outer svg sizes the page; the inner one (Verovio's `definition-scale`) maps its view box onto it.
   const W = px(root.a.width ?? `${width}`), H = px(root.a.height ?? `${height}`);
@@ -216,9 +231,13 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
   ctx.restore();
 
   function styled(n: Node, s: State): State {
-    const own: Props = {};
-    const classes = n.a.class ? n.a.class.split(/\s+/) : [];
-    for (const r of sheet) if ((!r.tag || r.tag === n.tag) && r.classes.every((c) => classes.includes(c))) Object.assign(own, r.props);
+    const own: Props = {}, met = rulesOf(n.tag);
+    let any = n.a.style !== undefined;
+    if (met.length) {
+      const classes = n.a.class ? n.a.class.split(/\s+/) : [];
+      for (const r of met) if (r.classes.every((c) => classes.includes(c))) { Object.assign(own, r.props); any = true; }
+    }
+    if (!any) { for (const k in n.a) if (STYLING.has(k)) { any = true; break; } if (!any) return s; }
     if (n.a.style) for (const decl of n.a.style.split(";")) {
       const at = decl.indexOf(":");
       if (at < 0) continue;
@@ -307,7 +326,7 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
         break;
       }
       case "g": children(n, s); break;
-      case "path": if (n.a.d) shape(new Path2D(n.a.d), s); break;
+      case "path": if (n.a.d) shape(outline(n.a.d), s); break;
       case "polygon": shape(points(n.a.points ?? "", true), s); break;
       case "polyline": shape(points(n.a.points ?? "", false), s); break;
       case "ellipse": { const p = new Path2D(); p.ellipse(+(n.a.cx ?? 0), +(n.a.cy ?? 0), +(n.a.rx ?? 0), +(n.a.ry ?? 0), 0, 0, Math.PI * 2); shape(p, s); break; }
