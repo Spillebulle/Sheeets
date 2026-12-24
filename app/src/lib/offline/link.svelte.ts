@@ -12,6 +12,7 @@ import { keepPages, readyPieces, type Glancing } from "./ahead";
 import { glanceMade, GLANCED_BY, tidyGlances } from "../piece/flatpic";
 import { between } from "../quiet";
 import { clearPictures } from "../piece/flatpic";
+import { setWays } from "../soundfiles";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
 import { calm, type Calm } from "./polite";
@@ -111,6 +112,7 @@ export async function startCopy(first: string[] = []): Promise<void> {
     local = made;
     copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
     copyDesk = new Desk(copyApi, () => null);
+    setWays({ ahead: (path) => copyApi!.request("GET", path) });
     way.fetch = (input, init) => screens(made, input, init);
     way.kept = (path) => made.atHand(path);
     way.forget = forget;
@@ -231,18 +233,19 @@ async function look(): Promise<void> {
   try {
     await here.flush();
     await sendUnsent().catch(() => {});        // edits kept for pieces not open
-    const stop = () => !link.on || session.token !== token;
+    // (`again`: something was said since, or the quarter of an hour is up.  What is left is gone on with after it.)
+    const stop = () => !link.on || session.token !== token, cut = () => stop() || (looked && again);
+    let looked = false;
     const whole = await keepAll(copyApi ?? api, here, shapes(), (p) => { link.done = p.done; link.total = p.total; tally(); },
-      stop, () => calm(signals, stop));
+      cut, () => calm(signals, cut), async () => { looked = true; link.busy = false; tally(); await fetchPages(here, cut); });
     if (session.token !== token) return;
     link.pieces = link.total;
     if (whole) link.checked = Date.now();
-    else if (link.on) link.trouble = "Some of it could not be fetched. It is tried again later.";
+    else if (link.on && !cut()) link.trouble = "Some of it could not be fetched. It is tried again later.";
     await here.setFact("checked", link.checked);
     await here.setFact("pieces", link.pieces);
     link.busy = false;
     tally();
-    if (whole && !stop()) await fetchPages(here, () => stop() || again);
   } catch (error) {
     if (local.online) link.trouble = (error as Error).message;
   } finally {
@@ -254,8 +257,10 @@ async function look(): Promise<void> {
   }
 }
 
-/** Everything needed to open the pieces is here; now their pages, for as long
- *  as it takes.  It stops for the next look, and goes on after it. */
+/** Every piece has been looked at; now their pages, for as long as it takes.
+ *  It stops for the next look, and goes on after it.  Not after the sounds,
+ *  nor only where all of those came: on the owner's tablet that was never
+ *  (2026-12-24: the last whole look was 15 days before). */
 async function fetchPages(here: Local, stop: () => boolean): Promise<void> {
   try {
     const store = await keptOnce(), prefs = await loadPrefs(copyApi ?? api);

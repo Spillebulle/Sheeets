@@ -19,6 +19,10 @@ export type Fetching = { key: string; sha: string; got: number; total: number };
  *  server and the browser's own, or a test's. */
 export type Ways = {
   fetch: (path: string) => Promise<Response>;
+  /** For sounds got ahead with nobody waiting: past the count of what the
+   *  screens ask (`offline/link.svelte.ts`).  Counted there, each sound was
+   *  the owner's own doing to the next, which waited five seconds for quiet. */
+  ahead?: (path: string) => Promise<Response>;
   digest: (bytes: ArrayBuffer) => Promise<string>;
 };
 
@@ -33,7 +37,7 @@ async function digest(bytes: ArrayBuffer): Promise<string> {
 // (the session is looked up when a sound is first fetched, not when this is loaded: score playback's tests load it)
 let ways: Ways = { fetch: async (path) => (await import("./client.svelte")).api.request("GET", path), digest };
 
-/** For tests. */
+/** The offline copy's way for what is got ahead, and for tests all of them. */
 export function setWays(w: Partial<Ways>): void { ways = { ...ways, ...w }; }
 
 // ------------------------------------------------------------------ kept
@@ -114,22 +118,22 @@ export const failed = new Map<string, string>();
 /** A sound's file: kept here, or fetched, checked and kept.  Null where it
  *  cannot be had (no network, not on the server, not what its sum says); the
  *  player has a stand-in. */
-export function soundBytes(key: string, sha: string, total = 0): Promise<ArrayBuffer | null> {
+export function soundBytes(key: string, sha: string, total = 0, ahead = false): Promise<ArrayBuffer | null> {
   if (!HEX.test(sha)) { failed.set(key, "The app's list of sounds does not name this one."); return Promise.resolve(null); }
   let on = coming.get(sha);
   if (!on) {
-    on = (async () => (await kept(sha)) ?? (await fetched(key, sha, total)))().finally(() => coming.delete(sha));
+    on = (async () => (await kept(sha)) ?? (await fetched(key, sha, total, (ahead && ways.ahead) || ways.fetch)))().finally(() => coming.delete(sha));
     coming.set(sha, on);
   }
   return on;
 }
 
-async function fetched(key: string, sha: string, total: number): Promise<ArrayBuffer | null> {
+async function fetched(key: string, sha: string, total: number, way: Ways["fetch"]): Promise<ArrayBuffer | null> {
   const now: Fetching = { key, sha, got: 0, total };
   fetching.set(sha, now);
   told();
   try {
-    const answer = await ways.fetch(`/api/sounds/builtin/${sha}`);
+    const answer = await way(`/api/sounds/builtin/${sha}`);
     if (!answer.ok) { failed.set(key, answer.status === 404 ? "It is not on the server yet." : `The server answered ${answer.status}.`); return null; }
     now.total = Number(answer.headers.get("Content-Length")) || total;
     const bytes = await read(answer, (got) => { now.got = got; told(); });
@@ -176,7 +180,7 @@ export async function keepAhead(wanted: { key: string; sha: string; bytes?: numb
     if (here.has(one.sha)) continue;
     await turn();
     if (stop()) return false;
-    if (!(await soundBytes(one.key, one.sha, one.bytes ?? 0))) whole = false;
+    if (!(await soundBytes(one.key, one.sha, one.bytes ?? 0, true))) whole = false;
   }
   return whole;
 }

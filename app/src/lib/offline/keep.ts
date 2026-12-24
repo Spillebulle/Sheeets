@@ -93,9 +93,11 @@ export function printsOf(piece: string, prefs: AllPrefs, lists: Setlist[], shape
  * now.  Throws where the server is not there; a piece that could not be had
  * for another reason is left for the next time.  `turn` is waited for before
  * each request: the owner's own work goes first.
+ * `pages`: what is got ready of the pieces' pages once every piece has been
+ * looked at, before any sound: the sounds are hours the first time.
  */
 export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: Progress) => void, stop: () => boolean,
-  turn: () => Promise<void> = async () => {}): Promise<boolean> {
+  turn: () => Promise<void> = async () => {}, pages: () => Promise<void> = async () => {}): Promise<boolean> {
   const started = Date.now(), wanted = new Set<string>();
   let whole = true;
 
@@ -223,6 +225,8 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
     await save(true);
     await local.setFact(SOUNDS, heard).catch(() => {});
   }
+
+  if (!stop()) await pages();
 
   // The sounds the pieces are played with, kept on this device; those the
   // app's list no longer names (made again since) let go.

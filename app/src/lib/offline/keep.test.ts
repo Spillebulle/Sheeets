@@ -239,6 +239,21 @@ describe("the app's own sounds the pieces use", () => {
     const { api, local } = played(wanted[0].split("/").pop());
     expect(await keepAll(api, local, GUESSED, () => {}, () => false)).toBe(false);
   });
+  it("come after the pages, which wait for no sound: on the tablet none was got ready for as long as sounds were still to come", async () => {
+    // (0.9.2-beta.1, 2026-12-24: 5 s a sound, the last whole look 15 days before, no small picture made)
+    const { api, local, order } = played(wanted[0].split("/").pop());
+    await keepAll(api, local, GUESSED, () => {}, () => false, async () => {}, async () => { order.push("pages"); });
+    expect(order[0]).toBe("pages");
+    expect(order.filter((o) => o === "pages")).toHaveLength(1);
+    expect(order.length).toBeGreaterThan(2);
+  });
+  it("got ahead go their own way, so that they are not taken for the owner waiting for one", async () => {
+    const { api, local, order } = played(), own: string[] = [];
+    setWays({ ahead: async (path) => { own.push(path); return new Response(path); } });
+    try { expect(await keepAll(api, local, GUESSED, () => {}, () => false)).toBe(true); } finally { setWays({ ahead: undefined }); }
+    expect(own).toHaveLength(wanted.length + rest.length);
+    expect(order).toEqual([]);
+  });
 });
 
 describe("the copy's manners", () => {

@@ -87,6 +87,15 @@ describe("the library's pages kept before anybody has opened them", () => {
     await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, { ...glancing, by: "g2" });     // drawn by other code
     expect(made).toHaveLength(14);
   });
+  it("makes the small pictures of pages already here before it asks the server for any", async () => {
+    const { local, desk } = library(), kept = memoryStore(), order: string[] = [];
+    const glancing = { by: "g1", made: async (k: string) => { order.push(k); return true; }, tidy: async () => {} };
+    await kept.putText(key("va", 1), "{}", {});
+    const asks = { ahead: async (v: string, view: never, page: number) => { order.push(`${v}/${page}`); return desk.ahead(v, view, page); } };
+    await keepPages(asks as never, local, kept, NOTHING, SHAPE, () => false, async () => {}, glancing);
+    expect(order[0]).toBe(key("va", 1));
+    expect(order[1]).toBe("vb/1");
+  });
   it("a set list on the screen: every piece's first page, then the rest, and only what is lacking", async () => {
     const { answers, asked, local, desk } = library(), kept = memoryStore(), made: string[] = [];
     answers.set("/api/pieces/a", { id: "a", current_version_id: "va" }); answers.set("/api/pieces/b", { id: "b", current_version_id: "vb" });

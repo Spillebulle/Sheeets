@@ -116,6 +116,9 @@ export async function keepPages(desk: Pick<Desk, "ahead">, local: Pick<Local, "a
   await kept.tidy((key) => wanted.has(key.slice(0, key.lastIndexOf("|"))));
 
   if (glancing) await glancing.tidy(kept.allIds()).catch(() => {});
+  // Small pictures of what is here already, then what is not, then theirs.
+  const inOrder = [...pagesOf(parts, 1, OPENING), ...pagesOf(parts, OPENING + 1)];
+  if (glancing && !(await glances(kept, inOrder, glancing, stop, turn))) return out;
   for (const [from, to] of [[1, OPENING], [OPENING + 1, Infinity]]) for (const p of parts) {
     for (let page = from; page <= Math.min(to, p.pages); page++) {
       const key = `${p.name}|${page}`;
@@ -128,6 +131,6 @@ export async function keepPages(desk: Pick<Desk, "ahead">, local: Pick<Local, "a
       if (!(await kept.putText(key, text, { spare: true, by: p.by }))) { out.full = true; return out; }
     }
   }
-  if (glancing) await glances(kept, [...pagesOf(parts, 1, OPENING), ...pagesOf(parts, OPENING + 1)], glancing, stop, turn);
+  if (glancing) await glances(kept, inOrder, glancing, stop, turn);
   return out;
 }
