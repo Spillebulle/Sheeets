@@ -548,7 +548,7 @@ export class Drawing {
         const got = await this.kept.get(key).catch(() => null);
         // (a page kept unread is what the server answered: the last one, where there were fewer)
         if (got && (got.page ?? page) === page && !this.movedSince(page, got)) {
-          if (current()) { this.hold(page, got, true); this.stored.add(page); if (id && this.kept.idOf(key) === id) this.ids.set(page, id); }
+          if (current()) { this.hold(page, got, true); this.stored.add(page); const now = this.kept.idOf(key); if (now && (!id || now === id)) this.ids.set(page, now); }   // (no name before: it was only in the app's own files)
           return got;
         }
       }

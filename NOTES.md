@@ -22245,3 +22245,9 @@ Tried in the Windows app (debug build, its own data, 40 made-up pieces) with the
 was made, and the WebView's folders deleted: `IndexedDB` alone, library after 301 ms of the page; `IndexedDB` and `Local Storage`, 243 ms,
 still signed in. The pages opened, and each set list reached the server once when it was back. Not tried on the tablet when this was written,
 nor what the copying costs there; the tablet's copy was 2,201 answers, 628 pages and 579 sounds, 766 MB in all.
+
+**On the tablet (2026-12-24, 0.9.3-beta.3).** The copy of 2,371 answers and markings, 628 drawn pages and 579 sounds was made in
+about 4 minutes of quiet. Database emptied with the server blocked: the library after 2.1 s, still signed in; every one of the 2,371
+came back the same (each field hashed before and after). Opened straight into a piece it was blank for **23 s**: drawn pages counted
+as never drawn until they had been put back, so the drawing engine was started. `kept.withFiles`: all of them are known at once and
+each is read from the files when it is asked for. The Windows test (40 pieces) was too small to show it.

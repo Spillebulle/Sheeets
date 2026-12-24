@@ -98,8 +98,58 @@ export interface Shelf {
   drop(keys: string[]): Promise<void>;
   /** Packs a page's text, where pages lie packed. */
   pack?(text: string): Promise<ArrayBuffer>;
-  /** Pages that come after it was opened (`filledAgain`): said one by one as each is there. */
-  coming?(arrived: (key: string, meta: Meta) => void): void;
+  /** In the app's own files and not in the database again yet (`withFiles`): read from there, but nobody
+   *  else can (the picture worker reads the database), so it has no name for them until it is. */
+  away?(key: string): boolean;
+}
+
+/** A page as the app's own files name it. */
+export type Away = { k: string; meta: Meta };
+
+/** A shelf that lost its pages, or some, while the app's own files have them: all of them are known at once, each is
+ *  read from the files when it is asked for, and `refill` puts back the rest, those read last first.  Until 2026-12-24 a
+ *  page counted as never drawn until it had been put back: a piece opened first was blank for 23 s on the tablet. */
+export function withFiles(plain: Shelf, heads: Away[], file: (key: string) => Promise<Body | null>): Shelf & { refill(): Promise<void>; stop(): void } {
+  const away = new Set<string>(), reading = new Map<string, Promise<Body | null>>();
+  let stopped = false;
+  // (their pictures are lost with them: made again)
+  for (const { k, meta: { glance: _, ...meta } } of heads) if (!plain.metas.has(k)) { plain.metas.set(k, meta); away.add(k); }
+  const back = (key: string): Promise<Body | null> => {
+    let on = reading.get(key);
+    if (!on) {
+      on = (async () => {
+        const body = await file(key).catch(() => null);
+        if (!away.has(key)) return body;               // (let go of, or written anew, meanwhile)
+        const meta = plain.metas.get(key);
+        if (!body || !meta) { away.delete(key); plain.metas.delete(key); return null; }
+        try { await plain.write(key, body, meta); away.delete(key); } catch { /* still in the files */ }
+        return body;
+      })().finally(() => reading.delete(key));
+      reading.set(key, on);
+    }
+    return on;
+  };
+  return {
+    ...plain,
+    page: (key) => (away.has(key) ? back(key) : plain.page(key)),
+    away: (key) => away.has(key),
+    async write(key, page, meta) {
+      if (!page && away.has(key)) return;              // (what is said of it goes with it when it is put back)
+      await reading.get(key);
+      await plain.write(key, page, meta);
+      away.delete(key);
+    },
+    async drop(keys) {
+      for (const k of keys) away.delete(k);
+      await Promise.all(keys.map((k) => reading.get(k)));
+      await plain.drop(keys);
+    },
+    async refill() {
+      const order = [...away].sort((a, b) => (plain.metas.get(b)?.read ?? 0) - (plain.metas.get(a)?.read ?? 0));
+      for (const k of order) { if (stopped) return; if (away.has(k)) await back(k); }
+    },
+    stop() { stopped = true; },
+  };
 }
 
 export function storeOn(shelf: Shelf, limit: number): KeptStore {
@@ -107,7 +157,6 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
   for (const m of shelf.metas.values()) { tick = Math.max(tick, m.read); sum += m.bytes; }
   const add = (key: string, meta: Meta) => { sum += meta.bytes - (shelf.metas.get(key)?.bytes ?? 0); shelf.metas.set(key, meta); };
   const take = (key: string) => { sum -= shelf.metas.get(key)?.bytes ?? 0; shelf.metas.delete(key); };
-  shelf.coming?.((key, meta) => { if (!shelf.metas.has(key)) { tick = Math.max(tick, meta.read); add(key, meta); } });
   const letGo = async (keys: string[]) => { for (const k of keys) take(k); if (keys.length) await shelf.drop(keys); };
 
   async function put(key: string, body: Body, bytes: number, { spare = false, by }: Putting, span: string): Promise<boolean> {
@@ -151,7 +200,7 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
     has: (key) => shelf.metas.has(key),
     idOf(key) {
       const meta = shelf.metas.get(key);
-      if (!meta) return null;
+      if (!meta || shelf.away?.(key)) return null;
       if (!meta.id) { meta.id = newId(); shelf.write(key, null, meta).catch(() => {}); }        // (kept by an app before 0.8.2)
       return meta.id;
     },
@@ -291,25 +340,8 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
           body: async () => (!page ? undefined : packs ? page.packed : new TextEncoder().encode(JSON.stringify(page))) };
       },
     })) : null;
-    let stopped = false;
-    /** Opened empty, and the files are not: they come back, those read last first. */
-    const filledAgain = async (arrived: (key: string, meta: Meta) => void) => {
-      if (!twin || !(await twin.any())) return;
-      if (!metas.size) lost("drawn", (globalThis as { __lost?: string }).__lost ?? "");
-      said(FILLING, "1");
-      const heads = (await twin.heads()).map(([, h]) => h as { k: string; meta: Meta; packs: boolean; over?: Partial<Preview> });
-      for (const { k, meta: { glance: _, ...meta }, packs, over } of heads.sort((a, b) => b.meta.read - a.meta.read)) {
-        if (stopped) return;
-        const rec = metas.has(k) ? null : await twin.read(k);
-        if (!rec || stopped || metas.has(k)) continue;
-        await write(k, packs ? { packed: rec.body.buffer as ArrayBuffer, ...(over ? { over } : {}) } : JSON.parse(new TextDecoder().decode(rec.body)) as Preview, meta);
-        arrived(k, meta);
-      }
-      said(FILLING, null);
-    };
-    const store = storeOn({
+    const plain: Shelf = {
       metas,
-      ...(twin && (!metas.size || said(FILLING)) ? { coming: (arrived: (key: string, meta: Meta) => void) => { void filledAgain(arrived).catch(() => {}); } } : {}),
       page: read,
       async write(key, page, meta) {
         await write(key, page, meta);
@@ -322,9 +354,25 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
         await finished(tx);
         if (twin) for (const k of keys) twin.gone(k);
       },
-    }, limit);
+    };
+    // Opened empty, and the files are not: they come back (or go on coming back).
+    let shelf: Shelf | ReturnType<typeof withFiles> = plain;
+    if (twin && (!metas.size || said(FILLING)) && await twin.any().catch(() => false)) {
+      if (!metas.size) lost("drawn", (globalThis as { __lost?: string }).__lost ?? "");
+      said(FILLING, "1");
+      const heads = new Map((await twin.heads().catch(() => [])).map(([, h]) => { const head = h as Away & { packs: boolean; over?: Partial<Preview> }; return [head.k, head]; }));
+      const filled = shelf = withFiles({ ...plain, write }, [...heads.values()], async (key) => {
+        const rec = await twin.read(key), head = rec?.head as { packs: boolean; over?: Partial<Preview> } | undefined;
+        if (!rec || !head) return null;
+        return head.packs ? { packed: rec.body.buffer as ArrayBuffer, ...(head.over ? { over: head.over } : {}) } : JSON.parse(new TextDecoder().decode(rec.body)) as Preview;
+      });
+      const { write: put } = filled;
+      shelf = { ...filled, async write(key, page, meta) { await put(key, page, meta); if (page) twin.note(key); } };
+      void filled.refill().then(() => { if (heads.size && ![...metas.keys()].some(filled.away!)) said(FILLING, null); }).catch(() => {});
+    }
+    const store = storeOn(shelf, limit);
     // (some of them let go of: the files too, and those left are copied anew)
-    return { ...store, async clear(but) { stopped = true; await twin?.clear().catch(() => {}); await store.clear(but); if (twin) for (const k of metas.keys()) twin.note(k); } };
+    return { ...store, async clear(but) { (shelf as Partial<ReturnType<typeof withFiles>>).stop?.(); await twin?.clear().catch(() => {}); await store.clear(but); if (twin) for (const k of metas.keys()) twin.note(k); } };
   } catch (error) {
     console.warn("The drawings are kept for this visit only:", error);
     return memoryStore(limit);

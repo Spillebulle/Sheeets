@@ -1,7 +1,7 @@
 import { spanIn } from "./spans";
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
-import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, type Body, type Shelf } from "./kept";
+import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, withFiles, type Body, type Shelf } from "./kept";
 import { packed } from "./packing";
 
 const page = (n: number, svg = `<svg data-page="${n}"/>`): Preview => ({
@@ -184,5 +184,56 @@ describe("which bars a page kept holds", () => {
     expect(spanIn(JSON.stringify(page))).toBe("7-15");
     expect(spanIn(JSON.stringify({ ...page, page: 3 }))).toBe("15-20");
     expect(spanIn("{}")).toBe("");
+  });
+});
+
+describe("pages lost from the database that the app's own files have", () => {
+  function shelf() {
+    const pages = new Map<string, Body>(), writes: string[] = [];
+    const plain: Shelf = {
+      metas: new Map(),
+      async page(key) { return pages.get(key) ?? null; },
+      async write(key, body) { if (body) { pages.set(key, body); writes.push(key); } },
+      async drop(keys) { for (const k of keys) pages.delete(k); },
+    };
+    return { plain, pages, writes };
+  }
+  const heads = [1, 2, 3].map((n) => ({ k: `v|p|${n}`, meta: { bytes: 10, read: n, id: `id${n}` } }));
+
+  it("are known at once and read when asked for, before any was put back", async () => {
+    const { plain, pages } = shelf(), asked: string[] = [];
+    const store = storeOn(withFiles(plain, heads, async (k) => { asked.push(k); return page(Number(k.at(-1))); }), 1e6);
+    expect(store.has("v|p|1")).toBe(true);
+    expect(store.idOf("v|p|1")).toBeNull();                       // the picture worker cannot read it yet
+    expect((await store.get("v|p|1"))?.page).toBe(1);
+    expect(asked).toEqual(["v|p|1"]);
+    expect(store.idOf("v|p|1")).toBe("id1");
+    expect(pages.has("v|p|1")).toBe(true);
+    expect(store.allIds()).toEqual(["id1", "id2", "id3"]);
+  });
+  it("are put back, the one read last first, each once", async () => {
+    const { plain, writes } = shelf(), files = withFiles(plain, heads, async (k) => page(Number(k.at(-1))));
+    const store = storeOn(files, 1e6);
+    await Promise.all([files.refill(), store.get("v|p|3")]);
+    expect(writes).toEqual(["v|p|3", "v|p|2", "v|p|1"]);
+  });
+  it("one let go of while it was read does not come back, and one drawn anew is not overwritten", async () => {
+    const { plain, pages } = shelf(), go: (() => void)[] = [];
+    const files = withFiles(plain, heads, (k) => new Promise((ok) => go.push(() => ok(page(Number(k.at(-1)))))));
+    const store = storeOn(files, 1e6), filling = files.refill();   // (the third is being read)
+    const gone = store.forget("v|p|3"), anew = store.put("v|p|2", page(2, "<svg>new</svg>"));
+    go.shift()!();
+    await Promise.all([gone, anew]);
+    await new Promise((r) => setTimeout(r));
+    for (const g of go.splice(0)) g();
+    await filling;
+    expect(pages.has("v|p|3")).toBe(false);
+    expect((await store.get("v|p|2"))?.svg).toBe("<svg>new</svg>");
+    expect(pages.has("v|p|1")).toBe(true);
+  });
+  it("one the files cannot give after all is drawn again", async () => {
+    const { plain } = shelf(), store = storeOn(withFiles(plain, heads, async () => null), 1e6);
+    expect(await store.get("v|p|1")).toBeNull();
+    expect(store.has("v|p|1")).toBe(false);
   });
 });
