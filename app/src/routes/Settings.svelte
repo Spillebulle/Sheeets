@@ -180,6 +180,7 @@
         {:else if link.checked}{link.pieces} {link.pieces === 1 ? "piece" : "pieces"}, {bytes(link.size)}. Everything was here <span title={full(link.checked / 1000)}>{relative(link.checked / 1000)}</span>.
         {:else}Not everything is here yet.{/if}</div>
       {#if link.trouble}<div class="hint">{link.trouble}</div>{/if}
+      {#if link.mended}<div class="hint">The system emptied this app's storage on this device <span title={full(link.mended.at / 1000)}>{relative(link.mended.at / 1000)}</span>. It was put back from the app's own second copy.</div>{/if}
     </div>
     <button class="btn outline" disabled={!link.on || link.busy || !link.online} onclick={lookNow}>Fetch now</button>
     <Toggle on={link.on} labelledby="set-keep" onchange={setKeeping} />

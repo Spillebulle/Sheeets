@@ -39,6 +39,8 @@ tauri-build = { version = "2.6", features = [] }
 tauri = { version = "2.11", features = [] }
 tauri-plugin-opener = "2.5"
 serde = { version = "1", features = ["derive"] }
+# How much room the device has left (`src/safe.rs`); the standard library cannot say.
+fs4 = "0.13"
 
 # Fetching a newer release (`src/update.rs`). Windows brings its own TLS, which
 # also spares the ARM64 build a C compiler for another processor; Linux has

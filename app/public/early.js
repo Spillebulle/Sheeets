@@ -4,7 +4,14 @@
   if (!("__TAURI_INTERNALS__" in window)) return;
   try {
     var opening = indexedDB.open("sheeets", 1);
-    opening.onupgradeneeded = function () { opening.transaction.abort(); };
+    opening.onupgradeneeded = function (e) {
+      if (e.dataLoss && e.dataLoss !== "none") window.__lost = e.dataLoss + ": " + (e.dataLossMessage || "");
+      opening.transaction.abort();
+    };
     window.__shelf = opening;
+    // And what was said here that the server does not know, from the app's own files (`src/lib/offline/guard.ts`).
+    var said = window.__TAURI_INTERNALS__.invoke("safe_heads", { space: "said" });
+    said.catch(function () {});
+    window.__safe = { said: said };
   } catch (e) { /* opened later, as it was */ }
 })();

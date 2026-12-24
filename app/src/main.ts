@@ -4,6 +4,8 @@ import "./styles/app.css";
 import "./lib/touch";
 import App from "./App.svelte";
 import { startCopy } from "./lib/offline/link.svelte";
+import { followLocal, localBack } from "./lib/offline/localkeep";
+import { theSafe } from "./lib/offline/safe";
 import { guardUnsent } from "./lib/outbox";
 import { firstScreen, otherScreens } from "./lib/screens.svelte";
 import { route } from "./lib/client.svelte";
@@ -18,6 +20,12 @@ document.getElementById("unstarted")?.remove();
 // owner's tablet, and painted only at 1,250 ms, after the 658 KB font asked
 // for at 825 ms had come and been read (2026-12-11).
 document.fonts?.load?.('1em "Archivo"').catch(() => {});
+// In the app: who is signed in and the edits not sent are in files of its own too, and come back from them.
+const safe = theSafe();
+if (safe) {
+  if (await localBack(safe)) { location.reload(); await new Promise(() => {}); }
+  followLocal(safe);
+}
 guardUnsent(window);
 showPresses();
 noStrayCaret();

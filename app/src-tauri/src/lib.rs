@@ -6,10 +6,12 @@
 //! side opens the window, hands links that leave the app to the system's
 //! browser, gives a piece the whole screen, and updates the app
 //! (`update.rs`). No page is read here, and the copy kept for when there is no
-//! network is the interface's own (`app/src/lib/offline`).
+//! network is the interface's own (`app/src/lib/offline`); this side only holds
+//! a second one of it in files (`safe.rs`).
 
 #[cfg(not(target_os = "android"))]
 mod hid;
+mod safe;
 mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -79,6 +81,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             bars,
             fullscreen,
+            safe::safe_put,
+            safe::safe_get,
+            safe::safe_names,
+            safe::safe_heads,
+            safe::safe_drop,
+            safe::safe_clear,
+            safe::safe_room,
             update::update_means,
             update::update_download,
             update::update_install,
@@ -90,6 +99,13 @@ pub fn run() {
     let app = app.invoke_handler(tauri::generate_handler![
         bars,
         fullscreen,
+        safe::safe_put,
+        safe::safe_get,
+        safe::safe_names,
+        safe::safe_heads,
+        safe::safe_drop,
+        safe::safe_clear,
+        safe::safe_room,
         update::update_means,
         update::update_download,
         update::update_install

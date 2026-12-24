@@ -13,10 +13,12 @@ import { density } from "../density.svelte";
 import { GLANCED_BY, pictureMade, tidyGlances } from "../piece/flatpic";
 import { between } from "../quiet";
 import { clearPictures } from "../piece/flatpic";
-import { setWays } from "../soundfiles";
+import { copySounds, setWays } from "../soundfiles";
+import { guarded, type Guarded } from "./guard";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
 import { calm, type Calm } from "./polite";
+import { allTwins, alsoTwin, losses, theSafe, type Loss } from "./safe";
 import { memoryShelf, openShelf, type Shelf } from "./shelf";
 
 const ON = "sheeets.offline";
@@ -38,6 +40,7 @@ export const link = $state({
   busy: false, done: 0, total: 0,
   checked: 0,                        // when everything was last here, ms
   trouble: "",
+  mended: null as Loss | null,       // the last time the WebView lost what was here, and the app's own files had it
 });
 
 let local: Local | null = null, shelf: Shelf | null = null;
@@ -99,8 +102,11 @@ async function openMarks(from: Shelf): Promise<void> {
 export async function startCopy(first: string[] = []): Promise<void> {
   if (!shell) return;
   try { link.on = localStorage.getItem(ON) !== "0"; } catch { /* on */ }
+  let mending = false;
   const start = (async () => {
-    shelf = await openShelf().catch(() => memoryShelf());
+    const plain = await openShelf().catch(() => memoryShelf()), safe = theSafe();
+    const kept = safe ? await guarded(plain, safe, () => { mending = true; }).catch((e) => { console.warn("The app's own files are not used this time:", e); return null; }) : null;
+    shelf = kept?.shelf ?? plain;
     const made = new Local(shelf, (input, init) => fetch(input, init), () => server.base, () => session.token, {
       changed: tally,
       back: () => { sendMarks().finally(() => soon(1000)); },
@@ -121,9 +127,13 @@ export async function startCopy(first: string[] = []): Promise<void> {
     link.here = true;
     link.checked = (await checked) ?? 0;
     link.pieces = (await pieces) ?? 0;
+    link.mended = losses().filter((l) => l.what !== "local").at(-1) ?? null;
+    if (kept) void copyOn(kept);
     tally();
   })();
   await Promise.race([start, new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+  // (the copy was lost and is being put back: with no network there is nothing to show without it)
+  if (mending) await Promise.race([start, new Promise((r) => setTimeout(r, 12_000))]).catch(() => {});
   navigator.storage?.persist?.().catch(() => {});       // not to be thrown away for room
   addEventListener("online", () => { local?.check(); });
   addEventListener("offline", () => { local?.check(); });
@@ -147,6 +157,35 @@ export async function startCopy(first: string[] = []): Promise<void> {
   // The drawn pages' store opened now, not by the first piece: with the whole
   // library in it its list of names is a few thousand rows.
   setTimeout(() => { void keptOnce().then((store) => store.size()).then((n) => { pagesSize = n; tally(); }).catch(() => {}); }, 1500);
+}
+
+// ------------------------------------------- the same in the app's own files
+
+/** The first copying after a start: the first screen has the device to itself. */
+const FIRST_COPY = 20_000;
+const NEXT_COPY = 3000;
+
+/** What was lost put back, then what is new here copied to the app's own
+ *  files (`safe.ts`), a record at a time and in quiet moments; for as long as
+ *  the app runs. */
+async function copyOn(kept: Guarded): Promise<void> {
+  const rest = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  // (put away it goes on for as long as the device lets it: nothing is waited for there)
+  const free = () => calm(signals, () => document.visibilityState === "hidden");
+  if (kept.answers) while (await kept.refill()) await rest(0);
+  alsoTwin(kept.copy);
+  await rest(FIRST_COPY);
+  await keptOnce();
+  copySounds();
+  await import("../sampler/store").then((m) => m.copySets()).catch(() => {});
+  for (const twin of allTwins()) { await free(); await twin.look().catch(() => {}); }
+  for (;;) {
+    for (const twin of allTwins()) {
+      for (;;) { if (!twin.waiting) break; await free(); if (!(await twin.step())) break; }
+      if (twin.trouble) console.warn(`Not copied to the app's own files (${twin.space}): ${twin.trouble}`);
+    }
+    await rest(NEXT_COPY);
+  }
 }
 
 // ------------------------------------------------- what the owner is doing

@@ -13,6 +13,7 @@
 // window, storage switched off, the tests) the same store is kept in memory
 // instead.
 import type { Op, Preview } from "../editor";
+import { lost, twinOf } from "../offline/safe";
 import { canPack } from "../offline/shelf";
 import { packed, unpacked } from "./packing";
 import { spanIn, spanText } from "./spans";
@@ -97,6 +98,8 @@ export interface Shelf {
   drop(keys: string[]): Promise<void>;
   /** Packs a page's text, where pages lie packed. */
   pack?(text: string): Promise<ArrayBuffer>;
+  /** Pages that come after it was opened (`filledAgain`): said one by one as each is there. */
+  coming?(arrived: (key: string, meta: Meta) => void): void;
 }
 
 export function storeOn(shelf: Shelf, limit: number): KeptStore {
@@ -104,6 +107,7 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
   for (const m of shelf.metas.values()) { tick = Math.max(tick, m.read); sum += m.bytes; }
   const add = (key: string, meta: Meta) => { sum += meta.bytes - (shelf.metas.get(key)?.bytes ?? 0); shelf.metas.set(key, meta); };
   const take = (key: string) => { sum -= shelf.metas.get(key)?.bytes ?? 0; shelf.metas.delete(key); };
+  shelf.coming?.((key, meta) => { if (!shelf.metas.has(key)) { tick = Math.max(tick, meta.read); add(key, meta); } });
   const letGo = async (keys: string[]) => { for (const k of keys) take(k); if (keys.length) await shelf.drop(keys); };
 
   async function put(key: string, body: Body, bytes: number, { spare = false, by }: Putting, span: string): Promise<boolean> {
@@ -248,6 +252,13 @@ const finished = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => 
   tx.onerror = tx.onabort = () => reject(tx.error);
 });
 
+/** In localStorage while lost pages come back: the app can be closed before all of them have. */
+const FILLING = "sheeets.drawn.filling";
+function said(key: string, to?: string | null): string | null {
+  try { if (to === undefined) return localStorage.getItem(key); if (to === null) localStorage.removeItem(key); else localStorage.setItem(key, to); } catch { /* not said */ }
+  return null;
+}
+
 /** The store on this device, or one in memory where IndexedDB refuses. */
 export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): Promise<KeptStore> {
   try {
@@ -261,22 +272,59 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
     const tx = db.transaction("meta", "readonly");
     const [keys, values] = await Promise.all([done(tx.objectStore("meta").getAllKeys()), done(tx.objectStore("meta").getAll())]);
     const metas = new Map<string, Meta>(keys.map((k, i) => [String(k), values[i] as Meta]));
-    return storeOn({
+    const read = async (key: string) => (await done(db.transaction("pages", "readonly").objectStore("pages").get(key)) as Body | undefined) ?? null;
+    const write = async (key: string, page: Body | null, meta: Meta) => {
+      const tx = db.transaction(page ? ["pages", "meta"] : ["meta"], "readwrite");
+      if (page) tx.objectStore("pages").put(page, key);
+      tx.objectStore("meta").put({ ...meta }, key);
+      await finished(tx);
+    };
+    // The same pages in the app's own files (`offline/safe.ts`).
+    const twin = name === "sheeets-drawings" ? twinOf("drawn", async () => ({
+      all: async () => new Map([...metas].map(([k, m]) => [k, m.id ?? "0"])),
+      async read(key) {
+        const meta = metas.get(key);
+        if (!meta) return null;
+        const page = await read(key);
+        const packs = !!page && "packed" in page;
+        return { stamp: meta.id ?? "0", head: { k: key, meta, packs, ...(packs && page.over ? { over: page.over } : {}) },
+          body: async () => (!page ? undefined : packs ? page.packed : new TextEncoder().encode(JSON.stringify(page))) };
+      },
+    })) : null;
+    let stopped = false;
+    /** Opened empty, and the files are not: they come back, those read last first. */
+    const filledAgain = async (arrived: (key: string, meta: Meta) => void) => {
+      if (!twin || !(await twin.any())) return;
+      if (!metas.size) lost("drawn", (globalThis as { __lost?: string }).__lost ?? "");
+      said(FILLING, "1");
+      const heads = (await twin.heads()).map(([, h]) => h as { k: string; meta: Meta; packs: boolean; over?: Partial<Preview> });
+      for (const { k, meta: { glance: _, ...meta }, packs, over } of heads.sort((a, b) => b.meta.read - a.meta.read)) {
+        if (stopped) return;
+        const rec = metas.has(k) ? null : await twin.read(k);
+        if (!rec || stopped || metas.has(k)) continue;
+        await write(k, packs ? { packed: rec.body.buffer as ArrayBuffer, ...(over ? { over } : {}) } : JSON.parse(new TextDecoder().decode(rec.body)) as Preview, meta);
+        arrived(k, meta);
+      }
+      said(FILLING, null);
+    };
+    const store = storeOn({
       metas,
-      async page(key) { return (await done(db.transaction("pages", "readonly").objectStore("pages").get(key))) ?? null; },
+      ...(twin && (!metas.size || said(FILLING)) ? { coming: (arrived: (key: string, meta: Meta) => void) => { void filledAgain(arrived).catch(() => {}); } } : {}),
+      page: read,
       async write(key, page, meta) {
-        const tx = db.transaction(page ? ["pages", "meta"] : ["meta"], "readwrite");
-        if (page) tx.objectStore("pages").put(page, key);
-        tx.objectStore("meta").put({ ...meta }, key);
-        await finished(tx);
+        await write(key, page, meta);
+        if (page) twin?.note(key);
       },
       ...(canPack ? { pack: packed } : {}),
       async drop(keys) {
         const tx = db.transaction(["pages", "meta"], "readwrite");
         for (const k of keys) { tx.objectStore("pages").delete(k); tx.objectStore("meta").delete(k); }
         await finished(tx);
+        if (twin) for (const k of keys) twin.gone(k);
       },
     }, limit);
+    // (some of them let go of: the files too, and those left are copied anew)
+    return { ...store, async clear(but) { stopped = true; await twin?.clear().catch(() => {}); await store.clear(but); if (twin) for (const k of metas.keys()) twin.note(k); } };
   } catch (error) {
     console.warn("The drawings are kept for this visit only:", error);
     return memoryStore(limit);

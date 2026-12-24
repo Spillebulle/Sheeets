@@ -13,6 +13,8 @@ export type Store = (typeof STORES)[number];
 export interface Shelf {
   get<T>(store: Store, key: string | number): Promise<T | undefined>;
   put(store: Store, key: string | number, value: unknown): Promise<void>;
+  /** Many at once, all of them or none. */
+  putAll(store: Store, entries: [string | number, unknown][]): Promise<void>;
   del(store: Store, key: string | number): Promise<void>;
   /** In the order of their keys. */
   all<T>(store: Store): Promise<[string | number, T][]>;
@@ -26,6 +28,12 @@ const done = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, re
   request.onerror = () => reject(request.error);
 });
 
+/** Chromium says here whether it found the database broken and threw it away. */
+function noteLoss(e: IDBVersionChangeEvent): void {
+  const said = e as IDBVersionChangeEvent & { dataLoss?: string; dataLossMessage?: string }, at = globalThis as { __lost?: string };
+  if (said.dataLoss && said.dataLoss !== "none") at.__lost ??= `${said.dataLoss}: ${said.dataLossMessage ?? ""}`;
+}
+
 /** Opened before the app's code had come (`public/early.js`); null where it was not, or was not there yet. */
 async function openedEarly(name: string): Promise<IDBDatabase | null> {
   const at = globalThis as { __shelf?: IDBOpenDBRequest }, early = at.__shelf;
@@ -38,7 +46,7 @@ export async function openShelf(name = "sheeets"): Promise<Shelf> {
   let db = await openedEarly(name);
   if (!db) {
     const opening = indexedDB.open(name, 1);
-    opening.onupgradeneeded = () => { for (const store of STORES) opening.result.createObjectStore(store); };
+    opening.onupgradeneeded = (e) => { noteLoss(e); for (const store of STORES) opening.result.createObjectStore(store); };
     db = await done(opening);
   }
   const held = db;
@@ -55,6 +63,7 @@ export async function openShelf(name = "sheeets"): Promise<Shelf> {
   return {
     get: <T>(store: Store, key: string | number) => done(held.transaction(store).objectStore(store).get(key)) as Promise<T | undefined>,
     put: (store, key, value) => write(store, (s) => s.put(value, key)),
+    putAll: (store, entries) => write(store, (s) => { for (const [key, value] of entries) s.put(value, key); }),
     del: (store, key) => write(store, (s) => s.delete(key)),
     async first<T>(store: Store) {
       const at = await done(held.transaction(store).objectStore(store).openCursor());
@@ -78,6 +87,7 @@ export function memoryShelf(): Shelf {
   return {
     get: async <T>(store: Store, key: string | number) => held[store].get(key) as T | undefined,
     put: async (store, key, value) => { held[store].set(key, value); },
+    putAll: async (store, entries) => { for (const [key, value] of entries) held[store].set(key, value); },
     del: async (store, key) => { held[store].delete(key); },
     clear: async (store) => { held[store].clear(); },
     all: async <T>(store: Store) => order([...held[store]] as [string | number, T][]),

@@ -9,6 +9,8 @@
 // which signing out does not clear (nothing in it is anybody's own).  The
 // offline copy fetches those its library's pieces use, when the owner is
 // idle (`offline/keep.ts`).  Nothing here is done at start.
+import { twinOf } from "./offline/safe";
+
 const DB = "sheeets-builtin-sounds", FILES = "files";
 const HEX = /^[0-9a-f]+$/;
 
@@ -55,7 +57,7 @@ function db(): Promise<IDBDatabase | null> {
 }
 const asked = <T>(r: IDBRequest<T>): Promise<T> => new Promise((done, fail) => { r.onsuccess = () => done(r.result); r.onerror = () => fail(r.error); });
 
-async function kept(sha: string): Promise<ArrayBuffer | null> {
+async function inDatabase(sha: string): Promise<ArrayBuffer | null> {
   const d = await db();
   if (!d) return null;
   try {
@@ -64,12 +66,34 @@ async function kept(sha: string): Promise<ArrayBuffer | null> {
   } catch { return null; }
 }
 
+/** The same sounds in the app's own files (`offline/safe.ts`): none in a browser. */
+const twin = () => twinOf("sounds", async () => ({
+  all: async () => new Map([...await keptShas()].map((sha) => [sha, ""])),
+  read: async (sha) => {
+    const bytes = await inDatabase(sha);
+    return bytes && { stamp: "", head: { k: sha }, body: async () => bytes };
+  },
+}));
+/** The copy of them is made from now on (`offline/link.svelte.ts`). */
+export function copySounds(): void { twin(); }
+
+async function kept(sha: string): Promise<ArrayBuffer | null> {
+  const here = await inDatabase(sha);
+  if (here) return here;
+  // Lost from the database: there in the files, and put back.
+  const rec = await twin()?.read(sha).catch(() => null);
+  if (!rec?.body.length || (await ways.digest(rec.body.buffer as ArrayBuffer)) !== sha) return null;
+  await keep(sha, rec.body.buffer as ArrayBuffer);
+  return rec.body.buffer as ArrayBuffer;
+}
+
 async function keep(sha: string, bytes: ArrayBuffer): Promise<void> {
   const d = await db();
   if (!d) return;
   try {
     // a Blob: kept on disk, not held in memory with the database
     await asked(d.transaction(FILES, "readwrite").objectStore(FILES).put(new Blob([bytes], { type: "audio/flac" }), sha));
+    twin()?.note(sha);
   } catch { /* the device is full: played this time, fetched again next */ }
 }
 
@@ -85,7 +109,7 @@ export async function forget(shas: Iterable<string>): Promise<number> {
   const d = await db();
   if (!d) return 0;
   let n = 0;
-  for (const sha of shas) { try { await asked(d.transaction(FILES, "readwrite").objectStore(FILES).delete(sha)); n++; } catch { /* next time */ } }
+  for (const sha of shas) { try { await asked(d.transaction(FILES, "readwrite").objectStore(FILES).delete(sha)); twin()?.gone(sha); n++; } catch { /* next time */ } }
   return n;
 }
 
@@ -94,7 +118,7 @@ export async function forgetOthers(current: Set<string>): Promise<number> {
   const d = await db();
   if (!d) return 0;
   const old = [...await keptShas()].filter((sha) => !current.has(sha));
-  for (const sha of old) { try { await asked(d.transaction(FILES, "readwrite").objectStore(FILES).delete(sha)); } catch { /* next time */ } }
+  for (const sha of old) { try { await asked(d.transaction(FILES, "readwrite").objectStore(FILES).delete(sha)); twin()?.gone(sha); } catch { /* next time */ } }
   return old.length;
 }
 
