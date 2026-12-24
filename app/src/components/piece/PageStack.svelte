@@ -191,12 +191,12 @@
   // than the turns did, and the next page was there without its music (the
   // owner, 2026-12-22: "I can still page turn faster than it loads").
   const FLICK = 320;
-  let quick = $state(false), turnedAt = NaN, slow: ReturnType<typeof setTimeout> | undefined;
+  let quick = $state(false), turnedAt = NaN, gap = Infinity, slow: ReturnType<typeof setTimeout> | undefined;
   $effect.pre(() => {
     void screen;
     untrack(() => {
       const now = performance.now();
-      if (now - turnedAt < FLICK) quick = true;
+      if (now - turnedAt < FLICK) { quick = true; gap = now - turnedAt; }
       turnedAt = Number.isNaN(turnedAt) ? -Infinity : now;      // (the screen opened on is not a turn)
       clearTimeout(slow);
       if (quick) slow = setTimeout(() => { quick = false; }, SETTLED);
@@ -427,8 +427,9 @@
         return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
       };
       // (the screen shown, the next the way they are turned, the one behind)
-      const first = [0, way, -way].flatMap((by) => ready.filter((r) => r.screen === s + by)).flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
-      void nearby.look({ shown: first.length, quick, next: list[s]?.length ?? 1, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
+      const first = [0, way, -way].flatMap((by) => ready.filter((r) => r.screen === s + by)).flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true, by: (r.screen - s) * way })));
+      const by = (leaf: number) => (list.findIndex((one) => one.includes(leaf)) - s) * way;
+      void nearby.look({ shown: first.length, quick, gap, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture, by: by(leaf) })))], far: plan.far.flatMap(near), density: d });
     }), quick ? 0 : 30);
   });
   /** What the device calls the drawing a page is built from: its picture is found by it. */

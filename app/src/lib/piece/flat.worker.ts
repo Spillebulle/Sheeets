@@ -140,6 +140,8 @@ async function picture({ id, svg, width, height }: Ask) {
   try {
     const began = performance.now();
     name = shelf ? await pictureName(DRAWER, svg, width, height) : "";
+    const here = drew.get(name);
+    if (here) { const bitmap = put(here); say({ id, bitmap, kept: true, ms: performance.now() - began }, [bitmap]); return; }
     const had = name ? await shelf!.get(name) : null;
     if (had) {
       const bitmap = await textureOf(had.full, width, height).catch(() => null);
@@ -156,29 +158,35 @@ async function picture({ id, svg, width, height }: Ask) {
     urgent -= 1;
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
-  if (!made) return;
-  if (!name || drew.length >= 2) return;
-  drew.push({ name, image: made });
-  clearTimeout(rest);
-  rest = setTimeout(() => void compress(), RESTED);
+  if (made && name) later(name, made);
 }
 
-// Making the runs takes a while of the tablet and nothing can be drawn
-// meanwhile (as WebP it was 330 ms): begun after each page drawn, it had the
-// next page of somebody turning four a second waiting behind it.  So the pages drawn wait, two at most (9 MB
-// each; the others are drawn again when they are got ready), until none has
-// been asked for a while, or until the pages are got ready anyway.
-const RESTED = 600;
-const drew: { name: string; image: ImageData }[] = [];
-let rest: ReturnType<typeof setTimeout> | undefined, going: Promise<void> = Promise.resolve();
-const compress = (): Promise<void> => (going = going.then(async () => {
-  for (;;) {
-    await free();
-    const one = drew.shift();
-    if (!one) return;
-    try { await shelf!.put(one.name, await shotOf(one.image)); } catch { /* drawn again next time */ }
-  }
-}));
+// Making the runs is 35 ms of the tablet (WebP was 330), and nothing can be
+// drawn meanwhile: a page drawn waits with it until no page is asked for now,
+// and is found here if it is asked for again before.  (Drawn for the page
+// itself and once more by its name, as they were, every page of a piece not
+// got ready was late at four turns a second, 2026-12-24.)  Four at most, 9 MB
+// each: then the oldest is done at once.
+const DREW = 4;
+const drew = new Map<string, ImageData>();
+function later(name: string, image: ImageData): void {
+  drew.set(name, image);
+  if (drew.size > DREW) void one();
+  void compress();
+}
+async function one(): Promise<void> {
+  const [next] = drew;
+  if (!next) return;
+  const [name, image] = next;
+  try {
+    const shot = await shotOf(image);
+    const kept = shelf!.put(name, shot);       // (in memory at once: found there from now on)
+    drew.delete(name);
+    await kept;
+  } catch { drew.delete(name); /* drawn again next time */ }
+}
+let going: Promise<void> = Promise.resolve();
+const compress = (): Promise<void> => (going = going.then(async () => { while (drew.size) { await free(); await one(); } }));
 
 // The device's store of drawings (`kept.ts`), read here and never written.
 let drawings: Promise<IDBDatabase | null> | null = null;
@@ -224,17 +232,20 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
     const own = aspectOf(svg) ?? 1.414;
     if (Math.abs(own - aspect) > 1e-9) { say({ id, kept: false, aspect: own }); return; }
     const name = await pictureName(DRAWER, svg, width, height);
-    if (how !== "now") { if (drew.length) await compress(); else await going; }
+    if (how !== "now") await compress();
     let shot = await shelf!.get(name);
+    if (!shot && how === "now") {
+      const image = drew.get(name) ?? await drawn(svg, width, height), bitmap = put(image);
+      say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]);
+      // (named first: where its picture is not kept after all, it is made again)
+      void shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
+      later(name, image);
+      return;
+    }
     if (!shot) {
       await turn();
-      const image = await drawn(svg, width, height);
-      if (how === "now") { const bitmap = put(image); say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]); }
-      shot = await shotOf(image);
+      shot = await shotOf(await drawn(svg, width, height));
       await shelf!.put(name, shot, how === "aside");
-      await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
-      if (how !== "now") await answer(shot, span);
-      return;
     }
     await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
     await answer(shot, span);
@@ -275,7 +286,7 @@ async function load({ id, load: pages }: Load) {
 
 self.onmessage = (e: MessageEvent<Ask | Keep | Whole | Glances | Load | Tidy | { let: "go" | "all"; id?: number }>) => {
   const m = e.data;
-  if ("let" in m) { if (m.let === "go") { shelf?.close(); clearTimeout(rest); drew.length = 0; } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
+  if ("let" in m) { if (m.let === "go") { shelf?.close(); drew.clear(); } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
   if ("keep" in m) void keep(m);
   else if ("whole" in m) void whole(m);
   else if ("glances" in m) void glances(m);

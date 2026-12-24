@@ -27,13 +27,14 @@ type Bitmap = ImageBitmap;
 export type Near = { drawing: Pick<Drawing, "bring" | "now" | "keyOf" | "onDevice" | "isFresh" | "pictureId" | "spanIs">; page: number;
   /** Its width on the stand, from its shape. */
   width: (aspect: number) => number };
-export type Plan = { near: { of: Near; picture: boolean }[]; far: Near[]; density: number;
+/** `by`: how many screens on it is, the way the pages are turned; 0 the one shown. */
+export type Plan = { near: { of: Near; picture: boolean; by?: number }[]; far: Near[]; density: number;
   /** How many of the near ones are on the stand already, or a turn away: the first. */
   shown: number;
   /** Pages are being flicked by: a page with no picture is drawn by the worker alone, from the device. */
   quick?: boolean;
-  /** Which of the near ones is the first of the next screen the way they are turned (1 where it is not said). */
-  next?: number };
+  /** And how long there is between two turns, ms. */
+  gap?: number };
 /** What a page's pictures are held under: what the device calls its drawing,
  *  or, of a page the device has not (an edit not saved yet), the drawing. */
 export const nameOf = (id: string | null, svg: string): string => (id ? `#${id}` : svg);
@@ -73,6 +74,7 @@ export class Nearby {
   private over = false;
   private aspect = 1.414;
   private failed = new Set<string>();        // pages the worker would not draw
+  private took = 150;                        // how long a page takes to be drawn, ms
   private asked = new Set<string>();         // pages the device was asked about
   private sizes = new Map<string, Set<string>>();        // and the sizes each is kept in, those in the worker's memory
   constructor(private hands: Hands) {}
@@ -83,6 +85,7 @@ export class Nearby {
   async look(plan: Plan): Promise<void> {
     const mine = ++this.turn, gone = () => this.over || mine !== this.turn, began = this.hands.now();
     void this.glances(plan);
+    const steps = plan.near.map((n, k) => n.by ?? k);
     // Their pictures by name first, in order, two at a time, so that the page a press comes to waits behind two at
     // most.  Their drawings, which a page is built with, once no page is being flicked by.
     const settled = (async () => { while (!gone()) { const left = SETTLED - Math.min(this.hands.still(), Infinity); if (left <= 0) return; await this.hands.wait(left + 10); } })();
@@ -96,17 +99,21 @@ export class Nearby {
     };
     await Promise.all([named(), named()]);
     if (gone()) return;
-    // Flicked by, none of them made before: drawn by the worker alone, the page shown and those next first.
-    // (Built for each page on the way, the first run through a piece was behind to its end.)
-    // The next page before the one shown: begun with that, each came as it was being left, and once a page
-    // was late so was every one after it (17 of 28 at twelve a second, 2026-12-24).
-    const soonest = (k: number) => (k === (plan.next ?? 1) ? -1 : k);
-    if (plan.quick) for (const k of [...missing].sort((a, b) => soonest(a) - soonest(b))) {
-      await this.keep(plan.near[k].of, plan.density, "now");
+    // None made before, the drawing on the device: drawn by the worker alone, one after another.  While they are flicked
+    // by, first the one that will be shown when it is done: a page takes the tablet 170 ms, and begun with the page
+    // shown, or with the next at eight turns a second, each came as it was being left (2026-12-24).
+    const left = missing.filter((k) => plan.near[k].of.drawing.pictureId(plan.near[k].of.page));
+    while (left.length) {
+      const gap = plan.gap ?? Infinity, on = plan.quick && this.hands.still() < gap * 1.5 ? Math.max(1, Math.ceil(this.took / gap)) : 0;
+      const late = (k: number) => (steps[k] >= on ? steps[k] : steps[k] < 0 ? 200 - steps[k] : 100 + steps[k]);
+      left.sort((a, b) => late(a) - late(b));
+      const k = left.shift()!, began = this.hands.now();
+      const made = await this.keep(plan.near[k].of, plan.density, "now");
+      if (made) { this.took = this.took * 0.7 + (this.hands.now() - began) * 0.3; missing.splice(missing.indexOf(k), 1); }
       if (gone()) return;
     }
     // (a page whose picture has to be drawn is asked for at once, and its picture made)
-    const drawn = plan.quick ? null : Promise.all(missing.sort((a, b) => a - b).slice(0, 2).map((k) => plan.near[k].of.drawing.bring(plan.near[k].of.page).catch(() => {})));
+    const drawn = plan.quick || !missing.length ? null : Promise.all(missing.sort((a, b) => a - b).slice(0, 2).map((k) => plan.near[k].of.drawing.bring(plan.near[k].of.page).catch(() => {})));
     if (missing.length && drawn) await drawn; else await settled;
     if (gone()) return;
     // The drawings of all of them asked at once: those not on the device come from the server together.
@@ -196,26 +203,27 @@ export class Nearby {
     if (this.over) this.hands.drop(bitmap); else this.hands.hold(name, width, height, bitmap);
   }
 
-  /** Its picture made and kept, where it is not; `how`: "now", and held to be shown. */
-  private async keep(of: Near, density: number, how?: "now"): Promise<void> {
+  /** Its picture made and kept, where it is not: whether it is; `how`: "now", and held to be shown. */
+  private async keep(of: Near, density: number, how?: "now"): Promise<boolean> {
     const known = of.drawing.pictureId(of.page);
     // (most pages of a piece are of one shape; one that is not says so and is asked again)
     for (let aspect = (known && this.shapes.get(known)) || this.aspect, k = 0; k < 2; k++) {
       const key = of.drawing.keyOf(of.page), id = of.drawing.pictureId(of.page), { width, height } = pictureSize(of.width(aspect), aspect, density), size = `${width}x${height}`;
-      if (!id || width < 2 || this.failed.has(`${id}@${size}`) || (how ? this.hands.has(nameOf(id, ""), width, height) : this.sizes.get(id)?.has(size))) return;
+      if (!id || width < 2 || this.failed.has(`${id}@${size}`) || (how ? this.hands.has(nameOf(id, ""), width, height) : this.sizes.get(id)?.has(size))) return !!id && !this.failed.has(`${id}@${size}`);
       const got = await this.hands.ready(key, id, width, height, aspect, how);
-      if (!got) return;
+      if (!got) return false;
       if (got.span) of.drawing.spanIs(of.page, id, got.span);
       if (got.kept) {
         this.shapes.set(id, aspect);
         this.sizes.set(id, (this.sizes.get(id) ?? new Set()).add(size));
         // (edited or printed another way meanwhile: its name is another's now)
         if (got.bitmap) { if (this.over || of.drawing.pictureId(of.page) !== id || this.hands.has(nameOf(id, ""), width, height)) this.hands.drop(got.bitmap); else this.hands.hold(nameOf(id, ""), width, height, got.bitmap); }
-        return;
+        return true;
       }
-      if (got.refused) { this.failed.add(`${id}@${size}`); return; }
-      if (got.aspect === undefined) return;
+      if (got.refused) { this.failed.add(`${id}@${size}`); return false; }
+      if (got.aspect === undefined) return false;
       aspect = this.aspect = got.aspect;
     }
+    return false;
   }
 }

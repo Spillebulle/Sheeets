@@ -74,13 +74,21 @@ describe("getting them ready", () => {
     expect(w.held).toEqual(new Set(["#v1.1"]));
     expect(w.closed).toHaveLength(1);
   });
-  it("flicked by, pages never drawn are drawn by the worker alone, whole, the next page before the one being left", async () => {
-    const w = world(4, { still: 0 });
-    await w.near.look({ ...plan1(w, w.nears(2, 3), []), quick: true });
-    const log = w.log.filter((l) => /^(ready|make|bring)/.test(l));
-    expect(log.slice(0, 3)).toEqual(["ready v1|a|3 100x141 now", "ready v1|a|3 100x160 now", "ready v1|a|2 100x160 now"]);
+  it("pages never drawn are drawn by the worker alone, whole, the one shown first where they are not flicked by", async () => {
+    const w = world(4);
+    await w.near.look(plan1(w, w.nears(2, 3), []));
+    expect(w.log.filter((l) => /^(ready|make)/.test(l))).toEqual(["ready v1|a|2 100x141 now", "ready v1|a|2 100x160 now", "ready v1|a|3 100x160 now"]);
     expect(w.held).toEqual(new Set(["#v1.2", "#v1.3"]));
-    expect(log.some((l) => l.startsWith("make"))).toBe(false);
+  });
+  it("flicked by, first the page that will be shown when it is done, the one being left last", async () => {
+    const order = async (gap: number) => {
+      const w = world(5, { still: 0 }), near = [[1, 0], [2, 1], [3, 2], [4, 3], [5, -1]].map(([p, by]) => ({ of: w.of(p), picture: true, by }));
+      w.hands.wait = async () => { await new Promise((done) => setTimeout(done, 20)); w.state.still = 10_000; w.state.now += 10_000; };        // (no press after the last)
+      await w.near.look({ ...plan1(w, near, []), quick: true, gap });
+      return w.log.filter((l) => / now$/.test(l) && !l.includes("x141")).map((l) => Number(l.split("|")[2][0]));
+    };
+    expect(await order(300)).toEqual([2, 3, 4, 1, 5]);        // (a page takes half of that)
+    expect(await order(100)).toEqual([3, 4, 1, 2, 5]);        // (longer than a turn: the next would come late)
   });
   it("the pictures the device has are taken into memory as the piece opens, and again where that was let go", async () => {
     const w = world(3, { pictured: [1, 3], emptied: true });
@@ -92,7 +100,7 @@ describe("getting them ready", () => {
   it("finishes the near pictures and then every page once, and does nothing more when asked again", async () => {
     const w = world(4), plan = plan1(w, [...w.nears(2), { of: w.of(3), picture: false }]);
     await w.near.look(plan);
-    expect(w.log.filter((l) => /^(make|ready)/.test(l))).toEqual(["make v1/2", "ready v1|a|1 100x160", "ready v1|a|2 100x160", "ready v1|a|3 100x160", "ready v1|a|4 100x160"]);
+    expect(w.log.filter((l) => /^(make|ready)/.test(l))).toEqual(["ready v1|a|2 100x141 now", "ready v1|a|2 100x160 now", "ready v1|a|1 100x160", "ready v1|a|3 100x160", "ready v1|a|4 100x160"]);
     expect(w.held).toEqual(new Set(["#v1.2"]));
     await w.near.look(plan);
     expect(w.log.filter((l) => /^(make|ready)/.test(l))).toHaveLength(5);
@@ -138,7 +146,7 @@ describe("getting them ready", () => {
     const x = world(1, { pictured: [1] }), whole = x.hands.whole;
     x.hands.whole = async (...a) => { const got = await whole(...a); x.state.version = "v1+edit"; return got; };
     await x.near.look(plan1(x, x.nears(1), []));
-    expect(x.held.has("#v1.1") || x.held.has("#v1+edit.1") && !x.log.includes("make v1+edit/1")).toBe(false);
+    expect(x.held.has("#v1.1") || x.held.has("#v1+edit.1") && !x.log.some((l) => l.startsWith("ready v1+edit|a|1"))).toBe(false);
   });
   it("holds only the pages on the stand whole once nothing has been pressed for long, and not before", async () => {
     const w = world(3), waited: number[] = [], wait = w.hands.wait;

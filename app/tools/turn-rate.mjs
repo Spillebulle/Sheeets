@@ -18,7 +18,7 @@
 // --keys: with the pedal's keys (Page Down and Page Up) instead of taps.
 //
 // --forget pages: this address's pieces' pages are let go from the device first (no others), so every one comes from the
-// server; pictures: only the pictures kept of them.  --film <out.mp4>: on the tablet, the screen itself is
+// server; pictures: only the pictures kept of them (of every piece on the device, unless --versions names whose).  --film <out.mp4>: on the tablet, the screen itself is
 // recorded and every frame of it asked whether the page has music on it (ffmpeg): what is asked of the page cannot see a picture not
 // painted yet.  Recording costs the tablet some: not for timing.  --jump: to the last page and back instead of turning.
 import { execFileSync, spawn } from "node:child_process";
@@ -68,7 +68,14 @@ await ev(`location.hash = "#/"; true`); await sleep(1500);
 const toFirst = async () => { if (address.startsWith("piece/")) await ev(`(() => { const k = "sheeets.view.${address.slice(6)}", was = JSON.parse(localStorage.getItem(k) ?? "null"); localStorage.setItem(k, JSON.stringify({ hidden: [], ...(was ?? {}), surface: "score", page: 1, bar: null })); return true; })()`); };
 await toFirst();
 const versions = (option("--versions", "") || "").split(",").filter(Boolean);
-if (forget !== "none") {
+if (forget === "pictures" && versions.length) {
+  // (only these versions': found by what the device calls their drawings)
+  console.log("let go:", await ev(`(async () => { const open = (n) => new Promise((ok, no) => { const q = indexedDB.open(n); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }), of = (q) => new Promise((ok) => { q.onsuccess = () => ok(q.result); });
+    const d = await open("sheeets-drawings"), p = await open("sheeets-pictures"), meta = d.transaction("meta", "readwrite").objectStore("meta"), ids = []; let n = 0;
+    for (const k of await of(meta.getAllKeys())) if (${JSON.stringify(versions)}.some((v) => String(k).startsWith(v))) { const m = await of(meta.get(k)); if (m.id) ids.push(m.id); delete m.glance; await of(meta.put(m, k)); }
+    const t = p.transaction(["glances", "pictures", "meta"], "readwrite"); for (const id of ids) { const g = await of(t.objectStore("glances").get(id)); for (const name of Object.values(g?.names ?? {})) { t.objectStore("pictures").delete(name); t.objectStore("meta").delete(name); n++; } t.objectStore("glances").delete(id); }
+    await new Promise((ok) => { t.oncomplete = ok; }); d.close(); p.close(); return ids.length + " pages, " + n + " pictures"; })()`));
+} else if (forget !== "none") {
   if (forget === "pages" && !versions.length) throw new Error("--forget pages wants --versions <version id,...>: only theirs are let go");
   console.log("let go:", await ev(`(async () => { const out = {}; for (const { name } of await indexedDB.databases()) { if (name !== "sheeets-pictures" && !(name === "sheeets-drawings" && ${forget === "pages"})) continue;
     const db = await new Promise((ok, no) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
