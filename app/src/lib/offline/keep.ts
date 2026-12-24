@@ -204,7 +204,9 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
             await ask(`/api/versions/${current}/feedback`);
           }
           await ask(`/api/versions/${current}/edit/desk`);
-          for (const print of prints) await ask(indexPath(current, print));
+          // (a reading that cannot be drawn: that is the answer, and the rest of the piece is still kept.  Taken for
+          // something missing, one such piece kept every look from being whole)
+          for (const print of prints) await ask(indexPath(current, print)).catch((e) => { if ((e as { status?: number }).status !== 422) throw e; });
           await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
           const sound = await ask<Sound>(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; return null; });    // nor one from before 0.4
           heard[row.id] = [mark, soundsOf(sound)];

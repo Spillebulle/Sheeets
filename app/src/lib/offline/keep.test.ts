@@ -247,6 +247,14 @@ describe("the app's own sounds the pieces use", () => {
     expect(order.filter((o) => o === "pages")).toHaveLength(1);
     expect(order.length).toBeGreaterThan(2);
   });
+  it("and all the rest are here although one reading cannot be drawn: that is the server's answer, not something missing", async () => {
+    // (one such piece in the owner's library, and no look had been whole since it was read, 2026-12-24)
+    const { api, local, went } = played(), was = (api as unknown as { fetcher: (p: string) => Promise<Response> }).fetcher;
+    (api as unknown as { fetcher: (p: string) => Promise<Response> }).fetcher = async (path) =>
+      path.includes("/view/") ? new Response(JSON.stringify({ detail: "The reading could not be drawn." }), { status: 422 }) : was(path);
+    expect(await keepAll(api, local, GUESSED, () => {}, () => false)).toBe(true);
+    expect(went.some((p) => p.endsWith("/sound"))).toBe(true);
+  });
   it("got ahead go their own way, so that they are not taken for the owner waiting for one", async () => {
     const { api, local, order } = played(), own: string[] = [];
     setWays({ ahead: async (path) => { own.push(path); return new Response(path); } });
