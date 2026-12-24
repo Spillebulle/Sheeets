@@ -195,10 +195,13 @@ const FAMILY = "Times, serif";
  *  `loaded` names, for each font the drawing carries (`facesIn`), the name
  *  it was loaded under.  Throws `Refused` for anything it does not know. */
 export function drawFlat(svg: string, ctx: Ctx, width: number, height: number, loaded: Record<string, string> = {}): void {
-  draw(parse(svg), ctx, width, height, loaded);
+  for (const _ of drawing(svg, ctx, width, height, loaded)) { /* to the end */ }
 }
 
-function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Record<string, string>): void {
+/** The same in steps, a bar each: whoever draws may do something quicker between two of them. */
+export function* drawing(svg: string, ctx: Ctx, width: number, height: number, loaded: Record<string, string> = {}): Generator<void, void> {
+  const root = parse(svg);
+  yield;
   checked(root);
   const id = root.a.id ?? "";
   const defs = new Map<string, Node>();
@@ -227,8 +230,35 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
   ctx.setTransform(width / W, 0, 0, height / H, 0, 0);
   const state: State = { fill: "black", stroke: "none", strokeWidth: 1, color: "black", visible: true, weight: "normal", style: "normal", size: 16,
     family: FAMILY, fillOpacity: 1, strokeOpacity: 1, cap: "butt", join: "miter", anchor: "start", dash: null };
-  children(root, state);
+  yield* inSteps(root, state);
   ctx.restore();
+
+  /** Down to the bars, which are drawn whole. */
+  function* inSteps(n: Node, s: State): Generator<void, void> {
+    for (const k of n.kids) {
+      if (undrawn(k)) continue;
+      if (k.tag === "svg" || (k.tag === "g" && /(^|\s)(page-margin|system)(\s|$)/.test(k.a.class ?? ""))) yield* placed(k, s);
+      else one(k, s);
+      yield;
+    }
+  }
+  function* placed(n: Node, parent: State): Generator<void, void> {
+    const s = styled(n, parent), m = matrix(n.a.transform);
+    if (m) { ctx.save(); ctx.transform(m.a!, m.b!, m.c!, m.d!, m.e!, m.f!); }
+    if (n.tag === "svg") { inner(n); yield* inSteps(n, s); ctx.restore(); } else yield* inSteps(n, s);
+    if (m) ctx.restore();
+  }
+  /** Verovio's inner svg: its view box mapped onto the page (saved: restored by who asked). */
+  function inner(n: Node): void {
+    if (n.a.x || n.a.y || n.a.width || n.a.height) throw new Refused("a placed inner svg");
+    const vb = n.a.viewBox ? nums(n.a.viewBox) : null;
+    ctx.save();
+    if (!vb) return;
+    if (vb.length !== 4 || vb[0] || vb[1]) throw new Refused("viewBox");
+    const outer = px(root.a.width), outerH = px(root.a.height);
+    if (Math.abs(outer / vb[2] - outerH / vb[3]) > 1e-6 * (outer / vb[2])) throw new Refused("a viewBox of another shape");
+    ctx.scale(outer / vb[2], outerH / vb[3]);
+  }
 
   function styled(n: Node, s: State): State {
     const own: Props = {}, met = rulesOf(n.tag);
@@ -279,10 +309,10 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
     return v === "currentColor" ? s.color : v;
   }
 
+  function undrawn(k: Node): boolean { return k.tag === "#text" || k.tag === "defs" || k.tag === "style" || k.tag === "desc" || k.tag === "title"; }
   function children(n: Node, s: State) {
     for (const k of n.kids) {
-      if (k.tag === "#text" || k.tag === "defs" || k.tag === "style" || k.tag === "desc" || k.tag === "title") continue;
-      one(k, s);
+      if (!undrawn(k)) one(k, s);
     }
   }
 
@@ -311,20 +341,7 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
     const m = matrix(n.a.transform);
     if (m) { ctx.save(); ctx.transform(m.a!, m.b!, m.c!, m.d!, m.e!, m.f!); }
     switch (n.tag) {
-      case "svg": {
-        if (n.a.x || n.a.y || n.a.width || n.a.height) throw new Refused("a placed inner svg");
-        const vb = n.a.viewBox ? nums(n.a.viewBox) : null;
-        ctx.save();
-        if (vb) {
-          if (vb.length !== 4 || vb[0] || vb[1]) throw new Refused("viewBox");
-          const outer = px(root.a.width), outerH = px(root.a.height);
-          if (Math.abs(outer / vb[2] - outerH / vb[3]) > 1e-6 * (outer / vb[2])) throw new Refused("a viewBox of another shape");
-          ctx.scale(outer / vb[2], outerH / vb[3]);
-        }
-        children(n, s);
-        ctx.restore();
-        break;
-      }
+      case "svg": inner(n); children(n, s); ctx.restore(); break;
       case "g": children(n, s); break;
       case "path": if (n.a.d) shape(outline(n.a.d), s); break;
       case "polygon": shape(points(n.a.points ?? "", true), s); break;

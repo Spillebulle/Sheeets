@@ -7,7 +7,7 @@
 // page is read from the device's own store of drawings, so that not even its
 // text passes the main thread, and its picture is made if it was not and taken
 // into memory as runs (`runs.ts`), out of which a page is had in a few ms.
-import { drawFlat, facesIn, fontBytes } from "./flat";
+import { drawing, facesIn, fontBytes } from "./flat";
 import { onDevice, pictureName, PicShelf, type Shot } from "./picshelf";
 import { aspectOf } from "./stack";
 import type { Body } from "./kept";
@@ -43,8 +43,37 @@ const shelf = typeof crypto !== "undefined" && crypto.subtle ? new PicShelf(onDe
 // drawings carrying different fonts under one name do not share one.
 const loaded = new Map<string, string>();
 
-/** The page's pixels. */
-async function drawn(svg: string, width: number, height: number): Promise<ImageData> {
+// A page takes the tablet 85-170 ms to draw and a finished one 9 ms to show,
+// and one asked for while another was drawn waited for all of it: turned to at
+// once after an edit, two pages that were ready came 0.2 s late behind the one
+// just edited (2026-12-24).  So a drawing stops between two bars, every few
+// ms, for what is asked meanwhile: finished pages, and, where it is of a page
+// only got ready, for a page wanted now too.
+const BREATH = 8;
+let quick = 0;                                   // finished pages asked for and not answered
+const unquick: (() => void)[] = [];
+const ticks = new MessageChannel(), ticked: (() => void)[] = [];
+ticks.port1.onmessage = () => ticked.shift()?.();
+const tick = () => new Promise<void>((go) => { ticked.push(go); ticks.port2.postMessage(0); });
+async function breath(aside: boolean): Promise<void> {
+  await tick();
+  while (quick) await new Promise<void>((go) => unquick.push(go));
+  if (aside) await free();
+}
+/** One page at a time of those wanted now, and one of the others. */
+const lines: Record<"now" | "aside", Promise<unknown>> = { now: Promise.resolve(), aside: Promise.resolve() };
+
+/** The page's pixels; `name`: what its picture is called, found in `drew` by who asks next. */
+function drawn(svg: string, width: number, height: number, name: string, how: "now" | "aside"): Promise<ImageData> {
+  const mine = lines[how].then(async () => {
+    const had = drew.get(name) ?? await pixelsOf(svg, width, height, how === "aside");
+    if (name && how === "now") drew.set(name, had);
+    return had;
+  });
+  lines[how] = mine.catch(() => {});
+  return mine;
+}
+async function pixelsOf(svg: string, width: number, height: number, aside: boolean): Promise<ImageData> {
   if (typeof OffscreenCanvas === "undefined") throw new Error("no OffscreenCanvas in a worker");
   const names: Record<string, string> = {};
   for (const face of facesIn(svg)) {
@@ -63,7 +92,11 @@ async function drawn(svg: string, width: number, height: number): Promise<ImageD
   // (its pixels are read: not on the graphics chip, from which they would have to come back)
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("no 2d canvas in a worker");
-  try { drawFlat(svg, ctx, width, height, names); return ctx.getImageData(0, 0, width, height); } finally { letGo(canvas); }
+  try {
+    let since = performance.now();
+    for (const _ of drawing(svg, ctx, width, height, names)) if (performance.now() - since > BREATH) { await breath(aside); since = performance.now(); }
+    return ctx.getImageData(0, 0, width, height);
+  } finally { letGo(canvas); }
 }
 
 // A page with a colour in it is not kept as runs but as WebP, which at quality
@@ -149,7 +182,7 @@ async function picture({ id, svg, width, height }: Ask) {
       bitmap?.close();
     }
     // (drawn by its name meanwhile: `keep`)
-    made = drew.get(name) ?? await drawn(svg, width, height);
+    made = drew.get(name) ?? await drawn(svg, width, height, name, "now");
     const bitmap = put(made);
     say({ id, bitmap, ms: performance.now() - began }, [bitmap]);
   } catch (error) {
@@ -236,7 +269,7 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
     if (how !== "now") await compress();
     let shot = await shelf!.get(name);
     if (!shot && how === "now") {
-      const image = drew.get(name) ?? await drawn(svg, width, height), bitmap = put(image);
+      const image = drew.get(name) ?? await drawn(svg, width, height, name, "now"), bitmap = put(image);
       say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]);
       // (named first: where its picture is not kept after all, it is made again)
       void shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
@@ -245,7 +278,7 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
     }
     if (!shot) {
       await turn();
-      shot = await shotOf(await drawn(svg, width, height));
+      shot = await shotOf(await drawn(svg, width, height, name, "aside"));
       await shelf!.put(name, shot, how === "aside");
     }
     await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
@@ -256,14 +289,15 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
 }
 
 async function whole({ id, whole: { page, width, height } }: Whole) {
-  urgent += 1;
+  urgent += 1; quick += 1;
   try {
     const began = performance.now(), [seen] = shelf ? await shelf.glances([page]) : [null], name = seen?.names[`${width}x${height}`];
     const had = name ? await shelf!.get(name) : null, bitmap = had ? await textureOf(had.full, width, height).catch(() => null) : null;
     if (bitmap && bitmap.width === width && bitmap.height === height) say({ id, bitmap, kept: true, span: seen!.span, ms: performance.now() - began }, [bitmap]);
     else { bitmap?.close(); say({ id }); }
   } catch { say({ id }); } finally {
-    urgent -= 1;
+    urgent -= 1; quick -= 1;
+    if (!quick) for (const go of unquick.splice(0)) go();
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
 }
