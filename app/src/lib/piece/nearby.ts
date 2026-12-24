@@ -101,6 +101,7 @@ export class Nearby {
     };
     await Promise.all([named(), named()]);
     if (gone()) return;
+    for (const { of, picture } of plan.near) if (picture) this.nameIt(of, plan.density);
     // None made before, the drawing on the device: drawn by the worker alone, one after another.  While they are flicked
     // by, first the one that will be shown when it is done: a page takes the tablet 170 ms, and begun with the page
     // shown, or with the next at eight turns a second, each came as it was being left (2026-12-24).
@@ -202,6 +203,20 @@ export class Nearby {
     this.hands.hold(nameOf(id, ""), width, height, got.bitmap);
     return true;
   }
+
+  /** A picture made from the drawing itself (the page just edited) is held, and the device does not know whose it is: it is
+   *  told at once.  Let go again it was had by reading the page anew, and coming back to an edited page after quick turns
+   *  showed it 0.1-0.4 s late (the owner's tablet, 2026-12-24). */
+  private nameIt(of: Near, density: number): void {
+    const id = of.drawing.pictureId(of.page), svg = of.drawing.now(of.page)?.svg, aspect = svg ? aspectOf(svg) : null;
+    if (!id || !svg || !aspect || this.naming.has(id) || !of.drawing.onDevice(of.page)) return;
+    const { width, height } = pictureSize(of.width(aspect), aspect, density);
+    if (width < 2 || !this.told.has(id) || this.sizes.get(id)?.has(`${width}x${height}`) || !(this.hands.has(nameOf(id, ""), width, height) || this.hands.has(svg, width, height))) return;
+    this.naming.add(id);
+    this.shapes.set(id, aspect);
+    void this.keep(of, density).catch(() => {}).finally(() => this.naming.delete(id));
+  }
+  private naming = new Set<string>();
 
   private async picture(of: Near, density: number): Promise<void> {
     const svg = of.drawing.isFresh(of.page) ? of.drawing.now(of.page)?.svg : undefined;

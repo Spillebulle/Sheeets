@@ -66,6 +66,16 @@ function world(pages: number, on: { still?: number; missing?: number[]; pictured
 const plan1 = (w: ReturnType<typeof world>, near: Plan["near"], far = w.far) => ({ near, far, density: 1, shown: 1 });
 
 describe("getting them ready", () => {
+  it("a page just edited, whose picture is held but not known by its name on the device, is named there at once, once", async () => {
+    // (let go again it was had by reading the page anew: 0.1-0.4 s late, turned back to after an edit)
+    const w = world(3); w.state.here.add(1); w.held.add("#v1.1"); w.state.still = 0;
+    w.hands.wait = () => new Promise(() => {});              // (pages are being turned: nothing gets quiet)
+    const plan = { ...plan1(w, w.nears(1), []), quick: true, gap: 125 };
+    void w.near.look(plan); await new Promise((r) => setTimeout(r, 5));
+    void w.near.look(plan); await new Promise((r) => setTimeout(r, 5));
+    void w.near.look(plan); await new Promise((r) => setTimeout(r, 5));
+    expect(w.log.filter((l) => l.startsWith("ready"))).toEqual(["ready v1|a|1 100x160"]);
+  });
   it("a picture two looks asked for is held once and the other let go at once, not when garbage is collected", async () => {
     // (two turns quickly: 9 MB each on the graphics chip, and as much again beside it, for as long as nothing collected them)
     const w = world(1, { pictured: [1] }), plan = plan1(w, w.nears(1), []);
