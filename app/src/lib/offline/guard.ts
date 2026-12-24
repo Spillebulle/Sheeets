@@ -74,6 +74,8 @@ export async function guarded(inner: Shelf, safe: Safe, mending: () => void = ()
     const id = at(store, key), turn = ++count;
     newest.set(id, turn);
     return one(async () => {
+      // (one said over since waits for nothing: a hundred quick strokes held the last back 4 s)
+      if (newest.get(id) !== turn) return;
       // (all of a piece's markings not sent, at every stroke: not in the frame that draws the stroke)
       if (store === "pending") await new Promise((r) => setTimeout(r, AFTER));
       if (newest.get(id) !== turn) return;

@@ -10,7 +10,7 @@ const change = (what: string, extra: Partial<Change> = {}): Change => ({ method:
 const answer = (text: string) => ({ type: "application/json", pages: null, packed: false, body: new TextEncoder().encode(text).buffer as ArrayBuffer });
 const text = (kept: unknown) => new TextDecoder().decode((kept as { body: ArrayBuffer }).body);
 const keep = async (shelf: Shelf, path: string, body: string, at: number) => { await shelf.put("answers", path, answer(body)); await shelf.put("listed", path, { size: body.length, at }); };
-const settle = () => new Promise((r) => setTimeout(r, 90));
+const settle = () => new Promise((r) => setTimeout(r, 300));
 const op = (id: string) => ({ op: "remove", id });
 
 async function copied(shelf: Awaited<ReturnType<typeof guarded>>) { await shelf.copy.look(); while (await shelf.copy.step()); }
@@ -89,6 +89,17 @@ describe("what was said with no network", () => {
     expect(await (await guarded(memoryShelf(), safe)).shelf.get("pending", "p")).toEqual({ pending: [op("x"), op("y")], refused: [] });
     await one.shelf.del("pending", "p");
     expect(await (await guarded(memoryShelf(), safe)).shelf.keys("pending")).toEqual([]);
+  });
+  it("the last of a hundred quick strokes does not wait for those before it", async () => {
+    const safe = memorySafe(), one = await guarded(memoryShelf(), safe);
+    let writes = 0;
+    const put = safe.put;
+    safe.put = async (...a) => { writes++; return put(...a); };
+    const all = Array.from({ length: 100 }, (_, i) => op(`m${i}`));
+    for (let n = 1; n <= 100; n++) void one.shelf.put("pending", "p", { pending: all.slice(0, n), refused: [] });
+    await settle();
+    expect(await (await guarded(memoryShelf(), safe)).shelf.get("pending", "p")).toEqual({ pending: all, refused: [] });
+    expect(writes).toBeLessThan(4);
   });
   it("is gone from both when somebody signs out, also what this start never saw", async () => {
     const safe = memorySafe(), one = await guarded(memoryShelf(), safe);
