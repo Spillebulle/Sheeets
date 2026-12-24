@@ -236,7 +236,7 @@ const AHEAD = 5, BEHIND = 2;
 const PICTURED = 6, PICTURED_TWO = 10;
 /** Pages got ready whatever pieces they are of: a set list of one-page pieces. */
 const FAR_AHEAD = 12, FAR_BEHIND = 8;
-/** At most, over all (`pictures.SMALLS`). */
+/** At most, over all. */
 const FAR_MOST = 80;
 
 /** What to get ready beyond `readyPages` (`nearby.ts`), pages turned `way`.

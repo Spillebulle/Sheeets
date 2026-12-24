@@ -3,6 +3,7 @@
 // cannot draw it (`flat.ts` refuses what it does not know, or the platform
 // has no OffscreenCanvas in workers): the page is then drawn the old way.
 
+import { pictureCoarse, pictureSize } from "../pages";
 import type { Seen } from "./flat.worker";
 
 type Answer = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
@@ -214,21 +215,23 @@ export function flatPicture(svg: string, width: number, height: number): Promise
 }
 let drawing: { id: number; svg: string; width: number; height: number; come: Promise<ImageBitmap | null> }[] = [];
 
-/** A page of the open piece got ready: its picture, compressed, in the
- *  worker's memory (`flat.worker.ts`), made there if the device has none.  The
- *  page is named as the device keeps its drawing (`kept.ts`, `pageKey`); no
- *  text of it passes this thread.  What comes back is the page small;
- *  `aspect` where the page is of another shape, and so of another size, than
- *  asked for.  Null where there is no worker to do it. */
-export function pictureReady(key: string, page: string, width: number, height: number, aspect: number): Promise<{ kept: boolean; small: ImageBitmap | null; aspect?: number; span?: string; refused?: boolean } | null> | null {
-  return askFor(key, { keep: { key, page, width, height, aspect } })?.then(({ small, a }) => (a ? { kept: !!a.kept, small, aspect: a.aspect, span: a.span, refused: !!a.refused } : null)) ?? null;
+/** A page got ready: its picture in the worker's memory and on the device
+ *  (`flat.worker.ts`), made there if the device has none.  The page is named as
+ *  the device keeps its drawing (`kept.ts`, `pageKey`); no text of it passes
+ *  this thread.  `aspect` comes back where the page is of another shape, and
+ *  so of another size, than asked for.  `how`: "now", it is wanted on the
+ *  screen and comes back; "aside", for a piece not open, on the device alone.
+ *  Null where there is no worker to do it. */
+export type Made = { kept: boolean; bitmap: ImageBitmap | null; aspect?: number; span?: string; refused?: boolean };
+export function pictureReady(key: string, page: string, width: number, height: number, aspect: number, how?: "now" | "aside"): Promise<Made | null> | null {
+  return askFor(key, { keep: { key, page, width, height, aspect, how } })?.then(({ bitmap, a }) => (a ? { kept: !!a.kept, bitmap, aspect: a.aspect, span: a.span, refused: !!a.refused } : null)) ?? null;
 }
-function askFor(key: string, what: object): Promise<{ small: ImageBitmap | null; a: Answer | null }> | null {
+function askFor(key: string, what: object): Promise<{ bitmap: ImageBitmap | null; a: Answer | null }> | null {
   const w = bench();
   if (!w || (deaths?.pages[key] ?? 0) >= PAGE_DEATHS) return null;
   const id = ++asked;
   return new Promise((done) => {
-    waiting.set(id, (small, a) => done({ small, a }));
+    waiting.set(id, (bitmap, a) => done({ bitmap, a }));
     out.set(id, key);
     mark(true);
     if (watch === undefined) heard();
@@ -241,20 +244,35 @@ function askFor(key: string, what: object): Promise<{ small: ImageBitmap | null;
 export function wholePicture(page: string, width: number, height: number): Promise<{ bitmap: ImageBitmap; span: string } | null> {
   const name = `${page}|${width}x${height}`, had = wholes.get(name);
   if (had) return had;
-  const come = (askFor(name, { whole: { page, width, height } }) ?? Promise.resolve(null)).then((got) => (got?.small ? { bitmap: got.small, span: got.a?.span ?? "" } : null)).finally(() => wholes.delete(name));
+  const come = (askFor(name, { whole: { page, width, height } }) ?? Promise.resolve(null)).then((got) => (got?.bitmap ? { bitmap: got.bitmap, span: got.a?.span ?? "" } : null)).finally(() => wholes.delete(name));
   wholes.set(name, come);
   return come;
 }
 const wholes = new Map<string, Promise<{ bitmap: ImageBitmap; span: string } | null>>();
-/** The pages of these names small, those that are kept. */
+/** The picture of a page of a piece not open, `width` across the screen from the
+ *  page's shape: made and kept on the device, true once it is. */
+export async function pictureMade(key: string, page: string, width: (aspect: number) => number, density: number): Promise<boolean> {
+  for (let k = 0; k < 2; k++) {
+    const { width: w, height: h } = pictureSize(width(shape), shape, density);
+    // (laid out where it is shown, not a picture)
+    if (w < 2 || pictureCoarse(width(shape), width(shape) * shape, density)) return false;
+    const got = await pictureReady(key, page, w, h, shape, "aside");
+    if (!got || got.kept || got.aspect === undefined) return !!got?.kept;
+    shape = got.aspect;
+  }
+  return false;
+}
+/** The shape of the page made last: most are of one. */
+let shape = 1.414;
+/** What the device knows of the pages of these names, those it has pictures of. */
 export async function glancesOf(pages: string[]): Promise<Seen[]> {
   return (await askFor("glances", { glances: pages }))?.a?.seen ?? [];
 }
+/** Their finished pictures taken into the worker's memory, in this order. */
+export async function loadPictures(pages: { page: string; size: string }[]): Promise<void> { if (pages.length) await askFor("glances", { load: pages }); }
 /** The code that draws them: one made by another is made again. */
 declare const __DRAWER__: string;
 export const GLANCED_BY = typeof __DRAWER__ === "string" ? __DRAWER__ : "";
-/** One made and kept, for a piece not open: true once it is. */
-export async function glanceMade(key: string, page: string): Promise<boolean> { return !!(await askFor(key, { glance: { key, page } }))?.a?.kept; }
 /** Those of drawings the device no longer keeps let go. */
 export async function tidyGlances(pages: string[]): Promise<void> { await askFor("glances", { tidy: pages }); }
 export type { Seen };
@@ -280,7 +298,7 @@ function stopWorker(): boolean {
  *  has got many ready is changed for a new one, which holds nothing.  (The
  *  pictures it made are on the device; read from there in 2-4 ms.) */
 export const RENEWED_AFTER = 8;
-export function renewPictures(): void { if (done >= RENEWED_AFTER && stopWorker()) bench(); }
+export function renewPictures(): boolean { return done >= RENEWED_AFTER && stopWorker() && !!bench(); }
 
 /** Signed out, or no copy wanted on this device: every picture kept is let go. */
 export async function clearPictures(): Promise<void> {

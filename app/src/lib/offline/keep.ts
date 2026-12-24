@@ -29,7 +29,7 @@ import type { Api } from "../api";
 import { latestPath } from "../library";
 import { markingsKept } from "../markstore";
 import { indexPath, SCAN_WIDTH, scanPath } from "../pages";
-import { inForce, placeOf, printOf, type AllPrefs } from "../prefs";
+import { inForce, placeOf, printOf, type AllPrefs, type Prefs } from "../prefs";
 import { loadPrefs } from "../prefstore";
 import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
@@ -81,11 +81,16 @@ export function hashOf(text: string): string {
 const dueAfter = (key: string) => LOOK_AGAIN * (1 + (parseInt(hashOf(key).slice(-4), 36) % 1000) / 1000);
 
 export function printsOf(piece: string, prefs: AllPrefs, lists: Setlist[], shapes: Shape[]): string[] {
-  const within = [null, ...lists.filter((l) => l.items.some((i) => i.piece_id === piece)).map((l) => l.id)];
-  return [...new Set(within.flatMap((list) => {
+  return [...drawnAs(piece, prefs, lists, shapes).keys()];
+}
+/** The same, and the settings each is first shown with. */
+export function drawnAs(piece: string, prefs: AllPrefs, lists: Setlist[], shapes: Shape[]): Map<string, Prefs> {
+  const out = new Map<string, Prefs>();
+  for (const list of [null, ...lists.filter((l) => l.items.some((i) => i.piece_id === piece)).map((l) => l.id)]) {
     const values = inForce(prefs, list, piece).values;
-    return shapes.map((s) => printOf(values, placeOf(values, s.width, s.height)));
-  }))];
+    for (const s of shapes) { const print = printOf(values, placeOf(values, s.width, s.height)); if (!out.has(print)) out.set(print, values); }
+  }
+  return out;
 }
 
 /**

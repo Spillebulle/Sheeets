@@ -33,7 +33,7 @@ export interface KeptStore {
   idOf(key: string): string | null;
   /** The bars the page kept holds, `first-end`, where that is known without reading it. */
   spanOf(key: string): string | null;
-  /** Whether the page's small picture was made, by the code that draws them now. */
+  /** Whether the page's finished picture was made, by the code that draws them now and at the size it is shown. */
   glanced(key: string, by: string): boolean;
   glancedNow(key: string, by: string): void;
   /** What every page kept is called (`idOf`). */

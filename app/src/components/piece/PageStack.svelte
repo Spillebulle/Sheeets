@@ -77,8 +77,8 @@
   import { aheadPages, aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { nameOf, Nearby, SETTLED, type Near } from "../../lib/piece/nearby";
   import { stock } from "../../lib/piece/drawing.svelte";
-  import { flatPicture, glanceMade, glancesOf, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
-  import { dropPicture, emptyCanvas, forgetPictures, keepBitmap, keepOnly, keepSmall, keptPicture, putPicture, smallOf, smallPicture, watchChip } from "../../lib/piece/pictures";
+  import { flatPicture, glancesOf, loadPictures, pictureReady, renewPictures, wholePicture } from "../../lib/piece/flatpic";
+  import { dropPicture, emptyCanvas, forgetPictures, keepBitmap, keepOnly, keptPicture, putPicture, watchChip } from "../../lib/piece/pictures";
   import { sincePress } from "../../lib/quiet";
   import { pinches, swipeTurns } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
@@ -205,15 +205,14 @@
   $effect(() => () => clearTimeout(slow));
   /** Counts the pictures that came, for the pages shown by theirs. */
   let pictured = $state(0);
-  /** What there is to show of a page before it is built: its whole picture, or itself small. */
-  function glanceAt(r: Ready, at: Spot): { bitmap: ImageBitmap; whole: boolean } | null {
+  /** What there is to show of a page before it is built: its picture.  (Never one of fewer pixels, stretched:
+   *  the owner, 2026-12-24, "The half resolution stuff looks horrible".) */
+  function glanceAt(r: Ready, at: Spot): ImageBitmap | null {
     void pictured;
     const d = r.kind === "page" && !extras.get(r.leaf)?.scan ? drawingOf(r.leaf) : null, id = d?.pictureId?.(r.page!) ?? null;
     if (!id) return null;
-    const { width, height } = pictureSize(at.width, shapes.get(r.leaf) ?? lastAspect, density.now), whole = keptPicture(nameOf(id, ""), width, height);
-    if (whole) return { bitmap: whole, whole: true };
-    const small = smallPicture(id);
-    return small && { bitmap: small, whole: false };
+    const { width, height } = pictureSize(at.width, shapes.get(r.leaf) ?? lastAspect, density.now);
+    return keptPicture(nameOf(id, ""), width, height);
   }
 
   /** The device has its drawing: its picture comes without the page being built. */
@@ -394,9 +393,8 @@
   // the screen, the drawings or what is on the device change.
   const nearby = new Nearby({
     has: (name, w, h) => !!keptPicture(name, w, h), make: flatPicture, whole: wholePicture, drop: dropPicture, ready: pictureReady,
-    hold: (name, w, h, bitmap) => { keepBitmap(name, w, h, bitmap); pictured += 1; }, glances: glancesOf, glance: glanceMade, hasSmall: (id) => !!smallPicture(id),
-    isReady: smallOf, holdSmall: (id, sizes, small) => { keepSmall(id, sizes, small); pictured += 1; }, still: sincePress, now: () => performance.now(),
-    rest: (names) => { keepOnly(names); renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    hold: (name, w, h, bitmap) => { keepBitmap(name, w, h, bitmap); pictured += 1; }, glances: glancesOf, load: loadPictures, still: sincePress, now: () => performance.now(),
+    rest: (names) => { keepOnly(names); return renewPictures(); }, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
   let lookSoon: ReturnType<typeof setTimeout> | undefined;
   // What the graphics chip held is lost: every picture is had again and every page built anew, or they stay white.
@@ -428,12 +426,11 @@
         const l = leaves[leaf], drawing = drawingAt(leaf);
         return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
       };
-      const first = ready.flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
-      void nearby.look({ shown: first.length, quick, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
-    }), 30);
+      // (the screen shown, the next the way they are turned, the one behind)
+      const first = [0, way, -way].flatMap((by) => ready.filter((r) => r.screen === s + by)).flatMap((r) => near(r.leaf).map((of) => ({ of, picture: true })));
+      void nearby.look({ shown: first.length, quick, next: list[s]?.length ?? 1, near: [...first, ...plan.near.flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture })))], far: plan.far.flatMap(near), density: d });
+    }), quick ? 0 : 30);
   });
-  /** A page small, until its own picture is here. */
-  const smallAt = (r: Ready): ImageBitmap | null => { const d = r.kind === "page" ? untrack(() => drawingOf(r.leaf)) : null; const id = d ? untrack(() => d.pictureId?.(r.page!)) : null; return id ? smallPicture(id) : null; };
   /** What the device calls the drawing a page is built from: its picture is found by it. */
   const knownAt = (r: Ready, _: Preview): string | null => (r.kind === "page" ? untrack(() => drawingOf(r.leaf)?.pictureId?.(r.page!) ?? null) : null);
   const glanced = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => {
@@ -778,10 +775,10 @@
             {@const glance = preview && (g.leaving || built.has(r.leaf)) ? null : glanceAt(r, at)}
             {#if preview && (g.leaving || built.has(r.leaf) || (at.visible && !(quick && (glance || known(r)))))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
-                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} small={smallAt(r)} known={knownAt(r, preview)} />
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} known={knownAt(r, preview)} />
             {:else}
-              <!-- (the page small while its music is not here, or which page it is: never a bare white page) -->
-              <div class="paper waiting {paper}" data-page={r.page} data-music={glance ? (glance.whole ? "whole" : "small") : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="small" use:glanced={glance.bitmap}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
+              <!-- (its picture while the page is not built, or which page it is: never a bare white page) -->
+              <div class="paper waiting {paper}" data-page={r.page} data-music={glance ? "whole" : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="whole" use:glanced={glance}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
           {/key}
@@ -869,9 +866,9 @@
   .stage.check.held:not(.desk) { overscroll-behavior: contain; }
   .stage.check :global(.marks) { display: none; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
-  .small { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .paper.warm > .small { mix-blend-mode: multiply; }
-  .paper.night > .small { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
+  .whole { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .paper.warm > .whole { mix-blend-mode: multiply; }
+  .paper.night > .whole { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
   .which { position: absolute; inset: 0; display: grid; place-items: center; font: 600 var(--text-page) var(--font-ui); color: #7A7A7A; }
   .paper.waiting.warm { background: #F4ECD8; }
   .paper.waiting.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }

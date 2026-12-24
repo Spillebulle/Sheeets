@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CRASHED, DEATHS, DRAWING, clearPictures, flatPicture, pictureReady, resetPictures, SILENCE_MS, wholePicture } from "./flatpic";
+import { CRASHED, DEATHS, DRAWING, clearPictures, flatPicture, pictureMade, pictureReady, resetPictures, SILENCE_MS, wholePicture } from "./flatpic";
 
 // A worker that answers only when the test says so.
 class FakeWorker {
@@ -186,11 +186,21 @@ describe("pages got ready ahead", () => {
     void flatPicture("<svg/>", 10, 10);
     expect(w.asked).toHaveLength(3);
   });
-  it("are named, not sent, and come back small, or with their own shape", async () => {
+  it("are named, not sent, and come back with their own shape where it is another", async () => {
     const got = pictureReady("v|a|3", "i3", 10, 14, 1.4)!, w = FakeWorker.last;
     expect(w.asked[0]).toMatchObject({ keep: { key: "v|a|3", page: "i3", width: 10, height: 14, aspect: 1.4 } });
     w.answer({ id: w.asked[0].id, kept: false, aspect: 1.6 });
-    expect(await got).toEqual({ kept: false, small: null, aspect: 1.6, refused: false });
+    expect(await got).toEqual({ kept: false, bitmap: null, aspect: 1.6, refused: false });
+  });
+  it("one of a piece not open is made at the size it is shown, asked for again at its own shape", async () => {
+    const made = pictureMade("v|a|1", "i1", (aspect) => Math.round(1600 / aspect), 1), w = FakeWorker.last;
+    const first = w.asked[0] as unknown as { id: number; keep: { aspect: number; how: string } };
+    expect(first.keep.how).toBe("aside");
+    w.answer({ id: first.id, kept: false, aspect: 1.6 });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(w.asked[1]).toMatchObject({ keep: { width: 1000, height: 1600, aspect: 1.6, how: "aside" } });
+    w.answer({ id: w.asked[1].id, kept: true });
+    expect(await made).toBe(true);
   });
   it("whole ones are found by the drawing's name alone, one asked for twice made once", async () => {
     const a = wholePicture("i7", 10, 14), b = wholePicture("i7", 10, 14), w = FakeWorker.last;

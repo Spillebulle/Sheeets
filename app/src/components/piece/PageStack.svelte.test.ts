@@ -10,7 +10,9 @@ import type { Preview } from "../../lib/editor";
 import { off } from "../../lib/measure.svelte";
 import type { Drawing } from "../../lib/piece/drawing.svelte";
 import type { Arrangement } from "../../lib/piece/stack";
-import { forgetPictures, keepBitmap, keepSmall } from "../../lib/piece/pictures";
+import { forgetPictures, keepBitmap } from "../../lib/piece/pictures";
+import { pictureSize } from "../../lib/pages";
+import { aspectOf } from "../../lib/piece/stack";
 import { leaves, screens, WHOLE } from "../../lib/viewer";
 import PageStack, { type DeskPage, type PageExtras } from "./PageStack.svelte";
 
@@ -194,26 +196,18 @@ describe("the page stack", () => {
     expect(s.target.querySelector(".spot.seen .paper.waiting")?.textContent?.trim()).toBe("Page 5");
   });
 
-  it("a page turned to whose music is not here yet is shown small where it is kept so", () => {
-    keepSmall("i5", ["10x14"], { width: 200, height: 283, close() {} } as ImageBitmap);
-    const s = stack({ drawing: { now: () => null, keepReady: () => {}, pictureId: (p: number) => `i${p}` } as unknown as Drawing });
-    const paper = s.target.querySelector(".spot.seen .paper.waiting")!;
-    expect([paper.textContent?.trim(), paper.querySelector<HTMLCanvasElement>("canvas.small")?.width]).toEqual(["", 200]);
-    forgetPictures();
-  });
-
-  it("a page flicked past is only its picture, and is built once the flicking stops", async () => {
-    const whole = { width: 700, height: 990, close() {} } as ImageBitmap, small = { width: 200, height: 283, close() {} } as ImageBitmap;
+  it("a page flicked past is only its picture, whole, and is built once the flicking stops", async () => {
+    const whole = { width: 700, height: 990, close() {} } as ImageBitmap;
     const drawing = { now: preview, keepReady: () => {}, pictureId: (p: number) => `i${p}` } as unknown as Drawing;
-    for (const p of [6, 7, 8]) keepSmall(`i${p}`, [], small);
     const s = stack({ drawing });
     await afterTurn();
+    const { width, height } = pictureSize(parseInt(s.target.querySelector<HTMLElement>(".spot.seen")!.style.width), aspectOf(preview(5)!.svg) ?? 1.414, 1);
+    for (const p of [6, 7, 8]) keepBitmap(`#i${p}`, width, height, whole);
     s.props.screen += 1; flushSync();                        // built ahead: the page itself
     expect(s.target.querySelector(".spot.seen .page")).not.toBeNull();
     s.props.screen += 1; flushSync();                        // at once again: not built yet
     const seen = () => s.target.querySelector<HTMLElement>(".spot.seen")!;
-    expect([seen().querySelector(".page"), seen().querySelector<HTMLElement>(".paper")?.dataset.music]).toEqual([null, "small"]);
-    expect(whole.width).toBe(700);
+    expect([seen().querySelector(".page"), seen().querySelector<HTMLElement>(".paper")?.dataset.music]).toEqual([null, "whole"]);
     await new Promise((done) => setTimeout(done, 400)); flushSync();
     expect(seen().querySelector(".page")).not.toBeNull();
     forgetPictures();

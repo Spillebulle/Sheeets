@@ -9,22 +9,24 @@
 // cannot be found for it: there is no version, page number or date to forget
 // to change.  The other way round a page that did not change keeps its picture
 // over any number of saves.
+import { pack, unpack } from "../offline/shelf";
 
-/** On the device at most; the one used longest ago goes first. */
-export const ON_DEVICE = 128 * 1024 * 1024;
-/** In memory at most: a page is 60 to 160 KB, so two hundred and more.  Of a part
+/** On the device at most, counted as they are in memory (packed for the device
+ *  they are about 40 % of it); the one used longest ago goes first.  Some 1,200
+ *  pages: the owner's library is 416 in one way up. */
+export const ON_DEVICE = 256 * 1024 * 1024;
+/** In memory at most: a page is about 210 KB as runs (`runs.ts`), so 150.  Of a part
  *  longer than that the pages used longest ago are read from the device. */
 export const IN_HAND = 32 * 1024 * 1024;
 
-/** `small`: the page some 200 px across, for when it is wanted at once. */
-export type Shot = { full: ArrayBuffer; small: ArrayBuffer };
+export type Shot = { full: ArrayBuffer };
 type Meta = { bytes: number; used: number };
-/** A page small, and what its finished pictures are called by their size: kept
+/** A page's shape and bars, and what its finished pictures are called by their size: kept
  *  under what the store of drawings calls the page's own drawing
  *  (`KeptStore.idOf`), so that a page is shown without its drawing, 0.4 MB of
  *  text, being read, unpacked and hashed first.  That name is another each
  *  time a page is drawn, so an old picture cannot be found by it. */
-export type Glance = { drawer: string; small: ArrayBuffer; aspect: number; span: string; names: Record<string, string> };
+export type Glance = { drawer: string; aspect: number; span: string; names: Record<string, string> };
 /** Where they lie on the device. */
 export interface Backing {
   glances(ids: string[]): Promise<(Glance | null)[]>;
@@ -42,7 +44,7 @@ export async function pictureName(drawer: string, svg: string, width: number, he
   return `${drawer}|${[...digest].map((b) => b.toString(16).padStart(2, "0")).join("")}|${width}x${height}`;
 }
 
-const bytesOf = (s: Shot) => s.full.byteLength + s.small.byteLength;
+const bytesOf = (s: Shot) => s.full.byteLength;
 
 export class PicShelf {
   private hand = new Map<string, Shot>();       // the one used longest ago first
@@ -103,8 +105,9 @@ export class PicShelf {
     return this.lies!.has(name);
   }
 
-  async put(name: string, shot: Shot): Promise<void> {
-    this.take(name, shot);
+  /** `aside`: made for a piece not open: on the device alone. */
+  async put(name: string, shot: Shot, aside = false): Promise<void> {
+    if (!aside) this.take(name, shot);
     await this.open();
     if (!this.backing) return;
     const meta = { bytes: bytesOf(shot), used: ++this.tick };
@@ -166,7 +169,10 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
       const [keys, values] = await Promise.all([done(s.getAllKeys()), done(s.getAll())]);
       return keys.map((k, i): [string, Meta] => [String(k), values[i] as Meta]);
     },
-    async read(at) { return (await done((await open()).transaction("pictures").objectStore("pictures").get(at))) ?? null; },
+    async read(at) {
+      const got = (await done((await open()).transaction("pictures").objectStore("pictures").get(at))) as Shot | undefined;
+      return got ? { full: await unpack(got.full) } : null;
+    },
     async glances(ids) {
       const s = (await open()).transaction("glances").objectStore("glances");
       return Promise.all(ids.map((id) => done(s.get(id) as IDBRequest<Glance | undefined>).then((g) => g ?? null)));
@@ -182,8 +188,9 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
       await finished(tx);
     },
     async write(at, shot, meta) {
+      const packed = shot && { full: await pack(shot.full) };
       const tx = (await open()).transaction(shot ? ["pictures", "meta"] : ["meta"], "readwrite");
-      if (shot) tx.objectStore("pictures").put(shot, at);
+      if (packed) tx.objectStore("pictures").put(packed, at);
       tx.objectStore("meta").put({ ...meta }, at);
       await finished(tx);
     },

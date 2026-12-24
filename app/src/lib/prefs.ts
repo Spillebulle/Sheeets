@@ -355,6 +355,13 @@ export function paperWidth(prefs: Prefs, aspect: number, screen: Size, room: num
   return Math.min(size.width || room, Math.max(room, 320));
 }
 
+/** A page's size on the stand, whose room is `room`: `count` of them share its
+ *  screen, two at most (`two`).  What is shown, and what is drawn ahead. */
+export function standSize(prefs: Pick<Prefs, "margin" | "fit">, aspect: number, room: Size, two: boolean, count = two ? 2 : 1): Size {
+  const margin = MARGINS[prefs.margin];
+  return pageSize(aspect, count > 1 ? (room.width - 8) / 2 + margin : room.width, room.height, two ? "page" : prefs.fit, margin);
+}
+
 const SHEETS: Partial<Record<Prefs["profile"], Size>> = {
   letter: { width: 8.5, height: 11 }, "3x4": { width: 3, height: 4 }, "10x16": { width: 10, height: 16 }, "9x16": { width: 9, height: 16 },
   wide: { width: 16, height: 10 },

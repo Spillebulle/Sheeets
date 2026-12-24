@@ -16,11 +16,11 @@
 // letting go of a page somebody has read.
 import { printAddress, type Desk } from "../desk";
 import { indexPath } from "../pages";
-import { viewOf, type AllPrefs } from "../prefs";
+import { standSize, viewOf, type AllPrefs, type Prefs } from "../prefs";
 import { pageKey, type KeptStore } from "../piece/kept";
 import type { Setlist } from "../setlists";
 import type { Piece } from "../types";
-import { printsOf, type Shape } from "./keep";
+import { drawnAs, type Shape } from "./keep";
 import type { Local } from "./local";
 
 /** What the pages of a version in a print were drawn as (the index's
@@ -30,30 +30,33 @@ const DRAWN = "ahead";
 /** Pages of each piece kept before any piece's others. */
 const OPENING = 2;
 
-type Part = { version: string; view: Record<string, string>; name: string; pages: number; by?: string };
+type Part = { version: string; view: Record<string, string>; name: string; pages: number; by?: string; width: (aspect: number) => number };
+/** How wide its pages are shown, on a screen of this shape. */
+const widthOn = (prefs: Prefs, shape: Shape) => (aspect: number) => standSize(prefs, aspect, shape, prefs.two && shape.width > shape.height && prefs.fit === "page").width;
 export type Filled = { pages: number; asked: number; full: boolean };
 
-/** How a page's small picture is made and kept (`flatpic.ts`): what a page
- *  turned to at once is seen by, and what a piece opens on, before any of it
- *  is read.  `by`: the code that draws them. */
-export type Glancing = { by: string; made(key: string, id: string): Promise<boolean>; tidy(ids: string[]): Promise<void> };
+/** How a page's finished picture is made and kept at the size it is shown
+ *  (`flatpic.ts`), so that a piece opened and turned through at once has its
+ *  pages.  `by`: the code that draws them, and the screen's density. */
+export type Glancing = { by: string; made(key: string, id: string, width: (aspect: number) => number): Promise<unknown>; tidy(ids: string[]): Promise<void> };
 
-/** The small pictures of pages kept that have none, `of` them in order. */
-async function glances(kept: KeptStore, of: Iterable<string>, glancing: Glancing, stop: () => boolean, turn: () => Promise<void>): Promise<boolean> {
-  for (const key of of) {
-    if (!kept.has(key) || kept.glanced(key, glancing.by)) continue;
+/** The pictures of pages kept that have none, `of` them in order. */
+async function glances(kept: KeptStore, of: Iterable<[string, Part]>, glancing: Glancing, stop: () => boolean, turn: () => Promise<void>): Promise<boolean> {
+  for (const [key, { width }] of of) {
+    const by = `${glancing.by}|${Math.round(width(1.414))}`;
+    if (!kept.has(key) || kept.glanced(key, by)) continue;
     await turn();
     if (stop()) return false;
     const id = kept.idOf(key);
     // (one the worker cannot draw is not asked for again either: the page itself says why)
-    if (id) { await glancing.made(key, id); kept.glancedNow(key, glancing.by); }
+    if (id) { await glancing.made(key, id, width); kept.glancedNow(key, by); }
   }
   return true;
 }
-const pagesOf = (parts: Part[], from = 1, to = Infinity) => parts.flatMap((p) => Array.from({ length: Math.max(0, Math.min(to, p.pages) - from + 1) }, (_, k) => `${p.name}|${from + k}`));
+const pagesOf = (parts: Part[], from = 1, to = Infinity) => parts.flatMap((p) => Array.from({ length: Math.max(0, Math.min(to, p.pages) - from + 1) }, (_, k): [string, Part] => [`${p.name}|${from + k}`, p]));
 
 /** The pages of a few pieces got ready to be played: a set list on the
- *  screen.  What the device lacks of them fetched, and their small pictures
+ *  screen.  What the device lacks of them fetched, and their pictures
  *  made: every piece's first page, then the rest. */
 export async function readyPieces(desk: Pick<Desk, "ahead">, local: Pick<Local, "atHand">, kept: KeptStore, prefs: AllPrefs, shape: Shape,
   ids: string[], stop: () => boolean, turn: () => Promise<void>, glancing: Glancing | null): Promise<number> {
@@ -63,9 +66,9 @@ export async function readyPieces(desk: Pick<Desk, "ahead">, local: Pick<Local, 
   for (const id of new Set(ids)) {
     if (stop()) return asked;
     const version = (await read<Piece>(`/api/pieces/${id}`))?.current_version_id;
-    for (const print of version ? printsOf(id, prefs, lists, [shape]) : []) {
+    for (const [print, values] of version ? drawnAs(id, prefs, lists, [shape]) : []) {
       const view = viewOf(print), index = await read<{ pages: number; by?: string }>(indexPath(version!, print));
-      if (index?.pages) parts.push({ version: version!, view, name: pageKey(version!, printAddress(view), 0).slice(0, -2), pages: index.pages, by: index.by });
+      if (index?.pages) parts.push({ version: version!, view, name: pageKey(version!, printAddress(view), 0).slice(0, -2), pages: index.pages, by: index.by, width: widthOn(values, shape) });
     }
   }
   for (const [from, to] of [[1, 1], [2, Infinity]]) for (const p of parts) {
@@ -77,7 +80,7 @@ export async function readyPieces(desk: Pick<Desk, "ahead">, local: Pick<Local, 
         try { await kept.putText(key, await desk.ahead(p.version, p.view, page), { spare: true, by: p.by }); asked++; }
         catch (error) { if ((error as { status?: number }).status) break; throw error; }
       }
-      if (glancing && !(await glances(kept, [key], glancing, stop, turn))) return asked;
+      if (glancing && !(await glances(kept, [[key, p]], glancing, stop, turn))) return asked;
     }
   }
   return asked;
@@ -100,7 +103,7 @@ export async function keepPages(desk: Pick<Desk, "ahead">, local: Pick<Local, "a
     if (stop()) return out;
     const version = piece.current_version_id;
     if (!version) continue;
-    for (const print of printsOf(piece.id, prefs, lists, [shape])) {
+    for (const [print, values] of drawnAs(piece.id, prefs, lists, [shape])) {
       const view = viewOf(print), name = pageKey(version, printAddress(view), 0).slice(0, -2);      // as `Drawing` names it
       wanted.add(name);
       const index = await read<{ pages: number; drawn?: string; by?: string }>(indexPath(version, print));
@@ -108,7 +111,7 @@ export async function keepPages(desk: Pick<Desk, "ahead">, local: Pick<Local, "a
       // Drawn another way since: a release, or the piece's name on its first page.
       if (index.drawn && was[name] && was[name] !== index.drawn) await kept.forget(`${name}|`);
       if (index.drawn) now[name] = index.drawn;
-      parts.push({ version, view, name, pages: index.pages, by: index.by });
+      parts.push({ version, view, name, pages: index.pages, by: index.by, width: widthOn(values, shape) });
       out.pages += index.pages;
     }
   }
@@ -116,7 +119,7 @@ export async function keepPages(desk: Pick<Desk, "ahead">, local: Pick<Local, "a
   await kept.tidy((key) => wanted.has(key.slice(0, key.lastIndexOf("|"))));
 
   if (glancing) await glancing.tidy(kept.allIds()).catch(() => {});
-  // Small pictures of what is here already, then what is not, then theirs.
+  // Pictures of what is here already, then what is not, then theirs.
   const inOrder = [...pagesOf(parts, 1, OPENING), ...pagesOf(parts, OPENING + 1)];
   if (glancing && !(await glances(kept, inOrder, glancing, stop, turn))) return out;
   for (const [from, to] of [[1, OPENING], [OPENING + 1, Infinity]]) for (const p of parts) {

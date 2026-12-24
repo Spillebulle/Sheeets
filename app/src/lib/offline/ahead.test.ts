@@ -3,7 +3,7 @@ import type { Preview } from "../editor";
 import { printAddress } from "../desk";
 import { indexPath } from "../pages";
 import { memoryStore, pageKey } from "../piece/kept";
-import { NOTHING, viewOf } from "../prefs";
+import { BUILT_IN, NOTHING, standSize, viewOf } from "../prefs";
 import { keepPages, readyPieces } from "./ahead";
 import { printsOf } from "./keep";
 
@@ -77,17 +77,17 @@ describe("the library's pages kept before anybody has opened them", () => {
     await keepPages(some as never, local, memoryStore(), NOTHING, SHAPE, () => false);
     expect(asked).toEqual(["va/1", "va/2", "va/3"]);
   });
-  it("makes each page's small picture once, set lists first, and lets those of pages gone go", async () => {
-    const { local, desk } = library(), kept = memoryStore(), made: string[] = [], tidied: number[] = [];
-    const glancing = { by: "g1", made: async (key: string) => { made.push(key); return true; }, tidy: async (ids: string[]) => { tidied.push(ids.length); } };
+  it("makes each page's picture once, at the width it is shown, set lists first, and lets those of pages gone go", async () => {
+    const { local, desk } = library(), kept = memoryStore(), made: string[] = [], tidied: number[] = [], widths = new Set<number>();
+    const glancing = { by: "g1", made: async (key: string, _: string, width: (aspect: number) => number) => { made.push(key); widths.add(width(1.6)); return true; }, tidy: async (ids: string[]) => { tidied.push(ids.length); } };
     await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, glancing);
     expect(made).toEqual([key("vb", 1), key("vb", 2), key("va", 1), key("va", 2), key("vb", 3), key("vb", 4), key("va", 3)]);
     await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, glancing);
-    expect([made.length, tidied]).toEqual([7, [0, 7]]);
+    expect([made.length, tidied, widths]).toEqual([7, [0, 7], new Set([standSize(BUILT_IN, 1.6, SHAPE, false).width])]);
     await keepPages(desk, local, kept, NOTHING, SHAPE, () => false, async () => {}, { ...glancing, by: "g2" });     // drawn by other code
     expect(made).toHaveLength(14);
   });
-  it("makes the small pictures of pages already here before it asks the server for any", async () => {
+  it("makes the pictures of pages already here before it asks the server for any", async () => {
     const { local, desk } = library(), kept = memoryStore(), order: string[] = [];
     const glancing = { by: "g1", made: async (k: string) => { order.push(k); return true; }, tidy: async () => {} };
     await kept.putText(key("va", 1), "{}", {});

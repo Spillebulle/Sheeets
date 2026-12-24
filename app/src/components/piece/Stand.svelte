@@ -29,12 +29,12 @@
   import { off, offer, until } from "../../lib/measure.svelte";
   import { step as timed } from "../../lib/timing";
   import { picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, type Live, type Picked } from "../../lib/pages";
-  import { inForce, MARGINS, surroundOf, type Prefs } from "../../lib/prefs";
+  import { inForce, standSize, surroundOf, type Prefs } from "../../lib/prefs";
   import { isSpan } from "../../lib/stamps";
   import type { Preview } from "../../lib/editor";
   import type { Sound } from "../../lib/player";
   import {
-    draws, dragTurns, gesture, penPicksUp, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, pageSize, saveBookmark,
+    draws, dragTurns, gesture, penPicksUp, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, saveBookmark,
     saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, zoneAt, zoomed, loadBookmark, type Leaf, type Zoom,
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
@@ -230,11 +230,7 @@
     return (p && aspectOf(p.svg)) || 1.414;
   }
   /** A leaf's size on the stand, from its shape and how many share its screen. */
-  const size = (aspect: number, count: number, room = { w: stageW, h: stageH }) => {
-    const margin = MARGINS[cur.margin];
-    const slot = count > 1 ? (room.w - 8) / 2 + margin : room.w;
-    return pageSize(aspect, slot, room.h, two ? "page" : cur.fit, margin);
-  };
+  const size = (aspect: number, count: number, room = { w: stageW, h: stageH }) => standSize(cur, aspect, { width: room.w, height: room.h }, two, count);
   const doubtsOf = (l: Leaf): Rect[] => (l.kind === "page" && effs[l.entry]?.doubts && pieces[l.entry] ? places.doubtsOn(pieces[l.entry], l.page) : []);
 
   // Pictures of the original: the screens either side first, then everything

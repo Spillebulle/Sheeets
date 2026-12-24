@@ -9,7 +9,8 @@ import { forgetPrefs, loadPrefs } from "../prefstore";
 import { Desk } from "../desk";
 import { keptOnce } from "../piece/kept";
 import { keepPages, readyPieces, type Glancing } from "./ahead";
-import { glanceMade, GLANCED_BY, tidyGlances } from "../piece/flatpic";
+import { density } from "../density.svelte";
+import { GLANCED_BY, pictureMade, tidyGlances } from "../piece/flatpic";
 import { between } from "../quiet";
 import { clearPictures } from "../piece/flatpic";
 import { setWays } from "../soundfiles";
@@ -269,10 +270,10 @@ async function fetchPages(here: Local, stop: () => boolean): Promise<void> {
   } catch (error) { console.warn("The pages kept ahead stopped here, and go on at the next look:", error); }
 }
 
-const GLANCES: Glancing = { by: GLANCED_BY, made: glanceMade, tidy: tidyGlances };
+const GLANCES: Glancing = { get by() { return `${GLANCED_BY}@${density.now}`; }, made: (key, id, width) => pictureMade(key, id, width, density.now), tidy: tidyGlances };
 
 /** These pieces are likely played next (a set list is on the screen): their
- *  pages and small pictures here before Play is pressed.  Most are, and then
+ *  pages and their pictures here before Play is pressed.  Most are, and then
  *  nothing is done.  Call what is returned as the screen goes. */
 export function likelyNext(ids: string[]): () => void {
   let over = false, end = () => {};

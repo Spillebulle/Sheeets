@@ -35,8 +35,8 @@ describe("which pages are got ready beyond a turn's reach", () => {
   });
 });
 
-function world(pages: number, on: { still?: number; missing?: number[]; pictured?: number[] } = {}) {
-  const log: string[] = [], rests: string[][] = [], held = new Set<string>(), ready = new Set<string>(), small = new Set<string>(), closed: number[] = [];
+function world(pages: number, on: { still?: number; missing?: number[]; pictured?: number[]; emptied?: boolean } = {}) {
+  const log: string[] = [], rests: string[][] = [], held = new Set<string>(), loaded: string[] = [], closed: number[] = [];
   const state = { version: "v1", still: on.still ?? 10_000, now: 0, here: new Set<number>() };
   const kept = (p: number) => !on.missing?.includes(p);
   const drawing = {
@@ -47,24 +47,21 @@ function world(pages: number, on: { still?: number; missing?: number[]; pictured
   } as unknown as Near["drawing"];
   const bitmap = () => ({ close() { closed.push(1); } }) as unknown as ImageBitmap;
   const hands: Hands = {
-    has: (name) => held.has(name), make: async (svg) => { log.push(`make ${svg.split(">")[1]}`); return bitmap(); },
+    has: (name) => held.has(name), make: async (svg) => { log.push(`make ${svg.split(">")[1]}`); return bitmap(); }, load: async (pages) => { loaded.push(...pages.map((p) => `${p.page} ${p.size}`)); },
     whole: async (id) => { const has = on.pictured?.includes(Number(id.split(".")[1])); if (has) log.push(`whole ${id}`); return has ? { bitmap: bitmap(), span: "" } : null; },
     hold: (name) => { held.add(name); }, drop: (b) => b.close(),
-    ready: async (key, id, w, h, aspect) => {
-      log.push(`ready ${key} ${w}x${h}`);
-      if (Math.abs(aspect - 1.6) > 1e-9) return { kept: false, small: null, aspect: 1.6 };
-      return { kept: true, small: bitmap() };
+    ready: async (key, id, w, h, aspect, how) => {
+      log.push(`ready ${key} ${w}x${h}${how ? ` ${how}` : ""}`);
+      if (Math.abs(aspect - 1.6) > 1e-9) return { kept: false, bitmap: null, aspect: 1.6 };
+      return { kept: true, bitmap: how ? bitmap() : null };
     },
-    isReady: (id, w, h) => ready.has(`${id} ${w}x${h}`), holdSmall: (id, sizes) => { small.add(id); for (const s of sizes) ready.add(`${id} ${s}`); },
-    glance: async (key) => { log.push(`glance ${key}`); small.add(`made ${key}`); on.pictured = [...(on.pictured ?? []), Number(key.split("|").pop())]; return true; },
-    glances: async (ids) => { log.push(`glances ${ids.length}`); return ids.filter((id) => on.pictured?.includes(Number(id.split(".")[1]))).map((page) => ({ page, bitmap: bitmap(), aspect: 1.6, span: "", sizes: [] })); },
-    hasSmall: (id) => small.has(id),
-    still: () => state.still, now: () => state.now, rest: (names) => { rests.push([...names].filter((n) => n.startsWith("#"))); },
+    glances: async (ids) => { log.push(`glances ${ids.length}`); return ids.filter((id) => on.pictured?.includes(Number(id.split(".")[1]))).map((page) => ({ page, aspect: 1.6, span: "", sizes: ["100x160"] })); },
+    still: () => state.still, now: () => state.now, rest: (names) => { rests.push([...names].filter((n) => n.startsWith("#"))); return !!on.emptied; },
     wait: async (ms) => { state.still += ms; state.now += ms; await null; },
   };
   const of = (page: number): Near => ({ drawing, page, width: () => 100 });
   const near = (...of_: number[]) => of_.map((p) => ({ of: of(p), picture: true }));
-  return { log, rests, held, ready, small, closed, state, hands, of, nears: near, near: new Nearby(hands), far: Array.from({ length: pages }, (_, k) => of(k + 1)) };
+  return { log, rests, held, loaded, closed, state, hands, of, nears: near, near: new Nearby(hands), far: Array.from({ length: pages }, (_, k) => of(k + 1)) };
 }
 const plan1 = (w: ReturnType<typeof world>, near: Plan["near"], far = w.far) => ({ near, far, density: 1, shown: 1 });
 
@@ -77,22 +74,20 @@ describe("getting them ready", () => {
     expect(w.held).toEqual(new Set(["#v1.1"]));
     expect(w.closed).toHaveLength(1);
   });
-  it("flicked by, pages never drawn are made small first, in the order a turn comes to them, and drawn whole once it stops", async () => {
+  it("flicked by, pages never drawn are drawn by the worker alone, whole, the next page before the one being left", async () => {
     const w = world(4, { still: 0 });
     await w.near.look({ ...plan1(w, w.nears(2, 3), []), quick: true });
-    const log = w.log.filter((l) => /^(glance |make|bring)/.test(l));
-    expect(log.slice(0, 2)).toEqual(["glance v1|a|2", "glance v1|a|3"]);
-    expect(w.small).toContain("v1.3");
-    expect(log).toContain("make v1/2");
+    const log = w.log.filter((l) => /^(ready|make|bring)/.test(l));
+    expect(log.slice(0, 3)).toEqual(["ready v1|a|3 100x141 now", "ready v1|a|3 100x160 now", "ready v1|a|2 100x160 now"]);
+    expect(w.held).toEqual(new Set(["#v1.2", "#v1.3"]));
+    expect(log.some((l) => l.startsWith("make"))).toBe(false);
   });
-  it("asks for a small picture again once its page's picture was made, and not before", async () => {
-    const w = world(2), asked = () => w.log.filter((l) => /^glances/.test(l)).length;
-    await w.near.look(plan1(w, [{ of: w.of(1), picture: false }], []));
-    await w.near.look(plan1(w, [{ of: w.of(1), picture: false }], []));
-    expect(asked()).toBe(1);
-    await w.near.look(plan1(w, w.nears(1), []));
-    await w.near.look(plan1(w, w.nears(1), []));
-    expect(asked()).toBe(2);
+  it("the pictures the device has are taken into memory as the piece opens, and again where that was let go", async () => {
+    const w = world(3, { pictured: [1, 3], emptied: true });
+    await w.near.look(plan1(w, []));
+    expect(w.loaded.slice(0, 2)).toEqual(["v1.1 100x160", "v1.3 100x160"]);
+    expect(w.loaded.slice(2)).toEqual(["v1.1 100x160", "v1.2 100x160", "v1.3 100x160"]);        // (the second made meanwhile)
+    expect(w.log.filter((l) => l.startsWith("ready"))).toEqual(["ready v1|a|2 100x160"]);
   });
   it("finishes the near pictures and then every page once, and does nothing more when asked again", async () => {
     const w = world(4), plan = plan1(w, [...w.nears(2), { of: w.of(3), picture: false }]);
@@ -111,9 +106,8 @@ describe("getting them ready", () => {
     expect(read).toBe(0);                                  // nothing until the flicking stopped
     expect(w.log.slice(0, 3)).toEqual(["glances 2", "whole v1.2", "whole v1.3"]);
     expect(w.log).not.toContain("make v1/2");
-    expect(w.small.size).toBe(2);
   });
-  it("asks for every page small as it opens, once, twelve at a time", async () => {
+  it("asks what the device has of every page as it opens, once, twelve at a time", async () => {
     const w = world(30, { pictured: [] });
     await w.near.look(plan1(w, []));
     await w.near.look(plan1(w, []));
@@ -137,10 +131,10 @@ describe("getting them ready", () => {
     expect(w.log.some((l) => !l.startsWith("bring") && (l.includes("/2") || l.includes("|2") || l.includes(".2")))).toBe(false);
   });
   it("a picture of a page edited meanwhile is thrown away, not kept under the new edit's name", async () => {
-    const w = world(1), ready = w.hands.ready;
-    w.hands.ready = async (...a) => { const got = await ready(...a); if (got?.small) w.state.version = "v1+edit"; return got; };
-    await w.near.look(plan1(w, []));
-    expect([w.ready.size, w.closed.length]).toEqual([0, 1]);
+    const w = world(1, { still: 0 }), ready = w.hands.ready;
+    w.hands.ready = async (...a) => { const got = await ready(...a); if (got?.bitmap) w.state.version = "v1+edit"; return got; };
+    await w.near.look({ ...plan1(w, w.nears(1), []), quick: true });
+    expect([w.held.has("#v1.1"), w.closed.length]).toEqual([false, 1]);
     const x = world(1, { pictured: [1] }), whole = x.hands.whole;
     x.hands.whole = async (...a) => { const got = await whole(...a); x.state.version = "v1+edit"; return got; };
     await x.near.look(plan1(x, x.nears(1), []));

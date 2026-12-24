@@ -5,12 +5,13 @@
 // Two things are asked of it.  A page's picture now (`svg`): decoded where it
 // is kept, else drawn.  And a page of the open piece got ready (`keep`): the
 // page is read from the device's own store of drawings, so that not even its
-// text passes the main thread, and its compressed picture is made if it was
-// not and taken into memory; what comes back is the page small.
+// text passes the main thread, and its picture is made if it was not and taken
+// into memory as runs (`runs.ts`), out of which a page is had in a few ms.
 import { drawFlat, facesIn, fontBytes } from "./flat";
 import { onDevice, pictureName, PicShelf, type Shot } from "./picshelf";
 import { aspectOf } from "./stack";
 import type { Body } from "./kept";
+import { fromRuns, runsSize, toRuns } from "./runs";
 import { spanIn, spanText } from "./spans";
 import { unpack } from "../offline/shelf";
 
@@ -18,15 +19,17 @@ declare const __DRAWER__: string;
 
 type Ask = { id: number; svg: string; width: number; height: number };
 /** `page`: what the store of drawings calls the page's drawing (`KeptStore.idOf`). */
-type Keep = { id: number; keep: { key: string; page: string; width: number; height: number; aspect: number } };
+type Keep = { id: number; keep: { key: string; page: string; width: number; height: number; aspect: number;
+  /** `now`: it is wanted on the screen, and comes back; `aside`: for a piece not open, on the device alone. */
+  how?: "now" | "aside" } };
 /** A finished picture found by that name alone. */
 type Whole = { id: number; whole: { page: string; width: number; height: number } };
-/** Pages small, as many as are kept. */
+/** What is known of these pages: their shape, their bars, the sizes they are kept in. */
 type Glances = { id: number; glances: string[] };
-/** A page's small one made, for a piece not open. */
-type Small = { id: number; glance: { key: string; page: string } };
+/** Finished pictures taken into memory, those the device has. */
+type Load = { id: number; load: { page: string; size: string }[] };
 type Tidy = { id: number; tidy: string[] };
-export type Seen = { page: string; bitmap: ImageBitmap; aspect: number; span: string; sizes: string[] };
+export type Seen = { page: string; aspect: number; span: string; sizes: string[] };
 type Done = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
 type Fonts = { add(face: FontFace): void };
 const say = (what: Done, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(what, transfer);
@@ -35,13 +38,13 @@ const say = (what: Done, transfer: Transferable[] = []) => (self as unknown as W
 const browser = /(?:Edg|Chrome|Firefox|Version)\/(\d+)/.exec(navigator.userAgent)?.[0] ?? "";
 const DRAWER = `${__DRAWER__}.${browser}`;
 const shelf = typeof crypto !== "undefined" && crypto.subtle ? new PicShelf(onDevice(), DRAWER) : null;
-const SMALL = 200;
 
 // The fonts drawings carry, loaded once each: by their source, so that two
 // drawings carrying different fonts under one name do not share one.
 const loaded = new Map<string, string>();
 
-async function drawn(svg: string, width: number, height: number): Promise<OffscreenCanvas> {
+/** The page's pixels. */
+async function drawn(svg: string, width: number, height: number): Promise<ImageData> {
   if (typeof OffscreenCanvas === "undefined") throw new Error("no OffscreenCanvas in a worker");
   const names: Record<string, string> = {};
   for (const face of facesIn(svg)) {
@@ -57,18 +60,20 @@ async function drawn(svg: string, width: number, height: number): Promise<Offscr
     names[face.family] = name;
   }
   const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d");
+  // (its pixels are read: not on the graphics chip, from which they would have to come back)
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("no 2d canvas in a worker");
-  drawFlat(svg, ctx, width, height, names);
-  return canvas;
+  try { drawFlat(svg, ctx, width, height, names); return ctx.getImageData(0, 0, width, height); } finally { letGo(canvas); }
 }
 
-// WebP at quality 1 is lossless in Chrome (every byte the same after, held
-// on the PC), half a PNG's size and as quick to decode: a page
-// 160 KB against 310, 35-60 ms against 40-60 on the tablet.  A browser that
-// has no WebP to write gives a PNG, which decodes the same way.
-const packed = async (canvas: OffscreenCanvas) => (await canvas.convertToBlob({ type: "image/webp", quality: 1 })).arrayBuffer();
+// A page with a colour in it is not kept as runs but as WebP, which at quality
+// 1 is lossless in Chrome; a browser that has no WebP to write gives a PNG.
 const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes]));
+async function packed(image: ImageData): Promise<ArrayBuffer> {
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext("2d")!.putImageData(image, 0, 0);
+  try { return await (await canvas.convertToBlob({ type: "image/webp", quality: 1 })).arrayBuffer(); } finally { letGo(canvas); }
+}
 
 // A page's picture as the page shows it: a texture, not a decoded image.  An
 // image drawn on a canvas the graphics chip has is copied to the chip, and
@@ -79,23 +84,35 @@ const decode = (bytes: ArrayBuffer) => createImageBitmap(new Blob([bytes]));
 // the texture itself, which every holder shares and which goes with the last.
 let pixels: Uint8ClampedArray<ArrayBuffer> | null = null, letPixels: ReturnType<typeof setTimeout> | undefined;
 let writing: Promise<unknown> = Promise.resolve();
+const roomFor = (width: number, height: number) => {
+  clearTimeout(letPixels);
+  letPixels = setTimeout(() => { pixels = null; }, 2000);
+  return pixels?.length === width * height * 4 ? pixels : (pixels = new Uint8ClampedArray(width * height * 4));
+};
+function put(image: ImageData): ImageBitmap {
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext("2d")!.putImageData(image, 0, 0);
+  const made = canvas.transferToImageBitmap();
+  letGo(canvas);
+  return made;
+}
 async function texture(bytes: ArrayBuffer, width: number, height: number): Promise<ImageBitmap | null> {
+  const runs = new Uint8Array(bytes), size = runsSize(runs);
+  if (size) {
+    if (size.width !== width || size.height !== height) return null;
+    const room = roomFor(width, height);
+    return fromRuns(runs, new Uint32Array(room.buffer)) ? put(new ImageData(room, width, height)) : null;
+  }
   if (typeof ImageDecoder === "undefined") return decode(bytes);
   const reader = new ImageDecoder({ data: bytes, type: new Uint8Array(bytes, 0, 1)[0] === 0x52 ? "image/webp" : "image/png" });
   try {
     const { image } = await reader.decode();
     try {
       if (image.displayWidth !== width || image.displayHeight !== height) return null;
-      if (pixels?.length !== width * height * 4) pixels = new Uint8ClampedArray(width * height * 4);
-      await image.copyTo(pixels, { format: "RGBA", layout: [{ offset: 0, stride: width * 4 }] });
+      const room = roomFor(width, height);
+      await image.copyTo(room, { format: "RGBA", layout: [{ offset: 0, stride: width * 4 }] });
+      return put(new ImageData(room, width, height));
     } finally { image.close(); }
-    const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext("2d")!;
-    ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
-    const made = canvas.transferToImageBitmap();
-    letGo(canvas);
-    clearTimeout(letPixels);
-    letPixels = setTimeout(() => { pixels = null; }, 2000);
-    return made;
   } finally { reader.close(); }
 }
 /** One at a time (they share the pixels' room); the plain way where this one fails. */
@@ -108,13 +125,9 @@ const textureOf = (bytes: ArrayBuffer, width: number, height: number): Promise<I
 /** A canvas done with: its 9 MB given back now, not when the worker next collects its garbage (which, idle, it does not). */
 const letGo = (canvas: OffscreenCanvas) => { canvas.width = canvas.height = 0; };
 
-/** The picture compressed, and small; the canvas is given up. */
-async function shotOf(canvas: OffscreenCanvas): Promise<Shot> {
-  const small = new OffscreenCanvas(SMALL, Math.max(1, Math.round((SMALL * canvas.height) / canvas.width))), ctx = small.getContext("2d")!;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(canvas, 0, 0, small.width, small.height);
-  try { return { small: await packed(small), full: await packed(canvas) }; } finally { letGo(small); letGo(canvas); }
-}
+/** The picture as it is kept. */
+const shotOf = async (image: ImageData): Promise<Shot> =>
+  ({ full: toRuns(new Uint32Array(image.data.buffer), image.width, image.height)?.buffer ?? await packed(image) });
 
 /** Pictures asked for now and not answered: getting others ready waits for them. */
 let urgent = 0;
@@ -123,7 +136,7 @@ const free = (): Promise<void> => (urgent ? new Promise((go) => waiting.push(go)
 
 async function picture({ id, svg, width, height }: Ask) {
   urgent += 1;
-  let made: OffscreenCanvas | null = null, name = "";
+  let made: ImageData | null = null, name = "";
   try {
     const began = performance.now();
     name = shelf ? await pictureName(DRAWER, svg, width, height) : "";
@@ -134,7 +147,7 @@ async function picture({ id, svg, width, height }: Ask) {
       bitmap?.close();
     }
     made = await drawn(svg, width, height);
-    const bitmap = shelf ? await createImageBitmap(made) : made.transferToImageBitmap();
+    const bitmap = put(made);
     say({ id, bitmap, ms: performance.now() - began }, [bitmap]);
   } catch (error) {
     say({ id, refused: error instanceof Error ? error.message : String(error) });
@@ -144,26 +157,26 @@ async function picture({ id, svg, width, height }: Ask) {
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
   if (!made) return;
-  if (!name || drew.length >= 2) { if (shelf) letGo(made); return; }
-  drew.push({ name, canvas: made });
+  if (!name || drew.length >= 2) return;
+  drew.push({ name, image: made });
   clearTimeout(rest);
   rest = setTimeout(() => void compress(), RESTED);
 }
 
-// Compressing takes 330 ms of the tablet and nothing can be drawn meanwhile:
-// begun after each page drawn, it had the next page of somebody turning four
-// a second waiting behind it.  So the pages drawn wait, two at most (9 MB
+// Making the runs takes a while of the tablet and nothing can be drawn
+// meanwhile (as WebP it was 330 ms): begun after each page drawn, it had the
+// next page of somebody turning four a second waiting behind it.  So the pages drawn wait, two at most (9 MB
 // each; the others are drawn again when they are got ready), until none has
 // been asked for a while, or until the pages are got ready anyway.
 const RESTED = 600;
-const drew: { name: string; canvas: OffscreenCanvas }[] = [];
+const drew: { name: string; image: ImageData }[] = [];
 let rest: ReturnType<typeof setTimeout> | undefined, going: Promise<void> = Promise.resolve();
 const compress = (): Promise<void> => (going = going.then(async () => {
   for (;;) {
     await free();
     const one = drew.shift();
     if (!one) return;
-    try { await shelf!.put(one.name, await shotOf(one.canvas)); } catch { /* drawn again next time */ }
+    try { await shelf!.put(one.name, await shotOf(one.image)); } catch { /* drawn again next time */ }
   }
 }));
 
@@ -186,18 +199,24 @@ async function textOf(key: string): Promise<{ svg: string; span: string } | null
   return { svg: (JSON.parse(text) as { svg: string }).svg, span: spanIn(text) };
 }
 
-async function keep({ id, keep: { key, page, width, height, aspect } }: Keep) {
+async function keep({ id, keep: { key, page, width, height, aspect, how } }: Keep) {
+  if (how === "now") urgent += 1;
+  // (one wanted now waits for nobody)
+  const turn = () => (how === "now" ? Promise.resolve() : free());
   try {
-    await free();
+    await turn();
     const began = performance.now(), size = `${width}x${height}`;
+    const answer = async (shot: Shot | null, span: string) => {
+      const bitmap = how === "now" && shot ? await textureOf(shot.full, width, height) : null;
+      say({ id, kept: true, span, ms: performance.now() - began, ...(bitmap ? { bitmap } : {}) }, bitmap ? [bitmap] : []);
+    };
     // (made before: nothing of the page is read)
     const [seen] = shelf ? await shelf.glances([page]) : [null];
     if (seen && Math.abs(seen.aspect - aspect) > 1e-9) { say({ id, kept: false, aspect: seen.aspect }); return; }
-    if (seen?.names[size] && await shelf!.has(seen.names[size])) {
-      const bitmap = await decode(seen.small);
-      say({ id, kept: true, bitmap, span: seen.span, ms: performance.now() - began }, [bitmap]);
-      return;
-    }
+    const called = seen?.names[size];
+    if (called && how === "aside" && await shelf!.has(called)) { await answer(null, seen.span); return; }
+    const had = called && how !== "aside" ? await shelf!.get(called) : null;
+    if (had) { await answer(had, seen!.span); return; }
     const text = shelf ? await textOf(key) : null;
     if (!text) { say({ id, kept: false }); return; }
     const { svg, span } = text;
@@ -205,17 +224,23 @@ async function keep({ id, keep: { key, page, width, height, aspect } }: Keep) {
     const own = aspectOf(svg) ?? 1.414;
     if (Math.abs(own - aspect) > 1e-9) { say({ id, kept: false, aspect: own }); return; }
     const name = await pictureName(DRAWER, svg, width, height);
-    if (drew.length) await compress(); else await going;
+    if (how !== "now") { if (drew.length) await compress(); else await going; }
     let shot = await shelf!.get(name);
     if (!shot) {
-      await free();
-      shot = await shotOf(await drawn(svg, width, height));
-      await shelf!.put(name, shot);
+      await turn();
+      const image = await drawn(svg, width, height);
+      if (how === "now") { const bitmap = put(image); say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]); }
+      shot = await shotOf(image);
+      await shelf!.put(name, shot, how === "aside");
+      await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
+      if (how !== "now") await answer(shot, span);
+      return;
     }
-    await shelf!.glance(page, { small: shot.small, aspect: own, span, names: { ...seen?.names, [size]: name } });
-    const bitmap = await decode(shot.small);
-    say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]);
-  } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); }
+    await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
+    await answer(shot, span);
+  } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); } finally {
+    if (how === "now") { urgent -= 1; if (!urgent) for (const go of waiting.splice(0)) go(); }
+  }
 }
 
 async function whole({ id, whole: { page, width, height } }: Whole) {
@@ -235,37 +260,26 @@ async function glances({ id, glances: pages }: Glances) {
   const seen: Seen[] = [];
   try {
     const got = shelf ? await shelf.glances(pages) : [];
-    await Promise.all(got.map(async (g, k) => { if (g) seen.push({ page: pages[k], bitmap: await decode(g.small), aspect: g.aspect, span: g.span, sizes: Object.keys(g.names) }); }));
+    got.forEach((g, k) => { if (g) seen.push({ page: pages[k], aspect: g.aspect, span: g.span, sizes: Object.keys(g.names) }); });
   } catch { /* those that came */ }
-  say({ id, seen }, seen.map((s) => s.bitmap));
+  say({ id, seen });
 }
 
-/** Drawn at twice its size and shrunk, as the others are, but not as large as a page: a third of the work. */
-async function glance({ id, glance: { key, page } }: Small) {
+async function load({ id, load: pages }: Load) {
   try {
-    await free();
-    const [seen] = shelf ? await shelf.glances([page]) : [null];
-    if (seen) { say({ id, kept: true }); return; }
-    const text = shelf ? await textOf(key) : null;
-    if (!text) { say({ id, kept: false }); return; }
-    const aspect = aspectOf(text.svg) ?? 1.414, canvas = await drawn(text.svg, 3 * SMALL, Math.round(3 * SMALL * aspect));
-    const small = new OffscreenCanvas(SMALL, Math.max(1, Math.round(SMALL * aspect))), ctx = small.getContext("2d")!;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(canvas, 0, 0, small.width, small.height);
-    letGo(canvas);
-    await shelf!.glance(page, { small: await packed(small), aspect, span: text.span, names: {} });
-    letGo(small);
-    say({ id, kept: true });
-  } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); }
+    const seen = shelf ? await shelf.glances(pages.map((p) => p.page)) : [];
+    for (let k = 0; k < seen.length; k++) { const name = seen[k]?.names[pages[k].size]; if (name) { await free(); await shelf!.get(name); } }
+  } catch { /* read when they are wanted */ }
+  say({ id });
 }
 
-self.onmessage = (e: MessageEvent<Ask | Keep | Whole | Glances | Small | Tidy | { let: "go" | "all"; id?: number }>) => {
+self.onmessage = (e: MessageEvent<Ask | Keep | Whole | Glances | Load | Tidy | { let: "go" | "all"; id?: number }>) => {
   const m = e.data;
-  if ("let" in m) { if (m.let === "go") { shelf?.close(); clearTimeout(rest); for (const one of drew.splice(0)) letGo(one.canvas); } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
+  if ("let" in m) { if (m.let === "go") { shelf?.close(); clearTimeout(rest); drew.length = 0; } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
   if ("keep" in m) void keep(m);
   else if ("whole" in m) void whole(m);
   else if ("glances" in m) void glances(m);
-  else if ("glance" in m) void glance(m);
+  else if ("load" in m) void load(m);
   else if ("tidy" in m) void (shelf?.tidy(new Set(m.tidy)) ?? Promise.resolve()).finally(() => say({ id: m.id }));
   else void picture(m);
 };

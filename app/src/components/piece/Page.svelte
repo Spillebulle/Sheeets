@@ -90,7 +90,7 @@
    *  are selected together).  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, small = null, known = null }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, known = null }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
@@ -100,8 +100,6 @@
     soon?: boolean;
     /** Beside the stand, waiting to be turned to. */
     waiting?: boolean;
-    /** The page small, shown until its picture is drawn. */
-    small?: ImageBitmap | null;
     /** What the device calls the drawing given (`KeptStore.idOf`), where it is the one kept: its pictures are held under it. */
     known?: string | null;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
@@ -518,9 +516,7 @@
       onpresented();
       return;
     }
-    // (turned to before its picture was here: the page small until it is, never a white sheet)
     const ticket = ++layer.ticket;
-    if (small && !layer.painted) void putPicture(canvas, small, () => !gone && ticket === layer.ticket && !layer.painted);
     layer.making = `${target}@${dense}`;
     // (work behind Play waits for it: `quiet.ts`)
     const madeNow = pictureMaking();

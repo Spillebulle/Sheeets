@@ -21,7 +21,6 @@ import { off } from "../measure.svelte";
 import { between, whenQuiet } from "../quiet";
 import { pageKey, stateKey, type KeptStore } from "./kept";
 import { spanText } from "./spans";
-import { forgetSmalls } from "./pictures";
 
 /** Page drawings held in memory at most, over every drawing (the plan's
  *  memory rule): a set list holds one drawing a piece, and the sixteen are
@@ -377,7 +376,7 @@ export class Drawing {
   }
 
   /** The code that draws changed: every ready page drawn again. */
-  redraw(): Promise<void> { forgetSmalls(); return this.reload(this.version); }
+  redraw(): Promise<void> { return this.reload(this.version); }
 
   /** Another print: nothing held is right any more; the ready pages asked again, kept ones first. */
   setView(view: Record<string, string>): void {

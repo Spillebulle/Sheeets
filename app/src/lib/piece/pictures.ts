@@ -148,28 +148,6 @@ export function keepBitmap(svg: string, width: number, height: number, bitmap: I
   }
 }
 
-// The pages of the piece small, some 200 px across (0.25 MB each): what is
-// shown of a page turned to before its own picture is here (a jump far off).
-// Named by what the device calls the page's own drawing (`KeptStore.idOf`),
-// another each time a page is drawn: no page is found by another's name.
-export const SMALLS = 80;
-const smalls = new Map<string, { bitmap: ImageBitmap; sizes: string[] }>();
-export function smallPicture(key: string): ImageBitmap | null { return smalls.get(key)?.bitmap ?? null; }
-/** The small picture is here and the page's own at this size is kept (`nearby.ts`: that page is ready). */
-export function smallOf(key: string, width: number, height: number): boolean { return !!smalls.get(key)?.sizes.includes(`${width}x${height}`); }
-export function keepSmall(key: string, sizes: string[], bitmap: ImageBitmap): void {
-  forgetSmall(key);
-  smalls.set(key, { bitmap, sizes });
-  for (const [old, one] of smalls) { if (smalls.size <= SMALLS) break; one.bitmap.close(); smalls.delete(old); }
-}
-export function forgetSmall(key: string): void { smalls.get(key)?.bitmap.close(); smalls.delete(key); }
-export function forgetSmalls(prefix = ""): void { for (const key of [...smalls.keys()]) if (key.startsWith(prefix)) forgetSmall(key); }
-/** A small picture put on a canvas, which is stretched to its page. */
-export function putSmall(canvas: HTMLCanvasElement, small: ImageBitmap): void {
-  canvas.width = small.width; canvas.height = small.height;
-  canvas.getContext("2d")?.drawImage(small, 0, 0);
-}
-
 /** Says so when the graphics chip lost what it held (its driver ended, or
  *  the system took the memory from an app in the background): the pictures
  *  held are textures there, and every page would stay white.  Told by a canvas
@@ -217,5 +195,4 @@ export function forgetPictures(): void {
   kept.clear();
   order.length = 0;
   held = 0;
-  forgetSmalls();
 }

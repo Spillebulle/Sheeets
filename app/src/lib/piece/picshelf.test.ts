@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pictureName, PicShelf, type Backing, type Glance, type Shot } from "./picshelf";
 
-const shot = (bytes: number, mark = 0): Shot => ({ full: new Uint8Array(bytes - 1).fill(mark).buffer, small: new ArrayBuffer(1) });
+const shot = (bytes: number, mark = 0): Shot => ({ full: new Uint8Array(bytes).fill(mark).buffer });
 function disk() {
   const pictures = new Map<string, Shot>(), metas = new Map<string, { bytes: number; used: number }>();
   const glances = new Map<string, Glance>();
@@ -37,6 +37,11 @@ describe("finished pictures kept", () => {
     expect(shelf.sizes.memory).toBe(0);
     expect(new Uint8Array((await shelf.get("a|x|1x1"))!.full)[0]).toBe(7);
     expect(new Uint8Array((await new PicShelf(backing, "a").get("a|x|1x1"))!.full)[0]).toBe(7);
+  });
+  it("made for a piece not open are on the device alone", async () => {
+    const { backing, pictures } = disk(), shelf = new PicShelf(backing, "a");
+    await shelf.put("a|x|1x1", shot(100, 7), true);
+    expect([shelf.sizes, pictures.size, await shelf.has("a|x|1x1")]).toEqual([{ memory: 0, device: 100 }, 1, true]);
   });
   it("of another build's drawing code are let go as the store opens", async () => {
     const { backing, pictures } = disk();
