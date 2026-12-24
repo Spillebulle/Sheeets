@@ -525,6 +525,21 @@ describe("pages an edit did not touch", () => {
     await d.saved("v2");
     expect(kept.has(pageKey("v2", "page", 20))).toBe(false);
   });
+  it("those come to as the edit's own neighbours are drawn again are taken from the device, not drawn", async () => {
+    // (turned to in Play 1.2 s after an edit, two pages were drawn anew and had no picture as they were shown)
+    const kept = memoryStore();
+    for (let p = 1; p <= 30; p++) await kept.put(pageKey("v1", "page", p), pageOf(p));
+    const get = kept.get.bind(kept);
+    const d = drawing({ kept, againQuiet: 30 });
+    d.keepReady([6, 7, 5]); await settled();
+    unsent = [{ ...LOCAL, measure: 50 } as Op];
+    d.edited(pageOf(6), { local: true, bars: [50] });         // (page 5 let go: a tie may reach back to it)
+    kept.get = async (key) => { await new Promise((r) => setTimeout(r, 40)); return get(key); };
+    d.keepReady([20, 21, 19]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(desk.asked).toEqual([]);
+    expect([20, 21].map((p) => d.pictureId(p))).toEqual([20, 21].map((p) => kept.idOf(pageKey("v1", "page", p))));
+  });
   it("one is shown while the edits are not sent yet, and nothing is drawn for it", async () => {
     const { d } = await edited(LOCAL, [52]), drawn = desk.posts.length;
     expect((await d.want(20)).svg).toBe(pageOf(20).svg);

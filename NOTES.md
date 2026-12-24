@@ -22117,8 +22117,9 @@ The owner on beta.40: "I can still page turn faster than it loads, but much bett
 like, and here I can go to next page faster than it can load if I do many times in a row". After turning, the app held 450 to 700 MB for as
 long as Play was open. After an edit the first run through a part had 203 frames without its music.
 
-All figures of "after" are from the PC (Edge, processor slowed six times with `--cpu 6`, which does not slow the workers), made-up music. **The
-tablet has not run this code yet.** The tablet figures below are of beta.50, before it, in battery saver.
+All figures of "after" are from the PC (Edge, processor slowed six times with `--cpu 6`, which does not slow the workers), made-up music. The
+tablet figures in this section are of beta.50, before it, in battery saver; what the tablet did with it, and what replaced the small pictures
+described here, is the next section.
 
 **Turning.** `turn-rate.mjs`, begun the moment the first page shows, there and back; frames without music (times, ms in all):
 
@@ -22177,3 +22178,47 @@ notices it and every page is had again.
 
 Traps: a build or a game on the PC makes every one of these figures worthless; look at the processor first. Two runs at once on one browser drive one page. A page not loaded again after
 a build measures the old one. The 2 s memory dump came with the bad rounds more often than not.
+
+## A page at full sharpness or not at all (idle-lean, 2026-12-24)
+
+The owner on 0.9.2-beta.4, where a page flicked by was first shown from its 200 px picture: "The half resolution stuff looks horrible". The small pictures
+are gone everywhere, and the full ones were made quick enough instead. All on the owner's tablet, battery saver on (45 Hz), made-up music.
+
+**Pages kept as runs.** A finished page is black ink: only its alpha is kept, as run lengths (`runs.ts`), gzipped on the device and raw in the worker's
+memory. Showing one takes 9 ms (lossless WebP 40), making one 35 (330); 198 KB raw, 78 gzipped, every pixel the same. A page with a colour stays
+WebP. The library's 416 pages are made at the size Play shows (`prefs.standSize`) within 100 s of the first start after an update that changes `flat.ts` or
+`flat.worker.ts`.
+
+| pages without music when first seen | beta | |
+|---|---|---|
+| part of 15 pages, there and back, begun as it opens, 6.5 to 8 a second | 5, 9 | 0 of 28, three runs |
+| score of 41 pages | 5, 9 | 0 of 80, twice |
+| set list of the three made-up pieces, 55 screens | 9 | 0 of 110 |
+| the same part and score, battery saver off (90 Hz), 9.4 a second | 7 | 0 of 28, 0 of 80 |
+| nothing prepared (pictures let go first), 8 a second | 5, 6, 7, 8 | part 23, 15, 13, 13 of 28; score 34, 21, 46, 18 of 80 |
+| nothing prepared, 4 and 3 a second | 8 | 9 and 0 of 28 |
+
+So what is left is a piece just read, or opened in the first two minutes after an update, and flicked through at once: a page never drawn takes about 170 ms.
+Memory from a fresh start, app and page together: library 417 MB, 2 s after turning 625, 30 s after 481.
+
+What was in the way, each found by measuring and each older than it looked:
+
+- With work begun anew at the page being left, once one page was late all were (17 of 28). The next drawn is the one that will be on the screen when it is
+  done, one at a time, chosen as it can begin: a queue that grew with every turn had 46 of 80 late.
+- The same page was drawn twice, for itself and by its name (`drew` in the worker); the worker stood idle 100 to 230 ms a turn while questions already
+  answered were asked again (`told`).
+- **A page that was ready waited behind one being drawn.** Turned to at once after an edit, pages came up to 0.4 s late in 2 of 8 rounds. The drawing now stops between two
+  bars every 8 ms for them (`flat.drawing`, `breath`): the same pixels, 50-54 ms a page against 53-57.
+- **A page just edited was held but not known by its name**, and turned back to was read anew: 0.1 to 0.4 s late (`Nearby.nameIt`).
+- **Pages drawn anew that nobody had touched.** 1.2 s after an edit the pages beside it are drawn again; which, was asked only then, and never of the device. With
+  Play already being turned it was pages 8 to 13 of 15: another name, no picture, 0.1 to 0.5 s late (6 of 8 rounds on beta.9 had something late, by this or the line above).
+- **Play under the status bar.** Opened from another piece's Play, the new one found the screen full and the old one gave it back as it left: 1110 x 1770
+  pages where 1200 x 1914 were prepared. `fullscreen.holdFull`. And 800 x 115, what a keyboard left, had been kept as "the screen lying" (`aScreen`).
+
+**The whole copy gone, once.** At 14:06 on 2026-12-24 `flick.mjs --do start` stopped the app (`am force-stop`) and started it: every IndexedDB database was empty or
+missing, localStorage as before. Nothing in the app deletes the sounds' database, which went too. Not brought about again: 5 stops while pages
+were being written, 14 more a moment after leaving a piece (6 of them with the whole copy, one right after edits), nothing lost. Cause not found. WebView 159;
+`navigator.storage.persist()` answers false there, and other WebView apps report the same. All of it but what waits to be sent (`queue`, `pending`, `marks`) is
+fetched again, 461 pages in about 10 minutes. **What was written with no network would be lost with it**: not mended.
+
+Trap: `turn-rate.mjs --rest 0` turns 14 times each way whatever the piece (its page count is not on the screen yet): give `--turns`.

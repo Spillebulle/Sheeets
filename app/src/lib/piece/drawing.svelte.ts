@@ -309,7 +309,10 @@ export class Drawing {
     this.notAgain();
     if (this.ready.some((p) => !held.has(p))) this.notAgain = whenQuiet(() => {
       const again = this.ready.filter((p) => !this.fresh(p));
-      if (again.length) void this.enqueue(again.map((page) => ({ page, kept: false })));
+      // (what the device has under this state's name, or an untouched page's, is the page as it is now.  Pages are perhaps being
+      // turned in Play by then: drawn anew, two that no edit was near lost their name and picture as they came on the
+      // screen, 0.1-0.5 s late, 2026-12-24)
+      if (again.length) void this.enqueue(again.map((page) => ({ page, kept: true })));
     }, this.againQuiet, this.againQuiet);
   }
 
