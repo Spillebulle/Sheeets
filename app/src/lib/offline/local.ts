@@ -102,6 +102,13 @@ export class Local {
     this.next = Number(queue[queue.length - 1] ?? 0) + 1;
     this.refused = refused ?? [];
   }
+  /** What waits is done to the copy once more, in its order: the copy was
+   *  lost and is back as it was some minutes before (`guard.ts`), and a set
+   *  list made since was waiting to be sent and nowhere to be seen
+   *  (2026-12-24).  Each of them done twice is done once (`changes.ts`). */
+  async doneAgain(): Promise<void> {
+    for (const [, change] of await this.shelf.all<Change>("queue")) await this.here(change).catch(() => {});
+  }
   /** Read as the app started, each used once, and never after it was written again. */
   private ahead = new Map<string, Promise<Kept | null>>();
   private async unpacked(path: string): Promise<Kept | null> {

@@ -22222,3 +22222,26 @@ were being written, 14 more a moment after leaving a piece (6 of them with the w
 fetched again, 461 pages in about 10 minutes. **What was written with no network would be lost with it**: not mended.
 
 Trap: `turn-rate.mjs --rest 0` turns 14 times each way whatever the piece (its page count is not on the screen yet): give `--turns`.
+
+## What is on the device is there twice (offline-safe, 2026-12-24)
+
+Every IndexedDB database of the owner's tablet had come up empty that day (section "A page at full sharpness or not at all"). Why is not
+known: not room (69 GB of 103 free), and Chromium's own word for a broken database (`dataLoss` on the upgrade event) was not listened for;
+it is now, and kept in `sheeets.lost`. So the app does not depend on it:
+
+- **`src-tauri/src/safe.rs`**: files of the app's own, outside the WebView's folder (Android: `no_backup/keep`; elsewhere the app's local
+  data, `keep`). A record is written beside its name and moved to it. An Android WebView hands a command text only, so a body goes over
+  as base64, 96 KB at a time.
+- **Said at once** (`offline/guard.ts`): the queue, the markings not sent and the refusals go to the database and to the files together, and
+  are let go of in the files first. What is in the files and not in the database at a start was lost there, and is put back. localStorage
+  too (`offline/localkeep.ts`): the server, the token, the edits not sent.
+- **Copied in quiet moments** (`Twin` in `offline/safe.ts`): the answers, the markings seen, the drawn pages, the sounds and the sample
+  libraries brought in. The recordings only where 5 GB stay free.
+- **A source that comes up empty never empties the files.** Signing out clears the files before the database.
+- An answer put back is doubtful until the server has been asked, and what waits in the queue is done to the copy again
+  (`Local.doneAgain`): without that a set list made just before the loss was safe, waiting, and nowhere on the screen.
+
+Tried in the Windows app (debug build, its own data, 40 made-up pieces) with the server stopped, the app killed half a second after a set list
+was made, and the WebView's folders deleted: `IndexedDB` alone, library after 301 ms of the page; `IndexedDB` and `Local Storage`, 243 ms,
+still signed in. The pages opened, and each set list reached the server once when it was back. Not tried on the tablet when this was written,
+nor what the copying costs there; the tablet's copy was 2,201 answers, 628 pages and 579 sounds, 766 MB in all.

@@ -116,6 +116,7 @@ export async function startCopy(first: string[] = []): Promise<void> {
     const checked = made.fact<number>("checked"), pieces = made.fact<number>("pieces");
     await Promise.all([made.open(first), openMarks(shelf)]);
     made.keeping = link.on;
+    if (kept && (kept.said || kept.answers)) await made.doneAgain();
     local = made;
     copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
     copyDesk = new Desk(copyApi, () => null);

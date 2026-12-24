@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "./changes";
 import { guarded } from "./guard";
+import { Local } from "./local";
 import { memorySafe } from "./safe";
 import { memoryShelf, type Shelf } from "./shelf";
 
@@ -101,6 +102,28 @@ describe("what was said with no network", () => {
 });
 
 describe("the library", () => {
+  it("shows what was said since the files were copied", async () => {
+    const safe = memorySafe(), away = async () => { throw new TypeError("no network"); };
+    const start = async (inner: Shelf) => {
+      const g = await guarded(inner, safe), local = new Local(g.shelf, away, () => "https://s", () => "token");
+      await local.open();
+      if (g.said || g.answers) await local.doneAgain();
+      return { g, local };
+    };
+    const inner = memoryShelf();
+    await keep(inner, "/api/setlists", "[]", 5);
+    const one = await start(inner);
+    await copied(one.g);
+    const tell = (local: Local, method: string, path: string, json: unknown) => local.fetch(`https://s${path}`, { method, body: JSON.stringify(json) });
+    await tell(one.local, "POST", "/api/setlists", { id: "l1", name: "Concert", items: [] });
+    await tell(one.local, "PUT", "/api/setlists/l1", { name: "Spring concert" });
+    await settle();
+    for (const shelf of [memoryShelf(), memoryShelf()]) {
+      const two = await start(shelf);
+      expect((await (await two.local.fetch("https://s/api/setlists")).json() as { name: string }[]).map((l) => l.name)).toEqual(["Spring concert"]);
+      expect(two.local.waiting).toBe(2);
+    }
+  });
   it("is there when the database comes up empty, read from the files until it is back", async () => {
     const safe = memorySafe(), one = await guarded(memoryShelf(), safe);
     await keep(one.shelf, "/api/pieces", "[1]", 5);
