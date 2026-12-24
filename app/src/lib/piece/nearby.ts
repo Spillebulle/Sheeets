@@ -74,6 +74,7 @@ export class Nearby {
   private over = false;
   private aspect = 1.414;
   private failed = new Set<string>();        // pages the worker would not draw
+  private drawing: Promise<boolean> | null = null;
   private took = 150;                        // how long a page takes to be drawn, ms
   private told = new Set<string>();          // and answered: nothing more is asked of one it has not at this size
   private asked = new Set<string>();         // pages the device was asked about
@@ -105,11 +106,17 @@ export class Nearby {
     // shown, or with the next at eight turns a second, each came as it was being left (2026-12-24).
     const left = missing.filter((k) => plan.near[k].of.drawing.pictureId(plan.near[k].of.page));
     while (left.length) {
+      // (one at a time whatever look asked for it, and which one is next chosen as it can begin: with one more asked
+      // for at every turn, 170 ms each and a turn every 128, they waited behind each other and all came late)
+      while (this.drawing) { await this.drawing; if (gone()) return; }
       const gap = plan.gap ?? Infinity, on = plan.quick && this.hands.still() < gap * 1.5 ? Math.max(1, Math.ceil(this.took / gap)) : 0;
       const late = (k: number) => (steps[k] >= on ? steps[k] : steps[k] < 0 ? 200 - steps[k] : 100 + steps[k]);
       left.sort((a, b) => late(a) - late(b));
       const k = left.shift()!, began = this.hands.now();
-      const made = await this.keep(plan.near[k].of, plan.density, "now");
+      const going = this.keep(plan.near[k].of, plan.density, "now").catch(() => false);
+      this.drawing = going;
+      const made = await going;
+      if (this.drawing === going) this.drawing = null;
       if (made) { this.took = this.took * 0.7 + (this.hands.now() - began) * 0.3; missing.splice(missing.indexOf(k), 1); }
       if (gone()) return;
     }

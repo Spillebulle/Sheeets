@@ -92,6 +92,16 @@ describe("getting them ready", () => {
     expect(await order(300)).toEqual([2, 3, 4, 1, 5]);        // (a page takes half of that)
     expect(await order(100)).toEqual([3, 4, 1, 2, 5]);        // (longer than a turn: the next would come late)
   });
+  it("one page is drawn at a time however often they are turned, the next chosen as it can begin", async () => {
+    const w = world(9), ready = w.hands.ready, going: (() => void)[] = [];
+    let most = 0, now = 0;
+    w.hands.ready = async (...a) => { most = Math.max(most, ++now); await new Promise<void>((done) => going.push(done)); now--; return ready(...a); };
+    const looks = [2, 3, 4, 5].map((p) => w.near.look(plan1(w, w.nears(p), [])));
+    for (let k = 0; k < 6; k++) { await new Promise((done) => setTimeout(done, 1)); going.shift()?.(); }
+    await Promise.all(looks);
+    expect(most).toBe(1);
+    expect([w.held.has("#v1.3"), w.held.has("#v1.4"), w.held.has("#v1.5")]).toEqual([false, false, true]);
+  });
   it("the pictures the device has are taken into memory as the piece opens, and again where that was let go", async () => {
     const w = world(3, { pictured: [1, 3], emptied: true });
     await w.near.look(plan1(w, []));

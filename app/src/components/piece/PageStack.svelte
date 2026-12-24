@@ -199,7 +199,11 @@
       if (now - turnedAt < FLICK) { quick = true; gap = now - turnedAt; }
       turnedAt = Number.isNaN(turnedAt) ? -Infinity : now;      // (the screen opened on is not a turn)
       clearTimeout(slow);
-      if (quick) slow = setTimeout(() => { quick = false; }, SETTLED);
+      // (a page with no picture is built later, once the next turn would have come: built between two turns 280 ms
+      // apart it was drawn as it was left, and the next had to wait for it)
+      const built = () => { const r = ready.find((one) => one.screen === screen), at = placed.find((p) => p.leaf === r?.leaf), left = gap * 1.4 - (performance.now() - turnedAt);
+        if (left > 0 && r && at && known(r) && !glanceAt(r, at)) slow = setTimeout(built, left); else quick = false; };
+      if (quick) slow = setTimeout(built, SETTLED);
     });
   });
   $effect(() => () => clearTimeout(slow));
