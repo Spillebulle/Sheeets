@@ -83,6 +83,8 @@ describe("getting them ready", () => {
   it("flicked by, first the page that will be shown when it is done, the one being left last", async () => {
     const order = async (gap: number) => {
       const w = world(5, { still: 0 }), near = [[1, 0], [2, 1], [3, 2], [4, 3], [5, -1]].map(([p, by]) => ({ of: w.of(p), picture: true, by }));
+      const ready = w.hands.ready;
+      w.hands.ready = async (...a) => { w.state.now += 150; return ready(...a); };
       w.hands.wait = async () => { await new Promise((done) => setTimeout(done, 20)); w.state.still = 10_000; w.state.now += 10_000; };        // (no press after the last)
       await w.near.look({ ...plan1(w, near, []), quick: true, gap });
       return w.log.filter((l) => / now$/.test(l) && !l.includes("x141")).map((l) => Number(l.split("|")[2][0]));
