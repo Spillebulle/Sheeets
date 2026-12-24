@@ -4,6 +4,19 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.9.2
+
+- Pages turn as fast as you can press, at full sharpness: a page is never shown blurred first. In the apps every piece is made ready on the device ahead, about two minutes after this update.
+- A piece just read, or never opened on the device, can still take a moment for each page when it is flicked through the instant it opens.
+- A set list opens on its first piece at once, however long it is, and turning on from one piece to the next is as quick as inside a piece.
+- Turning pages straight after an edit shows them at once. The pages the edit did not touch are no longer drawn again.
+- Play uses less memory, and lets go of it again once you stop turning.
+- Opening a piece from another piece's Play keeps the whole screen; the status bar came back before.
+- Pages come back by themselves if the system takes the graphics memory from the app in the background, instead of staying white.
+- The offline copy no longer stops at a piece whose reading cannot be drawn, and pages are fetched before sounds.
+- New sounds: the udu's four strokes, and the piccolo snare with its snares off.
+- The server has to be updated to this release too.
+
 ## 0.9.1
 
 - Much faster, above all on a tablet. The library, set lists and pieces open from the device's own copy at once, and what is new on the server is fetched behind them.
