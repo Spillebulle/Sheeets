@@ -322,3 +322,42 @@ def test_the_bars_a_rest_stands_for_printed_under_it_are_not_its_count():
     owner's backup, 2026-12-20): with nothing read over it, 87 was taken."""
     image, staff = page_with_counts_under(("(87-88)",), 0.0)
     assert [r.count for r in multi_rests(image, staff)] == [None]
+
+
+def page_with_counts_through_the_top_line(counts, low, line=3, speck=False):
+    """The rests with each count standing `low` spaces into the staff, the
+    top line through it."""
+    image, staff = page_with_counts_under((), 0.0)
+    picture = Image.fromarray(image)
+    draw = ImageDraw.Draw(picture)
+    font = _italic(int(SPACE * 3.0))      # digits two spaces tall, as those are
+    middle = staff.lines[2]
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=line)
+    for n, count in enumerate(counts):
+        x = 400 + n * 700
+        draw.rectangle([x, middle - 0.3 * SPACE, x + 300, middle + 0.3 * SPACE], fill=0)
+        if speck:
+            draw.rectangle([x + 60, middle - 0.7 * SPACE, x + 80, middle - 0.3 * SPACE], fill=0)
+        box = draw.textbbox((0, 0), str(count), font=font)
+        draw.text((x + 150 - (box[2] - box[0]) // 2, staff.lines[0] + low * SPACE - box[3]),
+                  str(count), fill=0, font=font)
+    return np.asarray(picture), staff
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+@pytest.mark.parametrize("low", [0.3, 0.6, 0.85])
+def test_a_count_with_the_top_line_through_it_is_read(low):
+    """Eight files of the owner's (2026-12-31) print the count over a rest so
+    low that the top line goes through it, its foot nearly on the second
+    line: 25 of the 27 counts nobody read on 36 pieces."""
+    image, staff = page_with_counts_through_the_top_line((5, 13, 6), low)
+    assert [r.count for r in multi_rests(image, staff)] == [5, 13, 6]
+
+
+def test_a_speck_over_a_long_rest_does_not_cut_it_in_two():
+    image, staff = page_with_counts_through_the_top_line((), 0.0)
+    whole, staff = page_with_counts_through_the_top_line((8,), 0.6, speck=True)
+    assert [r.x1 - r.x0 for r in multi_rests(whole, staff)] == [300]

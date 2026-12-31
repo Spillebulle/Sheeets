@@ -84,6 +84,9 @@ def _clusters(
         # a 3 with the line through it became one piece with the line).
         near = band[:max(1, int(space))]
         near[near.mean(axis=1) >= LINE_ROW] = False
+    elif joined:
+        near = band[-max(1, int(space)):]       # the top line, the same way
+        near[near.mean(axis=1) >= LINE_ROW] = False
     labels, _ = ndimage.label(band, structure=np.ones((3, 3), dtype=int))
     pieces: list[tuple[int, int, int, int]] = []
     for k, slices in enumerate(ndimage.find_objects(labels), start=1):
@@ -151,6 +154,10 @@ def _clusters(
             out.append(_hanging(image, (left + gx0, y0 + gy0, gx1 - gx0, gy1 - gy0),
                                 top, space, threshold))
             continue
+        if joined and not under and y0 + gy1 >= y1 - 1:
+            out.append(_standing(image, (left + gx0, top_y, gx1 - gx0, gy1 - gy0),
+                                 top, space, threshold))
+            continue
         out.append((left + gx0, top_y, gx1 - gx0, y0 + gy1 - top_y))
     return out
 
@@ -195,6 +202,25 @@ def _hanging(image: np.ndarray, box: tuple[int, int, int, int], line: float, spa
     if whole[3] > 3.2 * space or whole[2] > 6.0 * space:
         return box
     return whole
+
+
+def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
+              threshold: int) -> tuple[int, int, int, int]:
+    """The whole of digits the staff's top line (`line`) goes through: a
+    count a publisher prints low, its foot nearly on the second line
+    (eight files of the owner's, 25 of 27 unread counts, 2026-12-31).  The
+    band over the staff holds only its upper half.  `_hanging`, upside down."""
+    x, y, w, h = box
+    tall = image.shape[0]
+    x, y, w, h = _hanging(image[::-1], (x, tall - (y + h), w, h), tall - 1 - line, space, threshold)
+    return x, tall - (y + h), w, h
+
+
+def _line_through(image: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """Whether a staff line goes through the lower half of the digits in `box`."""
+    x, y, w, h = box
+    rows = image[y + h // 2: y + h - max(1, h // 12), max(0, x - w): x + 2 * w] < THRESHOLD_FOR_EDGES
+    return bool(rows.size) and bool((rows.mean(axis=1) >= LINE_ROW).any())
 
 
 # Which of tesseract's page-segmentation modes to ask, per kind of number.
@@ -278,6 +304,8 @@ def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     top, left = max(0, y - pad), max(0, x - pad)
     if under:
         return _hanging_crop(image, box, pad)
+    if _line_through(image, box):       # a count standing across the top line: the same, upside down
+        return _hanging_crop(image[::-1], (x, image.shape[0] - (y + h), w, h), pad)[::-1].copy()
     inside = image[top: y + h + pad, left: x + w + pad]
     if inside.size == 0:
         return inside
@@ -499,8 +527,11 @@ def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int,
     side away from the staff (above a count under the staff is the staff)."""
     x, y, w, h = box
     ink = image < THRESHOLD_FOR_EDGES
-    left = ink[y:y + h, max(0, x - reach):max(0, x - 1)]
-    right = ink[y:y + h, x + w + 1:x + w + reach]
+    # a staff line through the number is no side of a frame
+    rows = np.arange(y, min(y + h, image.shape[0]))
+    rows = rows[ink[rows, max(0, x - w - reach): x + 2 * w + reach].mean(axis=1) < LINE_EDGE]
+    left = ink[rows, max(0, x - reach):max(0, x - 1)]
+    right = ink[rows, x + w + 1:x + w + reach]
     above = ink[y + h + 1:y + h + reach, x:x + w] if under \
         else ink[max(0, y - reach):max(0, y - 1), x:x + w]
     return all(part.size and part.any() for part in (left, right, above))
@@ -757,7 +788,10 @@ def multi_rests(
         return []
     groups: list[list[int]] = [[int(columns[0])]]
     for x in columns[1:]:
-        if x - groups[-1][-1] <= max(2, int(0.5 * space)):
+        # A speck on the white over a long bar, or a hair of the line beside
+        # it, does not end the bar: it goes on as long as its own ink does.
+        if x - groups[-1][-1] <= max(2, int(0.5 * space)) \
+                or x - groups[-1][-1] <= 4 * space and solid[groups[-1][-1]:x].all():
             groups[-1].append(int(x))
         else:
             groups.append([int(x)])

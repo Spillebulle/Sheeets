@@ -22658,3 +22658,69 @@ identical but one open doubt fewer (bk-126). The drawn group was not
 comparable there (g0 records no device for it); the PC figures above stand
 for it. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
 on pancake (`tests/test_staves.py`, 11).
+
+## Several printed parts in one file (2026-12-31)
+
+A publisher's set, or a folder of parts scanned in one go, comes as one PDF:
+"Percussion 1" of three pages, then "Percussion 2" of three, then the timpani.
+It was read as one part, so the parts were played one after the other and
+everything checked by a running count (bar numbers, rest counts, clefs, the
+staves of a joined page) was checked against another player's page. The owner's
+ruling: one piece, one part per printed part, copies left out and said so.
+
+**What tells parts apart** (`printed_parts`, no note is looked at). A part's
+first page has a title in large type and the part's name at the left margin;
+its later pages repeat the name small. A page begins another part when it has a
+title block and another name, or the last part's title block again (same words,
+same size) and not the very same name, or no title and the same word with
+another number. A page that says nothing belongs to the part before it. What
+it had to be taught, each from a real page: an instrument over the first bar is
+not a part's name (a name stands 4.5 spaces or more over the staff, words over
+a bar 0.5 to 4.1); "wooden mallets" says how, not who; "Timpani" with its last
+letter apart is not "Timpan I"; a movement's heading is not a new part while
+the name goes on; a title block printed again with a name nobody can read is
+still another part, since a part prints its title block once.
+
+**Sheets are cut before that** (`sheets`). A page can be a picture of two
+facing pages or of several framed cards; each becomes a page of its own, and a
+page that is the same print as an earlier one (two copies of a part in the
+folder) is left out and named. A page with none of this is not touched, and a
+file that comes to one part with nothing cut is handed to the reader with the
+very same arguments as before, so nothing can change for it.
+
+**How it is written** (`several_parts`). Each part is read by itself, as if it
+had been its own upload, and the readings are put under one another as parts
+P1, P2, ...; a shorter part is filled with empty bars, because MusicXML wants
+every part to have every bar. A `several-parts` doubt names the parts and their
+pages, `sheet-cut` the sheets that were cut and the copies left out. Every page
+of the sidecar says which part it is (`part`), and where it was cut from
+(`box`); `page_spans` is the one place that turns that into bars.
+
+**The rule over every page there is** (607 pages, 122 files of more than one
+page: server pieces, backup finding side, owner's parts, fleet). 12 are sets
+and all 12 are split where the page begins another part: bk-004 (3 parts),
+bk-005 (3), bk-008 (4), bk-044 (2), bk-071 (54, a book), sv-016 (3), sv-023
+(3), sv-049 (2), sv-061 (4), sv-075 (3), sv-116 (54, the book again), sv-160
+(2). The other 110 are left as one. Median 1.4 s a page, since only the upper half is read.
+
+**Read again**, bars per part:
+
+| piece | before | now |
+|---|---|---|
+| sv-009 (cards, two copies of each) | one part, all cards and copies in a row | 51 / 55 / 10, copies left out |
+| sv-016 | one part | 3 parts, 92 bars long |
+| sv-019 | one part | 39 / 131 |
+| sv-049 | one part | 161 / 61 |
+| sv-061 | one part | 310 / 331 / 331 / 318 |
+| sv-075 | one part | 39 / 39 / 39 |
+| sv-160 | one part | 101 / 100 |
+
+Parts of one piece should be the same length, which nothing in the rule asks
+for, so their lengths are a check that does not grade itself: sv-075 agrees,
+sv-160 and sv-061 nearly do, sv-009, sv-019 and sv-049 do not. There bars are
+still lost inside the parts (sv-009's third card is a one-line staff; sv-016's
+sixth page came back with nothing, as it did before).
+
+**Not solved.** Cut sheets have no per-bar boxes (the card is shown instead),
+and an offer to write a rhythm as printed is refused there. The app's jump from
+a bar to its place in the scan goes by the first part's pages.
