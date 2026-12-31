@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// Work nobody has sent, through the loss of the WebView's storage, on an Android emulator with root and a build with DevTools:
+// Work nobody has sent, through the loss of the WebView's storage, on an Android emulator with root, whose WebView then lets
+// itself be looked into and takes a made-up certificate, so that this is the released, signed APK:
 // the way to the server is cut; an edit, a stroke and a set list with a piece in it are made; the app is killed right after the last;
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --last edit|stroke|list [--after 500] [--both]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), [apk, base, tokenFile, out] = args;
-const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
 let bad = 0; const check = (what, ok, more = "") => { if (!ok) bad++; log(ok ? "ok " : "BAD", what, more === "" ? "" : `(${more})`); };
@@ -51,10 +52,11 @@ const PIECE = "Invented loss study", LIST = "Made with no server", DRAWN = `!!do
 // ---- an app that has everything, on both shelves
 const piece = await server.bring(PIECE, 24); for (let k = 1; k <= 6; k++) await server.bring(`Invented filler ${k}`, 8);
 const was = await server.music(piece), versions = (await server.json(`/api/pieces/${piece}`)).current_version_id;
-adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"));
+adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"), "build:", sh("getprop ro.build.type"));
+sh("echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line");
 log(adb("install", "-r", apk).trim().split("\n").at(-1)); adb("reverse", `tcp:${port}`, `tcp:${port}`);
 await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
-await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
+await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(seen || base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
 await until("the library", `document.querySelectorAll("[data-piece]").length===7`); shot("library");
 await go(`piece/${piece}/play`, "the first page", DRAWN); await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(3000);
 await go("settings", "everything to be here", `/Everything was here/.test(document.body.innerText)`, 240000);

@@ -1,7 +1,7 @@
 """The published app with a whole library and a stroke not sent, updated in place to the new one with no server in reach; then the
 new one's storage lost as well.  The real, signed APKs, found by their words on the screen; an emulator with root.
 
-    python tools/qa/android_over.py <old.apk> <new.apk> <http://127.0.0.1:port> <name> <password> <token-file> <shots>
+    python tools/qa/android_over.py <old.apk> <new.apk> <http://127.0.0.1:port> <name> <password> <token-file> <shots> <https://127.0.0.1:port>
 """
 import sys
 import time
@@ -14,7 +14,8 @@ from android_stand import APP, adb, find, screen, shot, sign_in, tap  # noqa: E4
 
 old, new, url, name, password = sys.argv[1:6]
 token, stand.shots = Path(sys.argv[6]).read_text().strip(), Path(sys.argv[7])
-port, bad = url.rsplit(":", 1)[-1], 0
+seen = sys.argv[8]                              # the same server as the app is told of it: a released app takes https only
+port, bad = seen.rsplit(":", 1)[-1], 0
 STORE, KEEP = f"/data/data/{APP}/app_webview/Default/IndexedDB", f"/data/data/{APP}"
 kept = lambda: int(adb("shell", f"find {KEEP} -path '*/keep/*' -type f | wc -l").split()[0])
 held = lambda: adb("shell", f"du -s {STORE} | cut -f1").strip()
@@ -28,8 +29,9 @@ def check(what, ok, more=""):
 
 
 adb("root"); time.sleep(3); adb("wait-for-device")
+adb("shell", "echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
 adb("uninstall", APP); print(adb("install", "-r", old).strip())
-sign_in(url, name, password); press(r"^Settings$"); find(r"Everything was here", wait=600); shot("old-all-here")
+sign_in(seen, name, password); press(r"^Settings$"); find(r"Everything was here", wait=600); shot("old-all-here")
 before = strokes(url, token)
 adb("reverse", "--remove", f"tcp:{port}"); start(); find(r"^Offline", wait=60); press(r"^Open$"); time.sleep(8)
 for said, _, where in screen():
