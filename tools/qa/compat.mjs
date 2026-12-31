@@ -13,24 +13,26 @@ const [what, out, tokenFile, workerFile, piece, ...pairs] = process.argv.slice(2
 mkdirSync(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".ttf": "font/ttf", ".svg": "image/svg+xml" };
 let bad = 0; const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more === "" ? "" : `(${more})`); };
-const browser = await chromium.launch({ channel: "chrome" }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const browser = await chromium.launch({ channel: "chrome", args: ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWarn,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"] }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open(web, base, look = {}) {
   const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, hasTouch: true, serviceWorkers: "block", ...look }), wrong = [];
   await context.route("http://tauri.localhost/**", (route) => { const path = join(web, decodeURIComponent(new URL(route.request().url()).pathname)), file = existsSync(path) && statSync(path).isFile() ? path : join(web, "index.html"); return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "application/octet-stream" }); });
   await context.addInitScript(([t, at]) => { const none = { safe_names: [], safe_heads: [], safe_room: 7e10 }; window.__TAURI_INTERNALS__ = { invoke: async (c) => { if (c === "safe_get") throw "not there"; return none[c] ?? null; }, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", at); }, [token, base]);
-  const page = await context.newPage();
+  await context.grantPermissions(["local-network-access"], { origin: "http://tauri.localhost" }).catch(() => {});   // (this page is not from the network, the server is on this machine: Chrome would ask)
+  const page = await context.newPage(), refused = [];
+  page.on("requestfailed", (q) => refused.push(`${q.failure()?.errorText} ${q.url()}`.slice(0, 160)));
   page.on("pageerror", (e) => wrong.push("page error: " + e.message.slice(0, 200)));
   page.on("response", (r) => { if (r.status() >= 400) wrong.push(`${r.status()} ${r.request().method()} ${r.url().replace(base, "")}`.slice(0, 160)); });
   page.on("dialog", (d) => d.accept());
-  return { page, context, wrong, go: async (hash, wait, ms = 60000) => { await page.goto("http://tauri.localhost/#/" + hash); await page.waitForFunction(wait, null, { timeout: ms }); } };
+  return { page, context, wrong, refused, go: async (hash, wait, ms = 60000) => { await page.goto("http://tauri.localhost/#/" + hash); await page.waitForFunction(wait, null, { timeout: ms }); } };
 }
 const DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
 
 if (what === "walk") await Promise.all(pairs.map(async (pair) => {
   const [, name, web, base] = /^(.*?)=(.*)@(http.*)$/.exec(pair), server = client(base, token), own = await server.bring(`Invented study for ${name}`, 16), was = await server.music(own);
-  const { page, wrong, go, context } = await open(web, base), say = (x, ok, more) => check(`${name}: ${x}`, ok, more), step = async (x, f) => { try { const more = await Promise.race([f(), sleep(150000).then(() => { throw new Error("no end after 150 s"); })]); say(x, true, more ?? ""); } catch (e) { say(x, false, e.message.split("\n")[0].slice(0, 220)); await page.screenshot({ path: `${out}/${name}-${x.replace(/\W+/g, "-")}.png`, timeout: 15000 }).catch(() => {}); } };
-  await step("library", () => go("", `document.querySelectorAll("[data-piece]").length>=9`));
+  const { page, wrong, refused, go, context } = await open(web, base), say = (x, ok, more) => check(`${name}: ${x}`, ok, more), step = async (x, f) => { if (gone) return say(x, false, "not tried"); try { const more = await Promise.race([f(), sleep(150000).then(() => { throw new Error("no end after 150 s"); })]); say(x, true, more ?? ""); } catch (e) { say(x, false, e.message.split("\n")[0].slice(0, 220)); await page.screenshot({ path: `${out}/${name}-${x.replace(/\W+/g, "-")}.png`, timeout: 15000 }).catch(() => {}); } };
+  let gone = false; await step("library", () => go("", `document.querySelectorAll("[data-piece]").length>=9`, 30000)); if (!(await page.locator("[data-piece]").count())) { gone = true; console.log("    ", name, [...new Set(refused)].slice(0, 4), (await page.innerText("body")).slice(0, 200)); }
   await step("a piece shows its music", () => go(`piece/${piece}/play`, DRAWN, 90000));
   await step("pages turn", async () => { const at = () => page.locator(".viewer").getAttribute("data-where"), a = await at(); await page.keyboard.press("PageDown"); await page.waitForFunction((w) => document.querySelector(".viewer")?.dataset.where !== w, a, { timeout: 8000 }); return `${a} -> ${await at()}`; });
   await step("Check shows its doubts", () => go(`piece/${piece}/check`, `document.querySelectorAll("[data-doubt]").length>3`));
@@ -59,7 +61,7 @@ if (what === "badge") {
     // (what the server says is asked of it; only "silent", ten minutes of quiet, and two pieces being read are put into its answer)
     await page.route("**/api/health", async (route) => { const r = await route.fetch(), h = await r.json(); if (state === "silent") h.card = "silent"; if (state === "ok") h.card = "ok"; if (scheme === "light") { h.running = 1; h.queued = 12; } await route.fulfill({ response: r, json: h }); });
     try {
-      await go("", `document.querySelectorAll("[data-piece]").length>=9&&/Idle|reading/.test(document.querySelector(".topbar")?.innerText??"")`); await sleep(700);
+      await go("", `document.querySelectorAll("[data-piece]").length>=9&&/Idle|reading/.test(document.querySelector(".topbar")?.innerText??"")`, 30000); await sleep(700);
       const seen = await page.evaluate(() => { const bar = document.querySelector(".topbar"), b = bar.querySelector(".badge.caution"), box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; }; const kids = [...bar.children].filter((e) => e.getBoundingClientRect().width).map((e) => [e.className.toString().slice(0, 18) + ":" + e.innerText.slice(0, 18), ...box(e)]);
         const over = kids.flatMap((a, i) => kids.slice(i + 1).filter((c) => a[1] < c[3] - 1 && c[1] < a[3] - 1 && a[2] < c[4] - 1 && c[2] < a[4] - 1).map((c) => a[0] + " x " + c[0]));
         return { text: b?.innerText ?? null, title: b?.title, role: b?.getAttribute("role"), lines: b ? Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight)) : 0, box: b && box(b), bar: box(bar), wide: document.documentElement.scrollWidth, over, cut: kids.filter((k) => k[3] > innerWidth + 1).map((k) => k[0]) }; });
