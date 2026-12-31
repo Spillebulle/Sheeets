@@ -125,3 +125,60 @@ def test_lines_with_few_heads_on_them_do_not_make_a_one_line_page():
     engraved one-line pages carry 16 to 31 a line on average."""
     found = single.find(one_line_page(bars=3))
     assert found.lines and not found.one_line_page
+
+
+# A page of rests: the thick bars cut the line to pieces and leave no heads to
+# count.  On ten real parts with one-line staves the finder of heads took five
+# pages for no music at all, and on pages it did take it left out the lines
+# that were rests from end to end (8 of 9, on three of them).
+
+
+def line_of_rests(page, y, clef=True, x0=200, x1=2200, five=False, space=SPACE):
+    for k in (-2, -1, 0, 1, 2) if five else (0,):
+        page[y + k * space - 1:y + k * space + 2, x0:x1] = 0
+    if clef:
+        for x in (x0 + 30, x0 + 50):
+            page[y - space:y + space + 1, x:x + 10] = 0
+    step = (x1 - x0 - 200) // 4
+    for k in range(4):                                       # a rest of many bars, then its barline
+        at = x0 + 200 + k * step
+        page[y - 5:y + 6, at:at + step - 45] = 0
+        page[y - space:y + space + 1, at + step - 20:at + step - 17] = 0
+
+
+def paper(height=3500):
+    return np.full((height, 2480), 255, dtype=np.uint8)
+
+
+def test_a_line_of_nothing_but_rests_is_a_staff_by_its_clef():
+    page = paper()
+    for y in (600, 900, 1200):
+        line_of_rests(page, y)
+    found = single.find(page)
+    assert found.one_line_page and found.clefs
+    assert [round(line.y_at(1200)) for line in found.lines] == [600, 900, 1200]
+    assert abs(found.head - SPACE) <= 1                      # the clef is two spaces tall
+    assert all(line.x0 <= 205 and line.x1 >= 2190 for line in found.lines)
+
+
+def test_the_same_line_with_no_clef_is_nothing():
+    page = paper()
+    for y in (600, 900, 1200):
+        line_of_rests(page, y, clef=False)
+    assert not single.find(page).one_line_page
+
+
+def test_a_percussion_clef_on_five_lines_is_not_a_one_line_staff():
+    page = paper()
+    for y in (600, 900, 1200):
+        line_of_rests(page, y, five=True)
+    assert not single.find(page).one_line_page
+    assert single.stretches(page) == []
+
+
+def test_a_line_of_rests_among_five_line_staves_is_found():
+    page = np.asarray(draw_page(staves=6, space=SPACE, width=2480, height=3500,
+                                top=300, joined=False).convert("L")).copy()
+    page[3230:] = 255
+    line_of_rests(page, 3400)
+    assert [round(s.y_at(1200)) for s in single.stretches(page)] == [3400]
