@@ -110,7 +110,11 @@ log("before the loss:", sh(`du -s ${store}/IndexedDB "${store}/Local Storage"; f
 sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
 check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
 const t = Date.now(); await start();
-check("the library is back with no server", (await until("rows after the loss", `document.querySelectorAll("[data-piece]").length`, 60000)) === 7, `${Date.now() - t} ms from the start of the app`);
+const ROWS = `document.querySelectorAll("[data-piece]").length`, state = async (what) => log(`     ${what}: ${await ev(ROWS)} rows; databases: ${await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))")}; it says: ${(await ev("document.body.innerText.slice(0,140)")).replaceAll("\n", " | ")}`);
+let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(ROWS); await sleep(200); }
+check("the library is back with no server", rows === 7, `${Date.now() - t} ms from the start of the app`);
+if (!rows) { shot("nothing-after-the-loss"); await state("as it is"); await ev(`[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))?.click();1`); await sleep(8000); await state("Try again pressed");
+  kill(); await sleep(500); await start(); await sleep(9000); await state("started once more"); await until("rows at last", ROWS, 30000); }
 await until("Offline after the loss", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`); await sleep(1500); shot("after-the-loss");
 log("top bar:", await ev(`document.querySelector(".topbar .badge")?.getAttribute("aria-label")`), "lost:", await ev(`localStorage.getItem("sheeets.lost")`));
 check("the set list is there with its piece", await go("setlists", "set lists", `document.body.innerText.includes(${JSON.stringify(LIST)})`, 15000).then(() => true, (e) => (log(e.message), false))); shot("list-after");
@@ -135,8 +139,9 @@ check("nothing waits and nothing was refused", await ev(`(async()=>{const h=awai
 if (again) {
   if (last !== "none") adb("reverse", "--remove", `tcp:${port}`); const without = [], gone = [];
   for (let k = 1; k <= again; k++) {
-    kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); const t = Date.now(); let rows = 0, says = "", bases = "";
-    try { await start(); while (Date.now() - t < 25000 && !rows) { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,120)"); await sleep(250); }
+    kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); const t = Date.now(); let rows = 0, says = "", bases = "", tried = false;
+    try { await start(); while (Date.now() - t < 25000 && !rows) { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,120)"); if (!rows && Date.now() - t > 12000 && !tried) { tried = true; bases = await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))"); await ev(`[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))?.click();1`); } await sleep(250); }
+      if (tried) { without.push(k); log(`loss ${k}: nothing after 12 s; databases: ${bases}; ${says.replaceAll("\n", " | ")}; Try again gives ${rows} rows`); if (without.length < 3) shot(`loss-${k}-nothing-there`); continue; }
       bases = await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))"); }
     catch (e) { gone.push(k); log(`loss ${k}: ${e.message}; the app is ${sh(`pidof ${APP}`) ? "running" : "gone"}`); why("     ended"); continue; }
     if (rows !== 7) { without.push(k); log(`loss ${k}: ${rows} rows after ${Date.now() - t} ms; databases: ${bases}; the app says: ${says.replaceAll("\n", " | ")}`); if (without.length < 3) shot(`loss-${k}-nothing-there`);
