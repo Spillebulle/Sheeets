@@ -361,3 +361,24 @@ def test_a_speck_over_a_long_rest_does_not_cut_it_in_two():
     image, staff = page_with_counts_through_the_top_line((), 0.0)
     whole, staff = page_with_counts_through_the_top_line((8,), 0.6, speck=True)
     assert [r.x1 - r.x0 for r in multi_rests(whole, staff)] == [300]
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_a_count_standing_on_the_thick_bar_of_a_one_line_staff_is_read():
+    """Over one line a publisher sets the number on the bar itself, its foot
+    touching it (three parts of the owner's, 2026-12-31)."""
+    from sheeets import rest_counts
+
+    image = Image.new("L", (900, 300), 255)
+    draw = ImageDraw.Draw(image)
+    draw.line([(50, 200), (850, 200)], fill=0, width=3)
+    draw.rectangle([200, 200 - 0.4 * SPACE, 600, 200 + 0.4 * SPACE], fill=0)
+    font = _italic(int(SPACE * 3.0))
+    box = draw.textbbox((0, 0), "14", font=font)
+    draw.text((400 - (box[2] - box[0]) // 2, 200 - 0.4 * SPACE - box[3] + 1), "14", fill=0, font=font)
+    # the staff drawn round it has its top line two spaces over the one line
+    top = 200 - 2 * SPACE
+    assert rest_counts.count_over(np.asarray(image), (200, 190, 600, 210), top + SPACE, SPACE,
+                                  under=False) == 14

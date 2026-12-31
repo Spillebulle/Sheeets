@@ -262,10 +262,19 @@ def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, sp
     x, y, w, h = box
     found = _line_rows(image, x, w, line - 0.4 * space, line + 0.4 * space)
     if found is None:
+        # No line there: over a one-line staff the digits stand on the thick
+        # bar itself, a space lower than over five lines.
+        below = y + h
+        second = _line_rows(image, x, w, below, line + 1.6 * space)
+        if second is None:
+            return box
+        end = second[0]
+    else:
+        below = found[1] + 1
+        second = _line_rows(image, x, w, below + 0.4 * space, line + 1.4 * space)
+        end = second[0] if second else int(line + 1.1 * space)
+    if end <= below:
         return box
-    below = found[1] + 1
-    second = _line_rows(image, x, w, below + 0.4 * space, line + 1.4 * space)
-    end = second[0] if second else int(line + 1.1 * space)
     x0, x1 = max(0, int(x - 0.5 * space)), min(image.shape[1], int(x + w + 0.5 * space))
     ink = image[below:end, x0:x1] < threshold
     labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
@@ -487,6 +496,8 @@ def _ocr_count(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     if not shutil.which("tesseract"):
         return "", False
     inside = _count_crop(image, box, pad, under=under)
+    if inside.size and not (inside < THRESHOLD_FOR_EDGES).any():
+        inside = _count_crop(image, box, pad, lines=True, under=under)      # it stood on a line
     if inside.size == 0:
         return "", False
     answers = _count_answers(inside.tobytes(), inside.shape)

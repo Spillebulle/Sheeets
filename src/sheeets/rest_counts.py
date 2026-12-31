@@ -293,9 +293,13 @@ def as_printed_pictures(readings: str | Path, pages: str | Path, spans: Sequence
     return out
 
 
-def _on_one_line(box: Sequence[float], where: tuple[float, float], stretches: Sequence) -> bool:
+def _on_one_line(box: Sequence[float], where: tuple[float, float],
+                 stretches: Sequence | None) -> bool:
     """Whether the sign in `box`, on the staff `where` (top line, space),
-    stands on one of the page's one-line stretches (`detect.single`)."""
+    stands on one of the page's one-line stretches (`detect.single`); None for
+    a page whose every staff is one line."""
+    if stretches is None:
+        return True
     cx = (box[0] + box[2]) / 2
     top, space = where
     return any(s.x0 - space <= cx <= s.x1 + space and abs(s.y_at(cx) - (top + 2 * space)) <= space
@@ -406,8 +410,8 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     Every staff of the system has to say the same: a measure is the whole
     score's.  A number one of them could not read is taken from the staff
     beside it.  Where the PDF draws its music, a drawing that says otherwise of
-    any of the rests has the last word (`_drawing_denies`); a page with
-    one-line stretches has no five lines to go by."""
+    any of the rests has the last word (`_drawing_denies`).  A page that has
+    both one-line stretches and five lines is left to the other way."""
     from types import SimpleNamespace
 
     from . import barnum
@@ -418,8 +422,12 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     out = []
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
-        if not reading or gray is None or getattr(gray, "ndim", 0) != 2 \
-                or (one_line or {}).get(span.page):
+        lone = (one_line or {}).get(span.page)
+        if lone is not None:            # one line, with four drawn round it: the page as printed
+            if lone[0] is not None or lone[1] is None:
+                continue
+            gray = lone[1]
+        if not reading or gray is None or getattr(gray, "ndim", 0) != 2:
             continue
         here = witness.staves_on(staves, span)
         if not here:
@@ -442,6 +450,8 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                 others = [(t, b) for t, b in places if abs(t - top) > 2 * space]
 
                 def number(box):
+                    if lone is not None:        # as `_read_bar` looks on one line
+                        return read(gray, box, top + space, space, under=False)
                     return read(gray, box, top, space, others=others)
 
                 for index in line:
