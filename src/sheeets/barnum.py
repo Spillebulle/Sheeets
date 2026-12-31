@@ -504,7 +504,11 @@ def _ocr_count(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     texts = [t for t, _ in answers if t]
     if not texts:
         return "", False
-    text = max(set(texts), key=lambda a: (texts.count(a), -texts.index(a)))
+    # Where the enlargements differ, the surer one: a clear 5 came back as 0
+    # at 50 and 5 at 86, and the first was taken (2026-12-31).  `count_digits`
+    # still wants the digits' shape to say the same.
+    text = max(set(texts), key=lambda a: (
+        texts.count(a), max(c for t, c in answers if t == a), -texts.index(a)))
     sure = len(answers) >= 2 and all(t == text and c >= TESS_SURE for t, c in answers)
     return text, sure
 
