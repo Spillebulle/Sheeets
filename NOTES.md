@@ -22251,3 +22251,41 @@ about 4 minutes of quiet. Database emptied with the server blocked: the library 
 came back the same (each field hashed before and after). Opened straight into a piece it was blank for **23 s**: drawn pages counted
 as never drawn until they had been put back, so the drawing engine was started. `kept.withFiles`: all of them are known at once and
 each is read from the files when it is asked for. The Windows test (40 pieces) was too small to show it.
+
+## The card that went away (card-watch, 2026-12-31)
+
+The worker on `lin-fridge-01` was found without its RTX 2070 on 2026-12-20 and again on 2026-12-31: `nvidia-smi` said "Failed to initialize
+NVML: Unknown Error". Each page then failed twice and was read on the processor, and nothing said so.
+
+**Why.** Docker's `deploy: reservations: devices` lets NVIDIA's hook add the card to a container behind systemd's back. Docker on fridge uses
+systemd for the containers' limits (cgroup v2), so whenever systemd reloads it puts back the device rules it knows, without the card: the files
+are still in `/dev`, opening them gives "Operation not permitted". Ubuntu's automatic updates (`apt-daily-upgrade.service`) and snapd reload it:
+on 14 days between 29 November and 30 December 2026, and on the 24th it re-executed itself. The last was 30 December 06:10:01; every ordinary GPU container started before it
+had lost the card (this worker, Immich's two), those started later had it, and the privileged ones (Plex, Viseron) never lose it.
+
+**Shown on throwaway containers**, where setting a container's own restart policy again makes systemd apply its rules anew, for that one alone:
+
+| made with | after the rules are applied again |
+|---|---|
+| the reservation alone (as the live one was) | the same NVML error, torch sees no card, `cuInit` answers 100 |
+| the reservation and the four card files under `devices:` | the card is there |
+| the reservation alone, left alone | the card is there |
+
+The live worker was made anew with the `devices:` lines that evening and kept its card through the same. No reload of the host was set off by
+hand, because other apps would have lost the card by it. At fridge's boot the card's files are there 25 s before Docker's first
+container, so naming them does not keep the worker from starting.
+
+**Never unsaid** (`recognize/card.py`, `server/worker.py`). A worker told `cuda` reads on the card or not at all. It asks CUDA itself
+(`cuInit` and a count, in a process of its own; 0.01 to 0.06 s) at its start, every minute, before each piece and before each page. Without the
+card it gives the piece back, tells the server and stops; Docker starts it again, and a restarted container has its card. The app shows "No
+graphics card", `/api/health/card` answers 503. On fridge, with the server and worker of this branch and a container made the old way, the
+card was taken 3 s into a real piece: said and given back within 14 s, restarted after 29 s, the piece then read on the card, no word of the
+processor in its warnings. Taken while idle: said within 61 s, back after 80 s.
+
+- `CardGone` is a BaseException, because the joining catches Exception page by page.
+- A page the card fails on twice *while it is there* (memory, a fault) is still read on the processor, and is named among the version's
+  warnings. A version's provenance says what the first engine ran on (`first_engine_on`).
+- pancake's worker reads on the processor by design and takes pieces while fridge's is away.
+- A given-back piece keeps its count of attempts: one that takes the card down each time is failed after three, not read for ever.
+- The campaign's containers on fridge (`tools/remote/camp.py`) are made with the reservation alone and lose the card the same way; with this
+  branch's code their reading stops and says so.
