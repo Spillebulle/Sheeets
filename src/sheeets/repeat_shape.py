@@ -178,3 +178,113 @@ def find(gray: np.ndarray, left: float, right: float, top: float, bottom: float
     if (beside & ~before & ~after).sum() > ELSEWHERE * (before.sum() + after.sum()):
         return None
     return x0 + float(xs.min()), x0 + float(xs.max())
+
+
+# The sign over two or more bars, across the barline between them.  Rows this
+# far either side of the staff's middle are added up along the strokes' slope;
+# a stroke is then at least this dark (the barline takes a slice out of it),
+# the gap between two at most this, and they stand this far apart.
+ROWS = 0.55
+STROKE_DARK = 0.55
+GAP_DARK = 0.45
+APART = (0.4, 1.4)
+# The barline is dark over this much of the staff's height.
+THROUGH = 0.8
+# The sign's middle is this near its barline, and no more than so many strokes.
+OFF_BARLINE = 0.9
+MOST = 8
+# A sign the detector called one, whose strokes have run together (a pen's, a
+# photocopy's), is the sign over two bars where it is no wider than this: a
+# sign over four is 4.4 and more.
+TWO_WIDE = 3.6
+
+
+def _strokes(ink: np.ndarray, middle: float, space: float) -> tuple[list[tuple[int, int]], float]:
+    """((first, last column of each stroke where it crosses the staff's
+    middle), their slope), for the slope along which the ink is most sharply
+    dark and white."""
+    rows = np.arange(int(round(middle - ROWS * space)), int(round(middle + ROWS * space)) + 1)
+    rows = rows[(rows >= 0) & (rows < ink.shape[0])]
+    pad = int(2 * space)
+    wide = np.pad(ink, ((0, 0), (pad, pad)))
+    best = None
+    for slope in SLOPES:
+        lean = np.round((middle - rows) * slope).astype(int)
+        columns = np.arange(pad, pad + ink.shape[1])
+        dark = wide[rows[:, None], columns[None, :] + lean[:, None]].mean(axis=0)
+        sharp = float((dark * dark).sum())
+        if best is None or sharp > best[0]:
+            best = (sharp, dark, slope)
+    _sharp, dark, slope = best
+    out, since, low = [], None, True
+    for x, d in enumerate([*dark, 0.0]):
+        if d >= STROKE_DARK and low:
+            since, low = x, False
+        if not low and d < STROKE_DARK and (x + 1 >= len(dark) or d <= GAP_DARK):
+            out.append((since, x - 1))
+            low = True
+    return [(a, b) for a, b in out if b - a + 1 >= 0.12 * space], float(slope)
+
+
+def _crossed(ink: np.ndarray) -> float:
+    """How much of the staff's height an upright line, not quite upright on a
+    crooked page, covers in `ink`: the rows with ink within three columns of
+    the darkest."""
+    x = int(ink.sum(axis=0).argmax())
+    return float(ink[:, max(x - 2, 0):x + 3].any(axis=1).mean())
+
+
+def across(gray: np.ndarray, barline: tuple[float, float], left: float, right: float,
+           top: float, bottom: float, boxed: bool = False) -> int | None:
+    """How many bars the repeat sign standing across `barline` (its left and
+    right side) repeats, one for each of its strokes, where that sign is all
+    there is on the staff between the barlines before and after it (`left`,
+    `right`); None where there is no such sign.  `boxed`: the detector called
+    it one, so strokes that have run together are still two bars' sign."""
+    space = (bottom - top) / 4
+    if space < 4:
+        return None
+    y0 = max(int(round(top - 0.1 * space)), 0)
+    x0 = max(int(round(left + 0.2 * space)), 0)
+    ink = gray[y0:int(round(bottom + 0.1 * space)) + 1,
+               x0:int(round(right - 0.2 * space))] < DARK
+    if not ink.size:
+        return None
+    middle = (top + bottom) / 2 - y0
+    # The barline itself is there: a thick stroke has been taken for one.
+    through = ink[:, max(int(barline[0] - x0) - 2, 0):int(barline[1] - x0) + 3]
+    if not through.size or _crossed(through) < THROUGH:
+        return None
+    # A barline broken by the print is not one long run: what of it is above
+    # and below the sign is taken out here.
+    a, b = max(int(barline[0] - x0 - 0.2 * space), 0), int(barline[1] - x0 + 0.2 * space) + 1
+    ink[:max(int(middle - OUTER * space), 0), a:b] = False
+    ink[int(middle + OUTER * space) + 1:, a:b] = False
+    ink = _off_the_lines(ink, middle, space)
+    ys, xs = np.nonzero(ink)
+    if not len(ys) or not HIGH[0] * space <= np.ptp(ys) + 1 <= HIGH[1] * space:
+        return None
+    middle_of = (ys.min() + ys.max()) / 2
+    at = (barline[0] + barline[1]) / 2 - x0
+    if abs(middle_of - middle) > MIDDLE * space \
+            or abs((xs.min() + xs.max()) / 2 - at) > OFF_BARLINE * space:
+        return None
+    if boxed and WIDE[0] * space <= np.ptp(xs) + 1 <= TWO_WIDE * space:
+        return 2
+    strokes, slope = _strokes(ink, middle_of, space)
+    if not 2 <= len(strokes) <= MOST:
+        return None
+    middles = [(a + b) / 2 for a, b in strokes]
+    if not all(APART[0] * space <= b - a <= APART[1] * space for a, b in zip(middles, middles[1:])):
+        return None
+    up = middle_of - ys
+    off = xs - up * slope
+    edge = BESIDE * space * float(np.hypot(1.0, slope))
+    before, after = off < strokes[0][0] - edge, off > strokes[-1][1] + edge
+    area = space * space
+    if not all(DOT[0] * area <= side.sum() <= DOT[1] * area for side in (before, after)):
+        return None
+    wrong = (before & (up < -0.3 * space)).sum() + (after & (up > 0.3 * space)).sum()
+    if wrong > ELSEWHERE * (before.sum() + after.sum()):
+        return None
+    return len(strokes)

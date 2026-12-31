@@ -110,3 +110,44 @@ def test_dirt_by_the_outer_lines_is_looked_past():
     _sign(page)
     page[TOP - 2:TOP + 8, 80:90] = 0
     assert _find(page) is not None
+
+
+def _long(strokes, tilt=0.0, half=6, apart=22, run=18):
+    page = _staff(tilt=tilt)
+    x = 150
+    page[TOP:TOP + 4 * SPACE + 2, x:x + 3] = 0
+    for s in range(strokes):
+        _stroke(page, x + 1 + apart * (s - (strokes - 1) / 2), half, run=run)
+    out = apart * (strokes - 1) / 2 + 16
+    _disc(page, x + 1 - out, MIDDLE - 9, 5)
+    _disc(page, x + 1 + out, MIDDLE + 11, 5)
+    return page
+
+
+def _across(page, boxed=False):
+    return repeat_shape.across(page, (150, 153), LEFT, RIGHT, TOP, TOP + 4 * SPACE, boxed)
+
+
+@pytest.mark.parametrize("strokes, tilt", [(2, 0.0), (2, 0.02), (4, 0.0)])
+def test_a_sign_across_a_barline_repeats_as_many_bars_as_it_has_strokes(strokes, tilt):
+    assert _across(_long(strokes, tilt)) == strokes
+
+
+def test_strokes_a_pen_ran_together_are_two_bars_where_the_detector_saw_the_sign():
+    page = _long(2, half=11, apart=20)
+    assert _across(page) is None and _across(page, boxed=True) == 2
+
+
+def test_a_thick_stroke_taken_for_a_barline_is_no_sign_across_one():
+    page = _staff()
+    _sign(page)
+    assert _across(page, boxed=True) is None
+
+
+def test_a_barline_with_notes_either_side_has_no_sign_across_it():
+    page = _staff()
+    page[TOP:TOP + 4 * SPACE + 2, 150:153] = 0
+    for x in (120, 180):
+        _disc(page, x, MIDDLE, 9)
+        page[MIDDLE - 60:MIDDLE, x + 8:x + 10] = 0
+    assert _across(page) is None and _across(page, boxed=True) is None

@@ -440,3 +440,61 @@ def test_a_page_with_no_sure_sign_has_its_signs_known_by_their_shape():
     assert filled == [(0, 1)] and looked[0]["shape"]
     assert len(_notes(tree, 1)) == 4 and not _notes(tree, 2)
     assert "by its shape" in doubts[0].resolved and not doubts[1].resolved
+
+
+def _long_sign(page, barline, strokes=2):
+    """A sign over `strokes` bars, its middle on the barline at x."""
+    for s in range(strokes):
+        x = barline + 1 + 22 * (s - (strokes - 1) / 2)
+        for t in np.linspace(-1, 1, 200):
+            cx, cy = x + 16 * t, MIDDLE - 18 * t
+            page[int(cy) - 3:int(cy) + 4, int(cx) - 4:int(cx) + 5] = 0
+    out = 11 * (strokes - 1) + 16
+    _disc(page, barline - out, MIDDLE - 9, 5)
+    _disc(page, barline + 2 + out, MIDDLE + 11, 5)
+
+
+B = _n("E") * 4
+
+
+def _pitches(tree):
+    return ["".join(n.findtext("unpitched/display-step") or "r" for n in m.findall("note"))[:1]
+            for m in tree.getroot().find("part").findall("measure")]
+
+
+def test_the_bars_under_a_sign_across_a_barline_are_the_two_bars_before_again():
+    page = _page()
+    groove = _groove(page)
+    _note(page, 550)
+    _long_sign(page, 1000)
+    reading = _reading(groove, [_token("note_quarter", _note(page, 480))], [], [])
+    tree = _score(A, B, EMPTY, EMPTY)
+    doubts = [_unread(2), _unread(3)]
+    spans = _spans(4)
+    assert repeat_ink.longer(tree, spans, {1: (reading, page)}, doubts) == [(0, 2, 2)]
+    assert _pitches(tree) == ["C", "E", "C", "E"]
+    assert all("bars 1 to 2" in d.resolved for d in doubts)
+    repeat_signs.mark_longer(tree, [(0, 2, 2)])
+    sign = tree.getroot().find("part").findall("measure")[2].find(
+        "attributes/measure-style/measure-repeat")
+    assert sign.get("type") == "start" and sign.text == "2"
+
+
+def test_a_longer_sign_over_a_bar_with_notes_of_its_own_is_left():
+    page = _page()
+    groove = _groove(page)
+    _long_sign(page, 1000)
+    reading = _reading(groove, [_token("note_quarter", _note(page, 480))], [], [])
+    tree = _score(A, B, _n("G") * 4, EMPTY)
+    assert repeat_ink.longer(tree, _spans(4), {1: (reading, page)}, [_unread(3)]) == []
+
+
+def test_a_longer_sign_after_a_bar_nobody_read_is_left_to_its_doubt():
+    page = _page()
+    groove = _groove(page)
+    _long_sign(page, 1000)
+    reading = _reading(groove, [], [], [])
+    tree = _score(A, EMPTY, EMPTY, EMPTY)
+    doubts = [_unread(k) for k in (1, 2, 3)]
+    assert repeat_ink.longer(tree, _spans(4), {1: (reading, page)}, doubts) == []
+    assert not any(d.resolved for d in doubts)
