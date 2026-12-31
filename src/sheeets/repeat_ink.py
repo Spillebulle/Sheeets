@@ -275,7 +275,7 @@ def _extra(gray: np.ndarray, left: float, right: float, top: float, bottom: floa
     return float(band.sum()) / max(1.0, float(own))
 
 
-def _place(reading: dict, tokens: Sequence[dict]) -> tuple[float, float, float, float] | None:
+def place(reading: dict, tokens: Sequence[dict]) -> tuple[float, float, float, float] | None:
     """(left, right, top, bottom) of the staff in the bar whose reading is
     `tokens`; None where it does not end in exactly one barline, or nothing
     on its staff opens it."""
@@ -292,8 +292,8 @@ def _place(reading: dict, tokens: Sequence[dict]) -> tuple[float, float, float, 
 def by_shape(reading: dict, gray: np.ndarray, tokens: Sequence[dict]) -> bool:
     """The bar holds the one-bar sign and nothing else, by the sign's own
     shape, and the detector saw no note or rest in it surely."""
-    place = _place(reading, tokens)
-    return place is not None and repeat_shape.find(gray, *place) is not None and not any(
+    at = place(reading, tokens)
+    return at is not None and repeat_shape.find(gray, *at) is not None and not any(
         _family(t) in _OTHER and _family(t) != "multiRpt" and witness._confidence(t) >= OTHER
         for t in tokens)
 
@@ -304,10 +304,10 @@ def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
     best correlation, where, and the ink beside it (`score`, `x`, `extra`);
     None where the bar cannot be placed on the picture -- it does not end in
     exactly one barline, or nothing on its staff opens it."""
-    place = _place(reading, tokens)
-    if place is None or not found:
+    at = place(reading, tokens)
+    if at is None or not found:
         return None
-    left, right, top, bottom = place
+    left, right, top, bottom = at
     middle, h = (top + bottom) / 2, bottom - top
     best = None
     for template in found:
@@ -566,102 +566,3 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
             doubt.resolved = ("written out as the bar before: the bar holds the bar-repeat sign "
                               + ("as the original prints it elsewhere" if learnt else "by its shape"))
     return filled, looked
-
-
-def _across(reading: dict, gray: np.ndarray, line: dict) -> int | None:
-    """How many bars the sign across the kept barline `line` repeats
-    (`repeat_shape.across`), None where none stands there or the barline is
-    the first or last of its staff's line."""
-    box = line["box"]
-    high = box[3] - box[1]
-    same = [b["box"] for b in _kept_barlines(reading)
-            if min(b["box"][3], box[3]) - max(b["box"][1], box[1]) > 0.7 * high]
-    left = [b[2] for b in same if b[2] < box[0] - 5]
-    right = [b[0] for b in same if b[0] > box[2] + 5]
-    left += [t["box"][2] for t in _tokens(reading) if "box" in t
-             and witness._detected(t).startswith("clef") and t["box"][2] < box[0] - 5
-             and not (t["box"][3] < box[1] or t["box"][1] > box[3])]
-    if not left or not right:
-        return None
-    boxed = any(witness._detected(t) == "multiRpt" and "box" in t
-                and witness._confidence(t) >= OTHER
-                and t["box"][0] < box[0] and box[2] < t["box"][2]
-                and not (t["box"][3] < box[1] or t["box"][1] > box[3])
-                for t in _tokens(reading))
-    return repeat_shape.across(gray, (box[0], box[2]), max(left), min(right), box[1], box[3],
-                               boxed)
-
-
-def longer(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
-           doubts: list) -> list[tuple[int, int, int]]:
-    """Write out the bars under each sign that repeats two bars or more
-    (`_across`), as that many bars before them; their doubts are resolved.
-    Returns each sign's (staff from 0, first bar's index, how many bars).
-
-    Half the sign's bars are before its barline and half after.  Every one of
-    them must be in the reading with nothing in it, or with the copy of the
-    bar before that Copisteria writes where it saw the sign; and every bar
-    they repeat must hold something, one of them a note.  One-staff parts."""
-    staves = witness._staves(tree)
-    if not staves or len(staves) != len(tree.getroot().findall("part")):
-        return []
-    done: list[tuple[int, int, int]] = []
-    for span in spans:
-        if span.page not in pages:
-            continue
-        reading, gray = pages[span.page]
-        printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
-        bars = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
-        for (row, index), tokens in sorted((bars or {}).items()):
-            closing = _closing(tokens)
-            if len(closing) != 1 or witness._real(closing[0]) < witness.REAL \
-                    or (row, index + 1) not in bars:
-                continue
-            part, number = staves[row]
-            measures = part.findall("measure")
-            if not _may_hold_sign(measures, number, index, span) \
-                    or not _may_hold_sign(measures, number, index + 1, span):
-                continue
-            count = _across(reading, gray, closing[0])
-            if count is None or count % 2:
-                continue
-            first = index + 1 - count // 2
-            under = range(first, first + count)
-            if first < count or under[-1] >= span.first_measure + span.measures \
-                    or any((row, k) not in bars or not _may_hold_sign(measures, number, k, span)
-                           for k in under):
-                continue
-            repeated = [repeat_signs._of_staff(measures[k - count], number) for k in under]
-            if not all(repeated) or all(n.find("rest") is not None for b in repeated for n in b) \
-                    or any(measures[k - count].find("attributes/measure-style/multiple-rest")
-                           is not None for k in under):
-                continue
-            for k in under:
-                repeat_signs._copy_bar(measures[k], measures[k - count])
-            done.append((row, first, count))
-            before = (f"{measures[first - count].get('number')} to "
-                      f"{measures[first - 1].get('number')}")
-            for doubt in doubts:
-                if doubt.kind in (KIND, TWO) and not doubt.resolved and doubt.measure in under \
-                        and doubt.part == part.get("id"):
-                    doubt.detail += (f"; the original prints a sign across the barline here that "
-                                     f"repeats {count} bars, so bars {measures[first].get('number')}"
-                                     f" to {measures[under[-1]].get('number')} are written out as "
-                                     f"bars {before} again, marked with the sign")
-                    doubt.suggestions = []
-                    doubt.resolved = f"written out as bars {before}, which the sign repeats"
-    return done
-
-
-def _may_hold_sign(measures: Sequence[ET.Element], number: int, index: int, span) -> bool:
-    """The bar holds nothing, or only what Copisteria writes at a sign it saw:
-    the bar before it again."""
-    measure = measures[index]
-    if measure.find("attributes/measure-style/multiple-rest") is not None:
-        return False
-    here = repeat_signs._of_staff(measure, number)
-    if not here:
-        return True
-    source = repeat_signs.before(measures, number, index, span.first_measure)
-    return source is not None and repeat_signs._shape(here) == repeat_signs._shape(
-        repeat_signs._of_staff(measures[source], number))

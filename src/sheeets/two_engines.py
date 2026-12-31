@@ -2690,21 +2690,43 @@ def read_with_two_engines(
                         "unread and its second reading holds the bar and the rest of it")
             except Exception as exc:
                 warnings.append(f"no gap was filled from {FIRST}'s second reading ({exc})")
-        longer: list[tuple[int, int, int]] = []
         try:  # an empty bar whose ink is the page's own bar-repeat sign; see `repeat_ink`
-            inked, longer = signs_in_ink(tree, holder, main.pages, source, doubts)
+            scanned = scanned_pages(holder, main.pages, source)
+            inked = signs_in_ink(tree, main.pages, scanned, doubts)
         except Exception as exc:
+            scanned, inked = {}, []
             warnings.append(f"the empty bars were not held against the original's own "
                             f"bar-repeat signs ({exc})")
+        if inked:
+            from . import repeat_signs
+            say(f"{len(inked)} bar(s) hold the bar-repeat sign by their ink: each is the "
+                "bar before again")
+            sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
+            sign_shapes.update(repeat_signs.shapes(tree, inked))
+        from . import dropped_bars, repeat_signs
+        from . import sign_bars as lost
+        longer: list[tuple[int, int]] = []
+        try:  # the bars of signs the reading ran together, and those under a longer sign
+            before = copy.deepcopy(tree), copy.deepcopy(doubts)
+            pages_now, put, single, longer = lost.put_in(tree, main.pages, scanned, doubts)
+        except Exception as exc:
+            tree, doubts = before
+            sign_shapes = repeat_signs.shapes(tree, sign_bars)
+            warnings.append(f"no bar of a bar-repeat sign the reading ran together was put in "
+                            f"({exc})")
         else:
-            if inked:
-                from . import repeat_signs
-                say(f"{len(inked)} bar(s) hold the bar-repeat sign by their ink: each is the "
-                    "bar before again")
-                sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
-                sign_shapes.update(repeat_signs.shapes(tree, inked))
-            under = {(row, k) for row, first, count in longer for k in range(first, first + count)}
-            sign_bars = [bar for bar in sign_bars if tuple(bar) not in under]
+            if put:
+                say(f"{len(put)} bar(s) put in: the original prints a bar-repeat sign there "
+                    f"and {FIRST} ran them into the bar before")
+                main = replace(main, pages=pages_now, measures=main.measures + len(put))
+                moved = dropped_bars.shifted(list(sign_shapes), put)
+                sign_shapes = dict(zip(moved, sign_shapes.values()))
+                sign_bars = dropped_bars.shifted(sign_bars, put)
+            under = {k for first, count in longer for k in range(first, first + count)}
+            fresh = [(0, k) for k in single]
+            sign_bars = sorted({bar for bar in (*map(tuple, sign_bars), *fresh)
+                                if bar[1] not in under}, key=lambda bar: (bar[1], bar[0]))
+            sign_shapes.update(repeat_signs.shapes(tree, fresh))
         if sign_bars:  # last, so that a bar taken above is not marked as its old self
             try:
                 sign_bars, stale = repeat_signs.follow(tree, main.pages, sign_bars, sign_shapes)
@@ -2717,7 +2739,7 @@ def read_with_two_engines(
         if longer:
             from . import repeat_signs
             say(f"{len(longer)} sign(s) that repeat several bars, found by their ink, written out")
-            repeat_signs.mark_longer(tree, longer)
+            repeat_signs.mark_longer(tree, [(0, first, count) for first, count in longer])
         main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches, source,
                                 drawn_round=drawn)
         doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
@@ -2905,32 +2927,35 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
         return []
 
 
-def signs_in_ink(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
-                 doubts: list[Doubt]
-                 ) -> tuple[list[tuple[int, int]], list[tuple[int, int, int]]]:
-    """The bars `repeat_ink.fill` writes out: on the pages that are scanned,
-    not drawn (a drawn page's signs are its drawing's, `drawn_bars`), each
-    empty bar a `repeat-sign-unread` doubt names whose ink is the sign as the
-    page prints it elsewhere; and then each bar a `two-bar-repeat` doubt
-    names whose sign is the page's one-bar sign with a counting number over
-    it (`repeat_ink.counted`), after those so that it repeats the bar just
-    before it as it now stands; and then the bars under each sign that repeats
-    several (`repeat_ink.longer`).  Returns the first two kinds, (staff from
-    0, measure index), and those signs, (staff, first bar, how many bars)."""
+def scanned_pages(holder: Path, spans: Sequence[PageRead], source) -> dict:
+    """page -> (its reading with boxes, its picture), for the pages that are
+    scanned, not drawn (a drawn page's signs are its drawing's,
+    `drawn_bars`)."""
     from . import drawn, noteheads, repeat_ink
 
-    if not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved for d in doubts):
-        return [], []
     readings, pages = holder / "first" / "xml", holder / "first" / "pages"
     layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
-    scanned = [span for span in spans if span.page not in layers]
-    if not scanned:
-        return [], []
-    loaded = repeat_ink.load(readings, pages, scanned)
-    filled, _looked = repeat_ink.fill(tree, scanned, loaded, doubts)
-    counted, _looked = repeat_ink.counted(tree, scanned, loaded, doubts)
-    longer = repeat_ink.longer(tree, scanned, loaded, doubts)
-    return sorted({*counted, *filled}, key=lambda bar: (bar[1], bar[0])), longer
+    return repeat_ink.load(readings, pages, [span for span in spans if span.page not in layers])
+
+
+def signs_in_ink(tree: ET.ElementTree, spans: Sequence[PageRead], scanned: dict,
+                 doubts: list[Doubt]) -> list[tuple[int, int]]:
+    """The bars `repeat_ink.fill` writes out: on the scanned pages
+    (`scanned_pages`), each empty bar a `repeat-sign-unread` doubt names whose
+    ink is the sign as the page prints it elsewhere, or is the sign by its
+    shape; and then each bar a `two-bar-repeat` doubt names whose sign is a
+    one-bar sign with a counting number over it (`repeat_ink.counted`), after
+    those so that it repeats the bar just before it as it now stands.
+    Returns them, (staff from 0, measure index)."""
+    from . import repeat_ink
+
+    if not scanned or not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved
+                              for d in doubts):
+        return []
+    here = [span for span in spans if span.page in scanned]
+    filled, _looked = repeat_ink.fill(tree, here, scanned, doubts)
+    counted, _looked = repeat_ink.counted(tree, here, scanned, doubts)
+    return sorted({*counted, *filled}, key=lambda bar: (bar[1], bar[0]))
 
 
 def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
