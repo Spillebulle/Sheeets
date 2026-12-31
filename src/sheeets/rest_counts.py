@@ -205,6 +205,13 @@ def lines_of(reading: dict) -> list[tuple[float, float, float, float]]:
     return out
 
 
+def _margins(lines: Sequence[tuple[float, float, float, float]]) -> tuple[float, float]:
+    """Where the page's staves begin and end.  Not each line's own bar boxes: on
+    a line of rests of 8, 9 and 11 bars only the last bar was boxed, and the
+    other two rests were outside "the line" and nothing was said of them."""
+    return min((line[2] for line in lines), default=0.0), max((line[3] for line in lines), default=0.0)
+
+
 def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
     """The multi-bar rests the picture shows that the first engine has no
     sign for: {"line" (of the page, from 1), "x", "y", "space", "count"}.  Found as the
@@ -219,7 +226,9 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
              if isinstance(t, dict) and "box" in t and _is_sign(t)]
     out = []
     lines = lines_of(reading)
-    for k, (top, space, left, right) in enumerate(lines, 1):
+    page = _margins(lines)
+    for k, (top, space, _left, _right) in enumerate(lines, 1):
+        left, right = page
         staff = SimpleNamespace(lines=[top + i * space for i in range(5)], space=space)
         others = tuple((t, t + 4 * sp) for t, sp, *_ in lines if abs(t - top) > 2 * space)
         for rest in barnum.multi_rests(gray, staff, others=others):
@@ -553,7 +562,8 @@ def _not_said(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
         if len(lines) % together:
             together = 1
         said: list[tuple[int, float, float]] = []       # (system, left, right)
-        for k, (top, space, left, right) in enumerate(lines):
+        left, right = _margins(lines)
+        for k, (top, space, _left, _right) in enumerate(lines):
             for x0, x1 in barnum.thick_bars(gray, SimpleNamespace(
                     lines=[top + i * space for i in range(5)], space=space)):
                 if x1 - x0 < rest_cells.LONG * space or x0 < left - space or x1 > right + space:

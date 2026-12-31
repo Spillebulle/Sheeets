@@ -213,11 +213,15 @@ def test_a_rest_of_two_staves_that_cannot_be_written_is_said():
         for k in range(5):
             page[TOP + down + k * SPACE, 10:990] = 0
         page[TOP + down + 17:TOP + down + 24, 340:660] = 0
-        tokens[str(i)] = token("measure", 10, 990, TOP + down, TOP + down + 40, clef={"v": "G2"})
+        # the bar with the rest has no box of its own, on either staff
+        tokens[str(i)] = token("measure", 700, 990, TOP + down, TOP + down + 40, clef={"v": "G2"})
         i += 1
+    for k in range(5):                              # a line of one staff over them
+        page[20 + k * SPACE, 10:990] = 0
+    tokens[str(i)] = token("measure", 10, 990, 20, 60, clef={"v": "G2"})
     doubts, put = rest_counts.as_printed(
         tree, [PageRead(page=1, first_measure=0, measures=3, parts=1)],
-        {1: {"tokens": tokens, "staves": 2, "systems": 1}}, {1: page},
+        {1: {"tokens": tokens, "staves": 3, "systems": 1}}, {1: page},
         drawn={1: [(120.0, 10.0, [(10, 990, 4)], False)]})
     assert put == [] and [(d["kind"], d["measure"]) for d in doubts] == [(rest_counts.UNREAD, None)]
     assert "with 4 for it" in doubts[0]["detail"]
