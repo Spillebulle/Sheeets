@@ -29,7 +29,7 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn, drawn_bars, frame, one_line, rhythm, ruled, stems, vector, witness
+from . import drawn, drawn_bars, frame, one_line, rhythm, ruled, stems, tuplet_brackets, vector, witness
 
 KIND = frame.KIND
 CLEF = "clef written as the original draws it"
@@ -708,9 +708,42 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
              boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
     """Write what the pages draw of clefs, values, rests, tuplets, fermatas
     and beams into `tree`, in place; returns the fields of each doubt."""
+    placed = _placed(tree, spans, readings, layers, boxes)
+    if placed is None:
+        return []
+    part, measures, classes, signs, rows, value = placed
+    cols: dict[int, list[stems.Column]] = {}
+    for row in rows:
+        for here in row:
+            bar = here.placed.bar
+            if bar.count != 1 or not stems.heads_of(here.st, bar, signs):
+                continue
+            found = stems.columns(here.st, bar, signs, lambda g: value.get(id(g)))
+            if found:
+                cols[here.index] = found
+            if here.metre is not None:
+                here.read = stems.bar_of(here.st, bar, signs, here.metre,
+                                         lambda g: value.get(id(g)))
+    doubts = clefs(part, rows, cols, classes)
+    moved = {d["measure"] for d in doubts if d["resolved"] == CLEF}
+    if moved:
+        doubts += _keys(tree, measures, moved, {here.index: here.placed.page
+                                                for row in rows for here in row})
+    doubts += _values(tree, part, rows, classes)
+    doubts += _fermatas(part, rows, classes)
+    doubts += _beams(part, rows, layers, cols)
+    return doubts
+
+
+def _placed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+            layers: Mapping[int, vector.Layer],
+            boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]):
+    """(part, measures, classes, signs, each line's bars as `Here`, each
+    head's value as the first engine read it) of a one-staff file on drawn
+    pages; None where there is no such thing to hold the file against."""
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
-        return []
+        return None
     part = parts[0]
     measures = part.findall("measure")
     lines = ruled.lines_of(layers, boxes, [span.page for span in spans])
@@ -735,27 +768,31 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                 value[id(head)] = word
                 seen.append((st, here.placed.bar, head, word))
     stems.learn(signs, seen)
-    cols: dict[int, list[stems.Column]] = {}
+    return part, measures, classes, signs, rows, value
+
+
+def brackets(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+             layers: Mapping[int, vector.Layer],
+             boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
+             ) -> dict[int, list[bool | None]]:
+    """measure index -> whether each tuplet number the page draws in that bar
+    stands in a bracket, left to right (`tuplet_brackets.drawn`; None: not
+    told).  Only bars with a number drawn."""
+    placed = _placed(tree, spans, readings, layers, boxes)
+    if placed is None:
+        return {}
+    _part, _measures, _classes, signs, rows, _value = placed
+    out: dict[int, list[bool | None]] = {}
     for row in rows:
         for here in row:
-            bar = here.placed.bar
-            if bar.count != 1 or not stems.heads_of(here.st, bar, signs):
+            if here.placed.bar.count != 1:
                 continue
-            found = stems.columns(here.st, bar, signs, lambda g: value.get(id(g)))
-            if found:
-                cols[here.index] = found
-            if here.metre is not None:
-                here.read = stems.bar_of(here.st, bar, signs, here.metre,
-                                         lambda g: value.get(id(g)))
-    doubts = clefs(part, rows, cols, classes)
-    moved = {d["measure"] for d in doubts if d["resolved"] == CLEF}
-    if moved:
-        doubts += _keys(tree, measures, moved, {here.index: here.placed.page
-                                                for row in rows for here in row})
-    doubts += _values(tree, part, rows, classes)
-    doubts += _fermatas(part, rows, classes)
-    doubts += _beams(part, rows, layers)
-    return doubts
+            runs = sorted(stems._runs(here.st, here.placed.bar, signs), key=lambda r: r[1])
+            if runs:
+                out[here.index] = [tuplet_brackets.drawn(here.st.layer.strokes, middle, y,
+                                                         signs.size, here.st.line.space)
+                                   for _number, middle, y, _tight in runs]
+    return out
 
 
 def _keys(tree: ET.ElementTree, measures: Sequence[ET.Element], moved: set[int],
@@ -887,18 +924,49 @@ def _fermatas(part: ET.Element, rows: Sequence[Sequence[Here]], classes: Mapping
     return out
 
 
+def _paired(part: ET.Element, here: Here, columns: Sequence[stems.Column]
+            ) -> list[ET.Element | None] | None:
+    """Each column's first note of the file, in a bar whose values were not
+    read whole (`stems.bar_of` found no one way to fill it, or the file has
+    other values) but whose every note is a head drawn, in order
+    (`_match`); None for a column the file has no note for, and None
+    altogether where the bar's notes and the columns do not pair."""
+    measure = part.findall("measure")[here.index]
+    found = _items(measure, 1)
+    if found is None:
+        return None
+    items, _after = found
+    matched = _match(here, items, columns)
+    if matched is None or matched[1]:
+        return None
+    match = matched[0]
+    # Each note at the value its stem's beams and flags give: a column whose
+    # beams were not seen is worth a quarter, and its notes would lose the
+    # beams the page draws (a finding piece: twelve bars of dotted eighths
+    # and sixteenths written with none).
+    if any((items[match[k]].notes[0].findtext("type") or "").strip() != c.value
+           for k, c in enumerate(columns) if k in match and c.rest is None and not c.grace):
+        return None
+    return [items[match[k]].notes[0] if k in match else None for k in range(len(columns))]
+
+
 def _beams(part: ET.Element, rows: Sequence[Sequence[Here]],
-           layers: Mapping[int, vector.Layer]) -> list[dict]:
-    """The beams drawn, in every bar whose columns are known; then no beam of
-    the file left open."""
+           layers: Mapping[int, vector.Layer], cols: Mapping[int, Sequence[stems.Column]]
+           ) -> list[dict]:
+    """The beams drawn, in every bar whose columns are known and pair with
+    the file's notes (read whole, or every note a head drawn: `_paired`);
+    then no beam of the file left open."""
     touched: dict[int, list[Here]] = {}
     for row in rows:
-        known = [here for here in row if here.file]
-        stems.join(known[0].st, [here.read.columns for here in known]) if known else None
-        for here in known:
+        known = [(here, here.read.columns, here.file) if here.file else
+                 (here, cols[here.index], paired) for here in row
+                 if here.file or here.index in cols
+                 and (paired := _paired(part, here, cols[here.index])) is not None]
+        stems.join(known[0][0].st, [columns for _here, columns, _notes in known]) if known else None
+        for here, columns, firsts in known:
             differs = False
-            for c, note in zip(here.read.columns, here.file):
-                if c.rest is None and _beams_of(note) != c.joined:
+            for c, note in zip(columns, firsts):
+                if note is not None and c.rest is None and _beams_of(note) != c.joined:
                     _set_beams(note, c.joined)
                     differs = True
             if differs:

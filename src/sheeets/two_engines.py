@@ -3087,14 +3087,20 @@ def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, la
     then each bar the drawing still contradicts, written whole where the
     drawing is sure of it (`drawn_whole`).  The bars are added up again where
     anything changed.  On a copy, as `bars_as_drawn`."""
-    from . import drawn_notes, drawn_whole
+    from . import drawn_notes, drawn_whole, tuplet_brackets
     from .transcribe import REST_AND_NOTES, VOICE_RESTS, arithmetic_doubts
 
     try:
         trial = copy.deepcopy(tree)
+        bracketed = drawn_notes.brackets(trial, spans, readings, layers, seen)
         found = drawn_notes.as_drawn(trial, spans, readings, layers, seen)
         whole = drawn_whole.as_drawn(trial, spans, layers, seen)
         found += whole
+        # Last: a bar written again above has its tuplets' brackets guessed
+        # from its beams; the page says which it draws.
+        page_of = {index: span.page for span in spans
+                   for index in range(span.first_measure, span.first_measure + span.measures)}
+        found += tuplet_brackets.write(trial, bracketed, page_of, "draws")
         sums = arithmetic_doubts(trial, spans) if found else []
     except Exception as exc:
         warnings.append(f"the reading's notes were not held against the ones the original draws ({exc})")

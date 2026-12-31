@@ -7,6 +7,7 @@ No PDF and no score.  What each case was on a real part, with its figures, is
 in `NOTES.md`, "The notes a drawn page draws".
 """
 
+import copy
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -179,6 +180,15 @@ def written(tree, number):
     return [n.findtext("type") for n in measure(tree, number).findall("note")]
 
 
+def unbeamed(bar):
+    """The bar as text without its beams."""
+    bar = copy.deepcopy(bar)
+    for n in bar.findall("note"):
+        for b in n.findall("beam"):
+            n.remove(b)
+    return ET.tostring(bar)
+
+
 def told(found, resolved):
     return [d for d in found if d["resolved"] == resolved]
 
@@ -288,9 +298,9 @@ def test_a_number_that_does_not_count_the_notes_under_it_changes_nothing(number,
     page = Score()
     page.build(group(page, number, notes))
     tree = score(note("16th", length=8) * notes + rest("quarter") + rest("half"))
-    before = ET.tostring(measure(tree, 2))
+    before = unbeamed(measure(tree, 2))
     write(page, tree)
-    assert ET.tostring(measure(tree, 2)) == before
+    assert unbeamed(measure(tree, 2)) == before         # the beams drawn are written (2026-12-19)
 
 
 def test_seven_eighths_that_fill_three_quarters_are_seven_in_the_time_of_six():
@@ -348,9 +358,9 @@ def test_a_number_over_part_of_a_beam_is_not_given_another_span():
 
     page.build(bar)
     tree = score(note("16th", length=12) * 6 + rest("quarter") + rest("half"))
-    before = ET.tostring(measure(tree, 2))
+    before = unbeamed(measure(tree, 2))
     write(page, tree)
-    assert ET.tostring(measure(tree, 2)) == before
+    assert unbeamed(measure(tree, 2)) == before
 
 
 def test_a_head_no_reading_holds_is_written_where_the_bar_is_whole_with_it():
@@ -527,3 +537,100 @@ def test_a_scan_is_not_touched():
 def test_a_beams_height_is_read_along_its_slope():
     beam = vector.slab([(0, 0), (40, 10), (40, 16), (0, 6), (0, 0)])
     assert beam == vector.Slab(0, 40, 3, 13, 6) and beam.at(20) == 8
+
+
+# ------------------------------------------------- beams and brackets as drawn
+
+def test_beams_are_drawn_in_a_bar_whose_values_are_not_read_whole():
+    """Four beamed eighths and a quarter: the bar drawn is a beat short, so no
+    value of it is read whole, but every note of the file is a head drawn in
+    order and the beam over them is the page's."""
+    page = Score()
+
+    def bar(x, y):
+        page.beamed(x + 40, y, ["eighth"] * 4, 30.0)
+        page.note(x + 200, y)
+
+    page.build(bar)
+    tree = score(note("eighth") * 4 + note())
+    found = write(page, tree)
+    beams = [[b.text for b in n.findall("beam")] for n in measure(tree, 2).findall("note")]
+    assert beams == [["begin"], ["continue"], ["continue"], ["end"], []]
+    assert len(told(found, drawn_notes.BEAMED)) == 1
+
+
+def test_beams_are_left_where_the_files_notes_are_not_the_heads_drawn():
+    page = Score()
+
+    def bar(x, y):
+        page.beamed(x + 40, y, ["eighth"] * 4, 30.0)
+        page.note(x + 200, y)
+
+    page.build(bar)
+    tree = score(note("eighth") * 3 + note())          # a head drawn is not in the file
+    write(page, tree)
+    assert not list(measure(tree, 2).iter("beam"))
+
+
+def _triplet_bar(bracketed):
+    page = Score()
+
+    def bar(x, y):
+        stems = page.beamed(x + 40, y, ["eighth"] * 3, 30.0)
+        if bracketed:
+            page.bracket(stems[0] - 16, stems[-1], y)
+        else:
+            page.figure((stems[0] + stems[-1]) / 2, y, 3)
+        page.silent(x + 160, y, "quarter")
+        page.silent(x + 220, y, "half")
+
+    return page.build(bar)
+
+
+def _triplets():
+    out = ""
+    for beam, mark in (("begin", "start"), ("continue", None), ("end", "stop")):
+        out += ("<note><unpitched><display-step>B</display-step><display-octave>4</display-octave>"
+                "</unpitched><duration>16</duration><voice>1</voice><type>eighth</type>"
+                "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes>"
+                f'</time-modification><beam number="1">{beam}</beam>'
+                + (f'<notations><tuplet type="{mark}"/></notations>' if mark else "") + "</note>")
+    return out + rest("quarter") + rest("half")
+
+
+@pytest.mark.parametrize("bracketed", [False, True])
+def test_a_tuplets_bracket_is_the_one_drawn_in_a_bar_already_right(bracketed):
+    """A bar the reading has right kept no `bracket`, and Verovio then drew
+    one wherever the tuplet's notes are not one beam of their own."""
+    from sheeets import tuplet_brackets
+
+    page = _triplet_bar(bracketed)
+    tree = score(_triplets())
+    write(page, tree)
+    seen = drawn_notes.brackets(tree, [PageRead(page=1, first_measure=0, measures=9, parts=1)],
+                                {1: page.reading()}, {1: page.layer}, {1: page.boxes})
+    assert seen == {1: [bracketed]}
+    (doubt,) = tuplet_brackets.write(tree, seen, {1: 1}, "draws")
+    (start,) = [t for t in measure(tree, 2).iter("tuplet") if t.get("type") == "start"]
+    assert start.get("bracket") == ("yes" if bracketed else "no")
+    assert doubt["resolved"] == tuplet_brackets.BRACKETED
+
+
+def test_a_bar_whose_beams_were_not_seen_keeps_the_readings():
+    """A finding piece: twelve bars of dotted eighths and sixteenths lost
+    every beam when the columns, with no beam seen on their stems, were
+    taken at their word.  A column is worth a quarter there, not the
+    reading's eighth, and the bar is left."""
+    page = Score()
+
+    def bar(x, y):
+        for k in range(4):
+            page.note(x + 40 + 30 * k, y)            # drawn without a beam
+        page.note(x + 200, y)
+
+    page.build(bar)
+    tree = score(note("eighth", ["begin"]) + note("eighth", ["continue"]) * 2
+                 + note("eighth", ["end"]) + note())
+    write(page, tree)
+    beams = [[b.text for b in n.findall("beam")] for n in measure(tree, 2).findall("note")]
+    assert beams == [["begin"], ["continue"], ["continue"], ["end"], []]
