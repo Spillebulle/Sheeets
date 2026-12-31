@@ -221,3 +221,13 @@ def test_a_rest_of_two_staves_that_cannot_be_written_is_said():
         drawn={1: [(120.0, 10.0, [(10, 990, 4)], False)]})
     assert put == [] and [(d["kind"], d["measure"]) for d in doubts] == [(rest_counts.UNREAD, None)]
     assert "with 4 for it" in doubts[0]["detail"]
+
+
+def test_a_rest_written_in_is_not_also_said_to_have_no_sign():
+    tree = score(NOTE, NOTE)
+    bars = [(10, 300, [head(150)]), (300, 990, [number_as_note(645)])]
+    line = (120.0, 10.0, [(10, 300, 1), (300, 990, 14)], False)
+    doubts, put = rest_counts.as_printed(
+        tree, [PageRead(page=1, first_measure=0, measures=2, parts=1)],
+        {1: reading(bars)}, {1: picture((330, 960))}, drawn={1: [line]})
+    assert put == [(1, 13)] and [d["kind"] for d in doubts] == [rest_counts.KIND]

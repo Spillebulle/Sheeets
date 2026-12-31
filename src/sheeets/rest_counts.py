@@ -207,7 +207,7 @@ def lines_of(reading: dict) -> list[tuple[float, float, float, float]]:
 
 def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
     """The multi-bar rests the picture shows that the first engine has no
-    sign for: {"line" (of the page, from 1), "x", "count"}.  Found as the
+    sign for: {"line" (of the page, from 1), "x", "y", "space", "count"}.  Found as the
     bar numbers' reader finds them (`barnum.multi_rests`: a thick bar on the
     middle line with white above and below), at least `least` spaces long --
     a publisher's long thin bar is the one the detector misses."""
@@ -228,7 +228,8 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
             if any(b[0] <= rest.x1 and rest.x0 <= b[2] and top - space <= (b[1] + b[3]) / 2
                    <= top + 5 * space for b in signs):
                 continue
-            out.append({"line": k, "x": rest.centre_x, "count": rest.count})
+            out.append({"line": k, "x": rest.centre_x, "y": top + 2 * space, "space": space,
+                        "count": rest.count})
     return out
 
 
@@ -519,6 +520,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
             out.append({"page": span.page, "measure": index, "line": True, "held": None,
                         "count": counts[0] if len(counts) == 1 else None, "cells": counts,
                         "counts": counts,
+                        "boxes": [cell.box for one in cells for cell in one if cell.thick],
                         "notes": any(n.find("rest") is None for ms in measures
                                      for n in ms[index].findall("note"))})
     return out
@@ -934,7 +936,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         reading, gray = readings.get(span.page), pictures.get(span.page)
         if not reading or gray is None or read is not count_over or len(staves) > 1:
             continue
+        done = [box for one in seen if one["page"] == span.page for box in one.get("boxes", ())]
         for one in thick_lines(reading, gray):
+            if any(box[0] <= one["x"] <= box[2] and abs((box[1] + box[3]) / 2 - one["y"])
+                   < 2 * one["space"] for box in done):
+                continue            # written in by `_by_cells`, or said
             count = one["count"]
             doubts.append({"page": span.page, "part": part_id, "staff": None, "measure": None,
                            "number": None, "kind": UNREAD, "resolved": "",
