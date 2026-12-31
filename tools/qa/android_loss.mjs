@@ -27,6 +27,7 @@ const ev = async (expression) => { const r = await send("Runtime.evaluate", { ex
 /** Why Android says the app ended, and how much memory there is. */
 const why = (what) => { log(what + ":", sh(`dumpsys activity exit-info ${APP} | grep -E "timestamp|reason|description|importance|pss" | head -12`).replace(/\s*\n\s*/g, " | "), "|", sh("head -3 /proc/meminfo").replace(/\s*\n\s*/g, " | "));
   try { writeFileSync(`${out}/ended-${++shots}.txt`, sh(`dumpsys activity exit-info ${APP}`) + "\n\n" + sh("logcat -d -b crash,events,main,system -v time | tail -4000")); } catch { /* the lines above are enough */ } };
+var killing;
 async function attach() {
   for (let k = 0; k < 100; k++) {
     try {
@@ -34,7 +35,7 @@ async function attach() {
       adb("forward", "tcp:9229", `localabstract:webview_devtools_remote_${pid}`);
       const page = (await (await fetch("http://127.0.0.1:9229/json/list", { signal: AbortSignal.timeout(4000) })).json()).find((t) => t.type === "page"); if (!page) throw new Error("no page");
       ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("refused")); });
-      const mine = ws; ws.onclose = () => { if (ws === mine) { for (const [, no] of waiting.values()) no(new Error("the line to the page was cut")); waiting.clear(); } };
+      const mine = ws; ws.onclose = () => { if (ws === mine) { if (!killing) why("the app ended by itself"); for (const [, no] of waiting.values()) no(new Error("the line to the page was cut")); waiting.clear(); } };
       ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
       if (!(await ev(`location.hostname.endsWith("tauri.localhost")&&document.readyState==="complete"`))) { ws.close(); throw new Error("not the app's page yet"); }
       return;
@@ -42,8 +43,8 @@ async function attach() {
   }
   shot("no-devtools"); why("the app was not there"); throw new Error("the app's page was not reached");
 }
-const start = async () => { sh(`am start -n ${APP}/.MainActivity`); await attach(); };
-const kill = () => sh(`am force-stop ${APP}`);
+const start = async () => { killing = false; sh(`am start -n ${APP}/.MainActivity`); await attach(); };
+const kill = () => { killing = true; return sh(`am force-stop ${APP}`); };
 let stills = 0;
 /** A window that draws no frames any more (seen as a piece goes to full screen on the emulator): said, and woken by Android's own shade. */
 const wake = async (what) => { const [frame, seen, high] = await ev(`(async()=>[await Promise.race([new Promise(r=>requestAnimationFrame(()=>r(true))),new Promise(r=>setTimeout(()=>r(false),2000))]),document.visibilityState,innerHeight])()`);
