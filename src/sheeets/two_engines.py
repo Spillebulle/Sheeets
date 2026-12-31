@@ -54,6 +54,7 @@ from .transcribe import (
     _page_of,
     _preview,
     number_doubts,
+    staves_declared,
     transcribe,
 )
 
@@ -2566,6 +2567,7 @@ def read_with_two_engines(
                 theirs, front_block = front_matter_of(
                     other, check.pages, source, pages, dpi, title, list(check.doubts),
                     warnings, say, name)
+                staves_declared(other, theirs)
                 other.write(out, encoding="UTF-8", xml_declaration=True)
                 result = replace(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
@@ -2746,6 +2748,8 @@ def read_with_two_engines(
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
+        # Every staff named is stated, from the part's first bar: no note is touched.
+        staves_declared(tree, doubts)
         # Keep this last: each bar of the file as it is written held against the page.
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
