@@ -342,3 +342,46 @@ def test_long_level_lines_no_barline_crosses_are_no_one_line_staves():
     for row in range(3):
         page.staff(TOP + row * DOWN, LEFT, LEFT + 3 * WIDE, lines=1)
     assert ruled.staves(page.layer) == []
+
+
+def _under(at):
+    """`Page.over` drawing the count `at` spaces under the middle line, by its pen."""
+    from drawn_page import Page as Drawn
+
+    def over(self, middle, y, count):
+        for k, digit in enumerate(str(count)):
+            self.glyph(MUSIC, ord(digit), middle - 8 * len(str(count)) + 16 * k, y + at * SPACE)
+    return Drawn, over
+
+
+def test_a_count_printed_under_the_staff_is_read_where_none_is_over_it(monkeypatch):
+    """Some publishers print a rest's count under the staff (two of the
+    owner's parts, scanned, 2026-12-11).  None of the drawn sets prints one
+    there: on them every bar's count is as before (1,400 bars, NOTES)."""
+    drawn_class, over = _under(4.5)
+    monkeypatch.setattr(drawn_class, "over", over)
+    page = Page()
+    page.line(0, [4, ("thick", 4), 4], first=(4, 4))
+    page.line(1, [4], number=7)
+    page.line(2, [4], number=8)
+    assert [bar.count for bar in lines(page)[0].bars] == [1, 4, 1]
+
+
+def test_a_number_between_two_staves_is_the_nearer_staffs(monkeypatch):
+    """Staves ten spaces apart: a number whose middle is as near the next
+    staff's top line as this one's bottom is still this one's (one count
+    printed between two resting staves); one clearly nearer the next staff
+    is not."""
+    import drawn_page
+
+    monkeypatch.setattr(drawn_page, "DOWN", 10 * SPACE)
+    found = []
+    for at in (6.0, 7.5):            # middles 5 and 6.5 spaces under: 3 and 4.5 from mine
+        drawn_class, over = _under(at)
+        monkeypatch.setattr(drawn_class, "over", over)
+        page = Page()
+        page.line(0, [4, ("thick", 4), 4], first=(4, 4))
+        page.line(1, [4], number=7)
+        page.line(2, [4], number=8)
+        found.append([bar.count for bar in lines(page)[0].bars])
+    assert found == [[1, 4, 1], [1, None, 1]]

@@ -22334,3 +22334,121 @@ small numpy look per head box at reading time; nothing on the device.
 Left: bk-071's pitched-staff diamonds; the 5 raster triangles not written
 (lone on their line or unpaired); the full before/after re-read of the
 finding sides; the real-scan offers looked at by eye.
+
+## A rest's count printed under the staff, or between two staves (2026-12-20)
+
+Items 2 and 3 of "Reading faults the owner found on their own parts". Two of
+the owner's scanned parts (one publisher) print every rest's count under the
+staff, and a third prints one count between the two staves of one player's
+system, for both. Neither was read: `rest_counts.count_over`,
+`barnum.multi_rests` and `ruled._count` looked only over the staff, and
+`rest_counts.found` refused any file that was not one part of one staff. On
+the owner's live readings none of those counts was written; nothing named a
+wrong staff, the bars were simply too few (missing-bars doubts of 1, 9 and
+3-7 bars a page).
+
+**What the page looks like.** The publisher hangs the digits from the bottom
+line: touching it, or with their top third inside the staff and the line
+through them (a scan's line is three rows solid and a fourth half there).
+The band under the staff, started a little under the line as the band over
+it is, then holds only the digits' lower part: a 2 was too wide for one digit
+(1.09 of its height, the limit 1.0), a 7 a narrow stem, and with the line in
+the crop every digit touched its edge and went white. So:
+
+- `barnum._clusters(under=True)` looks in the band under the staff, and where
+  a group starts at the band's top it is taken whole (`_hanging`): the ink
+  joined to it up to a space over the line, the line's rows left out except
+  where a stroke goes on through them, and only if the whole is no taller
+  than 3.2 spaces (a 2 of 2.8 spaces on a photocopy).
+- `barnum._hanging_crop` (for tesseract and the digit shapes): nothing over
+  the box, a staff line across its upper half made white except where a
+  stroke goes through it; the line is looked for across three times the
+  digits' width (a 7's top stroke fills the crop's width). `_framed` looks
+  for a frame under a number under the staff, away from it.
+- **Which side.** `barnum.count_beside`: each side's first deciding box
+  (a count, or digits that cannot be vouched for); where both sides have
+  one, the one nearer the staff decides, so digits that cannot be vouched
+  for close under the staff are not overruled by a number farther over it.
+- **Which staff.** `barnum.nearer_another`: ink clearly nearer (by half a
+  space) another of the page's staves than this one is that staff's. Within
+  half a space it is as near both and neither is denied it: one count
+  between two resting staves is read for both.
+- **Several parts.** `rest_counts._together`: a page of several parts, one
+  staff each (Copisteria reads one player's two staves as two parts). A bar
+  becomes many bars only where every part's staff holds only rest signs,
+  every part's bar is plain rest, and every staff read the same count; it is
+  written into every part (a MusicXML measure is the score's). Counts that
+  differ, or one read and one not, are a doubt naming each, and nothing is
+  written. A rest in one part while another plays is left alone.
+- **Drawn pages** (`ruled._count`): where nothing stands over the staff, one
+  clean number of known digits under it, taken from the whole drawing (a
+  number between two staves has its pen nearer the lower one), not clearly
+  nearer another staff. Anything less there is ignored: letting other
+  characters under the staff say "not known", as over it, made four bars of
+  plain rest on the owner's set unknown. On the drawn finding side (1,400
+  rest bars, 1,184 counted) and the owner's set (326) no count stands under
+  a staff, and every drawn bar's count is as before.
+- Doubt wording: the count stands "over or under" the bar.
+- `survey` (the retype and transcribe paths) passes the page's other staves,
+  so `reconcile` gets the same counts.
+
+**Measured** (cached readings; base 8c9172d against this; each pair read
+on one server, `tools/remote/camp.py`):
+
+- **Real scans, finding side** (56 pieces of the owner's backup, both read on
+  fridge): measures 6,840 -> 6,894; rest counts written 234 -> 241;
+  `rest-count-unread` 46 -> 49; no `rest-count-differs`. 52 of the 56
+  MusicXML files are byte-identical, the fleet's timpani part among them.
+  Every new count was held against the page: a two-staff part with 16, 5
+  and 13 printed over both staves (the bar numbers 31, 47, 52 prove them),
+  a four-voice choir page's 17 over every voice (71 + 17 + 4 = the 92
+  printed on the next line), a three-player percussion score's 5 over all
+  three, and a 3 and a 2 hanging under the staff of one of the owner's two
+  parts that print counts there (that part's 17, broken by the photocopy,
+  and a later 2 are still not read). The three new doubts are all on the
+  three-player score, each a rest whose count was read with some of its
+  staves only ("2, nothing, 2"; "5, nothing, 5"; "nothing, 3, 3"); on the
+  page each is the count shown, over all three.
+- **Owner's set** (8 parts, fridge) and **raster-scan** (56 pieces, fridge):
+  every score figure and every rest doubt the same as the baseline (the
+  wording "over or under it" aside).
+- **Drawn finding side and raster-clean** (pancake, against the baseline
+  read there): 55 of 57 pieces of each read (the 90-page piece still
+  reading, and the piece that always fails); every rest count and rest
+  doubt the same.
+- **Drawn**: every drawn bar's count on the finding side and the owner's
+  set is as before (`ruled.lines_of` dumped with both versions).
+- **Rasters of the drawn finding side** (`raster-scan`): screened by
+  reading every rest sign's count both ways; the pieces it could reach (two
+  of two staves, one of 90 pages, one with tuplet 3s under rests) were read
+  again: no change on three. The screen found two kinds of ink under a
+  rest that a count read there must not take, and each is now a guard:
+  "(87-88)", the bars a rest stands for, printed under it by one publisher
+  (`_alone`: no count is read beside other ink, and such ink only passes
+  the side over, it does not decide), and a tuplet's 3 two spaces off a
+  rest's middle in a bar of notes (under the staff a count must be within a
+  space of the rest's middle).
+- **A bar number under a barline** (found by the last scan of the finding
+  side to finish reading, a book of fifteen short pieces that numbers
+  every bar under its barline): an earlier version of this change read 7,
+  9, 10 and 3 under bars of one whole rest set near the bar's start, and
+  wrote 25 bars that are not there. The tighter reach under the staff
+  happened to stop all four, but by a few pixels (the numbers stood 1.5 to
+  2 spaces from the rests' middles), so the rule is said outright: under the
+  staff a number within half a space of one of the staff's barlines is the
+  bar's number and is passed over (`count_over(barlines=)`). On that book
+  every bar number under a rest touches its barline; the owner's 2 under a
+  rest stands five spaces clear of the nearest.
+- On the owner's part with counts under the staff (held out, looked at
+  only as the owner's report, by the counts on its cached reading): the 7,
+  3, 2, 2 and 1s under its rests are read; one 7, thickened by the line
+  through its top stroke, is not vouched for (tesseract 0, shape 0.75) and
+  stays one bar. On the part that prints one count between its two staves
+  (held out too) few counts are read at all: Copisteria's file lacks 3-7
+  bars a page there and most counts fall on bars the reading does not line
+  up; reading it well needs those bars first.
+
+What is left: a thick line the first engine has no sign for, broken by the
+photocopy into pieces (a rest of 17 under one), still gets no count; one
+count per side is read, so a count printed both over and under (none seen)
+takes the nearer.

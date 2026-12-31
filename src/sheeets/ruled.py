@@ -478,10 +478,18 @@ def _metre(bar: Bar, line: Line, known: Mapping[Key, int],
 
 
 def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
-           classes: Mapping[Key, str], fonts: set[str] | None = None) -> None:
+           classes: Mapping[Key, str], fonts: set[str] | None = None,
+           rows: Sequence[Line] = ()) -> None:
     """Set how many bars a printed bar stands for, where it is a rest with a
     count over it: the thick line across the staff, or nothing on the staff
-    but rests, under a number over its middle that is no text."""
+    but rests, under a number over its middle that is no text.
+
+    Where nothing stands over the staff there, the number may be printed
+    under it (some publishers do; two of the owner's scanned parts,
+    2026-12-19): looked for in the whole drawing, not only in the characters
+    nearest this staff by their pen, since a number between two staves has
+    its pen nearer the lower one; and one clearly nearer another of the
+    page's staves (`rows`) is that staff's."""
     space, middle = line.space, (bar.x0 + bar.x1) / 2
     solid = [b for b in _thick(layer, line)
              if bar.x0 - space <= b.x0 and b.x1 <= bar.x1 + space]
@@ -493,13 +501,32 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
         middle = (min(b.x0 for b in solid) + max(b.x1 for b in solid)) / 2
     if fonts is None:
         fonts = {key[0] for key in known}
-    over = sorted((g for g in bar.glyphs if g.font in fonts
-                   and (g.key in known or classes.get(g.key, "meterSig").startswith(
-                       ("meterSig", "multiRest")))
-                   and abs((g.x + g.right) / 2 - middle) <= 2 * space
+
+    def counted(g: vector.Glyph) -> bool:
+        return g.font in fonts and (g.key in known or classes.get(g.key, "meterSig").startswith(
+            ("meterSig", "multiRest"))) and abs((g.x + g.right) / 2 - middle) <= 2 * space
+
+    over = sorted((g for g in bar.glyphs if counted(g)
                    and line.y - 7 * space <= g.y <= line.y - 2.3 * space), key=lambda g: g.x)
     near = [r for r in _numbers(over, known, 0.6 * space)
             if abs((r[1] + r[2]) / 2 - middle) <= 1.2 * space]
+    if not over:
+        # Under the staff only one number of known digits counts: other
+        # characters there (a fingering, a word in the music font) made four
+        # bars of plain rest on the owner's parts unknown when they were let
+        # say "not known" as they do over it.
+        under = sorted((g for g in layer.glyphs if counted(g) and g.key in known
+                        and bar.x0 <= g.x <= bar.x1
+                        and line.y + 3.5 * space <= g.y <= line.y + 9 * space
+                        and not _nearer_another(g, line, rows)), key=lambda g: g.x)
+        below = [r for r in _numbers(under, known, 0.6 * space)
+                 if abs((r[1] + r[2]) / 2 - middle) <= 1.2 * space]
+        level = [g for g in layer.glyphs if abs(g.y - below[0][3]) < 0.2
+                 and below[0][1] - space <= g.x <= below[0][2] + space] if len(below) == 1 else []
+        # nothing else level with it: "(87-88)", the bars a rest stands for
+        if len(below) == 1 and all(abs(g.y - below[0][3]) < 0.2 for g in under) \
+                and all(g in under for g in level):
+            over, near = under, below
     if len(near) == 1:
         bar.over = [g for g in over if abs(g.y - near[0][3]) < 0.2]
         # A character beside them that is not known may be a digit: 13 was a 3.
@@ -507,6 +534,18 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
     elif bar.line or over:
         bar.count = None
         bar.over = over
+
+
+def _nearer_another(g: vector.Glyph, line: Line, rows: Sequence[Line]) -> bool:
+    """Whether a character under `line` stands clearly nearer the top of
+    another staff below it than this one's bottom (its middle a space over
+    its pen: a count's digits are two spaces tall), by `barnum.NEARER`."""
+    from .barnum import NEARER
+
+    middle = g.y - line.space
+    mine = middle - line.bottom
+    return any(other.top >= line.bottom and other.top - middle < mine - NEARER * line.space
+               for other in rows if other is not line)
 
 
 def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
@@ -535,7 +574,7 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
                 bar = Bar(left, a)
                 bar.glyphs = [g for g in round_[id(line)]
                               if left - 0.3 * line.space <= g.x < a - 0.3 * line.space]
-                _count(bar, line, layer, known, classes, counted)
+                _count(bar, line, layer, known, classes, counted, rows)
                 # A line that opens with a repeat sign has an upright behind
                 # its clef, and that is no bar.
                 named = [classes.get(g.key, "") for g in bar.glyphs]
