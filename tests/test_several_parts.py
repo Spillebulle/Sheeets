@@ -173,7 +173,9 @@ def card(page, top, name):
     staves(page, top + 90, 4, left=60, right=535)
 
 
-def test_a_card_printed_twice_is_read_once_and_said(tmp_path, heads):
+def test_a_card_printed_twice_is_a_part_each_time(tmp_path, heads):
+    """The owner, 2026-12-31: "These cases should become separate parts on the
+    same sheet as in the original"."""
     document = pymupdf.open()
     for name in ("Snare Drum", "Bass Drum"):
         page = document.new_page(width=PAGE.width, height=PAGE.height)
@@ -183,13 +185,41 @@ def test_a_card_printed_twice_is_read_once_and_said(tmp_path, heads):
     reader = Reader()
     result = several_parts.read(tmp_path / "cards.pdf", reader, tmp_path / "o.musicxml",
                                 workdir=tmp_path / "w", preview=False)
-    assert [p["name"] for p in result.parts] == ["Snare Drum", "Bass Drum"]
+    assert [p["name"] for p in result.parts] == \
+        ["Snare Drum", "Snare Drum (2)", "Bass Drum", "Bass Drum (2)"]
     cut = [d for d in result.doubts if d.kind == "sheet-cut"]
-    assert [d.page for d in cut] == [1, 2] and all("left out" in d.resolved for d in cut)
+    assert [d.page for d in cut] == [1, 2] and all("a part each" in d.resolved for d in cut)
     spans = result.as_dict()["pages"]
-    assert [(s["page"], s["part"]) for s in spans] == [(1, "P1"), (2, "P2")]
+    assert [(s["page"], s["part"]) for s in spans] == [(1, "P1"), (1, "P2"), (2, "P3"), (2, "P4")]
     assert spans[0]["box"][3] < 0.55
     assert result.source == str(tmp_path / "cards.pdf")
+
+
+def test_two_copies_of_a_part_of_two_sheets_are_two_parts_of_two_pages(tmp_path, heads):
+    document = pymupdf.open()
+    page = document.new_page(width=PAGE.width, height=PAGE.height)
+    card(page, 25, "Snare Drum"), card(page, 435, "Snare Drum")
+    page = document.new_page(width=PAGE.width, height=PAGE.height)
+    for top in (25, 435):                       # the second page: the name alone, small
+        page.draw_rect(pymupdf.Rect(40, top, 555, top + 380), width=1.2)
+        words(page, 265, top + 30, "Snare Drum", 11)
+        staves(page, top + 90, 3, left=60, right=535)
+    document.save(tmp_path / "cards.pdf")
+    reader = Reader()
+    result = several_parts.read(tmp_path / "cards.pdf", reader, tmp_path / "o.musicxml",
+                                workdir=tmp_path / "w", preview=False)
+    assert [pages for _s, pages, _w, _m in reader.asked] == [[0, 2], [1, 3]]
+    assert [p["name"] for p in result.parts] == ["Snare Drum", "Snare Drum (2)"]
+
+
+def test_a_sheet_of_one_card_twice_is_two_parts(tmp_path, heads):
+    document = pymupdf.open()
+    page = document.new_page(width=PAGE.width, height=PAGE.height)
+    card(page, 25, "Snare Drum"), card(page, 435, "Snare Drum")
+    document.save(tmp_path / "cards.pdf")
+    result = several_parts.read(tmp_path / "cards.pdf", Reader(), tmp_path / "o.musicxml",
+                                workdir=tmp_path / "w", preview=False)
+    assert [p["name"] for p in result.parts] == ["Snare Drum", "Snare Drum (2)"]
 
 
 def test_looking_first_never_stops_a_reading(tmp_path, monkeypatch, book):

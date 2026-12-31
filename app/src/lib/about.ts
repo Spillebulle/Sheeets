@@ -389,8 +389,8 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     const filled = d.includes("filled with empty bars") ? " The shorter ones are filled with empty bars at the end." : "";
     return { title: `The original holds ${m[1]} printed parts.`, text: `Each was read on its own, from its own first bar: ${m[2]}.${filled} Any of them can be made a piece of its own.`, ask: "Are these the parts the original holds?" };
   },
-  "sheet-cut": (d) => d.includes("left out")
-    ? { title: "The same page is printed more than once on this sheet.", text: "It was read once, and the copy was left out.", ask: "Are the pages on this sheet the same?" }
+  "sheet-cut": (d) => d.includes("a part of its own")
+    ? { title: "The same music is printed more than once on this sheet.", text: "Each was read as a part of its own.", ask: "Is each of them a part?" }
     : { title: "This sheet holds more than one printed page.", text: d.includes("facing") ? "The two facing pages were read one after the other, the left one first." : "Each was read as a page of its own, from the top.", ask: "Were the pages read in the right order?" },
   "one-instrument": (d, doubt) => {
     if (doubt.resolved) return { title: "The lines were joined into one part.", text: `Each line has one staff, and the names at the start can be the same player's: ${inQuotes(quoted(d))}.` };

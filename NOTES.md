@@ -22666,7 +22666,10 @@ A publisher's set, or a folder of parts scanned in one go, comes as one PDF:
 It was read as one part, so the parts were played one after the other and
 everything checked by a running count (bar numbers, rest counts, clefs, the
 staves of a joined page) was checked against another player's page. The owner's
-ruling: one piece, one part per printed part, copies left out and said so.
+ruling (2026-12-31): "These cases should become separate parts on the same
+sheet as in the original (if transformed to how separate parts are usually
+done, each line twice, once for each part that is fine)". So one piece, a part
+for every printed part, and a card printed twice is a part each time.
 
 **What tells parts apart** (`printed_parts`, no note is looked at). A part's
 first page has a title in large type and the part's name at the left margin;
@@ -22682,9 +22685,11 @@ the name goes on; a title block printed again with a name nobody can read is
 still another part, since a part prints its title block once.
 
 **Sheets are cut before that** (`sheets`). A page can be a picture of two
-facing pages or of several framed cards; each becomes a page of its own, and a
-page that is the same print as an earlier one (two copies of a part in the
-folder) is left out and named. A page with none of this is not touched, and a
+facing pages or of several framed cards; each becomes a page of its own. Where
+two are the same print (`same_page`), which pages go together is asked of the
+first of each alone, and the copies make a part beside it (`parts_of`): two
+copies of a part of two pages, side by side on two sheets, are two parts of two
+pages. A page with none of this is not touched, and a
 file that comes to one part with nothing cut is handed to the reader with the
 very same arguments as before, so nothing can change for it.
 
@@ -22692,7 +22697,7 @@ very same arguments as before, so nothing can change for it.
 had been its own upload, and the readings are put under one another as parts
 P1, P2, ...; a shorter part is filled with empty bars, because MusicXML wants
 every part to have every bar. A `several-parts` doubt names the parts and their
-pages, `sheet-cut` the sheets that were cut and the copies left out. Every page
+pages, `sheet-cut` the sheets that were cut. Every page
 of the sidecar says which part it is (`part`), and where it was cut from
 (`box`); `page_spans` is the one place that turns that into bars.
 
@@ -22707,7 +22712,7 @@ bk-005 (3), bk-008 (4), bk-044 (2), bk-071 (54, a book), sv-016 (3), sv-023
 
 | piece | before | now |
 |---|---|---|
-| sv-009 (cards, two copies of each) | one part, all cards and copies in a row | 51 / 55 / 10, copies left out |
+| sv-009 (three cards, each printed twice) | one part, all cards in a row | 51 / 55 / 10, and each again |
 | sv-016 | one part | 3 parts, 92 bars long |
 | sv-019 | one part | 39 / 131 |
 | sv-049 | one part | 161 / 61 |

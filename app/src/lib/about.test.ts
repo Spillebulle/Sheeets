@@ -40,7 +40,7 @@ describe("what a doubt is about, in words", () => {
     expect(several.title).toBe("The original holds 2 printed parts.");
     expect(several.text).toContain("Timpani (pages 1 to 2, 84 bars); Percussion 1 (page 3, 63 bars).");
     expect(several.text).toContain("filled with empty bars");
-    expect(of("sheet-cut", "this sheet holds 2 separate cards, both the same, so it was read once and the copy was left out", "copy left out").text).toContain("left out");
+    expect(of("sheet-cut", "this sheet holds 2 separate cards, both with the same music, and each is a part of its own", "read apart, a part each").text).toContain("a part of its own");
     expect(of("sheet-cut", "this sheet holds two facing pages, read left, then right", "read apart").text).toContain("left one first");
   });
 

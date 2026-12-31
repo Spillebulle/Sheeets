@@ -2,7 +2,7 @@
 
 `read` stands in front of the readers (`two_engines.read_with_two_engines`,
 `transcribe.transcribe`).  It looks at the sheets first: a sheet of two cards
-or two facing pages is cut (`sheets`), a card printed twice is read once, and
+or two facing pages is cut (`sheets`), a card printed twice is two parts, and
 the pages are told apart by what stands at their heads (`printed_parts`).  A
 file of one part on whole pages is handed on exactly as it came.  Otherwise
 each printed part is read as a piece of its own, so that its bar numbers, its
@@ -10,8 +10,8 @@ clef and its instrument are its own, and the readings are set under one another
 in one file, a part each, all from their own bar 1.
 
 Bars are put in only to fill the shorter parts at the end, which MusicXML
-needs; the sidecar says how many each part printed, which pages it came from
-and what was left out as a copy.
+needs; the sidecar says how many each part printed and which pages it came
+from.
 
 A page's span in the sidecar then says whose it is (`part`, and `box` where
 the page is a piece of its sheet).  Neither is written for an ordinary file.
@@ -301,12 +301,11 @@ def cut_doubts(printed: Sequence[sheets.Printed]) -> list[Doubt]:
             all(p.box[1] == 0.0 and p.box[3] == 1.0 for p in mine)
         shape = "two facing pages" if beside else f"{len(mine)} separate cards"
         if copies == len(mine) - 1:
-            said, done = ("both the same, so it was read once and the copy was left out"
-                          if copies == 1 else "all the same, so it was read once and the "
-                          "copies were left out"), "copy left out"
+            said, done = ("both" if copies == 1 else "all") + " with the same music, and each " \
+                "is a part of its own", "read apart, a part each"
         elif copies:
-            said, done = f"{copies} of them a copy of another, left out; the others were read " \
-                "one after another", "read apart, copies left out"
+            said, done = f"{copies} of them with the same music as another, and each of those " \
+                "is a part of its own", "read apart, a part each"
         else:
             said, done = "read " + ("left, then right" if beside else "from the top"), "read apart"
         out.append(Doubt(CUT, f"this sheet holds {shape}, {said}", page=sheet + 1, resolved=done))
@@ -331,12 +330,44 @@ def look(source, indices: Sequence[int], say=lambda _line: None
     The parts' pages are places among the pages that are read; None where a
     sheet was cut, whose pages have to be written before they can be read."""
     printed = sheets.of(source, indices)
-    kept = [p for p in printed if p.copy_of is None]
-    if any(not p.whole for p in kept):
+    if any(not p.whole for p in printed):
         return printed, None
-    if len(kept) < 2:
-        return printed, [printed_parts.Part([p.sheet for p in kept])]
-    return printed, printed_parts.split([head_of(source, p.sheet) for p in kept])
+    if len(printed) < 2:
+        return printed, [printed_parts.Part([p.sheet for p in printed])]
+    return printed, printed_parts.split([head_of(source, p.sheet) for p in printed])
+
+
+def parts_of(opened, printed: Sequence[sheets.Printed]) -> list[printed_parts.Part]:
+    """The printed parts of a file with cut sheets, `opened` once its pages
+    are written one by one: their pages are places among `printed`.
+
+    A card printed twice on a sheet is two players' music, and each is a part
+    of its own (the owner, 2026-12-31: "each line twice, once for each part,
+    that is fine").  Which pages go together is asked of the first of each
+    alone; two copies of a part of two pages, side by side on two sheets, are
+    then two parts of two pages, not one after the other."""
+    first = [k for k, p in enumerate(printed) if p.copy_of is None]
+    parts = printed_parts.split([head_of(opened, k) for k in first]) \
+        if len(first) > 1 else [printed_parts.Part(list(first), *_said(opened, first, len(printed)))]
+    place, starts = {}, {}
+    for k, p in enumerate(printed):
+        starts.setdefault(p.sheet, k)
+        if p.copy_of is not None:
+            place.setdefault(starts[p.sheet] + p.copy_of, []).append(k)
+    out = list(parts)
+    for part in parts:
+        for nth in range(max((len(place.get(k, ())) for k in part.pages), default=0)):
+            out.append(replace(part, pages=[place[k][nth] for k in part.pages
+                                            if len(place.get(k, ())) > nth]))
+    return sorted(out, key=lambda part: part.pages[0])
+
+
+def _said(opened, first: Sequence[int], pages: int) -> tuple:
+    """The name and title of the one page a sheet prints several times."""
+    if pages < 2 or not first:
+        return ()
+    head = head_of(opened, first[0])
+    return (printed_parts.names_of(head), *printed_parts.title_of(head))
 
 
 def read(source: str | Path, reader: Callable[..., TranscribeResult], out: str | Path,
@@ -366,14 +397,13 @@ def read(source: str | Path, reader: Callable[..., TranscribeResult], out: str |
     try:
         kept = None
         if parts is None:
-            kept = [p for p in printed if p.copy_of is None]
+            kept = printed
             holder = holder / "cut"
             source = sheets.write(source, kept, holder / "pages.pdf")
             opened = open_source(source)
             for doubt in cut_doubts(printed):
                 say(f"page {doubt.page}: {doubt.detail}")
-            parts = printed_parts.split([head_of(opened, k) for k in range(len(kept))]) \
-                if len(kept) > 1 else [printed_parts.Part([0])]
+            parts = parts_of(opened, kept)
         return _read_each(given, source, reader, parts, printed, kept, holder, out, preview, say,
                           dict(progress=progress, **options))
     finally:
