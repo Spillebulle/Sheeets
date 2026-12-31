@@ -95,8 +95,7 @@ def head_of(source, index: int, dpi: float = 300.0) -> printed_parts.Head:
         lines = tuple(
             printed_parts.Line(line.text, line.height / space, line.box[0] / width,
                                line.box[2] / width, (top - line.box[3]) / space, line.confidence)
-            for line in page_lines(page, source, used)
-            if line.region == "head" and line.confidence >= 0.3)
+            for line in page_lines(page, source, used, kinds=("head",)) if line.confidence >= 0.3)
         margin = min(staff.x0 for system in page.systems for staff in system.staves) / width
         return printed_parts.Head(index, lines, margin, len(page.systems))
     except Exception:

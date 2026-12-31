@@ -46,6 +46,7 @@ import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Sequence
 
 import numpy as np
 
@@ -636,17 +637,26 @@ def _regions(detected) -> list[tuple[str, int | None, int, int]]:
     return out
 
 
-def page_lines(detected, source=None, dpi: float = 300.0) -> list[Line]:
-    """Every line of words outside the staves of one detected page."""
+def page_lines(detected, source=None, dpi: float = 300.0,
+               kinds: Sequence[str] = ("head", "gap", "foot")) -> list[Line]:
+    """Every line of words outside the staves of one detected page, or only
+    those over its first staff (`kinds=("head",)`)."""
     page = detected.page.index + 1
     image = detected.image
     space = detected.space
-    regions = _regions(detected)
+    regions = [region for region in _regions(detected) if region[0] in kinds]
     level = _threshold(image)
     carried = _pdf_lines(source, detected.page.index, dpi, page) if source is not None else None
     out: list[Line] = []
     if carried is not None:
         for line in carried:
+            middle = (line.box[1] + line.box[3]) / 2
+            place = next(((kind, system) for kind, system, y0, y1 in regions
+                          if y0 <= middle < y1), None)
+            if place is None:
+                continue
+            line.region, line.system = place
+            out.append(line)
             if _unspelled(line.text):
                 # Read off the picture, like a scan.  Whatever comes back the
                 # line keeps its place and size, so that a smaller line is not
@@ -656,12 +666,6 @@ def page_lines(detected, source=None, dpi: float = 300.0) -> list[Line]:
                 line.text = words if sum(c.isalnum() for c in words) >= 2 else \
                     "".join(c for c in line.text if not _unspelled(c))
                 line.confidence, line.source, line.unspelled = min(sure, 0.5), "ocr", True
-            middle = (line.box[1] + line.box[3]) / 2
-            for kind, system, y0, y1 in regions:
-                if y0 <= middle < y1:
-                    line.region, line.system = kind, system
-                    out.append(line)
-                    break
         return out
     for kind, system, y0, y1 in regions:
         for box, framed, core in find_lines(image, y0, y1, space, level=level):
