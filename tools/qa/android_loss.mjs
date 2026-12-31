@@ -24,6 +24,9 @@ let ws, id = 0; const waiting = new Map();
 const send = (method, params = {}) => new Promise((ok, no) => { const me = ++id, late = setTimeout(() => { waiting.delete(me); no(new Error(method + ": no answer")); }, 60000), end = (f) => (v) => { clearTimeout(late); f(v); };
   waiting.set(me, [end(ok), end(no)]); if (ws?.readyState !== 1) { waiting.delete(me); return end(no)(new Error("no line to the page")); } ws.send(JSON.stringify({ id: me, method, params })); });
 const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+/** Why Android says the app ended, and how much memory there is. */
+const why = (what) => { log(what + ":", sh(`dumpsys activity exit-info ${APP} | grep -E "timestamp|reason|description|importance|pss" | head -12`).replace(/\s*\n\s*/g, " | "), "|", sh("head -3 /proc/meminfo").replace(/\s*\n\s*/g, " | "));
+  try { writeFileSync(`${out}/ended-${++shots}.txt`, sh(`dumpsys activity exit-info ${APP}`) + "\n\n" + sh("logcat -d -b crash,events,main,system -v time | tail -4000")); } catch { /* the lines above are enough */ } };
 async function attach() {
   for (let k = 0; k < 100; k++) {
     try {
@@ -37,7 +40,7 @@ async function attach() {
       return;
     } catch { await sleep(250); }
   }
-  shot("no-devtools"); throw new Error("the app's page was not reached");
+  shot("no-devtools"); why("the app was not there"); throw new Error("the app's page was not reached");
 }
 const start = async () => { sh(`am start -n ${APP}/.MainActivity`); await attach(); };
 const kill = () => sh(`am force-stop ${APP}`);
@@ -134,7 +137,7 @@ if (again) {
     kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); const t = Date.now(); let rows = 0, says = "", bases = "";
     try { await start(); while (Date.now() - t < 25000 && !rows) { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,120)"); await sleep(250); }
       bases = await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))"); }
-    catch (e) { gone.push(k); log(`loss ${k}: ${e.message}; the app is ${sh(`pidof ${APP}`) ? "running" : "gone"}`); continue; }
+    catch (e) { gone.push(k); log(`loss ${k}: ${e.message}; the app is ${sh(`pidof ${APP}`) ? "running" : "gone"}`); why("     ended"); continue; }
     if (rows !== 7) { without.push(k); log(`loss ${k}: ${rows} rows after ${Date.now() - t} ms; databases: ${bases}; the app says: ${says.replaceAll("\n", " | ")}`); if (without.length < 3) shot(`loss-${k}-nothing-there`);
       if (without.length < 4) try { kill(); await sleep(400); await start(); await sleep(8000); log("     started once more, nothing deleted:", await ev(`document.querySelectorAll("[data-piece]").length`), "rows"); } catch (e) { log("     started once more:", e.message); } }
   }

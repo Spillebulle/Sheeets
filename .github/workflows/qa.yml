@@ -122,10 +122,10 @@ jobs:
           export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8431 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8431/api/health && break; sleep 1; done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "(adb logcat -v time > logcat.txt 2>&1 &) ; node tools/qa/android_loss.mjs new/*.apk http://127.0.0.1:8431 token shots --seen https://127.0.0.1:8443 ${{ matrix.how }}" }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "node tools/qa/android_loss.mjs new/*.apk http://127.0.0.1:8431 token shots --seen https://127.0.0.1:8443 ${{ matrix.how }}" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "loss-${{ matrix.name }}", path: "shots\nserve.log\ntls.log\nlogcat.txt", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "loss-${{ matrix.name }}", path: "shots\nserve.log\ntls.log", retention-days: 3, if-no-files-found: ignore }
 
   over:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only over]')"
@@ -150,4 +150,4 @@ jobs:
         with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "python tools/qa/android_over.py old.apk new/*.apk http://127.0.0.1:8431 qa made-up-password token shots https://127.0.0.1:8443" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: over, path: "shots\nserve.log\ntls.log\nlogcat.txt", retention-days: 3, if-no-files-found: ignore }
+        with: { name: over, path: "shots\nserve.log\ntls.log", retention-days: 3, if-no-files-found: ignore }
