@@ -1,0 +1,134 @@
+name: QA before a release
+
+# On this test branch only, at each push.  Invented music; nothing is published; no secret is used.
+on:
+  push:
+    branches: [qa-android-loss]
+permissions:
+  contents: read
+  actions: read
+env:
+  NEW: bf60e799240e0cb38f88debb38e62c8aaf34a1dc   # what is tested
+  BETA: 28da3b83f59fae70b66a76d76f150f092839f16c  # 0.9.3-beta.4
+  OLD: v0.9.2
+  REHEARSAL: "53045728459"                        # the release run whose signed APK is installed over the published one
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: Install
+        run: |
+          pip install -q ".[server]" "verovio==6.4.1" & (cd app && npm ci --no-audit --no-fund) & wait
+          mkdir -p t; for v in OLD BETA NEW; do git worktree add -q t/$v ${!v}; ln -s $PWD/app/node_modules t/$v/app/node_modules; done
+      - name: Build the three
+        run: |
+          for v in OLD BETA NEW; do (cd t/$v/app && SHEEETS_PYTHON=python3 npm run build > ../build.log 2>&1 || { tail -30 ../build.log; exit 1; }) & p="$p $!"; done; for x in $p; do wait $x; done
+      - name: A 0.9.2 database on the new server, and back
+        run: python tools/qa/compat_db.py t/OLD t/NEW w
+      - name: Servers for the browser
+        run: |
+          (PYTHONPATH=t/OLD/src nohup python -m sheeets.cli serve --data w/old --port 8441 > w/serve-old.log 2>&1 &)
+          (PYTHONPATH=t/NEW/src nohup python -m sheeets.cli serve --data w/new --port 8442 > w/serve-new.log 2>&1 &)
+          for p in 8441 8442; do for i in $(seq 60); do curl -sf http://127.0.0.1:$p/api/health && break; sleep 1; done; done
+      - name: Old and new apps with old and new servers
+        if: always()
+        run: |
+          W=src/sheeets/server/web; n=http://127.0.0.1:8442; o=http://127.0.0.1:8441
+          node tools/qa/compat.mjs walk shots/walk w/token w/worker "$(cat w/piece)" "0.9.2 app, new server=t/OLD/$W@$n" "beta.4 app, new server=t/BETA/$W@$n" "new app, 0.9.2 server=t/NEW/$W@$o" "new app, new server=t/NEW/$W@$n"
+      - name: The badge
+        if: always()
+        run: node tools/qa/compat.mjs badge shots/badge w/token w/worker "$(cat w/piece)" t/NEW/src/sheeets/server/web@http://127.0.0.1:8442
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: versions, path: "shots\nw/*.log", retention-days: 3, if-no-files-found: ignore }
+
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - id: had
+        uses: actions/cache@v4
+        with: { path: loss.apk, key: "loss-apk-${{ env.NEW }}" }
+      - if: steps.had.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - if: steps.had.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with: { targets: x86_64-linux-android }
+      - if: steps.had.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: Build, with DevTools as a beta has
+        if: steps.had.outputs.cache-hit != 'true'
+        run: |
+          git worktree add -q t ${{ env.NEW }}; cd t/app
+          sed -i -E 's/^tauri = \{ version = "([^"]+)", features = \[\] \}/tauri = { version = "\1", features = ["devtools"] }/' src-tauri/Cargo.toml; grep -q devtools src-tauri/Cargo.toml
+          npm ci --no-audit --no-fund; export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          npx tauri android init --ci; npx tauri android build --ci --apk --target x86_64
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk')
+          keytool -genkeypair -keystore k.jks -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=throwaway
+          "$tools/zipalign" -p -f 4 "$apk" a.apk; "$tools/apksigner" sign --ks k.jks --ks-pass pass:throwaway --ks-key-alias t --out ../../loss.apk a.apk; rm k.jks
+      - uses: actions/upload-artifact@v4
+        with: { name: loss-apk, path: loss.apk, retention-days: 1 }
+
+  loss:
+    needs: apk
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: list, how: "--last list" }
+          - { name: stroke, how: "--last stroke" }
+          - { name: edit, how: "--last edit" }
+          - { name: at-once, how: "--last stroke --after 0" }
+          - { name: both-stores, how: "--last edit --after 3000 --both" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with: { name: loss-apk }
+      - name: A server of the new code
+        run: |
+          pip install -q ".[server]" "verovio==6.4.1"; (cd app && npm ci --no-audit --no-fund && SHEEETS_PYTHON=python3 npm run build) > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8431 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8431/api/health && break; sleep 1; done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "node tools/qa/android_loss.mjs loss.apk http://127.0.0.1:8431 token shots ${{ matrix.how }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "loss-${{ matrix.name }}", path: "shots\nserve.log", retention-days: 3, if-no-files-found: ignore }
+
+  over:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: The published APK, the rehearsal's, and a server
+        run: |
+          gh release download "$OLD" -p '*.apk' -O old.apk; for i in $(seq 90); do gh run download "$REHEARSAL" -n android -D new 2>/dev/null && break; sleep 20; done; ls -la old.apk new
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); for a in old.apk new/*.apk; do "$tools/apksigner" verify --print-certs $a | grep -m1 SHA-256; "$tools/aapt2" dump badging $a | head -1; done
+          pip install -q ".[server]" "verovio==6.4.1"; (cd app && npm ci --no-audit --no-fund && SHEEETS_PYTHON=python3 npm run build) > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8431 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8431/api/health && break; sleep 1; done
+          node -e 'import("./tools/qa/music.mjs").then(async m=>{const c=m.client("http://127.0.0.1:8431",require("fs").readFileSync("token","utf8").trim());for(let k=1;k<=6;k++)await c.bring("Invented study "+k,16)})'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "python tools/qa/android_over.py old.apk new/*.apk http://127.0.0.1:8431 qa made-up-password token shots" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: over, path: "shots\nserve.log", retention-days: 3, if-no-files-found: ignore }

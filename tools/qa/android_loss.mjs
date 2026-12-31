@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// Work nobody has sent, through the loss of the WebView's storage, on an Android emulator with root and a build with DevTools:
+// the way to the server is cut; an edit, a stroke and a set list with a piece in it are made; the app is killed right after the last;
+// its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
+// is given back, and each has to reach the server once.  Invented music only.
+//
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --last edit|stroke|list [--after 500] [--both]
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { client, differ } from "./music.mjs";
+
+const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), [apk, base, tokenFile, out] = args;
+const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
+mkdirSync(out, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
+let bad = 0; const check = (what, ok, more = "") => { if (!ok) bad++; log(ok ? "ok " : "BAD", what, more === "" ? "" : `(${more})`); };
+const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", timeout: 120000, maxBuffer: 1 << 26 });
+const sh = (text) => { try { return adb("shell", text).trim(); } catch (e) { return String(e.stdout ?? "").trim(); } };
+let shots = 0; const shot = (name) => { try { writeFileSync(`${out}/${String(++shots).padStart(2, "0")}-${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { timeout: 60000, maxBuffer: 1 << 26 })); } catch (e) { log("no picture", e.message.slice(0, 80)); } };
+
+let ws, id = 0; const waiting = new Map();
+const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => no(new Error(method + ": no answer")), 60000).unref(); });
+const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+async function attach() {
+  for (let k = 0; k < 240; k++) {
+    try {
+      const pid = sh(`pidof ${APP}`); if (!pid) throw new Error("not up");
+      adb("forward", "tcp:9229", `localabstract:webview_devtools_remote_${pid}`);
+      const page = (await (await fetch("http://127.0.0.1:9229/json/list", { signal: AbortSignal.timeout(4000) })).json()).find((t) => t.type === "page"); if (!page) throw new Error("no page");
+      ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("refused")); });
+      ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
+      return;
+    } catch { await sleep(250); }
+  }
+  shot("no-devtools"); throw new Error("the app's page was not reached");
+}
+const start = async () => { sh(`am start -n ${APP}/.MainActivity`); await attach(); };
+const kill = () => sh(`am force-stop ${APP}`);
+const until = async (what, x, ms = 60000) => { const t = Date.now(); let v, why = ""; while (Date.now() - t < ms) { try { if ((v = await ev(x))) return v; } catch (e) { why = e.message; } await sleep(200); } shot("waited-for"); throw new Error(`waited ${ms / 1000} s for ${what} ${why}: ${await ev("location.hash+' '+document.body.innerText.slice(0,500)").catch(() => "")}`); };
+const go = async (hash, what, x, ms) => { await ev(`location.hash=${JSON.stringify("#/" + hash)};1`); return until(what, x, ms); };
+const touch = async ([x, y]) => { await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await sleep(60); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
+const spot = (css, text = "") => ev(`(()=>{for(const b of document.querySelectorAll(${JSON.stringify(css)})){if(!(b.textContent+" "+(b.getAttribute("aria-label")??"")).includes(${JSON.stringify(text)})||b.disabled)continue;b.scrollIntoViewIfNeeded?.();const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&(b.contains(h)||h.contains(b)))return[x,y]}return null})()`);
+const press = async (css, text) => { for (let k = 0; k < 40; k++) { const at = await spot(css, text); if (at) return touch(at); await sleep(250); } shot("not-to-press"); throw new Error(`not to be pressed: ${css} ${text ?? ""}`); };
+const key = async (k, code, n) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: n, ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
+const HELD = `(async()=>{const P=q=>new Promise((a,b)=>{q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)}),o={},have=new Set((await indexedDB.databases()).map(d=>d.name));
+ for(const[n,ss]of[["sheeets",["answers","listed","marks","queue","pending"]],["sheeets-drawings",["pages","meta"]]]){if(!have.has(n))continue;const d=await P(indexedDB.open(n));for(const s of ss)if(d.objectStoreNames.contains(s))o[s]=await P(d.transaction(s).objectStore(s).count());d.close()}
+ for(const s of["said","local","copy","drawn"])o["file_"+s]=(await __TAURI_INTERNALS__.invoke("safe_names",{space:s})).length;return o})()`;
+const PIECE = "Invented loss study", LIST = "Made with no server", DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
+
+// ---- an app that has everything, on both shelves
+const piece = await server.bring(PIECE, 24); for (let k = 1; k <= 6; k++) await server.bring(`Invented filler ${k}`, 8);
+const was = await server.music(piece), versions = (await server.json(`/api/pieces/${piece}`)).current_version_id;
+adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"));
+log(adb("install", "-r", apk).trim().split("\n").at(-1)); adb("reverse", `tcp:${port}`, `tcp:${port}`);
+await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
+await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
+await until("the library", `document.querySelectorAll("[data-piece]").length===7`); shot("library");
+await go(`piece/${piece}/play`, "the first page", DRAWN); await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(3000);
+await go("settings", "everything to be here", `/Everything was here/.test(document.body.innerText)`, 240000);
+let held; for (let k = 0; k < 90; k++) { held = await ev(HELD); if (held.listed && held.file_copy >= held.listed + held.marks && held.meta && held.file_drawn >= held.meta) break; await sleep(2000); }
+check("everything is there twice", held.file_copy >= held.listed + held.marks && held.file_drawn >= held.meta, JSON.stringify(held));
+
+// ---- the cut, and what is said meanwhile
+adb("reverse", "--remove", `tcp:${port}`);
+kill(); await sleep(500); await start(); await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 60000);
+check("started with no server, the library is there", (await until("rows", `document.querySelectorAll("[data-piece]").length`)) === 7);
+const acts = {
+  async edit() {
+    await go(`piece/${piece}/edit`, "the editor with no server", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(1500);
+    await ev(`(()=>{const b=document.querySelector('[data-mode="select"]');if(b&&b.getAttribute("aria-pressed")!=="true")b.click();return 1})()`); await sleep(400);
+    await touch(await ev(`(()=>{const r=document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")[5].getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); await sleep(900);
+    await key("ArrowUp", "ArrowUp", 38); },
+  async stroke() {
+    await go(`piece/${piece}/play`, "the page", DRAWN); await sleep(1500);
+    for (let k = 0; k < 4 && !(await spot("button", "Write on the page")); k++) { await ev(`document.activeElement?.blur();1`); await touch([await ev("innerWidth/2"), await ev("innerHeight/2")]); await sleep(1200); }
+    await press("button", "Write on the page"); await sleep(1200);
+    const [w, h] = await ev("[innerWidth,innerHeight]"), at = (k) => ({ x: w * (0.35 + k * 0.03), y: h * (0.4 + (k % 2) * 0.01) });
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(0)] }); for (let k = 1; k < 9; k++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [at(k)] }); await sleep(16); }
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); },
+  async list() {
+    await go("setlists", "the set lists", `!!document.querySelector('input[placeholder="Name of a new set list"]')`); await sleep(500);
+    await ev(`document.querySelector('input[placeholder="Name of a new set list"]').focus();1`); await send("Input.insertText", { text: LIST }); await key("Enter", "Enter", 13);
+    await until("the new set list", `/setlists\\/.+/.test(location.hash)`, 15000); await press("button", "Add pieces from the library"); await sleep(600);
+    await press(".pick", PIECE); } };
+for (const name of ["edit", "stroke", "list"].filter((n) => n !== last)) { await acts[name](); await sleep(1500); shot(name); log("made:", name); }
+await acts[last](); const said = Date.now(); if (after) await sleep(after);
+kill(); log(`made: ${last}, and killed; the app had ${Date.now() - said} ms at the most`);
+
+// ---- the loss
+await sleep(800); const store = `${HOME}/app_webview/Default`;
+log("before the loss:", sh(`du -s ${store}/IndexedDB "${store}/Local Storage"; find ${HOME} -path '*keep*' -type d`).replaceAll("\n", " | "));
+sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
+check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
+const t = Date.now(); await start();
+check("the library is back with no server", (await until("rows after the loss", `document.querySelectorAll("[data-piece]").length`, 60000)) === 7, `${Date.now() - t} ms from the start of the app`);
+await until("Offline after the loss", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`); await sleep(1500); shot("after-the-loss");
+log("top bar:", await ev(`document.querySelector(".topbar .badge")?.getAttribute("aria-label")`), "lost:", await ev(`localStorage.getItem("sheeets.lost")`));
+check("the set list is there with its piece", await go("setlists", "set lists", `document.body.innerText.includes(${JSON.stringify(LIST)})`, 15000).then(() => true, (e) => (log(e.message), false))); shot("list-after");
+await go(`piece/${piece}/play`, "the page after the loss", DRAWN, 60000).catch((e) => check("the piece opens", false, e.message)); await sleep(2500);
+check("the stroke is on the page", (await ev(`document.querySelectorAll(".spot.seen svg.marks path").length`)) >= 1); shot("stroke-after");
+const kept = await ev(`localStorage.getItem("sheeets.unsent.${piece}")`); check("the edit is kept", !!kept && JSON.parse(kept).history.done.flat().length === 1, kept?.slice(0, 160));
+check("the server knows nothing of it yet", (await server.json(`/api/pieces/${piece}`)).current_version_id === versions && !(await server.ink(piece)).length);
+
+// ---- the way back
+adb("reverse", `tcp:${port}`, `tcp:${port}`); const back = Date.now(); let now;
+const look = async () => { const lists = (await server.json("/api/setlists")).filter((l) => l.name === LIST), full = lists[0] ? await server.json(`/api/setlists/${lists[0].id}`) : null;
+  return { lists: lists.length, items: full?.items?.length ?? 0, ink: (await server.ink(piece)).length, notes: differ(was, await server.music(piece)) }; };
+const whole = (n) => n.lists === 1 && n.items === 1 && n.ink === 1 && JSON.stringify(n.notes) === "[1]";
+while (Date.now() - back < 120000 && !whole((now = await look()))) await sleep(1000);
+check("each reached the server", whole(now), `${((Date.now() - back) / 1000).toFixed(1)} s after the way was back: ${JSON.stringify(now)}`);
+await sleep(15000); kill(); await start(); await sleep(20000); now = await look();
+check("and once: the same 35 s and another start later", whole(now), JSON.stringify(now));
+check("nothing waits and nothing was refused", await ev(`(async()=>{const h=await ${HELD};return h.queue===0&&!document.querySelector(".refused")&&!Object.keys(localStorage).some(k=>k.startsWith("sheeets.unsent."))})()`)); shot("end");
+log(bad ? `${bad} BAD` : "all right"); process.exit(bad ? 1 : 0);
