@@ -41,7 +41,11 @@ async function attach() {
 }
 const start = async () => { sh(`am start -n ${APP}/.MainActivity`); await attach(); };
 const kill = () => sh(`am force-stop ${APP}`);
-const until = async (what, x, ms = 60000) => { const t = Date.now(); let v, why = ""; while (Date.now() - t < ms) { try { if ((v = await ev(x))) return v; } catch (e) { why = e.message; if (ws?.readyState !== 1) { log("the line to the page was cut: once more"); await attach(); } } await sleep(200); } shot("waited-for"); throw new Error(`waited ${ms / 1000} s for ${what} ${why}: ${await ev("location.hash+' '+document.body.innerText.slice(0,500)").catch(() => "")}`); };
+let stills = 0;
+/** A window that draws no frames any more (seen as a piece goes to full screen on the emulator): said, and woken by Android's own shade. */
+const wake = async (what) => { const [frame, seen, high] = await ev(`(async()=>[await Promise.race([new Promise(r=>requestAnimationFrame(()=>r(true))),new Promise(r=>setTimeout(()=>r(false),2000))]),document.visibilityState,innerHeight])()`);
+  if (frame) return; stills++; log(`     no frame in 2 s while waiting for ${what} (${seen}, ${high} high): woken`); shot("still"); sh("cmd statusbar expand-notifications"); await sleep(1500); sh("cmd statusbar collapse"); };
+const until = async (what, x, ms = 60000) => { const t = Date.now(); let v, why = "", woken = 0; while (Date.now() - t < ms) { if (Date.now() - t > 12000 * (woken + 1) && woken < 4) { woken++; await wake(what).catch(() => {}); } try { if ((v = await ev(x))) return v; } catch (e) { why = e.message; if (ws?.readyState !== 1) { log("the line to the page was cut: once more"); await attach(); } } await sleep(200); } shot("waited-for"); throw new Error(`waited ${ms / 1000} s for ${what} ${why}: ${await ev("location.hash+' '+document.body.innerText.slice(0,500)").catch(() => "")}`); };
 const go = async (hash, what, x, ms) => { await ev(`location.hash=${JSON.stringify("#/" + hash)};1`); return until(what, x, ms); };
 const touch = async ([x, y]) => { await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await sleep(60); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
 const spot = (css, text = "") => ev(`(()=>{for(const b of document.querySelectorAll(${JSON.stringify(css)})){if(!(b.textContent+" "+(b.getAttribute("aria-label")??"")).includes(${JSON.stringify(text)})||b.disabled)continue;b.scrollIntoViewIfNeeded?.();const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&(b.contains(h)||h.contains(b)))return[x,y]}return null})()`);
@@ -130,4 +134,5 @@ if (again) {
       if (without.length === 1) { kill(); await sleep(400); await start(); await sleep(6000); log("     started once more, nothing deleted:", await ev(`document.querySelectorAll("[data-piece]").length`), "rows"); shot(`loss-${k}-started-again`); } }
   }
   check("the library is there after every loss", !without.length, `${without.length} of ${again} without`); }
+if (stills) log(`the window stood still ${stills} times`);
 log(bad ? `${bad} BAD` : "all right"); process.exit(bad ? 1 : 0);
