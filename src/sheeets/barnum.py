@@ -89,10 +89,10 @@ def _clusters(
         near[near.mean(axis=1) >= LINE_ROW] = False
     labels, _ = ndimage.label(band, structure=np.ones((3, 3), dtype=int))
     pieces: list[tuple[int, int, int, int]] = []
-    for k, slices in enumerate(ndimage.find_objects(labels), start=1):
-        if slices is None:
-            continue
-        ys, xs = slices
+    found = [one for one in ndimage.find_objects(labels) if one is not None]
+    if joined and not under:
+        found = _mended(found, band.shape[0], space)
+    for ys, xs in found:
         height, width = ys.stop - ys.start, xs.stop - xs.start
         # A digit at this size is between two thirds of a staff space and two
         # and a half, and taller than it is wide.  That rejects the staff line
@@ -223,6 +223,32 @@ def _line_rows(image: np.ndarray, x: int, w: int, y0: int, y1: int) -> tuple[int
     return first, last
 
 
+def _mended(found: list, end: int, space: float) -> list:
+    """The pieces of ink in a band over the staff, with one that runs into
+    the staff (the band ends at row `end`) and is cut off from the ink
+    straight over it made one with it: a 5 whose thin stroke the print has
+    lost is a flag over a bowl, neither tall enough for a digit."""
+    out = list(found)
+    for low in found:
+        ys, xs = low
+        if ys.stop < end - 1 or not 0.25 * space <= ys.stop - ys.start < 1.2 * space \
+                or xs.stop - xs.start > 1.8 * space:
+            continue
+        over = [one for one in out if one is not low
+                and -0.1 * space <= ys.start - one[0].stop <= 0.3 * space
+                and one[0].stop - one[0].start < 1.2 * space
+                and min(xs.stop, one[1].stop) - max(xs.start, one[1].start)
+                >= 0.6 * min(xs.stop - xs.start, one[1].stop - one[1].start)
+                and one[1].stop - one[1].start >= 0.4 * space]
+        if len(over) != 1 or low not in out:
+            continue
+        top = over[0]
+        out.remove(low)
+        out[out.index(top)] = (slice(top[0].start, ys.stop),
+                               slice(min(xs.start, top[1].start), max(xs.stop, top[1].stop)))
+    return out
+
+
 def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
               threshold: int) -> tuple[int, int, int, int]:
     """The whole of digits the staff's top line (`line`) goes through: a
@@ -247,6 +273,8 @@ def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, sp
     if not mine:
         return box
     ys, xs = np.nonzero(np.isin(labels, list(mine)))
+    if ys.max() + 1 < 0.25 * space:
+        return box              # the line's own ragged edge
     left, right = min(x, x0 + int(xs.min())), max(x + w, x0 + int(xs.max()) + 1)
     return left, y, right - left, below + int(ys.max()) + 1 - y
 
@@ -287,7 +315,15 @@ def _standing_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int) 
     # foot closes across it: as little of the line as leaves the digits whole.
     tries = [crossed(reach) for reach in range(2 * (last - first + 1) + 1)]
     whole = pieces(tries[-1])
-    return _only_what_is_inside(next(t for t in tries if pieces(t) <= whole), THRESHOLD_FOR_EDGES)
+    best = next(t for t in tries if pieces(t) <= whole)
+    # A thin stroke the print has lost (`_mended`) is drawn again: ink over
+    # ink, a tenth of the digits' height apart.
+    gap = max(1, int(round(0.1 * h)))
+    joined = ndimage.binary_closing(np.pad(best < THRESHOLD_FOR_EDGES, gap),
+                                    np.ones((gap + 1, 1), dtype=bool))[gap:-gap, gap:-gap]
+    if pieces(np.where(joined, 0, 255)) < pieces(best):
+        best = np.where(joined, np.minimum(best, THRESHOLD_FOR_EDGES // 2), best).astype(best.dtype)
+    return _only_what_is_inside(best, THRESHOLD_FOR_EDGES)
 
 
 # Which of tesseract's page-segmentation modes to ask, per kind of number.
@@ -856,10 +892,10 @@ def multi_rests(
         return []
     groups: list[list[int]] = [[int(columns[0])]]
     for x in columns[1:]:
-        # A speck on the white over a long bar, or a hair of the line beside
-        # it, does not end the bar: it goes on as long as its own ink does.
-        if x - groups[-1][-1] <= max(2, int(0.5 * space)) \
-                or x - groups[-1][-1] <= 4 * space and solid[groups[-1][-1]:x].all():
+        # A speck on the white over a long bar, or a stretch where a tilted
+        # line comes near it, does not end the bar: it goes on as long as its
+        # own ink does (a rest of 8 came as three pieces, its number over none).
+        if x - groups[-1][-1] <= max(2, int(0.5 * space)) or solid[groups[-1][-1]:x].all():
             groups[-1].append(int(x))
         else:
             groups.append([int(x)])
