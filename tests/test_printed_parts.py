@@ -109,3 +109,16 @@ def test_a_players_number_is_read_in_either_order_and_a_page_number_is_not_one()
 def test_a_player_is_called_by_name_and_not_by_the_list_under_it():
     assert Part([0], ["Percussion 1", "Kit (4 tom-toms, hi-hat),", "Tam-tam,"]).name == "Percussion 1"
     assert Part([0], ["Timpani", "Xylophone, Triangle,"]).name == "Timpani, Xylophone, Triangle"
+
+
+def test_a_loose_page_of_another_player_is_told_by_its_page_number():
+    """A xylophone's page 4 stood behind the two pages of a timpani part and
+    was read on as the timpani's (2026-12-31).  A player who only changes
+    instrument has the next page number, and stays one part."""
+    def later(page, who, header):
+        return Head(page, (running(header, 9.8), name(who, 10.4)))
+
+    timpani = [first(0, "Timpani, BD"), later(1, "Timpani, BD", "The Glass Harbour -2-")]
+    assert pages(split([*timpani, later(2, "Xylophone, BD", "The Glass Harbour -4-")])) == [[0, 1], [2]]
+    assert pages(split([*timpani, later(2, "Xylophone, BD", "The Glass Harbour -3-")])) == [[0, 1, 2]]
+    assert pages(split([*timpani, later(2, "Xylophone, BD", "55")])) == [[0, 1, 2]]

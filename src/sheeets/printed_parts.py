@@ -15,7 +15,10 @@ the middle or at the margin.  So a page begins another part when
   composer at the same size, and not the very same name (one that cannot be
   read is not the same: a part prints its title block once); or
 * it has no title and a name that cannot be the same part's: the same word
-  with another number ("Percussion 1", "Percussion 2").
+  with another number ("Percussion 1", "Percussion 2"); or
+* it has no title, another name, and a page number that does not follow: a
+  "-4-" under "Xylophone" behind the "-2-" of "Timpani" is a loose page of
+  another player's.
 
 An instrument over the first bar is not a part's name (a player changes
 instrument), a movement's heading is not a title block of another part while
@@ -69,6 +72,7 @@ class Part:
     names: list[str] = field(default_factory=list)
     title: str = ""
     size: float = 0.0             # of its title where it began with a title block, in staff spaces
+    at: int | None = None         # the page number its last page prints or, printing none, has
 
     @property
     def name(self) -> str:
@@ -180,6 +184,19 @@ def title_of(head: Head) -> tuple[str, float]:
     return title.text, title.height if beside else 0.0
 
 
+_RUNNING = re.compile(r"[^\W\d_]\W+[-–—]\s*(\d{1,2})\s*[-–—]?\s*$|^\s*[-–—]\s*(\d{1,2})\s*[-–—]\s*$")
+
+
+def page_number(head: Head) -> int | None:
+    """The number a page's running header prints between or behind dashes
+    ("Title -4-", "- 4 -").  A bare number is not one: it may be a bar's."""
+    for line in sorted(head.lines, key=lambda l: -l.up):
+        found = _RUNNING.search(line.text)
+        if found and line.up >= 2.0:
+            return int(found[1] or found[2])
+    return None
+
+
 def split(heads: Sequence[Head]) -> list[Part]:
     """The printed parts of a file, in order, each with its pages.  One part
     where nothing says otherwise."""
@@ -191,8 +208,9 @@ def split(heads: Sequence[Head]) -> list[Part]:
             continue
         names = names_of(head)
         title, full = title_of(head)
+        number = page_number(head)
         if not parts:
-            parts.append(Part([*waiting, head.page], names, title, full))
+            parts.append(Part([*waiting, head.page], names, title, full, number or 1))
             continue
         now = parts[-1]
         same = same_name(now.names, names)
@@ -205,12 +223,14 @@ def split(heads: Sequence[Head]) -> list[Part]:
             begins = len(parts) > 1        # a file already known to hold several
         elif not title and same is False:
             known = {word for text in now.names for word in numbers(text)}
-            begins = bool(known & {word for text in names for word in numbers(text)})
+            begins = bool(known & {word for text in names for word in numbers(text)}) \
+                or None not in (number, now.at) and number != now.at + 1
         else:
             begins = False
         if begins:
-            parts.append(Part([head.page], names, title, full))
+            parts.append(Part([head.page], names, title, full, number or (1 if title else None)))
             continue
+        now.at = number or (now.at + 1 if now.at else None)
         now.pages.append(head.page)
         if not now.names and names:
             now.names = names
