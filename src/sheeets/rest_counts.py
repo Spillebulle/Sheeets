@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import frame, witness
+from . import frame, rest_cells, witness
 
 KIND = frame.KIND
 RESOLVED = "rest count written in"
@@ -380,6 +380,111 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read=count_over,
           one_line: Mapping[int, tuple[Sequence, object]] | None = None,
           drawn: Mapping[int, Sequence[DrawnLine]] | None = None) -> list[dict]:
+    """Every bar of the file that the page prints as rests: `_signs`, bar by
+    bar where the first engine read a rest's sign and nothing else, and
+    `_by_cells` where it did not or read two rests as one bar."""
+    seen = _signs(tree, spans, readings, pictures, read, one_line, drawn)
+    at = {one["measure"]: k for k, one in enumerate(seen)}
+    for one in _by_cells(tree, spans, readings, pictures, read, one_line, drawn):
+        k = at.get(one["measure"])
+        if k is None:
+            seen.append(one)
+        elif len(one["cells"]) > 1 and seen[k]["held"] is None \
+                or seen[k]["count"] is None and one["cells"][0] is not None \
+                and seen[k]["held"] is None:
+            seen[k] = one
+    return sorted(seen, key=lambda one: one["measure"])
+
+
+def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+              pictures: Mapping, read, one_line, drawn) -> list[dict]:
+    """The bars whose every cell between two barlines is a rest
+    (`rest_cells`): {"page", "measure", "line", "held": None, "count" (of a
+    bar of one cell), "cells" (each rest's count, None unread), "notes"
+    (whether the file has notes there)}.
+
+    Every staff of the system has to say the same: a measure is the whole
+    score's.  A number one of them could not read is taken from the staff
+    beside it.  A page whose PDF draws its music has the drawing for this
+    (`drawn_bars`), and a page with one-line stretches no five lines to go by."""
+    from types import SimpleNamespace
+
+    from . import barnum
+
+    staves = witness._staves(tree)
+    parts = tree.getroot().findall("part")
+    measures = [part.findall("measure") for part in parts]
+    out = []
+    for span in spans:
+        reading, gray = readings.get(span.page), pictures.get(span.page)
+        if not reading or gray is None or getattr(gray, "ndim", 0) != 2 \
+                or (drawn or {}).get(span.page) or (one_line or {}).get(span.page):
+            continue
+        here = witness.staves_on(staves, span)
+        if not here:
+            continue
+        printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+        bars = witness.tokens_by_bar(reading, len(here), printed, here) or {}
+        places = [(top, top + 4 * space) for top, space, *_ in lines_of(reading)]
+        thick: dict[tuple[int, int], list] = {}
+        by_index: dict[int, dict[int, list | None]] = {}
+        for row in range(len(here)):
+            for line in _lines_of_bars(bars, row):
+                where = rest_cells.staff([t for index in line for t in bars[(row, index)]])
+                if where is None:
+                    continue
+                top, space = where
+                left = min((t["box"][0] for t in bars[(row, line[0])] if "box" in t), default=0.0)
+                key = (round(top), round(space))
+                ink = thick.setdefault(key, barnum.thick_bars(gray, SimpleNamespace(
+                    lines=[top + k * space for k in range(5)], space=space)))
+                others = [(t, b) for t, b in places if abs(t - top) > 2 * space]
+
+                def number(box):
+                    return read(gray, box, top, space, others=others)
+
+                for index in line:
+                    tokens = bars[(row, index)]
+                    by_index.setdefault(index, {})[row] = rest_cells.of_bar(
+                        tokens, left, top, space, ink, number)
+                    edges = rest_cells.barlines(tokens, space)
+                    left = edges[-1] if edges else left
+        for index, rows in sorted(by_index.items()):
+            cells = [rows.get(row) for row in range(len(here))]
+            if any(one is None for one in cells) or len({len(one) for one in cells}) != 1 \
+                    or not any(cell.thick for cell in cells[0]) \
+                    or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures):
+                continue
+            counts = []
+            for column in zip(*cells):
+                said = {cell.count for cell in column if cell.count is not None}
+                counts.append(said.pop() if len(said) == 1 else None)
+            out.append({"page": span.page, "measure": index, "line": True, "held": None,
+                        "count": counts[0] if len(counts) == 1 else None, "cells": counts,
+                        "counts": counts,
+                        "notes": any(n.find("rest") is None for ms in measures
+                                     for n in ms[index].findall("note"))})
+    return out
+
+
+def _lines_of_bars(bars: Mapping[tuple[int, int], Sequence[dict]], row: int) -> list[list[int]]:
+    """The measure indexes of one staff, a list for each printed line: a bar
+    that ends left of the one before it begins another."""
+    out: list[list[int]] = []
+    last = None
+    for index in sorted(i for r, i in bars if r == row):
+        ends = max((t["box"][2] for t in bars[(row, index)] if "box" in t), default=None)
+        if not out or ends is not None and last is not None and ends <= last:
+            out.append([])
+        out[-1].append(index)
+        last = ends if ends is not None else last
+    return out
+
+
+def _signs(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+           pictures: Mapping, read=count_over,
+           one_line: Mapping[int, tuple[Sequence, object]] | None = None,
+           drawn: Mapping[int, Sequence[DrawnLine]] | None = None) -> list[dict]:
     """Every bar the file holds as rest whose only signs on the page are rests
     of a bar or longer:
     {"page", "measure", "line" (a thick line, not a whole-bar rest), "count"
@@ -512,7 +617,107 @@ def _make(part: ET.Element, measure: ET.Element, count: int) -> list[ET.Element]
         copy = score_xml._copy_bar_rest(measure)
         part.insert(at + 1 + step, copy)
         fresh.append(copy)
+    _ends_after(measure, fresh)
     return fresh
+
+
+def _ends_after(measure: ET.Element, fresh: Sequence[ET.Element]) -> None:
+    """The barline the page prints after a rest of many bars is the last
+    bar's: left on the first, a double bar cut a rest of 16 into 1 and 15."""
+    if not fresh:
+        return
+    for line in measure.findall("barline"):
+        if line.get("location", "right") == "right":
+            measure.remove(line)
+            fresh[-1].append(line)
+
+
+def _made_rests(part: ET.Element, measure: ET.Element, counts: Sequence[int | None],
+                duration: int, staves: int) -> list[ET.Element]:
+    """`measure` made the rests of its cells, one after the other, a bar for
+    one whose number was not read; the bars added.  What was read in it as
+    notes is the number over the rest, or its line."""
+    for child in list(measure):
+        if child.tag in ("note", "backup", "forward"):
+            measure.remove(child)
+    where = next((k for k, child in enumerate(measure)
+                  if child.tag == "barline" and child.get("location", "right") == "right"), len(measure))
+    for staff in range(1, staves + 1):
+        if staff > 1:
+            back = ET.Element("backup")
+            ET.SubElement(back, "duration").text = str(duration)
+            measure.insert(where, back)
+            where += 1
+        note = ET.Element("note")
+        ET.SubElement(note, "rest").set("measure", "yes")
+        ET.SubElement(note, "duration").text = str(duration)
+        ET.SubElement(note, "voice").text = str(1 + 4 * (staff - 1))
+        if staves > 1:
+            ET.SubElement(note, "staff").text = str(staff)
+        measure.insert(where, note)
+        where += 1
+    from . import score_xml
+
+    ends = [line for line in measure.findall("barline") if line.get("location", "right") == "right"]
+    for line in ends:
+        measure.remove(line)
+    fresh: list[ET.Element] = []
+    head = measure
+    for k, count in enumerate(counts):
+        if k:
+            head = score_xml._copy_bar_rest(measure)
+            part.insert(list(part).index(fresh[-1] if fresh else measure) + 1, head)
+            fresh.append(head)
+        if (count or 1) > 1:
+            fresh += _make(part, head, count)
+    for line in ends:
+        (fresh[-1] if fresh else measure).append(line)
+    return fresh
+
+
+def _bar_durations(part: ET.Element) -> list[int]:
+    """How long a bar's rest is in each measure, in its own divisions."""
+    divisions, beats, unit, out = 1, 4, 4, []
+    for measure in part.findall("measure"):
+        for attributes in measure.findall("attributes"):
+            divisions = int(attributes.findtext("divisions") or divisions)
+            time = attributes.find("time")
+            if time is not None:
+                try:
+                    beats = sum(int(b) for b in (time.findtext("beats") or "4").split("+"))
+                    unit = int(time.findtext("beat-type") or 4)
+                except ValueError:
+                    pass
+        out.append(max(1, round(divisions * 4 * beats / unit)))
+    return out
+
+
+def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dict]:
+    """The doubts of a bar written again as the rests its cells are."""
+    counts = one["cells"]
+    was = "a bar with notes in it" if one["notes"] else "one bar of rest"
+    out, at = [], base["measure"]
+    for count in counts:
+        here = {**base, "measure": at, "number": now[at].get("number")}
+        if count is None:
+            out.append({**here, "kind": UNREAD, "resolved": "",
+                        "suggestions": ["set the rest's length to the number the original prints"],
+                        "detail": "the original prints a multi-bar rest here (a thick line across "
+                                  "the staff) and the number over or under it could not be read; "
+                                  "the reading has one bar of rest, so every bar after this one is "
+                                  "numbered too low by the rest's length less one"})
+        elif count > 1 or len(counts) > 1 or one["notes"]:
+            rest = f"a rest of {count} bars" if count > 1 else "a bar of rest"
+            out.append({**here, "kind": KIND, "resolved": RESOLVED,
+                        "suggestions": [f"{was}, as the first engine wrote it"],
+                        "detail": f"{rest}: the original prints "
+                                  + (f"a thick line from barline to barline with {count} over or "
+                                     "under it" if count > 1 else "a bar's rest and nothing else")
+                                  + (f", one of {len(counts)} rests the first engine ran into one bar"
+                                     if len(counts) > 1 else f", and the first engine wrote {was}")
+                                  + ".  Nothing else checks the number: look at it"})
+        at += count or 1
+    return out
 
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -528,15 +733,23 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
 
     seen = found(tree, spans, readings, pictures, read, one_line, drawn)
     parts = tree.getroot().findall("part")
-    if not parts or len(parts) != len(witness._staves(tree)):
+    if not parts:
         return [], []
-    put = [(one["measure"], one["count"] - 1) for one in seen
-           if one["held"] is None and (one["count"] or 0) >= 2]
+    cells = {one["measure"]: one["cells"] for one in seen if "cells" in one}
+    put = [(one["measure"], sum(c or 1 for c in one["cells"]) - 1 if "cells" in one
+            else one["count"] - 1) for one in seen
+           if "cells" in one or one["held"] is None and (one["count"] or 0) >= 2]
+    staves = witness._staves(tree)
     for each in parts:          # every part alike: a score's measures are all its parts'
         measures = each.findall("measure")
+        durations = _bar_durations(each) if cells else []
         fresh: list[ET.Element] = []
         for index, added in reversed(put):
-            fresh.extend(_make(each, measures[index], added + 1))
+            if index in cells:
+                fresh.extend(_made_rests(each, measures[index], cells[index], durations[index],
+                                         sum(1 for part, _n in staves if part is each)))
+            else:
+                fresh.extend(_make(each, measures[index], added + 1))
         now = each.findall("measure")
         if fresh:
             ids = {id(m) for m in fresh}
@@ -556,6 +769,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         count, held = one["count"], one["held"]
         if len(parts) > 1:
             base["part"] = None         # the bar of every part
+        if "cells" in one:
+            doubts += _said_of_cells(base, one, now)
+            continue
         if len(parts) > 1 and count is None and held is None \
                 and any(c is not None for c in one["counts"]):
             said = ", ".join("nothing" if c is None else str(c) for c in one["counts"])

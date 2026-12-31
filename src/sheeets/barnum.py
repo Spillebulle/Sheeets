@@ -843,32 +843,10 @@ class MultiRest:
         return (self.x0 + self.x1) // 2
 
 
-def multi_rests(
-    image: np.ndarray, staff, threshold: int = 160, min_width_spaces: float = 1.2,
-    others: tuple[tuple[float, float], ...] = (),
-) -> list[MultiRest]:
-    """Every multi-measure rest on one staff, with the number above it.
-
-    This is the number optical recognition gets wrong most often and the one
-    with the largest consequences: Audiveris read the timpani part's rests as
-    7, 5, 7, 2, 4, 6 … where the page prints 7, 5, 7, 2, 4, 16, 24, 14, 34 —
-    the tens digit dropped from every two-digit count.  A part 146 bars short
-    is not a part.
-
-    The glyph is easier to find than to read: a thick bar centred on the middle
-    staff line, about seven tenths of a space deep, one and a half spaces or
-    more wide, with clear white above and below it inside the staff.  That last
-    condition is what separates it from a barline, a stem and a beam, all of
-    which cross the middle line too — and the white has to be looked for
-    *between* the staff lines, not across them, or the lines themselves answer
-    for it.
-
-    Only then is the number read, from the band above, exactly as the bar
-    numbers are, and from the band under the staff, where some publishers
-    print it (`count_beside`).  `others`: (top line, bottom line) of the
-    page's other staves, so that a number nearer one of them is not taken.
-    Finding the shape first is what makes the reading narrow enough to trust.
-    """
+def thick_bars(image: np.ndarray, staff, threshold: int = 160,
+               min_width_spaces: float = 1.2) -> list[tuple[int, int]]:
+    """(left, right) of every thick bar on one staff's middle line
+    (`multi_rests`, which has the shape), without its number."""
     lines = [float(y) for y in staff.lines]
     if len(lines) < 5:
         return []
@@ -899,13 +877,43 @@ def multi_rests(
             groups[-1].append(int(x))
         else:
             groups.append([int(x)])
+    return [(group[0], group[-1]) for group in groups
+            if group[-1] - group[0] >= min_width_spaces * space]
 
+
+def multi_rests(
+    image: np.ndarray, staff, threshold: int = 160, min_width_spaces: float = 1.2,
+    others: tuple[tuple[float, float], ...] = (),
+) -> list[MultiRest]:
+    """Every multi-measure rest on one staff, with the number above it.
+
+    This is the number optical recognition gets wrong most often and the one
+    with the largest consequences: Audiveris read the timpani part's rests as
+    7, 5, 7, 2, 4, 6 … where the page prints 7, 5, 7, 2, 4, 16, 24, 14, 34 —
+    the tens digit dropped from every two-digit count.  A part 146 bars short
+    is not a part.
+
+    The glyph is easier to find than to read: a thick bar centred on the middle
+    staff line, about seven tenths of a space deep, one and a half spaces or
+    more wide, with clear white above and below it inside the staff.  That last
+    condition is what separates it from a barline, a stem and a beam, all of
+    which cross the middle line too — and the white has to be looked for
+    *between* the staff lines, not across them, or the lines themselves answer
+    for it.
+
+    Only then is the number read, from the band above, exactly as the bar
+    numbers are, and from the band under the staff, where some publishers
+    print it (`count_beside`).  `others`: (top line, bottom line) of the
+    page's other staves, so that a number nearer one of them is not taken.
+    Finding the shape first is what makes the reading narrow enough to trust.
+    """
+    lines = [float(y) for y in staff.lines]
+    if len(lines) < 5:
+        return []
+    space = float(staff.space)
     out: list[MultiRest] = []
     pad = max(1, int(round(0.4 * space)))
-    for group in groups:
-        x0, x1 = group[0], group[-1]
-        if x1 - x0 < min_width_spaces * space:
-            continue
+    for x0, x1 in thick_bars(image, staff, threshold, min_width_spaces):
 
         def side(found: list, under: bool):
             for box in found:
