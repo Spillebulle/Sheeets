@@ -4,6 +4,8 @@ there, and the second reading's where it differs (`server/evidence.py`).
 Small scores built here and boxes written by hand; the drawing is Verovio's.
 """
 
+from xml.etree import ElementTree as ET
+
 from sheeets.server import evidence
 from sheeets.server.evidence import WHOLE, Evidence
 from tests.test_dropped_bars import A, B, C, D, E, score
