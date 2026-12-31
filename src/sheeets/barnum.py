@@ -204,23 +204,90 @@ def _hanging(image: np.ndarray, box: tuple[int, int, int, int], line: float, spa
     return whole
 
 
+def _line_rows(image: np.ndarray, x: int, w: int, y0: int, y1: int) -> tuple[int, int] | None:
+    """(first, last) row of the staff line between rows `y0` and `y1`, looked
+    for across three times the width of the digits at `x`, `w`: a 7's or a
+    5's own stroke can fill theirs.  With its ragged edges (LINE_EDGE)."""
+    wide = (image[:, max(0, x - w): x + 2 * w] < THRESHOLD_FOR_EDGES)
+    y0, y1 = max(0, int(y0)), min(image.shape[0], int(y1))
+    if y1 <= y0 or not wide.shape[1]:
+        return None
+    rows = np.nonzero(wide[y0:y1].mean(axis=1) >= LINE_ROW)[0]
+    if not rows.size:
+        return None
+    first = last = y0 + int(rows[0])
+    while first - 1 >= y0 and wide[first - 1].mean() >= LINE_EDGE:
+        first -= 1
+    while last + 1 < image.shape[0] and wide[last + 1].mean() >= LINE_EDGE:
+        last += 1
+    return first, last
+
+
 def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
               threshold: int) -> tuple[int, int, int, int]:
     """The whole of digits the staff's top line (`line`) goes through: a
-    count a publisher prints low, its foot nearly on the second line
-    (eight files of the owner's, 25 of 27 unread counts, 2026-12-31).  The
-    band over the staff holds only its upper half.  `_hanging`, upside down."""
+    count a publisher prints low, its foot nearly on the second line (eight
+    files of the owner's, 25 of 27 unread counts, 2026-12-31).  The band over
+    the staff holds only its upper part, `box`.  Nothing else is printed in
+    the white under the top line over a rest, so what stands there in the
+    digits' columns is theirs; digits that end at the line keep `box`."""
+    from scipy import ndimage
+
     x, y, w, h = box
-    tall = image.shape[0]
-    x, y, w, h = _hanging(image[::-1], (x, tall - (y + h), w, h), tall - 1 - line, space, threshold)
-    return x, tall - (y + h), w, h
+    found = _line_rows(image, x, w, line - 0.4 * space, line + 0.4 * space)
+    if found is None:
+        return box
+    below = found[1] + 1
+    second = _line_rows(image, x, w, below + 0.4 * space, line + 1.4 * space)
+    end = second[0] if second else int(line + 1.1 * space)
+    x0, x1 = max(0, int(x - 0.5 * space)), min(image.shape[1], int(x + w + 0.5 * space))
+    ink = image[below:end, x0:x1] < threshold
+    labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
+    mine = set(np.unique(labels[:max(1, int(0.2 * space)), x - x0: x + w - x0])) - {0}
+    if not mine:
+        return box
+    ys, xs = np.nonzero(np.isin(labels, list(mine)))
+    left, right = min(x, x0 + int(xs.min())), max(x + w, x0 + int(xs.max()) + 1)
+    return left, y, right - left, below + int(ys.max()) + 1 - y
 
 
-def _line_through(image: np.ndarray, box: tuple[int, int, int, int]) -> bool:
-    """Whether a staff line goes through the lower half of the digits in `box`."""
+def _standing_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> np.ndarray | None:
+    """A count the staff's top line goes through, as `_count_crop` gives one
+    clear of it: the line taken out except where the digits' own strokes
+    cross it, and nothing under the digits' foot kept.  None where no line
+    goes through the lower part of `box`."""
+    from scipy import ndimage
+
     x, y, w, h = box
-    rows = image[y + h // 2: y + h - max(1, h // 12), max(0, x - w): x + 2 * w] < THRESHOLD_FOR_EDGES
-    return bool(rows.size) and bool((rows.mean(axis=1) >= LINE_ROW).any())
+    found = _line_rows(image, x, w, y + h // 3, y + h)
+    if found is None or found[1] >= y + h - 1:
+        return None
+    first, last = found
+    top, left = max(0, y - pad), max(0, x - pad)
+    crop = image[top: y + h + pad, left: x + w + pad].copy()
+    if crop.size == 0:
+        return None
+    crop[y + h - top:] = 255
+    ink = crop < THRESHOLD_FOR_EDGES
+    over, under = ink[first - top - 1], ink[last - top + 1]
+
+    def crossed(reach: int) -> np.ndarray:
+        """The crop with the line kept only where ink stands over it and
+        under it, each within `reach` columns."""
+        near = np.ones(2 * reach + 1, dtype=bool)
+        keep = ndimage.binary_dilation(over, near) & ndimage.binary_dilation(under, near)
+        out = crop.copy()
+        out[first - top: last - top + 1, ~keep] = 255
+        return out
+
+    def pieces(picture: np.ndarray) -> int:
+        return ndimage.label(picture < THRESHOLD_FOR_EDGES, structure=np.ones((3, 3), dtype=int))[1]
+
+    # A stroke crosses the line straight, or leans as it does, and a bowl's
+    # foot closes across it: as little of the line as leaves the digits whole.
+    tries = [crossed(reach) for reach in range(2 * (last - first + 1) + 1)]
+    whole = pieces(tries[-1])
+    return _only_what_is_inside(next(t for t in tries if pieces(t) <= whole), THRESHOLD_FOR_EDGES)
 
 
 # Which of tesseract's page-segmentation modes to ask, per kind of number.
@@ -304,8 +371,9 @@ def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     top, left = max(0, y - pad), max(0, x - pad)
     if under:
         return _hanging_crop(image, box, pad)
-    if _line_through(image, box):       # a count standing across the top line: the same, upside down
-        return _hanging_crop(image[::-1], (x, image.shape[0] - (y + h), w, h), pad)[::-1].copy()
+    across = _standing_crop(image, box, pad)
+    if across is not None:
+        return across
     inside = image[top: y + h + pad, left: x + w + pad]
     if inside.size == 0:
         return inside
