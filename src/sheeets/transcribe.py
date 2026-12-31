@@ -114,6 +114,15 @@ class PageRead:
     measures: int
     parts: int
     readings: int = 1
+    # Only of a file that holds several printed parts (`several_parts`): the id
+    # of the first of the `parts` this page is of, and the piece of the sheet
+    # it is where a sheet was cut.
+    part: str | None = None
+    box: list | None = None
+
+    def as_dict(self) -> dict:
+        return {key: value for key, value in asdict(self).items()
+                if value is not None or key not in ("part", "box")}
 
 
 @dataclass
@@ -210,7 +219,7 @@ class TranscribeResult:
             "preview": str(self.preview) if self.preview else None,
             "measures": self.measures,
             "parts": self.parts,
-            "pages": [asdict(p) for p in self.pages],
+            "pages": [p.as_dict() for p in self.pages],
             "readings": {"bars_compared": self.compared, "bars_agreed": self.agreed,
                          "bars_unchecked": self.unchecked},
             "bars_to_check": len(self.flagged()),

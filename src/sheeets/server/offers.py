@@ -14,7 +14,8 @@ import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, dropped_bars, edits, instrument_doubts, instruments, record, repeat_signs
+from .. import (decisions, dropped_bars, edits, instrument_doubts, instruments, page_spans, record,
+                repeat_signs)
 
 # The second engine's reading, kept beside a version so that a person can take
 # its version of a bar the engines read differently.
@@ -235,11 +236,12 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
         # Only the page the bar is on is read again: every bar of a page is
         # laid out afresh to find the one, and a long piece has many pages.
         spans = [SimpleNamespace(**span) for span in pages]
+        spans = page_spans.of_part(spans, part, page_spans.ids_of(tree))
         here = [s for s in spans if isinstance(getattr(s, "first_measure", None), int)
                 and isinstance(getattr(s, "measures", None), int)
                 and s.first_measure <= measure < s.first_measure + s.measures]
         return rhythm.take(
-            tree, here or spans,
+            page_spans.view(tree, spans[0]) if spans else tree, here or spans,
             {int(page): reading for page, reading in (seen or {}).items()},
             part, measure, doubt.get("staff")), None
     if action == "take-bar-out":

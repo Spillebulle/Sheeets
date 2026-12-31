@@ -90,3 +90,25 @@ def test_a_doubt_on_a_page_shows_the_page_and_one_on_the_whole_piece_nothing():
 def test_what_is_shown_round_a_box_stays_on_the_page():
     assert evidence.around([0.0, 0.0, 0.1, 0.01]) == [0.0, 0.0, 0.3, 0.07]
     assert evidence.around([0.95, 0.99, 1.0, 1.0]) == [0.7, 0.93, 1.0, 1.0]
+
+
+def test_a_doubt_on_a_second_printed_part_is_shown_on_that_parts_page():
+    """Of a file read as several printed parts each counts its own bars, so
+    bar 1 of the second is not on the first's page 1 (`several_parts`)."""
+    root = ET.Element("score-partwise")
+    listing = ET.SubElement(root, "part-list")
+    for part in ("P1", "P2"):
+        ET.SubElement(ET.SubElement(listing, "score-part", id=part), "part-name").text = part
+        held = ET.SubElement(root, "part", id=part)
+        for k in range(2):
+            measure = ET.SubElement(held, "measure", number=str(k + 1))
+            note = ET.SubElement(measure, "note")
+            ET.SubElement(note, "rest").set("measure", "yes")
+            ET.SubElement(note, "duration").text = "4"
+    report = {"pages": [{"page": 1, "first_measure": 0, "measures": 2, "parts": 1, "part": "P1"},
+                        {"page": 2, "first_measure": 0, "measures": 2, "parts": 1, "part": "P2",
+                         "box": [0.0, 0.5, 1.0, 1.0]}]}
+    seen = Evidence(ET.ElementTree(root), report, {}, lambda page: SIZE, None)
+    assert seen._page_of(0) == 1 and seen._page_of(0, "P2") == 2
+    assert seen._lines(2) == [[0, 1]]
+    assert seen._bars("P2", 0, 0, "Bar 1", "x")["box"] == [0.0, 0.5, 1.0, 1.0]

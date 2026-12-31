@@ -28,7 +28,7 @@ from fractions import Fraction
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, edits, streams, witness
+from .. import decisions, edits, page_spans, streams, witness
 from ..recognize.engines import opens_line, systems_from_reading
 from . import offers, render
 
@@ -408,6 +408,9 @@ def bar_boxes(tree: ET.ElementTree, pages: list, seen: dict) -> dict[tuple[str, 
         if not isinstance(raw, dict) or "page" not in raw:
             continue
         span = SimpleNamespace(**{"parts": 0, "first_measure": 0, "measures": 0, **raw})
+        if raw.get("part"):
+            mine = page_spans.view(tree, raw)
+            staves, parts = witness._staves(mine), mine.getroot().findall("part")
         reading = seen.get(str(span.page)) or seen.get(span.page)
         if not isinstance(reading, dict):
             continue

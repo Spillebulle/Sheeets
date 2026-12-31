@@ -260,26 +260,43 @@ def cut(page: np.ndarray, sheet: int = 0) -> list[Printed]:
     return out
 
 
+def _at_reading_size(page: np.ndarray, most: int = 2000) -> np.ndarray:
+    """A picture given as it is (a photograph, a scan as an image file) made
+    about as large as a page is at `DPI`, which every size here is for."""
+    longest = max(page.shape[:2])
+    if longest <= most:
+        return page
+    from PIL import Image
+
+    scale = 1754 / longest
+    return np.asarray(Image.fromarray(page).resize(
+        (max(1, round(page.shape[1] * scale)), max(1, round(page.shape[0] * scale))),
+        Image.Resampling.BOX))
+
+
 def of(source, indices) -> list[Printed]:
     """Every printed page of these sheets of an open source, copies too."""
     out: list[Printed] = []
     for index in indices:
         try:
-            out += cut(source.load(index, DPI).array, index)
+            out += cut(_at_reading_size(source.load(index, DPI).array), index)
         except Exception:       # a sheet that cannot be looked at is read as it is
             out.append(Printed(index))
     return out
 
 
 def write(path: str | Path, pages: list[Printed], out: str | Path) -> Path:
-    """These printed pages of a PDF as the pages of a PDF of their own.
+    """These printed pages of a PDF, or of a folder of images, as the pages of
+    a PDF of their own.
 
-    The page itself is cropped, not a picture of it: what is drawn stays
-    drawn and the words stay words."""
+    A PDF's page itself is cropped, not a picture of it: what is drawn stays
+    drawn and the words stay words.  An image's pixels are kept as they are."""
     import pymupdf
 
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if Path(path).is_dir():
+        return _write_images(path, pages, out)
     with pymupdf.open(path) as document:
         made = pymupdf.open()
         for printed in pages:
@@ -306,4 +323,28 @@ def write(path: str | Path, pages: list[Printed], out: str | Path) -> Path:
             page.set_mediabox(clip * page.transformation_matrix)
         made.save(out, garbage=3, deflate=True)
         made.close()
+    return out
+
+
+def _write_images(path: str | Path, pages: list[Printed], out: Path, dpi: float = 300.0) -> Path:
+    import io
+
+    import pymupdf
+    from PIL import Image
+
+    from .sources import open_source
+
+    source = open_source(path)
+    made = pymupdf.open()
+    for printed in pages:
+        picture = source.load(printed.sheet, dpi).array
+        height, width = picture.shape[:2]
+        x0, y0, x1, y1 = printed.box
+        picture = picture[round(y0 * height):round(y1 * height), round(x0 * width):round(x1 * width)]
+        held = io.BytesIO()
+        Image.fromarray(picture).save(held, "PNG")
+        page = made.new_page(width=picture.shape[1] * 72 / dpi, height=picture.shape[0] * 72 / dpi)
+        page.insert_image(page.rect, stream=held.getvalue())
+    made.save(out)
+    made.close()
     return out

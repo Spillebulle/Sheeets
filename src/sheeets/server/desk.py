@@ -26,7 +26,7 @@ import threading
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 
-from .. import breaks, edits, front_matter, passages, signs
+from .. import breaks, edits, front_matter, page_spans, passages, signs
 from . import one_page, standing, viewer
 
 _MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
@@ -1113,7 +1113,8 @@ class Desk:
         def called(tag: str) -> list[str]:
             return [(root.findtext(f"part-list//score-part[@id='{p}']/{tag}") or "").strip() for p in parts]
         scanned: list[int | None] = [None] * len(bars) if spans else []
-        for span in reversed(spans):        # the first that holds a bar has it
+        # of several printed parts, the first's: the screen asks by bar alone
+        for span in reversed(page_spans.of_part(spans, None, parts)):        # the first that holds a bar has it
             for k in range(max(span["first_measure"], 0),
                            min(span["first_measure"] + span["measures"], len(bars))):
                 scanned[k] = span.get("page")

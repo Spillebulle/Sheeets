@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import front_matter, instruments, staff_text, texts
+from . import front_matter, instruments, page_spans, staff_text, texts
 
 
 class Refused(Exception):
@@ -2215,6 +2215,13 @@ def follow_doubts(doubts: list[dict], parent: ET.ElementTree, tree: ET.ElementTr
 def spans(pages: list[dict], tree: ET.ElementTree) -> list[dict]:
     """The sidecar's pages ({"page", "first_measure", "measures"}) for the
     file after an edit: a bar put in belongs to the page of the bar before it."""
+    if page_spans.apart(pages):         # each printed part counts its own bars
+        made = {}
+        for part in {span.get("part") for span in pages}:
+            mine = [k for k, span in enumerate(pages) if span.get("part") == part]
+            alone = [{key: v for key, v in pages[k].items() if key != "part"} for k in mine]
+            made.update(zip(mine, spans(alone, tree)))
+        return [{**made[k], "part": span.get("part")} for k, span in enumerate(pages)]
     was = origins(tree)
 
     def page_of(index: int | None) -> int | None:
@@ -2241,9 +2248,10 @@ def spans(pages: list[dict], tree: ET.ElementTree) -> list[dict]:
     return out
 
 
-def scan_page(pages: list[dict], tree: ET.ElementTree, measure: int) -> int | None:
+def scan_page(pages: list[dict], tree: ET.ElementTree, measure: int,
+              part: str | None = None) -> int | None:
     """The page of the scan a bar of the edited file was read from."""
-    made = spans(pages, tree) if pages else []
+    made = page_spans.of_part(spans(pages, tree), part, page_spans.ids_of(tree)) if pages else []
     for span in made:
         if span["first_measure"] <= measure < span["first_measure"] + span["measures"]:
             return span.get("page")

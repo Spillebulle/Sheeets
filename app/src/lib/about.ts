@@ -467,6 +467,8 @@ const PLAIN: Record<string, string> = {
   "instrument": "It decides which sound the notes are played back with.",
   "key-change-late": "Look for a new key signature earlier, on the line before.",
   "parts-changed": "Music may be in the wrong part. Check which staff is which on this page.",
+  "several-parts": "Each printed part was read on its own, and they stand under one another. Any of them can be made a piece of its own.",
+  "sheet-cut": "Each was read as a page of its own. One printed twice was read once.",
   "page-failed": "For a cover, a list of instruments or an empty page that is as it should be. If there is music on it, that music is missing from the reading.",
   "drum-notation": "Every staff on it has a percussion clef. Crosses that are not on the original may have been read.",
   "noteheads-from-second-engine": "Look at the crosses and other special noteheads: some may not be on the original.",
