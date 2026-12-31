@@ -282,3 +282,108 @@ def test_a_thorough_job_reaches_a_reader_that_takes_one(server, tmp_path):
     server.device.post(f"/api/pieces/{made['piece']['id']}/rescan", json={"thorough": True})
     assert worker.run_once(server.worker, tmp_path / "work", read=read)
     assert asked == [False, True]
+
+
+# ---------------------------------------------------------------- the card
+# 2026-12-31: the worker on lin-fridge-01 had lost its graphics card to a
+# systemd reload on the host.  Every page failed twice, was then read on the
+# processor, and nobody was told; the same on 2026-12-20.
+
+def _with_a_card(monkeypatch, *answers):
+    """A worker told to read on the card; `answers` are what asking for it says, the last for ever."""
+    from sheeets.recognize import card
+
+    left = list(answers)
+    monkeypatch.setenv("COPISTERIA_DEVICE", "cuda")
+    monkeypatch.setattr(card, "missing", lambda: left.pop(0) if len(left) > 1 else left[0])
+    monkeypatch.setattr(worker, "STOP_AFTER", 0)
+
+
+def test_a_worker_without_its_card_takes_no_piece_says_so_and_stops(server, tmp_path, monkeypatch):
+    made = piece(server, [("files", ("a.pdf", _pdf(), "application/pdf"))])
+    _with_a_card(monkeypatch, "CUDA finds no card (error 100)")
+    assert worker._loop(server.worker, tmp_path / "work", 1, False, 0) == worker.NO_CARD
+    assert server.device.get(f"/api/jobs/{made['job']['id']}").json()["state"] == "queued"
+    assert server.device.get("/api/health").json()["card"] == "missing"
+    assert server.device.get("/api/health/card").status_code == 503
+
+
+def test_a_restarted_worker_with_its_card_back_says_that_too(server, tmp_path, monkeypatch):
+    _with_a_card(monkeypatch, "gone")
+    worker._loop(server.worker, tmp_path / "work", 1, False, 0)
+    _with_a_card(monkeypatch, "")
+    assert worker._loop(server.worker, tmp_path / "work", 1, True, 0) == 0
+    assert server.device.get("/api/health").json()["card"] == "ok"
+    assert server.device.get("/api/health/card").status_code == 200
+
+
+def test_a_card_lost_between_two_looks_gives_the_piece_back_unread(server, tmp_path, monkeypatch):
+    made = piece(server, [("files", ("a.pdf", _pdf(), "application/pdf"))])
+    _with_a_card(monkeypatch, "", "gone")
+    read = []
+    monkeypatch.setattr(worker.run_once, "__defaults__",
+                        (lambda *a, **k: read.append(a), *worker.run_once.__defaults__[1:]))
+    assert worker._loop(server.worker, tmp_path / "work", 1, False, 0) == worker.NO_CARD
+    job = server.device.get(f"/api/jobs/{made['job']['id']}").json()
+    assert (job["state"], job["worker_id"], read) == ("queued", None, [])
+
+
+def test_a_card_lost_in_the_middle_of_a_piece_stops_it_even_inside_code_that_catches_errors(
+        server, tmp_path):
+    from sheeets.recognize.card import CardGone
+
+    made = piece(server, [("files", ("a.pdf", _pdf(), "application/pdf"))])
+
+    def read(source, out, workdir, title, progress, jobs):
+        try:
+            raise CardGone("CUDA finds no card (error 100)")
+        except Exception:                # what the joining does around a page
+            return fake_read()(source, out, workdir, title, progress, jobs)
+
+    with pytest.raises(CardGone):
+        worker.run_once(server.worker, tmp_path / "work", read=read)
+    job = server.device.get(f"/api/jobs/{made['job']['id']}").json()
+    assert (job["state"], job["version_id"]) == ("queued", None)
+
+
+def test_a_server_from_before_the_card_was_asked_for_does_not_stop_a_worker(tmp_path, monkeypatch):
+    """The server is released first, but a rollback puts an old one before a new worker."""
+    import httpx
+
+    old = httpx.Client(base_url="http://old", transport=httpx.MockTransport(
+        lambda request: httpx.Response(204 if request.url.path.endswith("/claim") else 404)))
+    _with_a_card(monkeypatch, "")
+    assert worker._loop(old, tmp_path / "work", 1, True, 0) == 0
+
+
+def test_a_worker_on_the_processor_never_asks_for_a_card(server, tmp_path, monkeypatch):
+    from sheeets.recognize import card
+
+    monkeypatch.delenv("COPISTERIA_DEVICE", raising=False)
+    monkeypatch.setattr(card, "missing", lambda: pytest.fail("asked for a card it was not given"))
+    assert worker._loop(server.worker, tmp_path / "work", 1, True, 0) == 0
+    assert server.device.get("/api/health").json()["card"] is None
+
+
+def test_a_worker_with_a_card_that_is_not_heard_from_is_said_and_one_signed_out_is_not(server):
+    from sheeets.server import jobs as jobs_mod
+
+    server.worker.post("/api/worker/card", json={"missing": ""})
+    store = server.device.app.state.store
+    assert jobs_mod.card_state(store) == "ok"
+    with store.db() as db:
+        db.execute("UPDATE devices SET last_seen = last_seen - ? WHERE kind = 'worker'",
+                   (jobs_mod.SILENT_AFTER + 1,))
+    assert jobs_mod.card_state(store) == "silent"
+    with store.db() as db:
+        db.execute("UPDATE devices SET revoked = 1 WHERE kind = 'worker'")
+    assert jobs_mod.card_state(store) is None
+
+
+def test_a_version_says_what_the_first_engine_ran_on(server, tmp_path, monkeypatch):
+    for device, said in (("cuda", "graphics card"), ("", "processor")):
+        monkeypatch.setenv("COPISTERIA_DEVICE", device)
+        made = piece(server, [("files", ("a.pdf", _pdf(), "application/pdf"))])
+        worker.run_once(server.worker, tmp_path / "work", read=fake_read())
+        version = server.device.get(f"/api/jobs/{made['job']['id']}").json()["version_id"]
+        assert server.device.get(f"/api/versions/{version}").json()["provenance"]["first_engine_on"] == said

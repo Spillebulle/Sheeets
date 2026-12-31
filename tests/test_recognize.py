@@ -700,8 +700,17 @@ def test_a_page_that_stops_with_an_error_is_read_again_and_at_last_on_the_proces
     monkeypatch.setenv("COPISTERIA_DEVICE", "cuda")
     image = tmp_path / "page001.png"
     image.write_bytes(b"")
-    assert engines.CopisteriaRecognizer().recognize_page(image, tmp_path / "a").exists()
+    monkeypatch.setattr(engines.card, "missing", lambda: "")
+    reader = engines.CopisteriaRecognizer()
+    assert reader.recognize_page(image, tmp_path / "a").exists()
     assert ran == [None, None, "cpu"]
+    # and it is said, with why, until the page is read on the card again
+    said = reader.remarks(image, tmp_path / "a")
+    assert len(said) == 1 and "on the processor" in said[0] and "CUDA out of memory" in said[0]
+    ran.clear()
+    good = 1
+    reader.recognize_page(image, tmp_path / "a")
+    assert reader.remarks(image, tmp_path / "a") == []
 
     monkeypatch.delenv("COPISTERIA_DEVICE")
     ran.clear()
@@ -709,6 +718,36 @@ def test_a_page_that_stops_with_an_error_is_read_again_and_at_last_on_the_proces
     with pytest.raises(RuntimeError, match="2 times: CUDA out of memory"):
         engines.CopisteriaRecognizer().recognize_page(image, tmp_path / "b")
     assert len(ran) == 2
+
+
+def test_a_page_is_never_read_on_the_processor_because_the_card_is_gone(tmp_path, monkeypatch):
+    """2026-12-31: with the card gone every page went to the processor, unsaid.
+    A page the card fails on may; a card that is not there stops the reading."""
+    import pytest
+
+    from sheeets.recognize import engines
+
+    ran, there = [], ["", "CUDA finds no card (error 100)"]
+
+    def run(argv, env=None, **_kwargs):
+        ran.append((env or {}).get("COPISTERIA_DEVICE"))
+        raise engines.subprocess.CalledProcessError(1, argv, "", "this torch can see no GPU")
+
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    monkeypatch.setattr(engines, "RETRY_AFTER", 0)
+    monkeypatch.setattr(engines.card, "missing", lambda: there.pop(0))
+    monkeypatch.setenv("COPISTERIA_DEVICE", "cuda")
+    with pytest.raises(engines.card.CardGone, match="no card"):
+        engines.CopisteriaRecognizer().recognize_page(tmp_path / "page001.png", tmp_path / "a")
+    assert ran == [None]
+
+
+def test_asking_for_a_card_says_why_there_is_none(monkeypatch):
+    """The real question, on a machine whose driver library is not to be found."""
+    from sheeets.recognize import card
+
+    monkeypatch.setattr(card, "_ASK", card._ASK.replace("nvcuda.dll", "none.dll").replace("libcuda.so.1", "none.so"))
+    assert card.missing() == "the NVIDIA driver's library is not here"
 
 
 def test_another_evidence_model_is_asked_for_by_name_and_only_then(tmp_path, monkeypatch):

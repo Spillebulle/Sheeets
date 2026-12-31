@@ -115,6 +115,9 @@ MIGRATIONS = [
     # A piece the app's measuring run made for itself (`app/src/lib/measurepiece.ts`):
     # not shown in the library, and not counted.
     ("pieces", "measuring", "INTEGER NOT NULL DEFAULT 0"),
+    # A worker told to read on a graphics card: "ok", or why it cannot use it;
+    # empty for a device that never said (`jobs.card_state`).
+    ("devices", "card", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 # The names the measuring run gave its pieces before they were marked.

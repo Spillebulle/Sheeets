@@ -28,7 +28,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from .. import __version__, decisions, dropped_bars, instruments
@@ -134,6 +134,10 @@ class Duplicate(BaseModel):
 
 class Failure(BaseModel):
     error: str
+
+
+class CardSaid(BaseModel):
+    missing: str = ""                        # why the worker cannot use its graphics card; empty: it can
 
 
 def proxy_options() -> dict:
@@ -339,7 +343,15 @@ def create_app(settings: Settings) -> FastAPI:
     def health():
         counts = jobs.counts(store)
         return {"ok": True, "version": __version__,
-                "queued": counts.get("queued", 0), "running": counts.get("running", 0)}
+                "queued": counts.get("queued", 0), "running": counts.get("running", 0),
+                "card": jobs.card_state(store)}
+
+    @app.get("/api/health/card")
+    def card_health():
+        """For a monitor that only looks at the status: 503 while a worker
+        with a graphics card cannot use it or is not heard from."""
+        card = jobs.card_state(store)
+        return JSONResponse({"card": card}, 503 if card in ("missing", "silent") else 200)
 
     @app.get("/api/setup")
     def setup_needed():
@@ -1146,6 +1158,16 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/api/worker/jobs/{job_id}/progress")
     def progress(job_id: str, event: ProgressEvent, worker: auth.Device = Depends(require_worker)):
         held(lambda: jobs.report(store, job_id, worker.id, event))
+        return {"ok": True}
+
+    @app.post("/api/worker/card")
+    def worker_card(body: CardSaid, worker: auth.Device = Depends(require_worker)):
+        jobs.set_card(store, worker.id, body.missing)
+        return {"ok": True}
+
+    @app.post("/api/worker/jobs/{job_id}/release")
+    def release(job_id: str, worker: auth.Device = Depends(require_worker)):
+        held(lambda: jobs.release(store, job_id, worker.id))
         return {"ok": True}
 
     @app.post("/api/worker/jobs/{job_id}/failure")

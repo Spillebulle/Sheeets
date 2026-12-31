@@ -26,6 +26,18 @@ services:
     labels:
       # a local image: there is nothing for Watchtower to pull
       com.centurylinklabs.watchtower.enable: "false"
+    # The card's files by name as well as the reservation below.  The
+    # reservation alone puts them in behind systemd's back: the next time
+    # systemd reloads on the host (Ubuntu's automatic updates do that several
+    # times a week) it puts back the rules it knows, and the running container
+    # may no longer open the card ("Failed to initialize NVML: Unknown
+    # Error").  Files named here are among the rules it knows.  NOTES.md, "The
+    # card that went away".
+    devices:
+      - /dev/nvidiactl
+      - /dev/nvidia0
+      - /dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools
     deploy:
       resources:
         reservations:

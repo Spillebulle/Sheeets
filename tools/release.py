@@ -401,6 +401,7 @@ def rollback(args, logs: Path) -> None:
         remote.tag(GPU_HOST, remote.image_of(GPU_HOST, GPU_WORKER), GPU_PREVIOUS.replace(":gpu-previous", ":gpu-rolled-back"))
         remote.tag(GPU_HOST, GPU_PREVIOUS, GPU_TAG)
         step("gpu deploy", homelab("stack-up", str(GPU_STACK)), logs, show=lambda line: True)
+        gpu_card()
 
 
 def after_deploy(held: dict) -> None:
@@ -436,6 +437,27 @@ def gpu_half(logs: Path, moved: bool) -> None:
         remote.tag(GPU_HOST, remote.image_of(GPU_HOST, GPU_WORKER), GPU_PREVIOUS)
         say(f"[gpu previous] {GPU_PREVIOUS} is the worker's image before this release")
     step("gpu deploy", homelab("stack-up", str(GPU_STACK)), logs, show=lambda line: True)
+    gpu_card()
+
+
+def gpu_card() -> None:
+    """The worker has its card, and will still have it after the host's next
+    systemd reload: that needs the card's files named in the stack's own file,
+    which Portainer keeps and a release does not change."""
+    began, said, named = time.time(), "", False
+    while time.time() - began < 90:
+        made = remote.container(GPU_HOST, GPU_WORKER)
+        named = any(d["PathOnHost"] == "/dev/nvidia0" for d in made.get("HostConfig", {}).get("Devices") or [])
+        run = subprocess.run(homelab("exec", "fridge", GPU_WORKER, "nvidia-smi", "-L"),
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        said = (run.stdout or run.stderr).strip()
+        if named and said.startswith("GPU 0:"):
+            break
+        time.sleep(5)
+    checked("gpu card", time.time() - began, named and said.startswith("GPU 0:"),
+            "the worker has its card, by name" if named and said.startswith("GPU 0:")
+            else f"the worker is up without its card ({said[:120]})" if named
+            else f"stack {GPU_STACK}'s file does not name the card's files: put in the devices of docker/compose.gpu.yaml")
 
 
 def apk_half(args, logs: Path) -> Path:

@@ -180,10 +180,15 @@ def main(argv: list[str] | None = None) -> int:
         return _inspect(args, dpi)
     if args.command == "parts":
         return _parts(args, dpi)
-    if args.command == "retype":
-        return _retype(args, dpi)
-    if args.command == "transcribe":
-        return _transcribe(args, dpi)
+    if args.command in ("retype", "transcribe"):
+        from .recognize.card import CardGone
+
+        try:
+            return (_retype if args.command == "retype" else _transcribe)(args, dpi)
+        except CardGone as gone:
+            print(f"COPISTERIA_DEVICE is cuda and the graphics card cannot be used ({gone}). "
+                  "Set it to cpu to read on the processor.", file=sys.stderr)
+            return 1
     return _extract(args, dpi)
 
 

@@ -724,3 +724,31 @@ def test_a_cover_is_no_page_that_failed():
     spans = [t.PageRead(page=page, first_measure=0, measures=8, parts=1) for page in (2, 4)]
     t.covers(doubts, {"pages": [{"page": page, "systems": 0} for page in (1, 3, 5)]}, spans)
     assert [bool(d.resolved) for d in doubts] == [True, False, True, False]
+
+
+@pytest.mark.parametrize("jobs", [1, 3])
+def test_a_card_that_is_gone_stops_the_reading_and_is_not_a_page_that_failed(two_pages, tmp_path, jobs):
+    """Everything here catches Exception page by page, so that one bad page
+    costs a page; a lost graphics card would then cost every page, or the
+    reading its speed, with one line among the warnings (2026-12-31)."""
+    from sheeets.recognize.card import CardGone
+
+    class Cardless(Canned):
+        def recognize_page(self, image, out_dir):
+            raise CardGone("CUDA finds no card (error 100)")
+
+    with pytest.raises(CardGone):
+        tr.transcribe(two_pages, tmp_path / "out.musicxml", engine=Cardless({}), jobs=jobs,
+                      workdir=tmp_path / "work", preview=False, readings=["plain"])
+
+
+def test_what_an_engine_remarks_on_a_page_is_among_the_reading_s_warnings(two_pages, tmp_path):
+    class Remarking(Canned):
+        def remarks(self, image, out_dir):
+            return ["read on the processor"] if Path(image).stem.startswith("page002") else []
+
+    engine = Remarking({"page001": page([BAR]), "page002": page([BAR], time=None)})
+    result = tr.transcribe(two_pages, tmp_path / "out.musicxml", engine=engine,
+                           workdir=tmp_path / "work", preview=False, readings=["plain"])
+    assert [line for line in result.warnings if "processor" in line] == [
+        "page 2 (plain reading): read on the processor"]

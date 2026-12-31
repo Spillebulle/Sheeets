@@ -2297,7 +2297,8 @@ def five_lines_as_printed(source, holder: Path, first, tree: ET.ElementTree,
 def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequence[Doubt],
                common: dict, say, unchecked: bool = False,
                second: tuple | None = None, reading: str = "deskew",
-               spans: list[PageRead] | None = None) -> ET.ElementTree | None:
+               spans: list[PageRead] | None = None,
+               warnings: list[str] | None = None) -> ET.ElementTree | None:
     """Read the pages once more with the first engine's other way of reading
     (`second_opinion()`: Copisteria's small detector), mark the bars the
     engines differ on with whether that reading differs too, and return it.
@@ -2313,7 +2314,8 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
     the reading's keys are then set as the first reading's were (`set_keys`).
     `reading` is how the page is prepared, as for the first reading: with
     lines drawn round a one-line staff where the first had them.
-    `spans` is filled with the pages of this reading.
+    `spans` is filled with the pages of this reading, `warnings` with what
+    the engine remarks on how it read them (`CopisteriaRecognizer.remarks`).
     """
     engine = first if isinstance(first, Recognizer) else get_recognizer(first)
     other_way = getattr(engine, "second_opinion", None)
@@ -2327,6 +2329,11 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
     reread = transcribe(source, holder / "again" / "score.musicxml", engine=reader,
                         readings=[reading], workdir=holder / "again", **quiet)
     again = ET.parse(reread.musicxml)
+    remarks = getattr(reader, "remarks", None)
+    if warnings is not None and remarks is not None:
+        for image in sorted((holder / "again" / "pages").glob("*.png")):
+            warnings.extend(f"{image.stem}, second reading: {remark}"
+                            for remark in remarks(image, holder / "again" / "xml"))
     if spans is not None:
         spans.extend(reread.pages)
     try:  # the same frame as the first reading was given, so that bars compare
@@ -2525,7 +2532,7 @@ def read_with_two_engines(
         if not asked:
             try:
                 again = read_again(source, holder, first, tree, doubts, common, say,
-                                   unchecked=True, reading=reading, spans=twice)
+                                   unchecked=True, reading=reading, spans=twice, warnings=warnings)
                 if again is not None:
                     tree, doubts = keys_set(tree, main.pages, holder, again, twice, doubts,
                                             signature, warnings, say, "its second reading")
@@ -2548,7 +2555,7 @@ def read_with_two_engines(
                                              f"{SECOND} read nothing"))
             try:  # the first engine's own second reading is the only other witness
                 again = read_again(source, holder, first, tree, doubts, common, say,
-                                   unchecked=bool(unchecked), reading=reading, spans=twice)
+                                   unchecked=bool(unchecked), reading=reading, spans=twice, warnings=warnings)
                 if again is not None:
                     doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
             except Exception as failed:
@@ -2612,7 +2619,7 @@ def read_with_two_engines(
             try:  # which of those bars to look at first; see `second_reading_marks`
                 again = read_again(source, holder, first, tree, doubts, common, say,
                                    unchecked=bool(unchecked), second=(other, check.pages),
-                                   reading=reading, spans=twice)
+                                   reading=reading, spans=twice, warnings=warnings)
                 if again is not None and unchecked:
                     doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
             except Exception as exc:

@@ -3,6 +3,7 @@
   import { LogOut } from "@lucide/svelte";
   import { api, signOut, way } from "../lib/client.svelte";
   import { leaving, link } from "../lib/offline/link.svelte";
+  import { cardTrouble, type Trouble } from "../lib/readers";
 
   async function out() {
     if (!leaving()) return;
@@ -11,14 +12,16 @@
   }
 
   let status = $state("");
+  let trouble = $state<Trouble | null>(null);
   $effect(() => {
-    const read = () => api.get<{ queued: number; running: number; version: string }>("/api/health")
+    const read = () => api.get<{ queued: number; running: number; version: string; card?: string | null }>("/api/health")
       .then((h) => {
         const busy = h.running ? `${h.running} reading` : "";
         const waiting = h.queued ? `${h.queued} queued` : "";
         status = [busy, waiting].filter(Boolean).join(" · ") || "Idle";
+        trouble = cardTrouble(h.card);
       })
-      .catch(() => { status = link.here ? "" : "Server not reachable"; });
+      .catch(() => { trouble = null; status = link.here ? "" : "Server not reachable"; });
     read();
     // (not while the app is out of view: asked when it is back)
     const seen = () => { if (document.visibilityState !== "hidden") read(); };
@@ -37,6 +40,7 @@
   {:else if link.waiting}
     <span class="status">Sending {link.waiting}</span>
   {:else}
+    {#if trouble}<span class="badge caution" role="status" aria-label={`${trouble.badge}. ${trouble.text}`} title={trouble.text}>{trouble.badge}</span>{/if}
     <span class="status">{status}</span>
   {/if}
   <button class="btn ghost" title="Sign out of this device" onclick={out}>

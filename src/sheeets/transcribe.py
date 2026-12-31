@@ -1336,7 +1336,7 @@ def transcribe(
     produced: dict[tuple[int, str], Path] = {}
 
     def keep(job, path=None, error=None):
-        index, _image, label = job
+        index, image, label = job
         if error is not None:
             line = f"page {index + 1} ({label} reading): {_brief(error)}"
             warnings.append(line)
@@ -1344,6 +1344,9 @@ def transcribe(
             return
         produced[(index, label)] = path
         say(f"  page {index + 1} read ({label})")
+        remarks = getattr(recognizer, "remarks", None)
+        for remark in remarks(image, xml_folder) if remarks else []:
+            warnings.append(f"page {index + 1} ({label} reading): {remark}")
 
     if jobs > 1:
         from concurrent.futures import ThreadPoolExecutor, as_completed

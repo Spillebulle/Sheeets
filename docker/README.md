@@ -122,6 +122,25 @@ Where Copisteria runs is set by `COPISTERIA_DEVICE` (`cpu`, the default, or
 note in seventy differently. Even in float32 a GPU reading differs from a CPU
 reading by a bar in a few hundred. Figures: `NOTES.md`, "Copisteria on a GPU".
 
+**The card's files are named in the compose file (`devices:`), and have to
+stay there.** With the reservation alone the running container loses the card
+the next time systemd reloads on the host, which Ubuntu's automatic updates do
+several times a week (`NOTES.md`, "The card that went away"). Portainer keeps
+its own copy of the stack's file and a release sends that one back, so a change
+to `compose.gpu.yaml` reaches the server only by changing the stack; the
+release checks that the worker has its card and that the files are named.
+
+A worker with `COPISTERIA_DEVICE=cuda` reads on the card or not at all. It asks
+for the card when it starts, every minute, and before each piece and page.
+Where it is gone, the worker gives the piece back to the queue, tells the
+server and stops with exit status 75; `restart: unless-stopped` starts it
+again, and a restarted container has its card. Meanwhile the app shows "No
+graphics card" at the top, `/api/health` has `"card": "missing"` (`"silent"`
+when that worker has not been heard from for ten minutes), and
+`/api/health/card` answers 503, for a monitor. A page the card fails on twice
+while it is there is still read on the processor, and the version's warnings
+name it.
+
 On the development PC the same switch is `SHEEETS_COPISTERIA=copisteria-gpu`
 (a second environment with CUDA wheels, RTX 3080); plain `copisteria` stays
 on the CPU so that the benchmarks' cached readings stay comparable.

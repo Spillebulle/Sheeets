@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from . import movements, register
+from . import card, movements, register
 
 
 class OemerRecognizer:
@@ -201,6 +201,7 @@ class AudiverisRecognizer:
 
 _STAMP = threading.Lock()
 RETRY_AFTER = 5.0      # seconds before a page that stopped with an error is read again
+ON_PROCESSOR = ".on-processor.txt"      # beside a reading made on the processor though the card was asked for
 
 
 class CopisteriaRecognizer:
@@ -280,9 +281,10 @@ class CopisteriaRecognizer:
                     stamp.unlink()
         return True
 
-    def _run(self, command: Sequence[str], timeout: int) -> None:
+    def _run(self, command: Sequence[str], timeout: int) -> str:
         """Run it, and again where it stops with an error: a page is never
-        lost to a passing one.
+        lost to a passing one.  Empty, or why the page was read on the
+        processor though the card was asked for.
 
         On 2026-12-02 the GPU worker lost one page of six on the owner's part
         (348 bars for 410) to an exit status 1, where the same image and the
@@ -290,34 +292,56 @@ class CopisteriaRecognizer:
         programs.  So: once more as it was, then, where it runs on a GPU, on
         the processor.  What it said is kept in the error, because nothing
         else keeps it.
+
+        That last try is for a page the card failed on, not for a card that
+        is gone: then every page went that way, slowly and unsaid, for a week
+        (found 2026-12-31).  So the card is asked for before each try, and
+        where it is not there the reading stops (`card.CardGone`).
         """
-        gpu = os.environ.get("COPISTERIA_DEVICE", "").strip().lower() == "cuda"
+        gpu = card.wanted()
         tries = [None, None, *(["cpu"] if gpu else [])]
+        failed = ""
         for turn, device in enumerate(tries):
+            if gpu:
+                gone = card.missing()
+                if gone:
+                    raise card.CardGone(gone)
             try:
                 subprocess.run(
                     command, check=True, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=timeout,
                     env={**os.environ, "COPISTERIA_DEVICE": device} if device else None)
-                return
+                return failed if device else ""
             except subprocess.CalledProcessError as exc:
+                said = [line.strip() for line in (exc.stderr or exc.stdout or "").splitlines()
+                        if line.strip()]
+                failed = said[-1] if said else "it said nothing"
                 if turn + 1 < len(tries):
                     time.sleep(RETRY_AFTER)
                     continue
-                said = [line.strip() for line in (exc.stderr or exc.stdout or "").splitlines()
-                        if line.strip()]
                 raise RuntimeError(f"copisteria stopped with exit status {exc.returncode} "
-                                   f"{len(tries)} times: {said[-1] if said else 'it said nothing'}"
-                                   ) from exc
+                                   f"{len(tries)} times: {failed}") from exc
+        raise AssertionError("unreachable: the last try returns or raises")
+
+    def remarks(self, image: Path, out_dir: Path) -> list[str]:
+        """What is to be said about how this page was read, kept beside its
+        reading so that a reading used again says it too."""
+        note = Path(out_dir) / f"{Path(image).stem}{ON_PROCESSOR}"
+        return [note.read_text(encoding="utf-8").strip()] if note.exists() else []
 
     def recognize_page(self, image: Path, out_dir: Path, timeout: int = 1800) -> Path:
         out_dir = Path(out_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         self._same_model(out_dir, claim=True)
         produced = out_dir / f"{Path(image).stem}.musicxml"
-        self._run([shutil.which(self.command) or self.command, str(Path(image).resolve()),
+        note = out_dir / f"{Path(image).stem}{ON_PROCESSOR}"
+        note.unlink(missing_ok=True)
+        why = self._run([shutil.which(self.command) or self.command, str(Path(image).resolve()),
                    "--out", str(out_dir), *(["--detector", self.detector] if self.detector else []),
                    *(["--model", str(Path(self.model).resolve())] if self.model else [])], timeout)
+        if why:
+            note.write_text("copisteria read it on the processor, because the graphics card "
+                            f"failed on it twice ({why[:200]})", encoding="utf-8")
         if not produced.exists():
             raise RuntimeError(f"copisteria wrote no MusicXML for {Path(image).name}")
         # It can write a file that holds no music, and a page with no parts

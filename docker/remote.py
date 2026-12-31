@@ -140,6 +140,13 @@ def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: d
     return code, output
 
 
+def container(endpoint: int, name: str) -> dict:
+    """How a container is made and runs; empty while there is none (a stack being made anew)."""
+    with client() as http:
+        reply = http.get(f"/api/endpoints/{endpoint}/docker/containers/{name}/json")
+        return {} if reply.status_code == 404 else reply.raise_for_status().json()
+
+
 def image_of(endpoint: int, container: str) -> str:
     """The id of the image a container was made from (not its tag, which may have moved since)."""
     with client() as http:

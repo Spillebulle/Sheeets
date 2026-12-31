@@ -185,6 +185,43 @@ def fail(store: Store, job_id: str, worker_id: str, error: str,
                    "lease_until = NULL WHERE id = ?", (error[:300], now, job_id))
 
 
+def release(store: Store, job_id: str, worker_id: str, now: float | None = None) -> None:
+    """The worker cannot read it now and gives it back, for any worker.  The
+    claim still counts: a piece that takes the card away each time it is read
+    must not go round for ever (`MAX_ATTEMPTS`)."""
+    now = time.time() if now is None else now
+    with store.db() as db:
+        _held(db, job_id, worker_id, now)
+        db.execute("UPDATE jobs SET state = 'queued', worker_id = NULL, lease_until = NULL, "
+                   "stage = '', done = NULL, total = NULL, last_line = '' WHERE id = ?", (job_id,))
+
+
+# A worker asks for work every few seconds and reports while it reads; its
+# `last_seen` is written once a minute.
+SILENT_AFTER = 600
+
+
+def set_card(store: Store, worker_id: str, missing: str) -> None:
+    with store.db() as db:
+        db.execute("UPDATE devices SET card = ? WHERE id = ?", (missing[:200] or "ok", worker_id))
+
+
+def card_state(store: Store, now: float | None = None) -> str | None:
+    """How the workers with a graphics card are: "ok", "missing" (one says it
+    cannot use its card), "silent" (one has not been heard from), or None
+    where no worker ever said it has one.  A worker signed out for good
+    (`auth.revoke`) is not waited for."""
+    now = time.time() if now is None else now
+    with store.db(write=False) as db:
+        rows = db.execute("SELECT card, last_seen FROM devices WHERE kind = 'worker' "
+                          "AND revoked = 0 AND card != ''").fetchall()
+    if not rows:
+        return None
+    if any(now - (row["last_seen"] or 0) > SILENT_AFTER for row in rows):
+        return "silent"
+    return "ok" if all(row["card"] == "ok" for row in rows) else "missing"
+
+
 def recover(store: Store) -> int:
     with store.db() as db:
         return db.execute("UPDATE jobs SET state = 'queued', worker_id = NULL, "
