@@ -302,8 +302,9 @@ def cut_doubts(printed: Sequence[sheets.Printed]) -> list[Doubt]:
             all(p.box[1] == 0.0 and p.box[3] == 1.0 for p in mine)
         shape = "two facing pages" if beside else f"{len(mine)} separate cards"
         if copies == len(mine) - 1:
-            said, done = "every one of them the same, so it was read once and the " \
-                f"{'copy was' if copies == 1 else 'copies were'} left out", "copy left out"
+            said, done = ("both the same, so it was read once and the copy was left out"
+                          if copies == 1 else "all the same, so it was read once and the "
+                          "copies were left out"), "copy left out"
         elif copies:
             said, done = f"{copies} of them a copy of another, left out; the others were read " \
                 "one after another", "read apart, copies left out"

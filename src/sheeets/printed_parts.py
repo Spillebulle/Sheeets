@@ -72,14 +72,19 @@ class Part:
 
     @property
     def name(self) -> str:
-        return ", ".join(self.names)
+        """What to call it: the player ("Percussion 2") without the list of
+        instruments under it, or the instruments where that is all it says."""
+        first = self.names[:1]
+        if first and (numbers(first[0]) or instruments.is_any(first[0])):
+            return first[0].strip(" ,;:")
+        return ", ".join(name.strip(" ,;:") for name in self.names)
 
 
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6}
 _PAGE_NUMBER = re.compile(r"\s*[-–—]\s*\d{1,2}\s*[-–—]?\s*$|^\s*\d{1,2}\s*[-–—]\s*")
 _PLAYER = re.compile(r"^\W*(?:(\d{1,2})\s*\.?\s*(?:pl|player|spiller)\b|(?:pl|player|spiller)\s*\.?\s*(\d{1,2})\b)", re.I)
 _STICKS = re.compile(r"[^\W\d_]{3,}\s+(?:mallets?|sticks?|beaters?)\b", re.I)   # "wooden mallets" says how
-_NUMBERED = re.compile(r"([^\W\d_]{3,})\.?\s*\(?\s*(\d{1,2}|[ivx]{1,3})\b\)?", re.I)
+_NUMBERED = re.compile(r"([^\W\d_]{3,})(?:\.?\s*\(?\s*(?=\d)|\.?[\s(]+)(\d{1,2}|[ivx]{1,3})\b\)?", re.I)
 
 
 def _plain(text: str) -> str:

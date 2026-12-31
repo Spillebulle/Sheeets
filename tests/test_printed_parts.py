@@ -2,7 +2,7 @@
 heads of the pages.  Every name and title here is made up; the shapes are
 those of real sets (`NOTES.md`, "Several printed parts in one file")."""
 
-from sheeets.printed_parts import Head, Line, numbers, same_name, split
+from sheeets.printed_parts import Head, Line, Part, numbers, same_name, split
 
 TITLE = Line("The Glass Harbour", 2.6, 0.35, 0.65, 14.0)
 COMPOSER = Line("Anna Example", 1.1, 0.79, 0.93, 8.0)
@@ -101,5 +101,11 @@ def test_a_players_number_is_read_in_either_order_and_a_page_number_is_not_one()
     assert numbers("2. Pl. Tambourine") == {"player": 2}
     assert numbers("Pl. 4: Timpani")["player"] == 4
     assert numbers("Snare Drum - 2") == {}
+    assert numbers("Timpani") == {}             # not "Timpan I"
     assert same_name(["Percussion (1)"], ["Percussion (2)"]) is False
     assert same_name(["Percussion 1"], []) is None
+
+
+def test_a_player_is_called_by_name_and_not_by_the_list_under_it():
+    assert Part([0], ["Percussion 1", "Kit (4 tom-toms, hi-hat),", "Tam-tam,"]).name == "Percussion 1"
+    assert Part([0], ["Timpani", "Xylophone, Triangle,"]).name == "Timpani, Xylophone, Triangle"
