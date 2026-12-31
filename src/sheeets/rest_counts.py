@@ -309,8 +309,35 @@ def _on_one_line(box: Sequence[float], where: tuple[float, float],
 #: One line of a drawn page as `ruled` counts it, in the picture's pixels:
 #: (middle line's y, staff space, [(left, right, count) of each printed bar]),
 #: the count 1 for a bar with no number read over it, None for a number
-#: that is not known.
-DrawnLine = tuple[float, float, Sequence[tuple[float, float, "int | None"]]]
+#: that is not known; and, as a fourth, whether the printed bar numbers prove
+#: the line (`ruled.Line.checked`), so that `drawn_bars` writes its rests.
+DrawnLine = tuple
+
+
+def _drawn_line(box: Sequence[float], lines: Sequence[DrawnLine] | None) -> DrawnLine | None:
+    """The drawn line a box stands on."""
+    if not lines:
+        return None
+    middle = (box[1] + box[3]) / 2
+    line = min(lines, key=lambda one: abs(one[0] - middle))
+    return line if abs(line[0] - middle) <= 4 * line[1] else None
+
+
+def _under(box: Sequence[float], line: DrawnLine) -> list:
+    """The drawn bars of a line that a box stands over."""
+    return [bar for bar in line[2] if min(bar[1], box[2]) - max(bar[0], box[0]) > 0.5 * line[1]]
+
+
+def _proved(box: Sequence[float], lines: Sequence[DrawnLine] | None) -> bool:
+    line = _drawn_line(box, lines)
+    return line is not None and len(line) > 3 and bool(line[3])
+
+
+def _drawing_says(box: Sequence[float], lines: Sequence[DrawnLine] | None) -> int | None:
+    """The count the drawing has for the one bar a thick line fills."""
+    line = _drawn_line(box, lines)
+    under = _under(box, line) if line is not None else []
+    return under[0][2] if len(under) == 1 and (under[0][2] or 0) > 1 else None
 
 
 def _drawing_denies(count: int, box: Sequence[float], lines: Sequence[DrawnLine] | None) -> bool:
@@ -318,13 +345,8 @@ def _drawing_denies(count: int, box: Sequence[float], lines: Sequence[DrawnLine]
     `count`: the sign stands over more than one printed bar (the first
     engine ran them into one), or over one with another number drawn over
     it.  A bar with no number read, or one not known, says nothing."""
-    if not lines:
-        return False
-    middle = (box[1] + box[3]) / 2
-    y, space, bars = min(lines, key=lambda line: abs(line[0] - middle))
-    if abs(y - middle) > 4 * space:
-        return False
-    under = [bar for bar in bars if min(bar[1], box[2]) - max(bar[0], box[0]) > 0.5 * space]
+    line = _drawn_line(box, lines)
+    under = _under(box, line) if line is not None else []
     return len(under) > 1 or len(under) == 1 and under[0][2] not in (None, 1, count)
 
 
@@ -375,6 +397,8 @@ def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spa
         and not (span is spans[0] and index == span.first_measure)
     if count is not None and not line and (count > BLOCK_MOST or opens):
         count = None        # a bar number over a bar of rest, not a count
+    if count is None and line and not _proved(box, (drawn or {}).get(span.page)):
+        count = _drawing_says(box, (drawn or {}).get(span.page))
     if count is not None and _drawing_denies(count, box, (drawn or {}).get(span.page)):
         return None          # the drawn bars there say otherwise: theirs to answer
     return {"line": line, "count": count, "top": where[0] if where else None}
@@ -383,13 +407,14 @@ def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spa
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read=count_over,
           one_line: Mapping[int, tuple[Sequence, object]] | None = None,
-          drawn: Mapping[int, Sequence[DrawnLine]] | None = None) -> list[dict]:
+          drawn: Mapping[int, Sequence[DrawnLine]] | None = None,
+          places: dict[int, list] | None = None) -> list[dict]:
     """Every bar of the file that the page prints as rests: `_signs`, bar by
     bar where the first engine read a rest's sign and nothing else, and
     `_by_cells` where it did not or read two rests as one bar."""
     seen = _signs(tree, spans, readings, pictures, read, one_line, drawn)
     at = {one["measure"]: k for k, one in enumerate(seen)}
-    for one in _by_cells(tree, spans, readings, pictures, read, one_line, drawn):
+    for one in _by_cells(tree, spans, readings, pictures, read, one_line, drawn, places):
         k = at.get(one["measure"])
         if k is None:
             seen.append(one)
@@ -401,7 +426,8 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
 
 
 def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
-              pictures: Mapping, read, one_line, drawn) -> list[dict]:
+              pictures: Mapping, read, one_line, drawn,
+              places: dict[int, list] | None = None) -> list[dict]:
     """The bars whose every cell between two barlines is a rest
     (`rest_cells`): {"page", "measure", "line", "held": None, "count" (of a
     bar of one cell), "cells" (each rest's count, None unread), "notes"
@@ -410,8 +436,16 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     Every staff of the system has to say the same: a measure is the whole
     score's.  A number one of them could not read is taken from the staff
     beside it.  Where the PDF draws its music, a drawing that says otherwise of
-    any of the rests has the last word (`_drawing_denies`).  A page that has
-    both one-line stretches and five lines is left to the other way."""
+    any of the rests has the last word (`_drawing_denies`), and one that has a
+    number for a rest the picture gave none for gives it.  A line whose bars the
+    printed numbers prove is left to `drawn_bars` where that step can run (one
+    part, one staff): cut here first with a count off the picture, a line of
+    a percussion part lost the rests of 8 and 4 bars that step had put in, for it
+    could not be lined up again (2026-12-31).  A page that has both one-line
+    stretches and five lines is left to the other way.
+
+    `places`, where given, is filled with where each bar of the reading
+    stands: page -> [(measure, top, space, left, right)], for `_not_said`."""
     from types import SimpleNamespace
 
     from . import barnum
@@ -419,6 +453,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     staves = witness._staves(tree)
     parts = tree.getroot().findall("part")
     measures = [part.findall("measure") for part in parts]
+    alone = len(parts) == len(staves) == 1
     out = []
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
@@ -434,7 +469,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
             continue
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         bars = witness.tokens_by_bar(reading, len(here), printed, here) or {}
-        places = [(top, top + 4 * space) for top, space, *_ in lines_of(reading)]
+        rows_at = [(top, top + 4 * space) for top, space, *_ in lines_of(reading)]
         thick: dict[tuple[int, int], list] = {}
         by_index: dict[int, dict[int, list | None]] = {}
         for row in range(len(here)):
@@ -447,7 +482,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                 key = (round(top), round(space))
                 ink = thick.setdefault(key, barnum.thick_bars(gray, SimpleNamespace(
                     lines=[top + k * space for k in range(5)], space=space)))
-                others = [(t, b) for t, b in places if abs(t - top) > 2 * space]
+                others = [(t, b) for t, b in rows_at if abs(t - top) > 2 * space]
 
                 def number(box):
                     if lone is not None:        # as `_read_bar` looks on one line
@@ -459,24 +494,81 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                     by_index.setdefault(index, {})[row] = rest_cells.of_bar(
                         tokens, left, top, space, ink, number)
                     edges = rest_cells.barlines(tokens, space)
+                    if places is not None:
+                        places.setdefault(span.page, []).append(
+                            (index, top, space, left, edges[-1] if edges else left))
                     left = edges[-1] if edges else left
+        lines_drawn = (drawn or {}).get(span.page)
         for index, rows in sorted(by_index.items()):
             cells = [rows.get(row) for row in range(len(here))]
+            if alone and any(_proved(cell.box, lines_drawn) for one in cells for cell in one or ()):
+                continue
             if any(one is None for one in cells) or len({len(one) for one in cells}) != 1 \
                     or not any(cell.thick for cell in cells[0]) \
                     or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures) \
-                    or any(_drawing_denies(cell.count or 0, cell.box, (drawn or {}).get(span.page))
+                    or any(_drawing_denies(cell.count or _drawing_says(cell.box, lines_drawn) or 0,
+                                           cell.box, lines_drawn)
                            for one in cells for cell in one if cell.thick):
                 continue
             counts = []
             for column in zip(*cells):
-                said = {cell.count for cell in column if cell.count is not None}
+                said = {cell.count for cell in column if cell.count is not None} \
+                    or {n for cell in column if cell.thick
+                        for n in [_drawing_says(cell.box, lines_drawn)] if n is not None}
                 counts.append(said.pop() if len(said) == 1 else None)
             out.append({"page": span.page, "measure": index, "line": True, "held": None,
                         "count": counts[0] if len(counts) == 1 else None, "cells": counts,
                         "counts": counts,
                         "notes": any(n.find("rest") is None for ms in measures
                                      for n in ms[index].findall("note"))})
+    return out
+
+
+def _not_said(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+              pictures: Mapping, drawn, places: Mapping[int, Sequence],
+              seen: Sequence[dict]) -> list[dict]:
+    """The rests of many bars a page of several staves shows and nothing was
+    said of: {"page", "line" (of the page, from 1), "measure" (None where the
+    page's bars are not known), "count" (the drawing's, or None)}, once for
+    the staves that rest together.
+
+    A file of one part and two staves had no rest of many bars at all and no
+    doubt either: 800 bars of one book of parts were missing in silence, and
+    the reading looked whole (the owner's pieces, 2026-12-31)."""
+    from types import SimpleNamespace
+
+    from . import barnum
+
+    measures = tree.getroot().find("part").findall("measure")
+    known = {one["measure"] for one in seen}
+    out = []
+    for span in spans:
+        reading, gray = readings.get(span.page), pictures.get(span.page)
+        if not reading or gray is None or getattr(gray, "ndim", 0) != 2:
+            continue
+        lines = lines_of(reading)
+        together = max(int(reading.get("staves") or 1), 1)
+        if len(lines) % together:
+            together = 1
+        said: list[tuple[int, float, float]] = []       # (system, left, right)
+        for k, (top, space, left, right) in enumerate(lines):
+            for x0, x1 in barnum.thick_bars(gray, SimpleNamespace(
+                    lines=[top + i * space for i in range(5)], space=space)):
+                if x1 - x0 < rest_cells.LONG * space or x0 < left - space or x1 > right + space:
+                    continue
+                if any(s == k // together and min(b, x1) - max(a, x0) > 0.5 * (x1 - x0)
+                       for s, a, b in said):
+                    continue
+                said.append((k // together, x0, x1))
+                middle = (x0 + x1) / 2
+                index = next((i for i, t, sp, a, b in places.get(span.page) or ()
+                              if abs(t - top) <= 2 * sp and a <= middle <= b), None)
+                if index is not None and (index in known or index < len(measures)
+                                          and _held(measures[index]) is not None):
+                    continue
+                box = (x0, top + 1.7 * space, x1, top + 2.3 * space)
+                out.append({"page": span.page, "line": k + 1, "measure": index,
+                            "count": _drawing_says(box, (drawn or {}).get(span.page))})
     return out
 
 
@@ -670,6 +762,7 @@ def _made_rests(part: ET.Element, measure: ET.Element, counts: Sequence[int | No
         measure.insert(where, note)
         where += 1
     from . import score_xml
+    from .reconcile import CUT_OFF
 
     ends = [line for line in measure.findall("barline") if line.get("location", "right") == "right"]
     for line in ends:
@@ -683,6 +776,9 @@ def _made_rests(part: ET.Element, measure: ET.Element, counts: Sequence[int | No
             fresh.append(head)
         if (count or 1) > 1:
             fresh += _make(part, head, count)
+        if k:
+            # The reading has no bar of its own for it: whoever lines the two up steps over it.
+            head.set("id", f"{CUT_OFF}cell-{measure.get('number')}-{k}")
     for line in ends:
         (fresh[-1] if fresh else measure).append(line)
     return fresh
@@ -744,7 +840,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     each rest lengthened, in order."""
     from . import dropped_bars
 
-    seen = found(tree, spans, readings, pictures, read, one_line, drawn)
+    places: dict[int, list] = {}
+    seen = found(tree, spans, readings, pictures, read, one_line, drawn, places)
     parts = tree.getroot().findall("part")
     if not parts:
         return [], []
@@ -753,6 +850,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             else one["count"] - 1) for one in seen
            if "cells" in one or one["held"] is None and (one["count"] or 0) >= 2]
     staves = witness._staves(tree)
+    missed = _not_said(tree, spans, readings, pictures, drawn, places, seen) \
+        if read is count_over and len(staves) > 1 else []
     for each in parts:          # every part alike: a score's measures are all its parts'
         measures = each.findall("measure")
         durations = _bar_durations(each) if cells else []
@@ -818,9 +917,22 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      "the staff) and the number over or under it could not be read; the "
                                      "reading has one bar of rest, so every bar after this one is "
                                      "numbered too low by the rest's length less one"})
+    for one in missed:
+        at = None if one["measure"] is None else where(one["measure"])
+        doubts.append({"page": one["page"], "part": part_id if len(parts) == 1 else None,
+                       "staff": None, "measure": at,
+                       "number": None if at is None else now[at].get("number"),
+                       "kind": UNREAD, "resolved": "",
+                       "suggestions": [f"a rest of {one['count']} bars there" if one["count"] else
+                                       "a rest of as many bars as the original prints there"],
+                       "detail": f"line {one['line']} of this page shows a multi-bar rest (a thick "
+                                 "line across the staff)"
+                                 + (f", with {one['count']} for it" if one["count"] else "")
+                                 + " that could not be written in; the reading holds one bar there or "
+                                   "none, and the bars after it are numbered too low"})
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
-        if not reading or gray is None or read is not count_over or len(parts) > 1:
+        if not reading or gray is None or read is not count_over or len(staves) > 1:
             continue
         for one in thick_lines(reading, gray):
             count = one["count"]

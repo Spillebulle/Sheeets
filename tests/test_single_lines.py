@@ -180,5 +180,9 @@ def test_a_line_of_rests_among_five_line_staves_is_found():
     page = np.asarray(draw_page(staves=6, space=SPACE, width=2480, height=3500,
                                 top=300, joined=False).convert("L")).copy()
     page[3230:] = 255
-    line_of_rests(page, 3400)
+    begins = int(np.flatnonzero((page[300:2000] < 128).mean(axis=0) > 0)[0])
+    line_of_rests(page, 3400, x0=begins)
     assert [round(s.y_at(1200)) for s in single.stretches(page)] == [3400]
+    page[3230:] = 255
+    line_of_rests(page, 3400, x0=begins + 4 * SPACE)      # a trill's line, a pedal's
+    assert single.stretches(page) == []

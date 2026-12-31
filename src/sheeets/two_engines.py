@@ -3183,7 +3183,8 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
                                                               main.pages),
                                            [span.page for span in main.pages]):
                     drawn_lines.setdefault(line.page, []).append(
-                        (line.y, line.space, [(bar.x0, bar.x1, bar.count) for bar in line.bars]))
+                        (line.y, line.space, [(bar.x0, bar.x1, bar.count) for bar in line.bars],
+                         line.checked))
         found, put = rest_counts.as_printed(
             tree, main.pages, rhythm.load(readings, holder / "first" / "pages", main.pages),
             rest_counts.images(readings, holder / "first" / "pages", main.pages),

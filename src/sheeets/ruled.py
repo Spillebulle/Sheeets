@@ -534,6 +534,44 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
     elif bar.line or over:
         bar.count = None
         bar.over = over
+    if bar.line:
+        stood = _range(bar, middle, line, layer, rows)
+        if stood is not None:
+            # In words the file spells out, so it is what a number over the line that is
+            # not known says; a known one that says otherwise is not believed, nor is it.
+            bar.count = stood if bar.count in (None, stood) else None
+
+
+#: "(87-88)": the first and last of the bars a rest stands for.
+_RANGE = re.compile(r"^\(?(\d{1,4})[-\x96\u2013\u2014](\d{1,4})\)?$")
+
+
+def _range(bar: Bar, middle: float, line: Line, layer: vector.Layer,
+           rows: Sequence[Line] = ()) -> int | None:
+    """How many bars the range printed under a rest names, "(87-88)" for two.
+
+    Some publishers' parts have one under every rest of many bars.  Over the
+    staff such a pair of numbers is a tempo ("70-80"), so only one under it
+    counts, with its middle under the rest's and nearer no other staff."""
+    space = line.space
+    level = sorted((g for g in layer.glyphs if bar.x0 <= g.x <= bar.x1
+                    and line.bottom + 0.3 * space <= g.y <= line.bottom + 7 * space
+                    and not _nearer_another(g, line, rows)), key=lambda g: (g.font, round(g.y, 1), g.x))
+    words: list[list[vector.Glyph]] = []
+    for g in level:
+        last = words[-1][-1] if words else None
+        if last is not None and last.font == g.font and abs(last.y - g.y) < 0.2 \
+                and -0.2 * g.size <= g.x - last.right <= 0.2 * g.size:
+            words[-1].append(g)
+        else:
+            words.append([g])
+    said = set()
+    for word in words:
+        found = _RANGE.match("".join(g.text for g in word))
+        if found and int(found[2]) > int(found[1]) \
+                and abs((word[0].x + word[-1].right) / 2 - middle) <= 2 * space:
+            said.add(int(found[2]) - int(found[1]) + 1)
+    return said.pop() if len(said) == 1 else None
 
 
 def _nearer_another(g: vector.Glyph, line: Line, rows: Sequence[Line]) -> bool:

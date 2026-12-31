@@ -649,7 +649,26 @@ def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int,
     right = ink[rows, x + w + 1:x + w + reach]
     above = ink[y + h + 1:y + h + reach, x:x + w] if under \
         else ink[max(0, y - reach):max(0, y - 1), x:x + w]
-    return all(part.size and part.any() for part in (left, right, above))
+    return all(part.size and part.any() for part in (left, right, above)) \
+        or _in_a_box(ink, box)
+
+
+def _in_a_box(ink: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """Whether a drawn rectangle stands round the number, up to a number's
+    height off it: an upright each side as tall as the number, and a level
+    line over it and under it.  A publisher's boxed rehearsal number has a
+    whole space of white round it, more than `_framed` looks through for any
+    ink at all, and 55 in such a box was written as a rest of 55 bars
+    (2026-12-31).  Unbroken strokes only, so it may look further."""
+    x, y, w, h = box
+    x0, y0 = max(0, x - h), max(0, y - h)
+    near = ink[y0:y + 2 * h, x0:x + w + h]
+    if near.size == 0:
+        return False
+    tall = near[y - y0:y - y0 + h].mean(axis=0) >= 0.95
+    wide = near[:, x - x0:x - x0 + w].mean(axis=1) >= 0.95
+    return bool(tall[:x - x0].any() and tall[x - x0 + w:].any()
+                and wide[:y - y0].any() and wide[y - y0 + h:].any())
 
 
 # How far either side of a count no other ink may stand, for its height.
@@ -857,7 +876,12 @@ class MultiRest:
 def thick_bars(image: np.ndarray, staff, threshold: int = 160,
                min_width_spaces: float = 1.2) -> list[tuple[int, int]]:
     """(left, right) of every thick bar on one staff's middle line
-    (`multi_rests`, which has the shape), without its number."""
+    (`multi_rests`, which has the shape), without its number.
+
+    A bar a whole space thick is one only where it is FULL spaces long: a
+    publisher draws its rests so (no rest of 14 on a page was found, and two run
+    into one bar took a rehearsal number for their count, 2026-12-31), and a
+    notehead on the middle line is as high."""
     lines = [float(y) for y in staff.lines]
     if len(lines) < 5:
         return []
@@ -873,9 +897,25 @@ def thick_bars(image: np.ndarray, staff, threshold: int = 160,
     if core.size == 0:
         return []
     solid = core.mean(axis=0) >= 0.9
-    clear_above = ~ink[rows(-0.82, -0.45)].any(axis=0)
-    clear_below = ~ink[rows(0.45, 0.82)].any(axis=0)
-    hit = solid & clear_above & clear_below
+
+    def runs(clear: float) -> list[tuple[int, int]]:
+        white = ~ink[rows(-0.82, -clear)].any(axis=0) & ~ink[rows(clear, 0.82)].any(axis=0)
+        return _solid_runs(solid, solid & white, max(2, int(0.5 * space)))
+
+    out = [run for run in runs(0.45) if run[1] - run[0] >= min_width_spaces * space]
+    for a, b in runs(0.62):
+        if b - a >= FULL * space and not any(x0 <= b and a <= x1 for x0, x1 in out):
+            out.append((a, b))
+    return sorted(out)
+
+
+#: The least length, in spaces, of a rest's bar drawn a whole space thick.
+FULL = 4.0
+
+
+def _solid_runs(solid: np.ndarray, hit: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """(first, last) of each run of columns that `hit`, across what is no
+    end of a bar."""
     columns = np.nonzero(hit)[0]
     if columns.size == 0:
         return []
@@ -884,12 +924,11 @@ def thick_bars(image: np.ndarray, staff, threshold: int = 160,
         # A speck on the white over a long bar, or a stretch where a tilted
         # line comes near it, does not end the bar: it goes on as long as its
         # own ink does (a rest of 8 came as three pieces, its number over none).
-        if x - groups[-1][-1] <= max(2, int(0.5 * space)) or solid[groups[-1][-1]:x].all():
+        if x - groups[-1][-1] <= gap or solid[groups[-1][-1]:x].all():
             groups[-1].append(int(x))
         else:
             groups.append([int(x)])
-    return [(group[0], group[-1]) for group in groups
-            if group[-1] - group[0] >= min_width_spaces * space]
+    return [(group[0], group[-1]) for group in groups]
 
 
 def multi_rests(

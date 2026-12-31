@@ -6,6 +6,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from sheeets.barnum import (
+    _framed,
     BarNumber, Candidate, SystemFacts, bars_wanted, choose, multi_rests,
     with_first_bar,
 )
@@ -31,6 +32,18 @@ def _italic(size):
         return ImageFont.load_default(size)
     except TypeError:  # Pillow before 10.1 takes no size
         return ImageFont.load_default()
+
+
+def _bold(size):
+    """A bold roman, as counts are printed in: Times on Windows, its free copy
+    on the server.  (DejaVu's digits are like no publisher's.)"""
+    for name in ("C:/Windows/Fonts/timesbd.ttf",
+                 "/usr/share/fonts/opentype/urw-base35/NimbusRoman-Bold.otf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    pytest.skip("no bold roman font here")
 
 
 class _Staff:
@@ -330,7 +343,7 @@ def page_with_counts_through_the_top_line(counts, low, line=3, speck=False):
     image, staff = page_with_counts_under((), 0.0)
     picture = Image.fromarray(image)
     draw = ImageDraw.Draw(picture)
-    font = _italic(int(SPACE * 3.0))      # digits two spaces tall, as those are
+    font = _bold(int(SPACE * 3.0))      # digits two spaces tall, as those are
     middle = staff.lines[2]
     for y in staff.lines:
         draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=line)
@@ -375,10 +388,41 @@ def test_a_count_standing_on_the_thick_bar_of_a_one_line_staff_is_read():
     draw = ImageDraw.Draw(image)
     draw.line([(50, 200), (850, 200)], fill=0, width=3)
     draw.rectangle([200, 200 - 0.4 * SPACE, 600, 200 + 0.4 * SPACE], fill=0)
-    font = _italic(int(SPACE * 3.0))
+    font = _bold(int(SPACE * 3.0))
     box = draw.textbbox((0, 0), "14", font=font)
     draw.text((400 - (box[2] - box[0]) // 2, 200 - 0.4 * SPACE - box[3] + 1), "14", fill=0, font=font)
     # the staff drawn round it has its top line two spaces over the one line
     top = 200 - 2 * SPACE
     assert rest_counts.count_over(np.asarray(image), (200, 190, 600, 210), top + SPACE, SPACE,
                                   under=False) == 14
+
+
+def test_a_number_in_a_box_a_whole_space_off_it_is_a_mark():
+    """A boxed rehearsal number 55 between two rests run into one bar was
+    written as a rest of 55 bars (2026-12-31): its box stands a space from it."""
+    page = np.full((200, 200), 255, dtype=np.uint8)
+    page[80:104, 90:114] = 0                         # the number, 24 square
+    assert not _framed(page, (90, 80, 24, 24), 8)
+    for x in (72, 131):
+        page[62:124, x:x + 2] = 0
+    for y in (62, 122):
+        page[y:y + 2, 72:133] = 0
+    assert _framed(page, (90, 80, 24, 24), 8)
+    page[62:124, 131:133] = 255                      # three sides are no box
+    page[62:64, 72:133] = page[122:124, 72:133] = 255
+    assert not _framed(page, (90, 80, 24, 24), 8)
+
+
+def test_a_rests_bar_a_whole_space_thick_is_one_and_a_notehead_is_not():
+    from sheeets.barnum import thick_bars
+
+    page = np.full((300, 1000), 255, dtype=np.uint8)
+    staff = _Staff(100.0)
+    for y in staff.lines:
+        page[int(y) - 1:int(y) + 1, 20:980] = 0
+    middle = int(staff.lines[2])
+    page[middle - 9:middle + 9, 200:420] = 0         # the rest, twelve spaces long
+    page[middle - 9:middle + 9, 600:626] = 0         # a head on the middle line
+    page[middle - 9:middle + 9, 626:650] = 0         # and one a second chord's beside it
+    found = thick_bars(page, staff)
+    assert len(found) == 1 and abs(found[0][0] - 200) <= 1 and abs(found[0][1] - 419) <= 1

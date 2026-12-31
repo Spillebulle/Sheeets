@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from sheeets import rest_cells, rest_counts
+from sheeets import rest_cells, rest_counts, witness
 from sheeets.transcribe import PageRead
 
 TOP, SPACE = 100, 10                    # a staff from 100 to 140
@@ -74,11 +74,11 @@ def numbers(answers):
     return read
 
 
-def written(tree, bars, page, answers):
+def written(tree, bars, page, answers, drawn=None):
     measures = len(tree.getroot().find("part").findall("measure"))
     doubts, put = rest_counts.as_printed(
         tree, [PageRead(page=1, first_measure=0, measures=measures, parts=1)],
-        {1: reading(bars)}, {1: page}, numbers(answers))
+        {1: reading(bars)}, {1: page}, numbers(answers), drawn={1: drawn} if drawn else None)
     return tree.getroot().find("part").findall("measure"), doubts, put
 
 
@@ -106,6 +106,9 @@ def test_two_rests_run_into_one_bar_are_two_rests():
     assert put == [(1, 9)] and len(now) == 12
     assert [now[k].findtext("attributes/measure-style/multiple-rest") for k in (1, 9)] == ["8", "2"]
     assert [d["measure"] for d in doubts] == [1, 9]
+    # the reading has no bar of its own for the second: whoever lines them up has to know
+    assert [m.get("id") is not None and m.get("id").startswith(witness.PUT_IN) for m in now].count(True) == 1
+    assert witness.printed_bars(tree.getroot().find("part"), 0, 12) == [0, 1, 11]
     # the double bar the page prints after them stays after them
     assert now[10].find("barline") is not None and now[1].find("barline") is None
 
@@ -123,6 +126,27 @@ def test_a_thick_line_whose_number_is_not_read_is_a_rest_and_said():
     now, doubts, put = written(tree, bars, picture((330, 960)), {})
     assert len(now) == 2 and now[1].find("note/rest") is not None
     assert [d["kind"] for d in doubts] == [rest_counts.UNREAD]
+
+
+def test_a_line_the_printed_numbers_prove_is_left_to_the_drawing():
+    """Cut first with counts off the picture, a page of a percussion part could
+    no longer be lined up with its drawing, and rests of 8 and 4 were lost."""
+    def run(proved):
+        tree = score(NOTE, REST)
+        bars = [(10, 300, [head(150)]),
+                (300, 990, [token("multiRest", 340, 560, 115, 125), barline(600),
+                            token("multiRest", 640, 960, 115, 125)])]
+        line = (120.0, 10.0, [(10, 300, 1), (300, 600, 3), (600, 990, 5)], proved)
+        return written(tree, bars, picture((340, 560), (640, 960)), {4: 3, 5: 3, 8: 5}, [line])[2]
+    assert run(True) == [] and run(False) == [(1, 7)]
+
+
+def test_a_number_the_picture_does_not_give_is_the_drawings():
+    tree = score(NOTE, NOTE)
+    bars = [(10, 300, [head(150)]), (300, 990, [number_as_note(645)])]
+    line = (120.0, 10.0, [(10, 300, 1), (300, 990, 14)], False)
+    now, doubts, put = written(tree, bars, picture((330, 960)), {}, [line])
+    assert put == [(1, 13)] and [d["resolved"] for d in doubts] == [rest_counts.RESOLVED]
 
 
 def test_a_bar_of_one_rest_run_into_a_long_one_is_two_rests():
@@ -175,3 +199,25 @@ def test_one_players_two_staves_rest_together():
     now = tree.getroot().find("part").findall("measure")
     assert put == [(1, 7)] and len(now) == 9
     assert all(len(m.findall("note")) == 2 for m in now)
+
+
+def test_a_rest_of_two_staves_that_cannot_be_written_is_said():
+    """A book of parts read as one part of two staves lost 800 bars of rest and
+    said nothing: its page did not line up with the file."""
+    two = REST + '<backup><duration>4</duration></backup>' + REST.replace(
+        "<voice>1</voice>", "<voice>5</voice><staff>2</staff>")
+    tree = score(two, two, two, staves=2)
+    page = np.full((500, 1000), 255, dtype=np.uint8)
+    tokens, i = {}, 0
+    for down in (0, 200):
+        for k in range(5):
+            page[TOP + down + k * SPACE, 10:990] = 0
+        page[TOP + down + 17:TOP + down + 24, 340:660] = 0
+        tokens[str(i)] = token("measure", 10, 990, TOP + down, TOP + down + 40, clef={"v": "G2"})
+        i += 1
+    doubts, put = rest_counts.as_printed(
+        tree, [PageRead(page=1, first_measure=0, measures=3, parts=1)],
+        {1: {"tokens": tokens, "staves": 2, "systems": 1}}, {1: page},
+        drawn={1: [(120.0, 10.0, [(10, 990, 4)], False)]})
+    assert put == [] and [(d["kind"], d["measure"]) for d in doubts] == [(rest_counts.UNREAD, None)]
+    assert "with 4 for it" in doubts[0]["detail"]

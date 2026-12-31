@@ -385,3 +385,30 @@ def test_a_number_between_two_staves_is_the_nearer_staffs(monkeypatch):
         page.line(2, [4], number=8)
         found.append([bar.count for bar in lines(page)[0].bars])
     assert found == [[1, 4, 1], [1, None, 1]]
+
+
+def _ranged(text, at, count=""):
+    """A rest under no number (or `count`) with `text` printed `at` spaces under the middle line."""
+    page = Page()
+    page.line(0, [4, ("thick", count), 4], first=(4, 4))
+    page.line(1, [4], number=40)
+    y = TOP + at * SPACE
+    middle = LEFT + 1.5 * WIDE
+    for k, letter in enumerate(text):
+        page.glyph("Words", ord(letter), middle - 5 * len(text) + 10 * k, y, 24.0, 10.0)
+    return [bar.count for bar in lines(page)[0].bars]
+
+
+def test_the_bars_a_rest_stands_for_printed_under_it_are_its_count():
+    """One publisher prints "(28-30)" under every rest of many bars; four of the
+    owner's pieces have the words in the PDF, one of them 290 times (2026-12-31)."""
+    assert _ranged("(28-30)", 4.5) == [1, 3, 1]
+    assert _ranged("28\u201330", 4.5) == [1, 3, 1]
+
+
+def test_a_tempo_over_a_rest_is_not_the_bars_it_stands_for():
+    assert _ranged("(70-80)", -4.5) == [1, None, 1]
+
+
+def test_a_range_and_a_number_that_disagree_are_neither_believed():
+    assert _ranged("(28-30)", 4.5, 3)[1] == 3 and _ranged("(28-30)", 4.5, 5)[1] is None
