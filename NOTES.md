@@ -22222,3 +22222,39 @@ were being written, 14 more a moment after leaving a piece (6 of them with the w
 fetched again, 461 pages in about 10 minutes. **What was written with no network would be lost with it**: not mended.
 
 Trap: `turn-rate.mjs --rest 0` turns 14 times each way whatever the piece (its page count is not on the screen yet): give `--turns`.
+
+## The reading campaign on the servers (2026-12-20)
+
+`tools/remote/camp.py` (with `camp_server.py`, `docker_api.py`, `server_set.py`) runs the campaign's reads, the
+frozen scorer, the test suite and the web build on lin-pancake-01 and lin-fridge-01 instead of the PC, each in a
+container `sheeets-camp` (volume `sheeets-camp` at /camp) that is no live service. How to use it is in the
+campaign's own README beside the sets (`D:\sheeets-work\remote\README.md`); what was measured is here.
+
+- **The whole suite on pancake**: 2,533 tests pass in 763 s with 24 processes (pancake busy with other work:
+  load 36 on 32 threads); the smoke test's 3.5-4 min was on an idle machine.
+- **The web app on fridge** (AVX2; a throwaway `node:22-bookworm` container): `npm ci` and `vite build` in 18 s,
+  with vitest 80 s (85 files pass). Vitest needs `tests/doubt_kinds.json`, README.md, CHANGELOG.md and the Cargo
+  files beside `app/`, or three of its files fail.
+- **A cached read, piece by piece**: pancake took 2.5 times the PC's time on an idle host (bk-001 68 s against
+  26 s) and 4-5 times with 28 of its cores busy (raster-clean bk-008 2,034 s); fridge's 5 cores took 3-4 times
+  (owner parts 1,206-2,572 s against 251-843 s). Memory is not the limit: a cached read holds about 0.2 GB, a
+  Copisteria page on a processor about 1 GB.
+- **tesseract takes every core per call** unless `OMP_THREAD_LIMIT=1`: load 45 on fridge's 6 cores with four
+  pieces reading. The runs set it; the Copisteria wrapper unsets it and gives torch 4 threads on a processor.
+- **The cache is not whole for today's code.** Reading the finding sets with origin/main 8c9172d still ran
+  Copisteria afresh: drawn 24 pages, rclean 21, scans 5, owner 18, rscan 23. Most are page 1 of a piece given to
+  Copisteria again (no new file is left: `adopt` found 0 new files for the owner set's 18 calls, 6 for drawn's 24).
+- **Device did not matter where measured**: the owner set read on fridge's card and on pancake's processors (18
+  fresh pages each) gave byte-identical readings and sidecars for all 8 parts. A read on the PC and on pancake of
+  the same code: 7 of 8 drawn pieces identical (line endings aside), one (a 7-page owner part) written
+  differently in a multi-bar rest's notes (`print-object="no"` without a voice against a voiced rest). So: compare
+  server runs with server runs, never with a PC read.
+- **The server set's first reading** (163 originals, 458 pages, no cache): about 4.5 hours over both hosts with
+  rounds reading beside it. With pancake's 28 CPUs full, a one-page scan took 11-29 min there (Copisteria on the
+  processor, then Audiveris) and 3-5 min on fridge's card; a 90-page drawn piece about 2 hours on fridge, where it
+  had passed 9 hours' estimate on pancake. Its readings were then adopted into the set's cache: read again from it,
+  4 pieces (two read on each host's device) came out byte-identical, with 0 and 2 fresh Copisteria calls.
+- **The live GPU worker reads on its processor**: inside `sheeets-gpu-worker-1` (up 7 days on 2026-12-20)
+  `torch.cuda.is_available()` is False and `nvidia-smi` says "Failed to initialize NVML"; a container made fresh
+  from the same image on the same host has the card. `engines._run` falls back to the processor after two failures,
+  so nothing fails visibly. The cure is to make the container anew (stack 61); not done here (a live stack).
