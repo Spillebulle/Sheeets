@@ -54,6 +54,7 @@ const piece = await server.bring(PIECE, 24); for (let k = 1; k <= 6; k++) await 
 const was = await server.music(piece), versions = (await server.json(`/api/pieces/${piece}`)).current_version_id;
 adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"), "build:", sh("getprop ro.build.type"));
 sh("echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line");
+sh("settings put secure immersive_mode_confirmations confirmed");     // Android's own first-time notice would lie over the app and hold it still
 log(adb("install", "-r", apk).trim().split("\n").at(-1)); adb("reverse", `tcp:${port}`, `tcp:${port}`);
 await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
 await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(seen || base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
