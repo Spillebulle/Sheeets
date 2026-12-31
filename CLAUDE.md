@@ -1055,7 +1055,11 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   any screen. A new route that writes either gets a rule in `changes.ts` (its
   effect on the kept answers, and the server taking the same id twice) or it
   needs the server. Run `app/tools/offline-walk.mjs`, and before a release
-  `tools/android_offline.py`.
+  `tools/android_offline.py`. After a change to how the app starts or to
+  what it keeps in files of its own (`begin.ts`, `guard.ts`, `localkeep.ts`,
+  `public/early.js`): `app/tools/loss-walk.mjs`. An edit goes to those files
+  with its frame, and a start takes the later of them and localStorage: a new
+  key that must survive a kill goes into `DEAR` (`localkeep.ts`).
 - **A piece is duplicated whole, on the server** (2026-12-08;
   `server/duplicate.py` says what goes and why): new rows naming the same
   blobs, every version (a marking is anchored to the version it was drawn

@@ -43,6 +43,9 @@ the server answered or the device did.
 | `local.ts` | what the server answers is kept as it passes; with no network it is answered from there. Says when the server is there again |
 | `changes.ts` | what can be said with no network, and what each does to the kept answers |
 | `keep.ts` | the whole look at the library: what a screen would ask for, for every piece |
+| `safe.ts`, `guard.ts` | all of it once more in files of the app's own (`src-tauri/src/safe.rs`), and what the database lost put back from them |
+| `localkeep.ts` | the same for `localStorage`: who is signed in and the edits not sent, written with the frame that shows them |
+| `begin.ts` | what a start stands on where the database, the files or both fail |
 | `link.svelte.ts` | when: at the start, when the network is back, every quarter of an hour, and 20 seconds after a change |
 
 The rules:

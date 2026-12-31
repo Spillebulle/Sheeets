@@ -59,5 +59,5 @@
   .spacer { flex: 1; }
   .badge { flex: none; white-space: nowrap; }
   .status { font-size: var(--text-control); color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 600px) { .label { display: none; } .tight .name { display: none; } }
+  @media (max-width: 600px) { .label { display: none; } .tight .name { display: none; } .tight .spacer { margin-left: -10px; } }
 </style>

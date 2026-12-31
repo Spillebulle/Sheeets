@@ -101,7 +101,7 @@
       <p class="error">{unreachable}</p>
       {#if shell}
         <p class="hint">{server.base}</p>
-        {#if link.amiss}<p class="hint">{link.amiss}</p>{/if}
+        {#if link.amiss}<p class="hint">The copy of the library on this device could not be opened either.</p>{/if}
         <div class="actions">
           <button class="btn primary" disabled={trying} onclick={again}>Try again</button>
           <button class="btn outline" onclick={leaveServer}>Change server</button>
