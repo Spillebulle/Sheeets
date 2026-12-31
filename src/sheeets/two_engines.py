@@ -2714,6 +2714,7 @@ def read_with_two_engines(
         main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches, source,
                                 drawn_round=drawn)
         doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
+        waves_as_printed(tree, holder, main.pages, doubts, warnings, say)
         if again is not None:
             try:
                 keep_second_reading(again, twice, tree, holder, drawn, stretches)
@@ -2991,6 +2992,26 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
             "noteheads, fermatas, rolls and barlines written as the file draws them")
     return doubts
+
+
+def waves_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                     doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The rolls and trills written as a wavy line over their notes
+    (`waved.as_printed`), which neither engine reads.  After every step that
+    writes a bar anew from a reading, which would lose them."""
+    from . import noteheads, rhythm, waved
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        found = waved.as_printed(tree, spans, rhythm.load(readings, pages, spans),
+                                 noteheads.page_images(readings, pages, spans))
+    except Exception as exc:
+        warnings.append(f"the original was not looked over for wavy lines ({exc})")
+        return
+    doubts.extend(Doubt(**fields) for fields in found)
+    written = sum(1 for fields in found if fields["resolved"])
+    if written:
+        say(f"{written} roll(s) or trill(s) written that the page draws as a wavy line")
 
 
 def held_against_drawing(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
