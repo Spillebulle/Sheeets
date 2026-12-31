@@ -20433,7 +20433,7 @@ files Vite served rendered the stashed code for half its cases (gains of
 
 The owner: "we only have 1 piano, really? ... please also split mallets and keyboards into their own categories";
 real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen at random. Research behind it:
-`C:\Users\spill\sheeets-sound-research\keyboards-strings.md` (keyboard part). Seventeen sounds added
+`D:\sheeets-sound\sheeets-sound-research\keyboards-strings.md` (keyboard part). Seventeen sounds added
 (`tools/make_sounds.py`, the block after `saxophonealto`), all in the new family "Keyboards" (`catalogue.ts`), where
 piano, celesta, the organs, harpsichord and accordion moved too.
 
@@ -20599,7 +20599,7 @@ roughly ten times that.
 ## Brass: every half tone, three strengths, and the brass band's stand-ins (2026-12-22)
 
 The owner: "Brass is really lacking"; real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen
-at random, sounds under the floor replaced. Research behind it: `C:\Users\spill\sheeets-sound-research\brass-woodwind.md`
+at random, sounds under the floor replaced. Research behind it: `D:\sheeets-sound\sheeets-sound-research\brass-woodwind.md`
 (HOME-GAMING). Sources are in `tools/make_sounds.py` (`tinysol`, `Archive`, `IowaScales`, `FreesoundOriginals`, the
 block after `saxophonealto`).
 
@@ -20759,7 +20759,7 @@ with `--only` it drops every other sound.  Merge it with the file before (done h
 
 The owner (2026-12-22): more instruments and more variance, real recordings in lossless quality, CC0 and CC BY allowed
 (credited), sounds under the floor replaced, mallets a family of their own, and takes chosen at random, so that only
-true takes of one note may share it. Research: `sheeets-sound-research\mallets-percussion.md` (HOME-GAMING).
+true takes of one note may share it. Research: `D:\sheeets-sound\sheeets-sound-research\mallets-percussion.md` (HOME-GAMING).
 
 **Iowa's octave files are the session of its 2012 singles.** Iowa's first mallet pages hold one file to an octave
 (`xylophone.rosewood.mf.C6B6.aif`: C6 to B6 struck in turn) at pp, mf and ff; its 2012 pages only ff singles. Each
@@ -21031,7 +21031,7 @@ xylophonehardrubber 10.4, flute 10.3, organ 10.0, trombone 9.8, chimes 9.7, timp
 trumpetmute 7.4, cowbell 7.1, rim 6.9, bongohigh 6.9, violinspizz 6.9, vibraslap 6.8, softtomhigh 6.8, brakesoft 6.8,
 timpani 6.6, thigh 6.6, contrabasstrem 6.5, harp 6.4, triangle 6.3, vibraphonehard 6.3.
 
-**The floor** (`tools/sound_quality.py`, `C:\Users\spill\sheeets-sound-research\quality-audit.md`, every file of
+**The floor** (`tools/sound_quality.py`, `D:\sheeets-sound\sheeets-sound-research\quality-audit.md`, every file of
 every sound): original lossless (no spectral wall under 20 kHz); at least 44.1 kHz and 16 bits used; a real recording
 of that instrument played that way; no run of 3 samples at full scale; hiss at least 50 dB under the file's peak
 (of 1,135 measurable stroke files the median is 74, 95% reach 53, the 28 under 50 lie at 45.4-50); not cut while it
@@ -21082,7 +21082,7 @@ rest changed).
 ## The sound branches merged (sound-library, 2026-12-22)
 
 Nine branches (delivery, keys, strings, brass, winds, mallets, kits, freesound, takes) in that order. Built whole
-from one merged cache (21 GB, `C:\Users\spill\sheeets-sound-cache-merged`, copied from the branches' caches, nothing
+from one merged cache (21 GB, `D:\sheeets-sound\sheeets-sound-cache-merged`, copied from the branches' caches, nothing
 fetched again but the celesta's SF2): **391 sounds, 318 in stereo, 3,184 MB of FLAC** (48 kHz, 24-bit). The owner's
 guess before the work was 1-2 GB; stereo kept is most of the difference.
 
@@ -21273,7 +21273,7 @@ sound in the index uses are let go at start. Downloads only; decoding stays on d
 speed and how the screen keeps up during a full download on the tablet (left for later, the owner, 2026-12-23).
 
 **Not done.** Nobody has listened to it. The parts are not uploaded (`sheeets sounds-upload
-C:\Users\spill\sheeets-sounds-built-chunks`); a server with only whole files serves no parts, so this needs the
+D:\sheeets-sound\sheeets-sounds-built-chunks`); a server with only whole files serves no parts, so this needs the
 upload before the deploy. The first play of a dense piece waits several seconds on the tablet even when its parts
 are kept (decoding 267 MB); that wait is now shown rather than filled with the wrong sound.
 

@@ -1461,6 +1461,7 @@ though they were the whole net.
 | `musicxml2ly` | `C:\Users\spill\tools\bin\musicxml2ly.cmd` | that dir is on PATH |
 | tesseract 5.4.0 | `C:\Program Files\Tesseract-OCR` | on PATH |
 | legacy `eng.traineddata` | `C:\Users\spill\tools\tessdata` | `TESSDATA_PREFIX` (user env var) |
+| sound library build (41 GB, HOME-GAMING) | `D:\sheeets-sound\` : `sheeets-sound-cache-merged`, `sheeets-sound-cache-fs2`, `sheeets-sounds-built`, `sheeets-sounds-built-chunks`, `sheeets-sound-research` | moved from `C:\Users\spill\` on 2026-12-26; junctions with the same names there keep the old paths working (never delete those recursively) |
 
 Both env vars are set for the user, so any program can pick them up, not
 only this session. The venv is outside the OneDrive tree on purpose.
