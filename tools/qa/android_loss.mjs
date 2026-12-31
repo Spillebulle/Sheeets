@@ -60,7 +60,8 @@ await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d
 await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(seen || base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
 await until("the library", `document.querySelectorAll("[data-piece]").length===7`); shot("library");
 await go(`piece/${piece}/play`, "the first page", DRAWN); await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(3000);
-await go("settings", "everything to be here", `/Everything was here/.test(document.body.innerText)`, 240000);
+await go("settings", "Settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`);
+await until("everything to be here", `/Everything was here/.test(document.body.innerText)`, 240000);
 let held; for (let k = 0; k < 90; k++) { held = await ev(HELD); if (held.listed && held.file_copy >= held.listed + held.marks && held.meta && held.file_drawn >= held.meta) break; await sleep(2000); }
 check("everything is there twice", held.file_copy >= held.listed + held.marks && held.file_drawn >= held.meta, JSON.stringify(held));
 

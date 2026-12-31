@@ -23,7 +23,7 @@ async function open(web, base, look = {}) {
   const page = await context.newPage(), refused = [];
   page.on("requestfailed", (q) => refused.push(`${q.failure()?.errorText} ${q.url()}`.slice(0, 160)));
   page.on("pageerror", (e) => wrong.push("page error: " + e.message.slice(0, 200)));
-  page.on("response", (r) => { if (r.status() >= 400) wrong.push(`${r.status()} ${r.request().method()} ${r.url().replace(base, "")}`.slice(0, 160)); });
+  page.on("response", (r) => { if (r.status() >= 400 && !/\/sounds\/builtin\/[0-9a-f]{64}/.test(r.url()))   /* (a test server has no recordings) */ wrong.push(`${r.status()} ${r.request().method()} ${r.url().replace(base, "")}`.slice(0, 160)); });
   page.on("dialog", (d) => d.accept());
   return { page, context, wrong, refused, go: async (hash, wait, ms = 60000) => { await page.goto("http://tauri.localhost/#/" + hash); await page.waitForFunction(wait, null, { timeout: ms }); } };
 }
@@ -48,7 +48,7 @@ if (what === "walk") await Promise.all(pairs.map(async (pair) => {
     const cdp = await context.newCDPSession(page), t = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p }); await t("touchStart", [{ x: 300, y: 500 }]); for (let k = 1; k < 9; k++) await t("touchMove", [{ x: 300 + k * 15, y: 500 + (k % 2) * 8 }]); await t("touchEnd", []);
     for (let k = 0; k < 40; k++) { if ((await server.ink(own)).length === 1) return; await sleep(500); } throw new Error("no stroke on the server"); });
   await step("a set list is made", async () => { await go("setlists", `!!document.querySelector('input[placeholder="Name of a new set list"]')`); await page.getByPlaceholder("Name of a new set list").fill(`List of ${name}`); await page.keyboard.press("Enter"); for (let k = 0; k < 40; k++) { if ((await server.json("/api/setlists")).filter((l) => l.name === `List of ${name}`).length === 1) return; await sleep(500); } throw new Error("not on the server"); });
-  await step("Settings open", () => go("settings", `/Keep the whole library/.test(document.body.innerText)`));
+  await step("Settings open", async () => { await go("settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await page.evaluate(() => { [...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click(); }); await page.waitForFunction(`/Keep the whole library/.test(document.body.innerText)`, null, { timeout: 15000 }); });
   await page.screenshot({ path: `${out}/${name}-settings.png` }); say("nothing failed on the way", !wrong.length, [...new Set(wrong)].slice(0, 6).join("; ")); await context.close();
 }));
 
