@@ -273,7 +273,7 @@ def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, sp
     if not mine:
         return box
     ys, xs = np.nonzero(np.isin(labels, list(mine)))
-    if ys.max() + 1 < 0.25 * space:
+    if ys.max() + 1 < 0.15 * space:
         return box              # the line's own ragged edge
     left, right = min(x, x0 + int(xs.min())), max(x + w, x0 + int(xs.max()) + 1)
     return left, y, right - left, below + int(ys.max()) + 1 - y
