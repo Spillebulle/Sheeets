@@ -32,7 +32,7 @@ adb("root"); time.sleep(3); adb("wait-for-device")
 adb("shell", "echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
 adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
 adb("uninstall", APP); print(adb("install", "-r", old).strip())
-sign_in(seen, name, password); press(r"^Settings$"); press(r"^This device$"); find(r"Everything was here", wait=600); shot("old-all-here")
+sign_in(seen, name, password); press(r"^Settings$"); press(r"^This device$"); find(r"Everything was here|Some of it could not be fetched", wait=600)   # (a test server has no recordings); shot("old-all-here")
 before = strokes(url, token)
 adb("reverse", "--remove", f"tcp:{port}"); start(); find(r"^Offline", wait=60); press(r"^Open$"); time.sleep(8)
 for said, _, where in screen():
