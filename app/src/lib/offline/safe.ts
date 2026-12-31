@@ -8,7 +8,8 @@
 // place can be filled again from the other.
 //
 //   said     what the server does not know yet, written as it is said (`guard.ts`)
-//   local    what lies in localStorage: who is signed in, edits not sent (`localkeep.ts`)
+//   dear     who is signed in and the edits not sent, written as they are made (`localkeep.ts`)
+//   local    the rest of localStorage: this device's settings
 //   copy     the library's answers and the markings seen
 //   drawn    the pages drawn
 //   sounds   the app's own sounds
@@ -19,7 +20,7 @@
 
 export type Head = Record<string, unknown>;
 export type Rec = { head: Head; body: Uint8Array };
-export type Space = "said" | "local" | "copy" | "drawn" | "sounds" | "sets";
+export type Space = "said" | "dear" | "local" | "copy" | "drawn" | "sounds" | "sets";
 
 export interface Safe {
   put(space: Space, name: string, head: Head, body?: ArrayBuffer | Uint8Array | null, sure?: boolean): Promise<void>;

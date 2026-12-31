@@ -599,8 +599,10 @@ export class Autosave {
 
   private keep(): void {
     const ops = flat(this.history);
+    // (the history first: what changes with every press then lies together, behind it, and only that is written to the
+    // app's own files (`offline/localkeep.ts`))
     const u: Unsent = {
-      pieceId: this.pieceId, base: this.base, previous: this.previous, history: this.history, sent: this.sent, at: this.at,
+      history: this.history, pieceId: this.pieceId, base: this.base, previous: this.previous, sent: this.sent, at: this.at,
       takes: this.takes.map(({ done: _, ...t }) => t),
       ...(common(ops, this.posted) === this.posted.length ? {} : { posted: this.posted }),
     };

@@ -31,10 +31,11 @@
   });
 </script>
 
-<header class="topbar">
+<header class="topbar" class:tight={!!trouble || link.footing === "nothing"}>
   <Mark />
   <span class="name">Sheeets</span>
   <span class="spacer"></span>
+  {#if link.footing === "nothing"}<span class="badge caution" role="status" aria-label={`Nothing kept here. ${link.amiss}`} title={link.amiss}>Nothing kept here</span>{/if}
   {#if link.here && !link.online}
     <span class="badge caution" role="status" aria-label={`Offline${link.waiting ? ` · ${link.waiting} to send` : ""}`} title="The copy on this device is shown. What you change is sent when the server can be reached.">Offline{link.waiting ? ` · ${link.waiting} to send` : ""}</span>
   {:else if link.waiting}
@@ -56,6 +57,7 @@
   }
   .name { font-size: 15px; font-weight: 700; color: var(--text-strong); }
   .spacer { flex: 1; }
-  .status { font-size: var(--text-control); color: var(--text-dim); }
-  @media (max-width: 600px) { .label { display: none; } }
+  .badge { flex: none; white-space: nowrap; }
+  .status { font-size: var(--text-control); color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 600px) { .label { display: none; } .tight .name { display: none; } }
 </style>
