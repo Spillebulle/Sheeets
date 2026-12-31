@@ -97,6 +97,19 @@ def test_one_staff_with_a_clef_head_not_read_is_lined_up_bar_after_bar():
                                                  (0, 3): [3]}
 
 
+def test_a_repeat_sign_written_out_in_notes_is_no_bar_that_differs():
+    """A part of rests and one-bar repeat signs: the file holds the bar before
+    again where the page prints a sign, and five such bars of eleven had the
+    whole page, 14 rests of many bars on it, left without its counts."""
+    tree = _score([_n(0), _n(0), _n(0), _n(3)])
+    sign = _mark("mRpt_simile")
+    reading = _reading([[_head(0)], [sign]], [[sign], [_head(3)]], staves=3, systems=3)
+    assert _places(_lined(tree, reading, 4)) == {(0, 0): [0], (0, 1): [], (0, 2): [], (0, 3): [3]}
+    # with no sign read there, two bars of four that differ are a line-up that does not hold
+    bare = _reading([[_head(0)], []], [[], [_head(3)]], staves=3, systems=3)
+    assert _lined(tree, bare, 4) is None
+
+
 def test_one_staff_with_a_bar_more_read_than_written_is_not_lined_up():
     tree = _score([_n(0), _n(1), _n(2)])
     reading = _reading([[_head(0)], [_head(1)], [_head(2)], [_head(3)]], staves=2, systems=2)

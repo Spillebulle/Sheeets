@@ -405,8 +405,9 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
 
     Every staff of the system has to say the same: a measure is the whole
     score's.  A number one of them could not read is taken from the staff
-    beside it.  A page whose PDF draws its music has the drawing for this
-    (`drawn_bars`), and a page with one-line stretches no five lines to go by."""
+    beside it.  Where the PDF draws its music, a drawing that says otherwise of
+    any of the rests has the last word (`_drawing_denies`); a page with
+    one-line stretches has no five lines to go by."""
     from types import SimpleNamespace
 
     from . import barnum
@@ -418,7 +419,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
         if not reading or gray is None or getattr(gray, "ndim", 0) != 2 \
-                or (drawn or {}).get(span.page) or (one_line or {}).get(span.page):
+                or (one_line or {}).get(span.page):
             continue
         here = witness.staves_on(staves, span)
         if not here:
@@ -453,7 +454,9 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
             cells = [rows.get(row) for row in range(len(here))]
             if any(one is None for one in cells) or len({len(one) for one in cells}) != 1 \
                     or not any(cell.thick for cell in cells[0]) \
-                    or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures):
+                    or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures) \
+                    or any(_drawing_denies(cell.count or 0, cell.box, (drawn or {}).get(span.page))
+                           for one in cells for cell in one if cell.thick):
                 continue
             counts = []
             for column in zip(*cells):
