@@ -50,6 +50,9 @@ import numpy as np
 CROSS, ROUND, OTHER = "x", "normal", "other"
 REPEATED = 3   # so many crosses on one line of a percussion staff are their own witness
 TRIANGLE = "inverted triangle"     # MusicXML's name for a triangle with its point down
+TRIANGLE_UP = "triangle"           # and for one with its point up
+DIAMOND = "diamond"
+HOLLOW, FILLED = "hollow", "filled"
 
 # The values printed with a black head.
 BLACK = frozenset({"quarter", "eighth", "16th", "32nd", "64th", "128th"})
@@ -124,8 +127,8 @@ def shape(page: np.ndarray, box: Sequence[float], value: str) -> str | None:
 
     A triangle pointing down (`TRIANGLE`) has the top band at least 0.6
     inked, the bottom at most 0.4 and 0.3 less, and both top corners over
-    0.45 (an ellipse tilted up to the right leaves its top left white).  No
-    class for a triangle pointing up: no page here prints one.
+    0.45 (an ellipse tilted up to the right leaves its top left white).
+    A triangle pointing up (`TRIANGLE_UP`) is told by `triangle`, black.
     """
     if value not in BLACK:
         return None
@@ -142,10 +145,111 @@ def shape(page: np.ndarray, box: Sequence[float], value: str) -> str | None:
         return CROSS                      # thin strokes
     if found["notch"] >= .6 and found["fill"] >= .85:
         return ROUND
+    if triangle(page, box) == (TRIANGLE_UP, FILLED):
+        return TRIANGLE_UP
     if found["top"] >= .6 and found["bottom"] <= .4 and found["top"] - found["bottom"] >= .3 \
             and min(found["tl"], found["tr"]) >= .45:
         return TRIANGLE
     return OTHER
+
+
+def _unit_box(page: np.ndarray, box: Sequence[float]):
+    """The box's ink, which of its rows are staff line, and each pixel's place
+    from -1 to 1 across (`u`) and down (`v`); None off the page or too small."""
+    x1, y1, x2, y2 = (int(round(v)) for v in box)
+    height, width = page.shape[:2]
+    if x1 < 2 or y1 < 0 or x2 > width - 2 or y2 > height or x2 - x1 < 6 or y2 - y1 < 6:
+        return None
+    ink = page < INK
+    core = ink[y1:y2, x1:x2]
+    margin = max(2, (x2 - x1) // 2)
+    before, after = ink[y1:y2, max(0, x1 - margin):x1 - 2], ink[y1:y2, x2 + 2:x2 + margin]
+    if not before.size or not after.size:
+        return None
+    line = (before.mean(axis=1) > _LINE) & (after.mean(axis=1) > _LINE)
+    rows, columns = core.shape
+    v = ((np.arange(rows) + .5) / rows * 2 - 1)[:, None] * np.ones((1, columns))
+    u = np.ones((rows, 1)) * ((np.arange(columns) + .5) / columns * 2 - 1)[None, :]
+    return core, ~line[:, None] & np.ones_like(core), u, v
+
+
+def diamond(page: np.ndarray, box: Sequence[float]) -> str | None:
+    """`HOLLOW` or `FILLED` for a head that is a diamond, None for any other.
+
+    A diamond has ink along the four slanted edges of its box and none in
+    the box's corners; an ellipse reaches into them.  With the staff lines
+    looked through and the box's left and right tenths left out (a stem
+    stands there), on one drawn part: ink in the corners (further than 1.3
+    from the middle, counted along both axes together) 0.00 for every hollow
+    diamond, 0.17 at least for a half note's head, 0.31 for 95 % of black
+    heads; ink along the edges 0.59 at least for a diamond.
+    """
+    found = _unit_box(page, box)
+    if found is None:
+        return None
+    core, kept, u, v = found
+    kept = kept & (abs(u) < 0.8)
+    away = abs(u) + abs(v)
+
+    def part(mask) -> float:
+        mask = mask & kept
+        return float(core[mask].mean()) if mask.any() else 1.0
+
+    if part(away > 1.3) > 0.05 or part((away > 0.75) & (away < 1.15)) < 0.4:
+        return None
+    centre = part(away < 0.35)
+    return HOLLOW if centre <= 0.1 else FILLED if centre >= 0.8 else None
+
+
+# A triangle leaves the box white beside its point and inks the corners of its base.
+_BESIDE_POINT, _BASE, _FULL, _EMPTY = 0.05, 0.45, 0.8, 0.2
+
+
+def triangle(page: np.ndarray, box: Sequence[float]) -> tuple[str, str] | None:
+    """(`TRIANGLE_UP` or `TRIANGLE`, `HOLLOW` or `FILLED`) for a head that is
+    a triangle with its point up or down, None for any other.
+
+    Beside the point, half a box out past each slanted side, there is no ink
+    at all, and the two corners of the base are inked; the inside is full
+    (black) or empty (hollow).  Measured on a drawn part's 57 triangles point
+    up (43 black, 14 hollow), in the box the detector draws round the head:
+    beside the point 0.00 for every one, the base corners 0.60 to 0.82, the
+    inside 1.00 black and 0.00 hollow.  Its other heads: beside the point
+    0.07 at least for a hollow diamond (whose base corners are 0.00), 0.23
+    for a circled cross and a cross, 0.28 for 90 % of 1,516 ordinary heads.
+    A staff line through the box is looked through."""
+    found = _unit_box(page, box)
+    if found is None:
+        return None
+    core, kept, u, v = found
+
+    def part(mask) -> float:
+        mask = mask & kept
+        return float(core[mask].mean()) if mask.any() else math.nan
+
+    for name, sign in ((TRIANGLE_UP, 1), (TRIANGLE, -1)):
+        w = sign * v                    # -1 at the point, 1 at the base
+        half = (1 + w) / 2              # the triangle's half width at that height
+        beside = part((w < 0) & (abs(u) > half + 0.3))
+        base = part((w > 0.5) & (abs(u) > 0.55) & (abs(u) < 0.95))
+        if not (beside <= _BESIDE_POINT and base >= _BASE):
+            continue
+        inside = part((abs(u) < half - 0.35) & (w > -0.1) & (w < 0.55))
+        if inside >= _FULL:
+            return name, FILLED
+        if inside <= _EMPTY:
+            return name, HOLLOW
+        return None
+    return None
+
+
+def hollow_shape(page: np.ndarray, box: Sequence[float]) -> str | None:
+    """`DIAMOND`, `TRIANGLE_UP` or `TRIANGLE` for a hollow head of that shape,
+    None for an ordinary hollow head or anything else."""
+    if diamond(page, box) == HOLLOW:
+        return DIAMOND
+    found = triangle(page, box)
+    return found[0] if found and found[1] == HOLLOW else None
 
 
 # ---------------------------------------------------------------- the rule
@@ -291,6 +395,29 @@ def page_images(readings: str | Path, pages: str | Path, spans: Sequence) -> dic
     return out
 
 
+# The heads read off the page and written where a second witness agrees; the
+# second engine (Audiveris) has a class for each of these but a triangle point up.
+SHAPES = (CROSS, TRIANGLE, TRIANGLE_UP, DIAMOND)
+SECOND_ENGINE = frozenset({CROSS, TRIANGLE, DIAMOND})
+# Seen once on its line and confirmed by nothing, these are not offered: on 56
+# drawn pieces read as pictures, 7 such offers stood where the original
+# prints no diamond or triangle at all, and 1 where it does.
+LONE = frozenset({TRIANGLE_UP, DIAMOND})
+_SAID = {CROSS: "cross", TRIANGLE: "triangle (point down)", TRIANGLE_UP: "triangle (point up)",
+         DIAMOND: "diamond"}
+_PLURAL = {CROSS: "crosses", TRIANGLE: "triangles", TRIANGLE_UP: "triangles (point up)",
+           DIAMOND: "diamonds"}
+
+
+def _seen(page: np.ndarray, token: dict) -> str | None:
+    """The shape of the head in a reading token's box: a black head's by
+    `shape`, a hollow one's only where it is a diamond or a triangle."""
+    value = str(_value(token, "cls"))[5:]
+    if value in BLACK:
+        return shape(page, token["box"], value)
+    return hollow_shape(page, token["box"])
+
+
 def _picture(image) -> np.ndarray:
     if isinstance(image, np.ndarray):
         return image
@@ -303,7 +430,7 @@ def _picture(image) -> np.ndarray:
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                images: Mapping[int, object], other: ET.ElementTree | None = None
                ) -> list[dict]:
-    """Write each cross or triangle the page prints that a second witness confirms, and
+    """Write each cross, triangle or diamond the page prints that a second witness confirms, and
     list what else the page shows that the file does not.  Changes `tree`
     (the `<notehead>` of a note, nothing else); returns each bar as the
     fields of a doubt.  `readings` are the pages' readings with boxes
@@ -342,6 +469,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     of "neither ordinary nor a cross", and its thin crosses, read as crosses
     now, gave 295 crosses written (every one looked at in a sample of 64
     was a cross).
+
+    A triangle point up (`TRIANGLE_UP`, black or hollow) and a hollow
+    diamond (`DIAMOND`) are treated as a cross is, with one difference: the
+    second engine has no class for a triangle point up, so the original
+    showing `REPEATED` of them on that line of a percussion staff is its
+    witness whether or not a second engine read the page.  A hollow head is
+    judged only for those two shapes (`hollow_shape`).
     """
     from . import notes as notes_mod
     from . import witness
@@ -350,8 +484,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     if not staves:
         return []
     clefs = [[bar.clef for bar in staff.bars] for staff in notes_mod.staves(tree)]
-    mine = {head: _lines_with(tree, head) for head in (CROSS, TRIANGLE)}
-    theirs: dict[str, dict[int, set]] = {CROSS: {}, TRIANGLE: {}}
+    mine = {head: _lines_with(tree, head) for head in SHAPES}
+    theirs: dict[str, dict[int, set]] = {head: {} for head in SHAPES}
     if other is not None:
         for head in theirs:
             found = _lines_with(other, head)
@@ -361,7 +495,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 theirs[head] = {0: set().union(*found.values())}
     divisions = {id(part): _divisions(part) for part, _n in staves}
     looked: list[tuple] = []
-    repeated: dict[tuple, int] = {}   # crosses seen per staff and line of percussion
+    repeated: Counter = Counter()   # heads of each shape seen per staff and line of percussion
     for span in spans:
         reading, image = readings.get(span.page), images.get(span.page)
         if not reading or image is None:
@@ -382,30 +516,31 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if not paired:
                 continue
             percussion = index < len(clefs[row]) and clefs[row][index] == "percussion"
-            heads = [(shape(page, token["box"], str(_value(token, "cls"))[5:]), onset, note)
-                     for token, (onset, note) in paired]
+            heads = [(_seen(page, token), onset, note) for token, (onset, note) in paired]
             looked.append((span, row, index, percussion, heads))
             for seen, _onset, note in heads:
-                if seen == CROSS and percussion:
-                    repeated[row, _line(note)] = repeated.get((row, _line(note)), 0) + 1
+                if seen in SHAPES and percussion:
+                    repeated[row, _line(note), seen] += 1
     out: list[dict] = []
     for span, row, index, percussion, heads in looked:
         part, number = staves[row]
         measure = part.findall("measure")[index]
-        written: dict[str, list] = {CROSS: [], TRIANGLE: []}
+        written: dict[str, list] = {head: [] for head in SHAPES}
         held = []
-        unsure: dict[str, list] = {CROSS: [], ROUND: [], OTHER: [], TRIANGLE: []}
+        unsure: dict[str, list] = {head: [] for head in (*SHAPES, ROUND, OTHER)}
         for seen, onset, note in heads:
             now, line = _head(note), _line(note)
-            if seen in (CROSS, TRIANGLE) and now != seen:
+            if seen in SHAPES and now != seen:
+                again = repeated[row, line, seen] >= REPEATED and (
+                    other is None and seen != TRIANGLE or seen not in SECOND_ENGINE)
                 if (line in theirs[seen].get(row, ())
                         or percussion and line in mine[seen].get(row, ())
-                        or percussion and other is None and seen == CROSS
-                        and repeated.get((row, line), 0) >= REPEATED):
+                        or percussion and again):
                     _set_head(note, seen)
                     written[seen].append((onset, line))
                     held.append(now)
-                elif seen == CROSS or percussion:
+                elif seen == CROSS or percussion and (
+                        seen not in LONE or repeated[row, line, seen] >= 2):
                     unsure[seen].append((onset, line))
             elif seen == ROUND and now == CROSS:
                 unsure[ROUND].append((onset, line))
@@ -417,14 +552,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                  "number": measure.get("number")}
         if any(written.values()):
             was = " and ".join(sorted(set(held)))
-            names = [name for head, name in ((CROSS, "crosses"), (TRIANGLE, "triangles"))
-                     if written[head]]
+            names = [_PLURAL[head] for head in SHAPES if written[head]]
             printed = "; and ".join(
-                f"{len(written[head])} {name} notehead(s)"
+                f"{len(written[head])} {_SAID[head]} notehead(s)"
                 + (f" at {_say(written[head])}" if len(names) > 1 else "")
-                for head, name in ((CROSS, "cross"), (TRIANGLE, "triangle (point down)"))
-                if written[head])
-            at = "" if len(names) > 1 else f", at {_say(written[CROSS] or written[TRIANGLE])}"
+                for head in SHAPES if written[head])
+            at = "" if len(names) > 1 else \
+                f", at {_say(next(written[head] for head in SHAPES if written[head]))}"
             out.append({**where, "kind": WRITTEN, "suggestions": [],
                         "resolved": f"{' and '.join(names)} written as the original prints them",
                         "detail": f"the original prints {printed} here "
@@ -432,8 +566,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                   f"written as {' and '.join(names)}, " + (
                                       "the original showing them on that line again and again"
                                       if other is None else
-                                      "the second engine or the staff's other notes on that "
-                                      f"line having {' and '.join(names)} too")})
+                                      "the second engine, the staff's other notes on that "
+                                      "line or the original again and again on that line "
+                                      f"having {' and '.join(names)} too")})
         said, offered = [], []
         if unsure[CROSS]:
             said.append("the original prints a cross notehead that nothing else here "
@@ -443,10 +578,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             said.append("the original prints an ordinary head where the reading has a cross "
                         f"at {_say(unsure[ROUND])}")
             offered.append(f"normal at {_say(unsure[ROUND])}")
-        if unsure[TRIANGLE]:
-            said.append("the original prints a triangle notehead, point down, that nothing "
-                        f"else here confirms at {_say(unsure[TRIANGLE])}")
-            offered.append(f"{TRIANGLE} at {_say(unsure[TRIANGLE])}")
+        for head in SHAPES[1:]:
+            if unsure[head]:
+                said.append(f"the original prints a {_SAID[head]} notehead that nothing "
+                            f"else here confirms at {_say(unsure[head])}")
+                offered.append(f"{head} at {_say(unsure[head])}")
         if unsure[OTHER]:
             said.append("the original prints a black head that is neither ordinary nor a "
                         f"cross at {_say(unsure[OTHER])}")

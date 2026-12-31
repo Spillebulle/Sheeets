@@ -813,3 +813,92 @@ def test_one_drawn_sign_alone_in_a_fermata_box_confirms_it_and_a_word_does_not()
                                 vector.Glyph("Text", 110, 117, 58, 20, 126)])
     assert drawn._drawn_alone_in(box, alone)
     assert not drawn._drawn_alone_in(box, word)
+
+
+def _draw_up(page, box, hollow=False):
+    """A triangle point up filling the head's box; `hollow`: its outline only."""
+    x1, y1, x2, y2 = box
+    x = (x1 + x2) / 2
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    t = (yy - y1) / (y2 - y1)
+    inside = (t >= 0) & (t <= 1) & (abs(xx - x) <= t * (x2 - x1) / 2)
+    if hollow:
+        inner = (t >= 0.3) & (t <= 0.82) & (abs(xx - x) <= t * (x2 - x1) / 2 - 4)
+        inside &= ~inner
+    page[inside] = 0
+
+
+def test_a_character_that_is_a_triangle_point_up_is_written_as_one():
+    """A drawn part's triangle (the instrument) prints its heads as triangles
+    point up, black for a quarter and hollow for a half: 43 and 14 heads, all
+    read ordinary until a triangle point up had a name (2026-12-20)."""
+    for hollow, value in ((False, "quarter"), (True, "half")):
+        reading = _reading([1])
+        boxes = _heads(reading)
+        page = _picture()
+        for box in boxes:
+            _draw_up(page, box, hollow=hollow)
+        layer = _layer()
+        layer.glyphs.extend(_characters(boxes, code=0x50))
+        tree = _score(QUARTERS.replace("quarter", value))
+        found, _settled = drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                                            {1: [("note_quarter", box) for box in boxes]},
+                                            {1: page})
+        assert _shapes(tree) == [[("triangle", None)] * 4], hollow
+        assert "triangle (point up)" in found[0]["detail"]
+
+
+def test_a_hollow_diamond_on_half_notes_is_written_and_says_nothing_of_filling():
+    """The drawn part's hollow diamonds were all half notes, and a half note
+    was never touched: 8 printed, 0 written.  On a half note the head is
+    hollow anyway, so no `filled` is written."""
+    reading = _reading([1])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_diamond(page, box)
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes, code=0x4F))
+    tree = _score(QUARTERS.replace("quarter", "half"))
+    drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                      {1: [("note_quarter", box) for box in boxes]}, {1: page})
+    assert _shapes(tree) == [[("diamond", None)] * 4]
+
+
+def test_an_ordinary_or_black_character_on_a_half_note_is_left_alone():
+    """A half note's ordinary head is another character than a quarter's and
+    says nothing; a black character on a note read as a half is the reader's
+    value in doubt, not a head to write."""
+    for draw in (_draw_round, lambda page, box: _draw_up(page, box)):
+        reading = _reading([1])
+        boxes = _heads(reading)
+        page = _picture()
+        for box in boxes:
+            draw(page, box)
+        layer = _layer()
+        layer.glyphs.extend(_characters(boxes, code=0x51))
+        tree = _score(QUARTERS.replace("quarter", "half"))
+        found, _settled = drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                                            {1: [("note_quarter", box) for box in boxes]},
+                                            {1: page})
+        assert found == [] and _shapes(tree) == [[("normal", None)] * 4]
+
+
+def test_a_tie_through_one_diamonds_corner_does_not_unname_the_character():
+    """A drawn part's black diamonds: 6 read as diamonds and 2 as a shape of
+    no name, where a tie starts in the box's corner.  A glyph of no name says
+    nothing against a diamond or a triangle; the four are diamonds."""
+    reading = _reading([1])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_diamond(page, box, hollow=False)
+    x1, y1, x2, y2 = (int(v) for v in boxes[0])
+    page[y2 - 6:y2, x2 - 9:x2 - 3] = 0          # a tie's end in the bottom right corner
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes, code=0x52))
+    seen = {1: [("note_quarter", box) for box in boxes]}
+    assert drawn.head_characters({1: layer}, seen, {1: page}) == {("Opus", 0x52): ("diamond", None)}
+    tree = _score(QUARTERS)
+    drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer}, seen, {1: page})
+    assert _shapes(tree) == [[("diamond", None)] * 4]

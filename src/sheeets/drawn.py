@@ -711,46 +711,14 @@ HEADS_DRAWN = "noteheads written as the original draws them"
 DIAMOND = "diamond"
 # A character is given a shape when this much of its heads have it, of at least this many.
 SAME_SHAPE, FEWEST_HEADS = 0.8, 3
+POINTED = frozenset({"diamond", "triangle", "inverted triangle"})
 
 
 def diamond(page, box: Sequence[float]) -> str | None:
-    """"hollow" or "filled" for a head that is a diamond, None for any other.
+    """"hollow" or "filled" for a head that is a diamond (`noteheads.diamond`)."""
+    from . import noteheads
 
-    A diamond has ink along the four slanted edges of its box and none in
-    the box's corners; an ellipse reaches into them.  With the staff lines
-    looked through and the box's left and right tenths left out (a stem
-    stands there), on one drawn part: ink in the corners (further than 1.3
-    from the middle, counted along both axes together) 0.00 for every hollow
-    diamond, 0.17 at least for a half note's head, 0.31 for 95 % of black
-    heads; ink along the edges 0.59 at least for a diamond.
-    """
-    import numpy as np
-
-    x1, y1, x2, y2 = (int(round(v)) for v in box)
-    height, width = page.shape[:2]
-    if x1 < 2 or y1 < 0 or x2 > width - 2 or y2 > height or x2 - x1 < 6 or y2 - y1 < 6:
-        return None
-    ink = page < 128
-    core = ink[y1:y2, x1:x2]
-    margin = max(2, (x2 - x1) // 2)
-    before, after = ink[y1:y2, max(0, x1 - margin):x1 - 2], ink[y1:y2, x2 + 2:x2 + margin]
-    if not before.size or not after.size:
-        return None
-    line = (before.mean(axis=1) > 0.8) & (after.mean(axis=1) > 0.8)
-    rows, columns = core.shape
-    v = ((np.arange(rows) + .5) / rows * 2 - 1)[:, None] * np.ones((1, columns))
-    u = np.ones((rows, 1)) * ((np.arange(columns) + .5) / columns * 2 - 1)[None, :]
-    kept = ~line[:, None] & (abs(u) < 0.8)
-    away = abs(u) + abs(v)
-
-    def part(mask) -> float:
-        mask = mask & kept
-        return float(core[mask].mean()) if mask.any() else 1.0
-
-    if part(away > 1.3) > 0.05 or part((away > 0.75) & (away < 1.15)) < 0.4:
-        return None
-    centre = part(away < 0.35)
-    return "hollow" if centre <= 0.1 else "filled" if centre >= 0.8 else None
+    return noteheads.diamond(page, box)
 
 
 def _picture(image):
@@ -778,8 +746,10 @@ def head_characters(drawn: Mapping[int, vector.Layer],
     (`vector.glyph_classes`).  Its shape is read off every one of its glyphs
     together (`noteheads.shape`, `diamond`), each in the box the detector
     draws round such a head, and it is given a name when four in five of at
-    least three agree: an ordinary head, a cross, a triangle point down, a
-    diamond.  One glyph alone can be misjudged -- a thin cross under a beam,
+    least three agree: an ordinary head, a cross, a triangle point down or
+    up, a diamond, each of the last three black or hollow
+    (`noteheads.triangle`: a drawn part's 57 triangles point up, black and
+    hollow, came back ordinary until 2026-12-20).  One glyph alone can be misjudged -- a thin cross under a beam,
     a head on a staff line; the same character 1,257 times cannot be 43 times
     another head.  A character none of that names (a circle with a cross in
     it) is left out."""
@@ -804,6 +774,10 @@ def head_characters(drawn: Mapping[int, vector.Layer],
             if found:
                 votes[glyph.key][(DIAMOND, "no" if found == "hollow" else None)] += 1
                 continue
+            pointed = noteheads.triangle(picture, box)
+            if pointed:
+                votes[glyph.key][(pointed[0], "no" if pointed[1] == noteheads.HOLLOW else None)] += 1
+                continue
             votes[glyph.key][(noteheads.shape(picture, box, "quarter"), None)] += 1
     out = {}
     for key, counted in votes.items():
@@ -811,8 +785,15 @@ def head_characters(drawn: Mapping[int, vector.Layer],
         if total < FEWEST_HEADS:
             continue
         (shape, filled), n = counted.most_common(1)[0]
-        if n >= SAME_SHAPE * total and shape in (noteheads.ROUND, noteheads.CROSS,
-                                                  noteheads.TRIANGLE, DIAMOND):
+        # A tie or a stem through a diamond's or a triangle's corner makes
+        # that glyph a shape of no name, never another named one: a drawn
+        # part's black diamonds were 6 diamonds and 2 "other" of 8.  Those
+        # are left out of the count for these shapes only (a circled cross is
+        # a cross 24 times and "other" 10, and is no cross).
+        if shape in POINTED:
+            total -= counted[(noteheads.OTHER, None)]
+        if n >= SAME_SHAPE * total and n * 2 > sum(counted.values()) \
+                and shape in (noteheads.ROUND, *noteheads.SHAPES):
             out[key] = (shape, filled)
     return out
 
@@ -827,9 +808,12 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
     measure index) every head of which is now a named character -- an
     earlier doubt that a head there may be another shape is answered.
 
-    Only a black-valued note is touched (a half note's ordinary head is
-    another character than a quarter's, and says nothing), and only one
-    whose head the reader boxed and paired with it (`noteheads.pair`).
+    A note the reader boxed and paired with it (`noteheads.pair`) is touched
+    where it has a black value, or a hollow one (half, whole) and the
+    character is a hollow diamond or triangle: a half note's ordinary head is
+    another character than a quarter's and says nothing, but on a drawn part
+    the hollow diamonds and triangles were all half notes and were all left
+    ordinary.
     """
     from . import noteheads
 
@@ -863,19 +847,20 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
                 if len(inside) != 1:
                     every = False
                     continue
-                if (note.findtext("type") or "").strip() not in noteheads.BLACK:
-                    continue
                 name, filled = names[inside[0].key]
+                black = (note.findtext("type") or "").strip() in noteheads.BLACK
+                if not black and (name == noteheads.ROUND or not filled):
+                    continue
                 if noteheads._head(note) == name:
                     continue
                 noteheads._set_head(note, name)
                 head = note.find("notehead")
                 head.attrib.pop("filled", None)
-                if filled:
+                if filled and black:
                     head.set("filled", filled)
                 said = ("hollow " if filled == "no" else "") + \
                     {noteheads.CROSS: "cross", noteheads.ROUND: "ordinary",
-                     noteheads.TRIANGLE: "triangle (point down)"}.get(name, name)
+                     **noteheads._SAID}.get(name, name)
                 changed.setdefault(f"{said}, drawn {counts[inside[0].key]} times in the piece",
                                    []).append((onset, noteheads._line(note)))
             if every:
