@@ -33,6 +33,7 @@ async function attach() {
       ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("refused")); });
       const mine = ws; ws.onclose = () => { if (ws === mine) { for (const [, no] of waiting.values()) no(new Error("the line to the page was cut")); waiting.clear(); } };
       ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
+      if (!(await ev(`location.hostname.endsWith("tauri.localhost")&&document.readyState==="complete"`))) { ws.close(); throw new Error("not the app's page yet"); }
       return;
     } catch { await sleep(250); }
   }
