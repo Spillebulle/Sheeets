@@ -23,13 +23,14 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import sys
 import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 API = "https://sheeets.blarrowtv.com"
-PROTECTED = ("horror show", "mnemosyne phrases")
+PROTECTED = re.compile(r"horror\s*show|mnemosyne\s*phrases", re.I)   # some are written without the space
 
 UPLOADS = ("import sqlite3, json\n"
            "db = sqlite3.connect('file:/data/sheeets.db?mode=ro', uri=True)\n"
@@ -88,7 +89,7 @@ def fetch(a) -> int:
                     pdf.write_bytes(tar.extractfile(tar.getmembers()[0]).read())
             private[sid] = {"title": p["title"], "part": p.get("part"), "instrument": p.get("instrument"),
                             "piece": p["id"], "sha": sha,
-                            "protected": any(w in p["title"].lower() for w in PROTECTED), "also": []}
+                            "protected": bool(PROTECTED.search(p["title"])), "also": []}
     # classes come later (`classify`, on a server); until then every piece is "unclassified"
     (root / "manifest.json").write_text(json.dumps({
         "about": "The owner's originals on the live server (tools/remote/server_set.py); titles only in the "

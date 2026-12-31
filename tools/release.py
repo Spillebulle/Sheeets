@@ -78,7 +78,7 @@ PREVIOUS, GPU_PREVIOUS = "sheeets:previous", "sheeets:gpu-previous"
 PYTHON = "/opt/sheeets/bin/python"                 # not on PATH in the image
 SNAPSHOT = ROOT / "src/sheeets/server/snapshot.py"
 # The owner's pieces nothing may change (CLAUDE.md, "Production"): opened, never written.
-PROTECTED = re.compile(r"horror show|mnemosyne phrases", re.I)
+PROTECTED = re.compile(r"horror\s*show|mnemosyne\s*phrases", re.I)   # some are written without the space
 OTHERS = 3                                         # newest other pieces opened before and after
 
 started = time.time()

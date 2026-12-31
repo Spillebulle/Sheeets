@@ -196,9 +196,10 @@ def test_the_release_opens_every_protected_piece_and_the_newest_others():
     release = _release()
     pieces = {p["id"]: p for p in [
         piece("h", "Horror Show - Percussion 1", 1), piece("m", "Mnemosyne Phrases - Timpani", 2),
+        piece("w", "HorrorShow - Timpani", 0),
         piece("a", "A", 3), piece("b", "B", 4), piece("c", "C", 5), piece("d", "D", 6),
         piece("r", "Run", 7, measuring=True), piece("n", "No reading", 8, version=None)]}
-    assert [p["id"] for p in release.sample(pieces)] == ["h", "m", "d", "c", "b"]
+    assert [p["id"] for p in release.sample(pieces)] == ["h", "m", "w", "d", "c", "b"]
 
 
 def test_the_release_calls_a_lost_piece_a_failed_page_or_lost_markings_a_fault():
