@@ -18,6 +18,7 @@ jobs:
   versions:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only versions]')"
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -41,11 +42,13 @@ jobs:
           for p in 8441 8442; do for i in $(seq 60); do curl -sf http://127.0.0.1:$p/api/health && break; sleep 1; done; done
       - name: Old and new apps with old and new servers
         if: always()
+        timeout-minutes: 8
         run: |
           W=src/sheeets/server/web; n=http://127.0.0.1:8442; o=http://127.0.0.1:8441
           node tools/qa/compat.mjs walk shots/walk w/token w/worker "$(cat w/piece)" "0.9.2 app, new server=t/OLD/$W@$n" "beta.4 app, new server=t/BETA/$W@$n" "new app, 0.9.2 server=t/NEW/$W@$o" "new app, new server=t/NEW/$W@$n"
       - name: The badge
         if: always()
+        timeout-minutes: 8
         run: node tools/qa/compat.mjs badge shots/badge w/token w/worker "$(cat w/piece)" t/NEW/src/sheeets/server/web@http://127.0.0.1:8442
       - uses: actions/upload-artifact@v4
         if: always()
@@ -54,6 +57,7 @@ jobs:
   loss:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only loss]')"
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +89,7 @@ jobs:
   over:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only over]')"
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5

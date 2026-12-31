@@ -29,7 +29,7 @@ const DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn
 
 if (what === "walk") await Promise.all(pairs.map(async (pair) => {
   const [, name, web, base] = /^(.*?)=(.*)@(http.*)$/.exec(pair), server = client(base, token), own = await server.bring(`Invented study for ${name}`, 16), was = await server.music(own);
-  const { page, wrong, go, context } = await open(web, base), say = (x, ok, more) => check(`${name}: ${x}`, ok, more), step = async (x, f) => { try { const more = await f(); say(x, true, more ?? ""); } catch (e) { say(x, false, e.message.split("\n")[0].slice(0, 220)); await page.screenshot({ path: `${out}/${name}-${x.replace(/\W+/g, "-")}.png` }).catch(() => {}); } };
+  const { page, wrong, go, context } = await open(web, base), say = (x, ok, more) => check(`${name}: ${x}`, ok, more), step = async (x, f) => { try { const more = await Promise.race([f(), sleep(150000).then(() => { throw new Error("no end after 150 s"); })]); say(x, true, more ?? ""); } catch (e) { say(x, false, e.message.split("\n")[0].slice(0, 220)); await page.screenshot({ path: `${out}/${name}-${x.replace(/\W+/g, "-")}.png`, timeout: 15000 }).catch(() => {}); } };
   await step("library", () => go("", `document.querySelectorAll("[data-piece]").length>=9`));
   await step("a piece shows its music", () => go(`piece/${piece}/play`, DRAWN, 90000));
   await step("pages turn", async () => { const at = () => page.locator(".viewer").getAttribute("data-where"), a = await at(); await page.keyboard.press("PageDown"); await page.waitForFunction((w) => document.querySelector(".viewer")?.dataset.where !== w, a, { timeout: 8000 }); return `${a} -> ${await at()}`; });
