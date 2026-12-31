@@ -5,13 +5,13 @@
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both] [--again 30]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both] [--again 30] [--edits]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), again = +option("--again", 0), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), again = +option("--again", 0), edits = flag("--edits"), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
 const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
@@ -134,6 +134,26 @@ await sleep(15000); kill(); await start(); await sleep(20000); now = await look(
 check("and once: the same 35 s and another start later", whole(now), JSON.stringify(now));
 check("nothing waits and nothing was refused", await ev(`(async()=>{const h=await ${HELD};return h.queue===0&&!document.querySelector(".refused")&&!Object.keys(localStorage).some(k=>k.startsWith("sheeets.unsent."))})()`)); shot("end");
 }
+
+// ---- one edit, the app killed this long after it has it, storage lost or not: how long is an edit on no disk?
+if (edits) {
+  const KEY = `sheeets.unsent.${piece}`, tally = {};
+  for (let round = 0; round < 3; round++) for (const wait of [200, 400, 600, 900, 1500]) for (const lose of [false, true]) {
+    const name = `${wait} ms, ${lose ? "databases deleted" : "nothing deleted"}`, seen = (tally[name] ??= []);
+    try {
+      kill(); await sleep(400); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length`, 20000);
+      await ev(`localStorage.removeItem(${JSON.stringify(KEY)});1`); await sleep(6500); kill(); await sleep(300); await start();
+      await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 40000); await sleep(1200);
+      await ev(`(()=>{const b=document.querySelector('[data-mode="select"]');if(b&&b.getAttribute("aria-pressed")!=="true")b.click();return 1})()`); await sleep(300);
+      await touch(await ev(`(()=>{const r=document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")[5].getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); await sleep(900);
+      const had = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`); await key("ArrowUp", "ArrowUp", 38);
+      let has = null; for (let k = 0; k < 60 && !has; k++) { has = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`); if (!has) await sleep(15); }
+      const at = Date.now(); if (had || !has) { seen.push("not made"); continue; } await sleep(wait); kill(); const real = Date.now() - at;
+      await sleep(500); if (lose) sh(`rm -rf ${store}/IndexedDB`); await start(); await until("a start", `document.readyState==="complete"&&document.body.innerText.length>20`, 20000); await sleep(800);
+      seen.push(`${(await ev(`localStorage.getItem(${JSON.stringify(KEY)})`)) ? "kept" : "LOST"} ${real}`);
+    } catch (e) { seen.push("no answer"); log(name, e.message.slice(0, 120)); }
+  }
+  for (const [name, seen] of Object.entries(tally)) log(`edit, killed after ${name}: ${seen.join(", ")}`); }
 
 // ---- the same loss many times over, with no server: is the library there each time?  (what a start does while the database is made anew is a race)
 if (again) {

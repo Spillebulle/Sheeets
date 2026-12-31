@@ -107,6 +107,8 @@ jobs:
           - { name: at-once, how: "--last stroke --after 0" }
           - { name: often, how: "--last none --again 30" }
           - { name: often-2, how: "--last none --again 30" }
+          - { name: edits, how: "--last none --edits" }
+          - { name: edits-2, how: "--last none --edits" }
           - { name: both-stores, how: "--last edit --after 3000 --both" }
     steps:
       - uses: actions/checkout@v5
