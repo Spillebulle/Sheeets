@@ -1,5 +1,4 @@
-"""The published app with a whole library and a stroke not sent, updated in place to the new one with no server in reach; then the
-new one's storage lost as well.  The real, signed APKs, found by their words on the screen; an emulator with root.
+"""The published app with a whole library and a stroke not sent, updated in place to the new one with no server in reach (a loss after it: android_loss.mjs).  The real, signed APKs, found by their words on the screen; an emulator with root.
 
     python tools/qa/android_over.py <old.apk> <new.apk> <http://127.0.0.1:port> <name> <password> <token-file> <shots> <https://127.0.0.1:port>
 """
@@ -49,9 +48,7 @@ last, end = -1, time.time() + 240
 while time.time() < end and (kept() != last or last < 20): last = kept(); time.sleep(15)
 check("the second copy is made of what the old app left", last > 20, f"{last} files; {held()} KB in the databases")
 
-adb("shell", "am", "force-stop", APP); time.sleep(1); adb("shell", f"rm -rf {STORE}"); check("the databases are gone", "No such" in adb("shell", f"ls -d {STORE}"))
-start(); find(r"^Offline · \d+ to send$", wait=90); shot("new-after-the-loss"); press(r"^Open$"); time.sleep(8); shot("new-piece-after-the-loss")
-check("after the loss the stroke still waits and a piece opens", strokes(url, token) == before)
+press(r"^Open$"); time.sleep(8); shot("new-piece-offline")
 adb("reverse", f"tcp:{port}", f"tcp:{port}"); began = time.time()
 while strokes(url, token) == before and time.time() - began < 120: time.sleep(1)
 took = time.time() - began; time.sleep(20); n = strokes(url, token) - before
