@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
-from . import witness
+from . import rest_signs, witness
 
 REAL = witness.REAL
 #: A thick line the engine has no sign for is at least this long, in spaces:
@@ -34,11 +34,19 @@ LONG = 3.0
 @dataclass(frozen=True)
 class Cell:
     """What one printed bar is: a rest of `count` bars (None: a thick line
-    whose number was not read)."""
+    whose number was not read, or old signs that say another count than the
+    number by them, `differs`)."""
 
     count: int | None
     box: tuple[float, float, float, float]
     thick: bool = True
+    signs: int | None = None        # what the old signs count, where they are drawn (`rest_signs`)
+    number: int | None = None       # and the number read by them
+
+    @property
+    def many(self) -> bool:
+        """A rest of more bars than one, or of a number not known."""
+        return self.thick or self.signs is not None
 
 
 def _cls(token: dict) -> str:
@@ -50,11 +58,14 @@ def _middle(token: dict) -> tuple[float, float]:
     return (x0 + x1) / 2, (y0 + y1) / 2
 
 
-def barlines(tokens: Sequence[dict], space: float) -> list[float]:
-    """The x of each barline of a bar's tokens, a double one once."""
+def barlines(tokens: Sequence[dict], space: float, top: float | None = None) -> list[float]:
+    """The x of each barline of a bar's tokens, a double one once.  With
+    `top`, the staff's top line, not what is only two spaces tall and called
+    a barline (`rest_signs.is_barline`)."""
     out: list[float] = []
     for x in sorted(_middle(t)[0] for t in tokens
-                    if "box" in t and _cls(t).startswith("barLine") and witness._real(t) >= REAL):
+                    if "box" in t and _cls(t).startswith("barLine") and witness._real(t) >= REAL
+                    and (top is None or rest_signs.is_barline(t["box"], top, space))):
         if out and x - out[-1] <= 1.5 * space:
             out[-1] = x
         else:
@@ -77,12 +88,15 @@ def staff(tokens: Sequence[dict]) -> tuple[float, float] | None:
 
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
            thick: Sequence[tuple[float, float]],
-           read: Callable[[tuple[float, float, float, float]], int | None]) -> list[Cell] | None:
+           read: Callable[[tuple[float, float, float, float]], int | None],
+           signs_in: Callable[[float, float, Sequence], tuple[int, tuple] | None] | None = None
+           ) -> list[Cell] | None:
     """The cells of one bar of the reading, from `left` (the barline before
     it) to its own last barline; None where any of them holds music, or
     nothing that can be told.  `thick`: the thick lines the picture shows on
-    this staff.  `read` gives the number over a line in a box."""
-    edges = [x for x in barlines(tokens, space) if x > left + space]
+    this staff.  `read` gives the number over a line in a box, `signs_in`
+    what the old signs between two barlines count (`rest_signs.count`)."""
+    edges = [x for x in barlines(tokens, space, top if signs_in else None) if x > left + space]
     if not edges:
         return None
     middle = top + 2 * space
@@ -102,6 +116,16 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
         if not here:
             if b - a < 2 * space:
                 continue            # two strokes of one barline
+            old = signs_in(a, b, [t["box"] for t in tokens if "box" in t
+                                  and _cls(t).startswith(rest_signs.BESIDE)
+                                  and a - space < _middle(t)[0] < b + space]) \
+                if signs_in and not any(_cls(t).startswith("note_") for t in music) else None
+            if old is not None:
+                bars, box = old
+                number = read(box)
+                out.append(Cell(bars if number in (None, bars) else None, box, thick=False,
+                                signs=bars, number=number))
+                continue
             if len(music) != 1 or not _cls(music[0]).startswith(("mRest", "rest_whole")):
                 return None
             out.append(Cell(1, tuple(music[0]["box"]), thick=False))

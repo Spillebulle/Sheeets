@@ -430,7 +430,9 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             seen.append(one)
         elif len(one["cells"]) > 1 and seen[k]["held"] is None \
                 or seen[k]["count"] is None and one["cells"][0] is not None \
-                and seen[k]["held"] is None:
+                and seen[k]["held"] is None \
+                or any(one["signs"]) and one["count"] != seen[k]["count"] \
+                and seen[k]["held"] is None:        # the old signs say another count
             seen[k] = one
     return sorted(seen, key=lambda one: one["measure"])
 
@@ -454,11 +456,15 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     could not be lined up again (2026-12-31).  A page that has both one-line
     stretches and five lines is left to the other way.
 
+    A block for four bars that the engine took for a barline has cut its bar in
+    two in the file as well: the bar before the block is then one of the
+    rest's own, and the rest is written one shorter ("before", how many).
+
     `places`, where given, is filled with where each bar of the reading
     stands: page -> [(measure, top, space, left, right)], for `_not_said`."""
     from types import SimpleNamespace
 
-    from . import barnum
+    from . import barnum, rest_signs
 
     staves = witness._staves(tree)
     parts = tree.getroot().findall("part")
@@ -482,6 +488,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
         rows_at = [(top, top + 4 * space) for top, space, *_ in lines_of(reading)]
         thick: dict[tuple[int, int], list] = {}
         by_index: dict[int, dict[int, list | None]] = {}
+        before: dict[tuple[int, int], int] = {}         # bars cut off it at a block, by bar and staff
         for row in range(len(here)):
             for line in _lines_of_bars(bars, row):
                 where = rest_cells.staff([t for index in line for t in bars[(row, index)]])
@@ -499,11 +506,20 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         return read(gray, box, top + space, space, under=False)
                     return read(gray, box, top, space, others=others)
 
+                def old_signs(a, b, known):
+                    return rest_signs.count(gray, a + 0.3 * space, b - 0.3 * space, top, space, known)
+
+                carried: list[dict] = []
                 for index in line:
-                    tokens = bars[(row, index)]
+                    tokens = [*carried, *bars[(row, index)]]
+                    edges = rest_cells.barlines(tokens, space, top if lone is None else None)
+                    if not edges and index != line[-1] and rest_cells.barlines(tokens, space):
+                        carried = tokens                # it ends at a block, not at a barline
+                        before[index + 1, row] = before.pop((index, row), 0) + 1
+                        continue
+                    carried = []
                     by_index.setdefault(index, {})[row] = rest_cells.of_bar(
-                        tokens, left, top, space, ink, number)
-                    edges = rest_cells.barlines(tokens, space)
+                        tokens, left, top, space, ink, number, old_signs if lone is None else None)
                     if places is not None:
                         places.setdefault(span.page, []).append(
                             (index, top, space, left, edges[-1] if edges else left))
@@ -514,22 +530,35 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
             if alone and any(_proved(cell.box, lines_drawn) for one in cells for cell in one or ()):
                 continue
             if any(one is None for one in cells) or len({len(one) for one in cells}) != 1 \
-                    or not any(cell.thick for cell in cells[0]) \
+                    or not any(cell.many for cell in cells[0]) \
                     or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures) \
                     or any(_drawing_denies(cell.count or _drawing_says(cell.box, lines_drawn) or 0,
                                            cell.box, lines_drawn)
-                           for one in cells for cell in one if cell.thick):
+                           for one in cells for cell in one if cell.many):
                 continue
+            cut = {before.get((index, row), 0) for row in range(len(here))}
+            if len(cut) != 1 or any(_notes_in(ms[index - k])
+                                    for ms in measures for k in range(1, max(cut) + 1)):
+                continue
+            first = cut.pop()
             counts = []
             for column in zip(*cells):
                 said = {cell.count for cell in column if cell.count is not None} \
                     or {n for cell in column if cell.thick
                         for n in [_drawing_says(cell.box, lines_drawn)] if n is not None}
                 counts.append(said.pop() if len(said) == 1 else None)
+            if first and (counts[0] is None or counts[0] <= first):
+                continue
+            if first:
+                counts[0] -= first
             out.append({"page": span.page, "measure": index, "line": True, "held": None,
                         "count": counts[0] if len(counts) == 1 else None, "cells": counts,
-                        "counts": counts,
-                        "boxes": [cell.box for one in cells for cell in one if cell.thick],
+                        "counts": counts, "before": first,
+                        "signs": [next((c.signs for c in column if c.signs), None)
+                                  for column in zip(*cells)],
+                        "numbers": [next((c.number for c in column if c.number), None)
+                                    for column in zip(*cells)],
+                        "boxes": [cell.box for one in cells for cell in one if cell.many],
                         "notes": any(n.find("rest") is None for ms in measures
                                      for n in ms[index].findall("note"))})
     return out
@@ -813,14 +842,36 @@ def _bar_durations(part: ET.Element) -> list[int]:
     return out
 
 
+def _notes_in(measure: ET.Element) -> bool:
+    return any(note.find("rest") is None for note in measure.findall("note"))
+
+
 def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dict]:
     """The doubts of a bar written again as the rests its cells are."""
     counts = one["cells"]
+    signs, numbers = one["signs"], one["numbers"]
     was = "a bar with notes in it" if one["notes"] else "one bar of rest"
     out, at = [], base["measure"]
-    for count in counts:
+    for k, count in enumerate(counts):
         here = {**base, "measure": at, "number": now[at].get("number")}
-        if count is None:
+        if signs[k] and count is None:
+            both = f"the old rest signs here count {signs[k]} bars and the number by them "\
+                   f"reads {numbers[k]}"
+            out.append({**here, "kind": UNREAD, "resolved": "",
+                        "suggestions": [f"a rest of {n} bars" for n in (signs[k], numbers[k])],
+                        "detail": f"{both}; the reading has one bar of rest, so every bar after "
+                                  "this one is numbered too low"})
+        elif signs[k]:
+            whole = count + (one["before"] if k == 0 else 0)
+            out.append({**here, "kind": KIND, "resolved": RESOLVED,
+                        "suggestions": [f"{was}, as the first engine wrote it"],
+                        "detail": f"a rest of {whole} bars: the original draws it with the old rest "
+                                  f"signs, which count {whole}"
+                                  + (", as the number by them does" if numbers[k] else
+                                     "; no number was read by them")
+                                  + (f"; the bar before this one is the first of the {whole}"
+                                     if whole != count else "")})
+        elif count is None:
             out.append({**here, "kind": UNREAD, "resolved": "",
                         "suggestions": ["set the rest's length to the number the original prints"],
                         "detail": "the original prints a multi-bar rest here (a thick line across "
