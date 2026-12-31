@@ -255,7 +255,13 @@ def _by_their_clefs(found: Found, printed: list, middle: float) -> Found:
     if not printed:
         return found
     space = printed[0].space
-    others = [line for line in found.lines if found.one_line_page and line.heads >= 4
+    left, right = (float(np.median([getattr(p, end) for p in printed])) for end in ("x0", "x1"))
+
+    def as_long(line) -> bool:      # as the page's other staves, where there are some to go by
+        return len(printed) > 1 and abs(line.x0 - left) <= space and abs(line.x1 - right) <= space
+
+    others = [line for line in found.lines if found.one_line_page
+              and (line.heads >= 4 or as_long(line))
               and all(abs(line.y_at(middle) - p.y_at(middle)) > 2 * space for p in printed)]
     return Found(sorted([*printed, *others], key=lambda line: line.y_at(middle)), 0, space, True)
 
@@ -576,7 +582,11 @@ def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
                                aligned=abs(line.x0 - left) <= 2 * space
                                and abs(line.x1 - right) <= 2 * space))
     # A line of rests is cut to pieces by their thick bars and is not among
-    # the long lines at all; its clef finds it.
-    out += _lines_with_a_clef(ink, out)
+    # the long lines at all; its clef finds it.  It begins where the page's
+    # staves do (a pedal's line after a boxed letter, a trill's, do not), in
+    # their size, and is no line found above seen again from its clef on.
+    out += [line for line in _lines_with_a_clef(ink, out)
+            if abs(line.x0 - left) <= space and abs(line.space - space) <= 0.25 * space
+            and not any(abs(line.y_at(s.x0) - s.y_at(s.x0)) < space for s in out)]
     out.sort(key=lambda s: (s.y_at(middle), s.x0))
     return out
