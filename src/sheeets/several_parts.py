@@ -75,6 +75,35 @@ class _Upper:
             return page
 
 
+def _with_drum_staves(page):
+    """A page no five-line staff was found on, with its percussion staves of
+    one line (`detect.single`) or of two in their place, each as tall as five
+    lines are: such pages had no heading read, and a third player's went to
+    the second (2026-12-31).  Staves of two lines are told by their clefs,
+    which stand one under another where the staves begin."""
+    from dataclasses import replace
+
+    from .detect import single
+    from .model import Staff, System
+
+    height, width = page.image.shape[:2]
+    found = single.find(page.image)
+    if found.one_line_page and found.head:
+        space = float(found.head)
+        staves = [(line.y_at(width / 2), line.x0, line.x1) for line in found.lines]
+    else:
+        clefs = [c for c in single.clefs(single.binarise(page.image, 160)) if c[0] < width / 4]
+        column = max(([c for c in clefs if abs(c[0] - at[0]) <= at[3]] for at in clefs),
+                     key=len, default=[])
+        if len(column) < 2:
+            return page
+        space = sorted(c[3] for c in column)[len(column) // 2]
+        staves = [(c[2], c[0] - space, width - c[0]) for c in sorted(column, key=lambda c: c[2])]
+    return replace(page, space=space, systems=[
+        System([Staff([y + k * space for k in range(-2, 3)], space, int(x0), int(x1), index=0)],
+               page.page.index, k) for k, (y, x0, x1) in enumerate(staves)])
+
+
 def head_of(source, index: int, dpi: float = 300.0) -> printed_parts.Head:
     """What a page prints over its first staff.  A page that cannot be looked
     at says nothing, and so goes with the page before it."""
@@ -88,7 +117,9 @@ def head_of(source, index: int, dpi: float = 300.0) -> printed_parts.Head:
             if page.systems:
                 break
         else:
-            return printed_parts.Head(index, systems=0)
+            page = _with_drum_staves(page)
+            if not page.systems:
+                return printed_parts.Head(index, systems=0)
         width = page.image.shape[1]
         space = max(page.space, 1.0)
         top = page.systems[0].staves[0].top

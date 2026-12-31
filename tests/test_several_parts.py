@@ -240,3 +240,27 @@ def test_a_pages_head_is_what_stands_over_its_first_staff(tmp_path):
     assert printed_parts.names_of(head) == ["Percussion 1"]
     title, size = printed_parts.title_of(head)
     assert title == "The Glass Harbour" and size > 1.55
+
+
+def test_a_page_of_two_line_drum_staves_has_a_head_too(tmp_path):
+    # Nothing here knows a staff of two lines, so the page had no staff, its
+    # heading was not read, and a third player's part went on the second's.
+    from sheeets.sources import open_source
+
+    document = pymupdf.open()
+    page = document.new_page(width=PAGE.width, height=PAGE.height)
+    words(page, 210, 70, "The Glass Harbour", 24)
+    words(page, 460, 105, "Anna Example", 11)
+    words(page, 50, 80, "Percussion 3", 13)
+    for y in range(180, 700, 90):
+        for line in (y - 4.3, y + 4.3):
+            page.draw_line((50, line), (545, line), width=0.5)
+        for x in (57, 61):                              # the clef's two bars
+            page.draw_rect(pymupdf.Rect(x, y - 4.3, x + 2, y + 4.3), color=None, fill=(0, 0, 0))
+        for x in range(100, 540, 60):
+            page.draw_oval(pymupdf.Rect(x, y + 2, x + 6, y + 6.5), fill=(0, 0, 0))
+    document.save(tmp_path / "two.pdf")
+    head = several_parts.head_of(open_source(tmp_path / "two.pdf"), 0)
+    assert head.systems == 6
+    assert printed_parts.names_of(head) == ["Percussion 3"]
+    assert printed_parts.title_of(head)[0] == "The Glass Harbour"
