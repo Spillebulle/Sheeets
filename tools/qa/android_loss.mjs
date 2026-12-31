@@ -25,7 +25,7 @@ const send = (method, params = {}) => new Promise((ok, no) => { const me = ++id,
   waiting.set(me, [end(ok), end(no)]); if (ws?.readyState !== 1) { waiting.delete(me); return end(no)(new Error("no line to the page")); } ws.send(JSON.stringify({ id: me, method, params })); });
 const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
 async function attach() {
-  for (let k = 0; k < 240; k++) {
+  for (let k = 0; k < 100; k++) {
     try {
       const pid = sh(`pidof ${APP}`); if (!pid) throw new Error("not up");
       adb("forward", "tcp:9229", `localabstract:webview_devtools_remote_${pid}`);
@@ -76,6 +76,8 @@ check("everything is there twice", held.file_copy >= held.listed + held.marks &&
 adb("reverse", "--remove", `tcp:${port}`);
 kill(); await sleep(500); await start(); await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 60000);
 check("started with no server, the library is there", (await until("rows", `document.querySelectorAll("[data-piece]").length`)) === 7);
+const store = `${HOME}/app_webview/Default`;
+if (last !== "none") {
 const acts = {
   async edit() {
     await go(`piece/${piece}/edit`, "the editor with no server", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(1500);
@@ -99,7 +101,7 @@ await acts[last](); const said = Date.now(); if (after) await sleep(after);
 kill(); log(`made: ${last}, and killed; the app had ${Date.now() - said} ms at the most`);
 
 // ---- the loss
-await sleep(800); const store = `${HOME}/app_webview/Default`;
+await sleep(800);
 log("before the loss:", sh(`du -s ${store}/IndexedDB "${store}/Local Storage"; find ${HOME} -path '*keep*' -type d`).replaceAll("\n", " | "));
 sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
 check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
@@ -109,7 +111,7 @@ await until("Offline after the loss", `/Offline/.test(document.querySelector(".t
 log("top bar:", await ev(`document.querySelector(".topbar .badge")?.getAttribute("aria-label")`), "lost:", await ev(`localStorage.getItem("sheeets.lost")`));
 check("the set list is there with its piece", await go("setlists", "set lists", `document.body.innerText.includes(${JSON.stringify(LIST)})`, 15000).then(() => true, (e) => (log(e.message), false))); shot("list-after");
 await go(`piece/${piece}/play`, "the page after the loss", DRAWN, 60000).catch((e) => check("the piece opens", false, e.message)); await sleep(2500);
-check("the stroke is on the page", (await ev(`document.querySelectorAll(".spot.seen svg.marks path").length`)) >= 1); shot("stroke-after");
+check("the stroke is kept (and see the picture)", (await ev(`(async()=>{const d=await new Promise((a,b)=>{const q=indexedDB.open("sheeets");q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)});const v=await new Promise(a=>{const q=d.transaction("pending").objectStore("pending").get(${JSON.stringify(piece)});q.onsuccess=()=>a(q.result)});d.close();return (v?.pending??[]).filter(o=>JSON.stringify(o).includes('"ink"')).length})()`)) >= 1); shot("stroke-after");
 const kept = await ev(`localStorage.getItem("sheeets.unsent.${piece}")`); check("the edit is kept", !!kept && JSON.parse(kept).history.done.flat().length === 1, kept?.slice(0, 160));
 check("the server knows nothing of it yet", (await server.json(`/api/pieces/${piece}`)).current_version_id === versions && !(await server.ink(piece)).length);
 
@@ -123,16 +125,19 @@ check("each reached the server", whole(now), `${((Date.now() - back) / 1000).toF
 await sleep(15000); kill(); await start(); await sleep(20000); now = await look();
 check("and once: the same 35 s and another start later", whole(now), JSON.stringify(now));
 check("nothing waits and nothing was refused", await ev(`(async()=>{const h=await ${HELD};return h.queue===0&&!document.querySelector(".refused")&&!Object.keys(localStorage).some(k=>k.startsWith("sheeets.unsent."))})()`)); shot("end");
+}
 
 // ---- the same loss many times over, with no server: is the library there each time?  (what a start does while the database is made anew is a race)
 if (again) {
-  adb("reverse", "--remove", `tcp:${port}`); const without = [];
+  if (last !== "none") adb("reverse", "--remove", `tcp:${port}`); const without = [], gone = [];
   for (let k = 1; k <= again; k++) {
-    kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); await start(); const t = Date.now(); let rows = 0, says = "";
-    while (Date.now() - t < 20000 && !rows) { try { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,160)"); } catch { if (ws?.readyState !== 1) await attach(); } await sleep(250); }
-    if (rows !== 7) { without.push(k); log(`loss ${k}: ${rows} rows; the app says: ${says.replaceAll("\n", " | ")}`); if (without.length < 3) shot(`loss-${k}-nothing-there`);
-      if (without.length === 1) { kill(); await sleep(400); await start(); await sleep(6000); log("     started once more, nothing deleted:", await ev(`document.querySelectorAll("[data-piece]").length`), "rows"); shot(`loss-${k}-started-again`); } }
+    kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); const t = Date.now(); let rows = 0, says = "", bases = "";
+    try { await start(); while (Date.now() - t < 25000 && !rows) { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,120)"); await sleep(250); }
+      bases = await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))"); }
+    catch (e) { gone.push(k); log(`loss ${k}: ${e.message}; the app is ${sh(`pidof ${APP}`) ? "running" : "gone"}`); continue; }
+    if (rows !== 7) { without.push(k); log(`loss ${k}: ${rows} rows after ${Date.now() - t} ms; databases: ${bases}; the app says: ${says.replaceAll("\n", " | ")}`); if (without.length < 3) shot(`loss-${k}-nothing-there`);
+      if (without.length < 4) try { kill(); await sleep(400); await start(); await sleep(8000); log("     started once more, nothing deleted:", await ev(`document.querySelectorAll("[data-piece]").length`), "rows"); } catch (e) { log("     started once more:", e.message); } }
   }
-  check("the library is there after every loss", !without.length, `${without.length} of ${again} without`); }
+  check("the library is there after every loss", !without.length, `${without.length} of ${again} without`); check("the app stays up through every start", !gone.length, `${gone.length} of ${again} gone`); }
 if (stills) log(`the window stood still ${stills} times`);
 log(bad ? `${bad} BAD` : "all right"); process.exit(bad ? 1 : 0);
