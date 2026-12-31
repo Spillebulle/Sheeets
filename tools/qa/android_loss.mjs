@@ -5,13 +5,13 @@
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both] [--again 30]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), again = +option("--again", 0), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
 const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
@@ -21,7 +21,8 @@ const sh = (text) => { try { return adb("shell", text).trim(); } catch (e) { ret
 let shots = 0; const shot = (name) => { try { writeFileSync(`${out}/${String(++shots).padStart(2, "0")}-${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { timeout: 60000, maxBuffer: 1 << 26 })); } catch (e) { log("no picture", e.message.slice(0, 80)); } };
 
 let ws, id = 0; const waiting = new Map();
-const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => no(new Error(method + ": no answer")), 60000).unref(); });
+const send = (method, params = {}) => new Promise((ok, no) => { const me = ++id, late = setTimeout(() => { waiting.delete(me); no(new Error(method + ": no answer")); }, 60000), end = (f) => (v) => { clearTimeout(late); f(v); };
+  waiting.set(me, [end(ok), end(no)]); if (ws?.readyState !== 1) { waiting.delete(me); return end(no)(new Error("no line to the page")); } ws.send(JSON.stringify({ id: me, method, params })); });
 const ev = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
 async function attach() {
   for (let k = 0; k < 240; k++) {
@@ -30,6 +31,7 @@ async function attach() {
       adb("forward", "tcp:9229", `localabstract:webview_devtools_remote_${pid}`);
       const page = (await (await fetch("http://127.0.0.1:9229/json/list", { signal: AbortSignal.timeout(4000) })).json()).find((t) => t.type === "page"); if (!page) throw new Error("no page");
       ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("refused")); });
+      const mine = ws; ws.onclose = () => { if (ws === mine) { for (const [, no] of waiting.values()) no(new Error("the line to the page was cut")); waiting.clear(); } };
       ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
       return;
     } catch { await sleep(250); }
@@ -38,7 +40,7 @@ async function attach() {
 }
 const start = async () => { sh(`am start -n ${APP}/.MainActivity`); await attach(); };
 const kill = () => sh(`am force-stop ${APP}`);
-const until = async (what, x, ms = 60000) => { const t = Date.now(); let v, why = ""; while (Date.now() - t < ms) { try { if ((v = await ev(x))) return v; } catch (e) { why = e.message; } await sleep(200); } shot("waited-for"); throw new Error(`waited ${ms / 1000} s for ${what} ${why}: ${await ev("location.hash+' '+document.body.innerText.slice(0,500)").catch(() => "")}`); };
+const until = async (what, x, ms = 60000) => { const t = Date.now(); let v, why = ""; while (Date.now() - t < ms) { try { if ((v = await ev(x))) return v; } catch (e) { why = e.message; if (ws?.readyState !== 1) { log("the line to the page was cut: once more"); await attach(); } } await sleep(200); } shot("waited-for"); throw new Error(`waited ${ms / 1000} s for ${what} ${why}: ${await ev("location.hash+' '+document.body.innerText.slice(0,500)").catch(() => "")}`); };
 const go = async (hash, what, x, ms) => { await ev(`location.hash=${JSON.stringify("#/" + hash)};1`); return until(what, x, ms); };
 const touch = async ([x, y]) => { await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await sleep(60); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
 const spot = (css, text = "") => ev(`(()=>{for(const b of document.querySelectorAll(${JSON.stringify(css)})){if(!(b.textContent+" "+(b.getAttribute("aria-label")??"")).includes(${JSON.stringify(text)})||b.disabled)continue;b.scrollIntoViewIfNeeded?.();const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);if(h&&(b.contains(h)||h.contains(b)))return[x,y]}return null})()`);
@@ -116,4 +118,15 @@ check("each reached the server", whole(now), `${((Date.now() - back) / 1000).toF
 await sleep(15000); kill(); await start(); await sleep(20000); now = await look();
 check("and once: the same 35 s and another start later", whole(now), JSON.stringify(now));
 check("nothing waits and nothing was refused", await ev(`(async()=>{const h=await ${HELD};return h.queue===0&&!document.querySelector(".refused")&&!Object.keys(localStorage).some(k=>k.startsWith("sheeets.unsent."))})()`)); shot("end");
+
+// ---- the same loss many times over, with no server: is the library there each time?  (what a start does while the database is made anew is a race)
+if (again) {
+  adb("reverse", "--remove", `tcp:${port}`); const without = [];
+  for (let k = 1; k <= again; k++) {
+    kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); await start(); const t = Date.now(); let rows = 0, says = "";
+    while (Date.now() - t < 20000 && !rows) { try { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,160)"); } catch { if (ws?.readyState !== 1) await attach(); } await sleep(250); }
+    if (rows !== 7) { without.push(k); log(`loss ${k}: ${rows} rows; the app says: ${says.replaceAll("\n", " | ")}`); if (without.length < 3) shot(`loss-${k}-nothing-there`);
+      if (without.length === 1) { kill(); await sleep(400); await start(); await sleep(6000); log("     started once more, nothing deleted:", await ev(`document.querySelectorAll("[data-piece]").length`), "rows"); shot(`loss-${k}-started-again`); } }
+  }
+  check("the library is there after every loss", !without.length, `${without.length} of ${again} without`); }
 log(bad ? `${bad} BAD` : "all right"); process.exit(bad ? 1 : 0);

@@ -3,6 +3,7 @@
 // app, the server called across origins as the app does), and the badge about the graphics card, pictured.  Invented music only.
 //
 //   node tools/qa/compat.mjs walk <out> <token-file> <worker-token-file> <piece> <app name>=<web dir>@<server> ...
+//   node tools/qa/compat.mjs starts <out> <token-file> <worker-token-file> <starts of each> <app name>=<web dir>@<server> ...
 //   node tools/qa/compat.mjs badge <out> <token-file> <worker-token-file> <piece> <web dir>@<server>
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -51,6 +52,25 @@ if (what === "walk") await Promise.all(pairs.map(async (pair) => {
   await step("Settings open", async () => { await go("settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await page.evaluate(() => { [...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click(); }); await page.waitForFunction(`/Keep the whole library/.test(document.body.innerText)`, null, { timeout: 15000 }); });
   await page.screenshot({ path: `${out}/${name}-settings.png` }); say("nothing failed on the way", !wrong.length, [...new Set(wrong)].slice(0, 6).join("; ")); await context.close();
 }));
+
+// First starts, with no database there: does each have its offline copy?  A start without one says nothing, so why is written down here:
+// what the database refused, and how old the early opening (`early.js`) was when the app took it over.
+if (what === "starts") for (const pair of pairs) {
+  const [, name, web, base] = /^(.*?)=(.*)@(http.*)$/.exec(pair), all = Array.from({ length: +piece }, (_, k) => k), without = [];
+  await Promise.all([0, 1, 2].map(async () => { while (all.length) {
+    const k = all.shift(), { page, context } = await open(web, base);
+    await page.addInitScript(() => { const log = (window.__idb = []), t = () => Math.round(performance.now()), was = IDBDatabase.prototype.transaction, opened = IDBFactory.prototype.open;
+      IDBDatabase.prototype.transaction = function (...a) { try { return was.apply(this, a); } catch (e) { if (log.length < 12) log.push(`${t()} transaction refused: ${e.name}: ${e.message}`); throw e; } };
+      IDBFactory.prototype.open = function (...a) { const r = opened.apply(this, a), n = log.push(`${t()} open ${a[0]}`); for (const w of ["upgradeneeded", "success", "error"]) r.addEventListener(w, () => log.push(`${t()} ${a[0]} #${n}: ${w} ${r.error?.name ?? ""}`)); return r; }; });
+    try {
+      await page.goto("http://tauri.localhost/#/"); await page.waitForFunction(`document.querySelectorAll("[data-piece]").length>=9`, null, { timeout: 30000 }); await sleep(1500);
+      const there = await page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "sheeets"));
+      if (!there) { without.push(k); console.log(`     ${name}, start ${k}: no offline copy.`, JSON.stringify(await page.evaluate("window.__idb")).slice(0, 900)); if (without.length === 1) await page.screenshot({ path: `${out}/${name}-no-copy.png` }); }
+    } catch (e) { without.push(k); console.log(`     ${name}, start ${k}:`, e.message.split("\n")[0]); }
+    await context.close();
+  } }));
+  check(`${name}: a first start has its offline copy`, !without.length, `${without.length} of ${piece} without`);
+}
 
 if (what === "badge") {
   const [, web, base] = /^(.*)@(http.*)$/.exec(pairs[0]), card = (missing) => fetch(base + "/api/worker/card", { method: "POST", headers: { Authorization: `Bearer ${worker}`, "content-type": "application/json" }, body: JSON.stringify({ missing }) });
