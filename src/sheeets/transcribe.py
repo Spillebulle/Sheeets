@@ -1365,7 +1365,7 @@ def _rasterise(source, indices: list[int], folder: Path, dpi: float,
 
 
 def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = None,
-              widths: list[int] | None = None) -> Path:
+              widths: list[int] | None = None, kept: Path | None = None) -> Path:
     """The same page prepared another way (`sheeets.render`), for another opinion.
 
     `most_pixels` is the largest image the engine will accept.  Audiveris
@@ -1374,15 +1374,32 @@ def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = No
     is twenty-six million, so an enlargement that reads best on one page reads
     *nothing* on a bigger one.  The page is brought back under the limit here,
     where every rendering passes, rather than in each of them.
+
+    A page with staves drawn in (`oneline`) is drawn anew each time: which
+    lines get a staff is a reading, and a better one must not go on being
+    given the picture, and the engine's reading of it (in `kept`), of an older
+    one.  (2027-01-01: of nine one-line staves seven were drawn in by the code
+    before; the code after found all nine and read the old seven, 67 bars for
+    79.)
     """
     import numpy as np
     from PIL import Image
 
     path = image if name == "plain" else folder / f"{image.stem}-{name}.png"
-    if not path.exists():
+    drawn_in = "oneline" in name.split("-")
+    if drawn_in or not path.exists():
         with Image.open(image) as im:
             page = np.asarray(im.convert("L"))
-        Image.fromarray(render.get(name)(page)).save(path)
+        made = render.get(name)(page)
+        if path.exists():
+            with Image.open(path) as im:
+                same = np.array_equal(np.asarray(im.convert("L")), made)
+            for old in [] if same else [*folder.glob(f"{path.stem}*"),
+                                        *(kept.glob(f"{path.stem}*") if kept else ())]:
+                if old.is_file():
+                    old.unlink()
+        if not path.exists():
+            Image.fromarray(made).save(path)
     if most_pixels:
         with Image.open(path) as im:
             pixels = im.width * im.height
@@ -1499,6 +1516,7 @@ def transcribe(
              if piece.startswith("fit") and piece[3:].replace(".", "", 1).isdigit()]
     images = _rasterise(src, indices, holder / "pages", dpi,
                         want_space=max(sizes, default=0.0), most_pixels=most_pixels)
+    xml_folder = holder / getattr(recognizer, "cache_folder", "xml")
     labels: list[str] = []
     jobs_list: list[tuple[int, Path, str]] = []
     widths: dict[int, list[int]] = {index: [] for index, _path in images}
@@ -1507,12 +1525,10 @@ def transcribe(
         labels.append(label)
         for index, path in images:
             jobs_list.append((index, _rendered(
-                path, name, holder / "pages", most_pixels, widths[index]), label))
+                path, name, holder / "pages", most_pixels, widths[index], xml_folder), label))
     readings = len(wanted)
     say(f"reading {len(images)} page(s) with {recognizer.name}"
         + (f", {readings} ways each ({', '.join(wanted)})" if readings > 1 else ""))
-
-    xml_folder = holder / getattr(recognizer, "cache_folder", "xml")
 
     def read_one(job: tuple[int, Path, str]) -> Path:
         _index, image, _label = job

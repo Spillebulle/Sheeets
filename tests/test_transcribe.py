@@ -756,3 +756,32 @@ def test_a_cover_is_no_page_that_failed():
     spans = [t.PageRead(page=page, first_measure=0, measures=8, parts=1) for page in (2, 4)]
     t.covers(doubts, {"pages": [{"page": page, "systems": 0} for page in (1, 3, 5)]}, spans)
     assert [bool(d.resolved) for d in doubts] == [True, False, True, False]
+
+
+def test_a_page_with_staves_drawn_in_is_drawn_anew_and_an_older_pictures_reading_goes(tmp_path, monkeypatch):
+    """A kept work folder held a page with seven of its nine one-line staves
+    drawn in; the better finder's picture was never made, since the file was
+    there, and the page came back 12 bars short (2027-01-01)."""
+    pages, xml = tmp_path / "pages", tmp_path / "xml"
+    pages.mkdir(), xml.mkdir()
+    image = pages / "page001.png"
+    Image.fromarray(np.full((40, 40), 255, dtype=np.uint8)).save(image)
+
+    def drawing(value):
+        monkeypatch.setitem(tr.render._REGISTRY, "oneline",
+                            lambda page: np.full_like(page, value))
+
+    def read():
+        (xml / "page001-oneline.musicxml").write_text("old")
+        (pages / "page001-oneline.dets_v7_40.json").write_text("old")
+
+    drawing(10)
+    path = tr._rendered(image, "oneline", pages, kept=xml)
+    read()
+    tr._rendered(image, "oneline", pages, kept=xml)
+    assert len(list(xml.iterdir())) == 1                    # the same picture: its reading is kept
+    drawing(20)
+    assert tr._rendered(image, "oneline", pages, kept=xml) == path
+    assert np.asarray(Image.open(path)).max() == 20
+    assert not list(xml.iterdir()) and sorted(p.name for p in pages.iterdir()) == [
+        "page001-oneline.png", "page001.png"]
