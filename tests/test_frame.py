@@ -625,6 +625,66 @@ def _bass_line(*clefs):
     return [list(clefs) + [_at(_seen("quarter"), 395, 415, left=400 + 100 * k) for k in range(4)]]
 
 
+def _rest_and_clef(clef, clef_x):
+    """A bar of whole rest, its sign from 300 to 340, and a clef."""
+    return [_at(_mark("mRest_measure"), 400, 410), _at(_mark(clef), 380, 440, left=clef_x)]
+
+
+def test_a_clef_right_of_a_bars_rest_is_the_next_bars():
+    """The change of clef that matters most to a percussionist: after the rest
+    in which the player walks to the next instrument.  Copisteria saw every
+    one (0.93 to 0.99) and wrote none, having no note to hang it on, so the
+    notes up to the line's end were read under the old clef (2027-01-01)."""
+    tree = _score([(_clef("G", 2), TREBLE), TREBLE, TREBLE, TREBLE])
+    reading = _reading([[_mark("clef_G2")] + Q, _rest_and_clef("clef_F4", 360), Q, Q])
+    found = frame.as_printed(tree, _one_page(4), {1: reading})
+    assert [_pitches(tree, k)[0] for k in range(4)] == ["G4", "G4", "B2", "B2"]
+    assert _clefs(tree) == [(0, "G2"), (2, "F4")]
+    assert [d["measure"] for d in found] == [2, 3]
+
+
+def test_a_clef_left_of_a_bars_rest_is_that_bars():
+    tree = _score([(_clef("G", 2), TREBLE), TREBLE, TREBLE])
+    reading = _reading([[_mark("clef_G2")] + Q, _rest_and_clef("clef_F4", 240), Q])
+    frame.as_printed(tree, _one_page(3), {1: reading})
+    assert _clefs(tree) == [(0, "G2"), (1, "F4")]
+
+
+def _unpitched(step, octave, tie=""):
+    return (f"<note><unpitched><display-step>{step}</display-step><display-octave>{octave}"
+            f"</display-octave></unpitched><duration>2</duration>{tie}<voice>1</voice>"
+            "<type>quarter</type></note>")
+
+
+def test_from_drums_to_a_pitched_instrument_the_notes_get_their_pitches():
+    """A percussion clef, a bar's rest with a treble clef after it, and the
+    xylophone: its notes came as places on a drum staff, and the flat printed
+    by the first of them was lost."""
+    drums, xylophone = _unpitched("F", 4) * 4, _unpitched("B", 4) * 4
+    tree = _score([("<clef><sign>percussion</sign></clef>", drums), drums, xylophone, xylophone])
+    heads = [{**_at(_seen("quarter"), 400, 415, left=500 + 100 * k), "pos": {"v": "0"}}
+             for k in range(4)]
+    flat = _at(_mark("accid_flat"), 383, 417, left=455)
+    reading = _reading([[_mark("clef_perc")] + Q, _rest_and_clef("clef_G2", 360), [flat] + heads, Q])
+    found = frame.as_printed(tree, _one_page(4), {1: reading})
+    assert _pitches(tree, 0) == [] and _pitches(tree, 2) == ["Bb4"] * 4
+    assert _pitches(tree, 3) == ["B4"] * 4                      # no flat in the next bar
+    signs = [n.findtext("accidental") for n in _measure(tree, 2).findall("note")]
+    assert signs == ["flat", None, None, None]
+    assert _measure(tree, 2).findtext("attributes/clef/sign") == "G"
+    assert "percussion clef" in found[0]["detail"] and found[0]["resolved"]
+
+
+def test_from_a_pitched_instrument_to_drums_the_notes_lose_their_pitches():
+    tree = _score([(_clef("G", 2), TREBLE), TREBLE, _p("B", 4, -1, "flat") * 4])
+    reading = _reading([[_mark("clef_G2")] + Q, _rest_and_clef("clef_perc", 360), Q])
+    frame.as_printed(tree, _one_page(3), {1: reading})
+    last = _measure(tree, 2)
+    assert last.findtext("attributes/clef/sign") == "percussion"
+    assert [n.findtext("unpitched/display-step") for n in last.findall("note")] == ["B"] * 4
+    assert last.find(".//accidental") is None and last.find(".//pitch") is None
+
+
 def test_a_clef_standing_on_another_line_of_the_page_is_not_this_staffs():
     """A piano system cut from a page with the top of the next system in the
     picture (6621051_p7-s1, the 2026-11-13 test hundred): the detector saw the

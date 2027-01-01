@@ -143,10 +143,10 @@ def test_a_rest_the_file_already_counts_is_left_and_a_different_number_is_said()
     assert again == [] and put == []
 
 
-def test_a_file_of_two_parts_is_left_alone():
-    tree = _score(NOTE, REST)
-    root = tree.getroot()
-    root.append(ET.fromstring(ET.tostring(root.find("part")).replace(b'"P1"', b'"P2"')))
+def test_a_bar_the_other_part_plays_in_is_left_alone():
+    """The page prints one staff and the file has two parts: a rest of many
+    bars is a rest of every part, and the other plays here."""
+    tree = _two_parts([NOTE, REST], [NOTE, NOTE])
     doubts, put = _run(tree, [[_head(100)], [_sign(300)]], {300: 4})
     assert put == [] and doubts == []
 
@@ -480,3 +480,16 @@ def test_a_number_nearer_one_of_two_resting_staves_is_both_staves_count():
                                          {1: object()}, read)
     assert put == [(1, 9)] and [d["kind"] for d in doubts] == [rest_counts.KIND]
     assert (300, []) in asked and (300, [100]) in asked
+
+
+def test_a_page_of_one_staff_keeps_its_counts_when_a_later_page_has_two_players():
+    """A player who opens on one staff and divides on the last page
+    (2027-01-01): with two parts in the file, the pages of one staff were
+    asked for two and every counted rest on them was lost."""
+    tree = _two_parts([NOTE, REST, NOTE], [REST, REST, REST])
+    reading = _reading([[_head(100)], [_sign(300)], [_head(500)]])
+    doubts, put = rest_counts.as_printed(
+        tree, [PageRead(page=1, first_measure=0, measures=3, parts=1)], {1: reading}, {1: object()},
+        _two_reads({(300, 100): 10}))
+    assert put == [(1, 9)]
+    assert [len(p.findall("measure")) for p in tree.getroot().findall("part")] == [12, 12]

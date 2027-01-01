@@ -72,6 +72,8 @@ _CLEF = re.compile(r"clef_([GFC])(\d)(?:_(8|15)([ab]))?$")
 # when the same place on the staff is read under another.
 _MIDDLE = {("G", 2): 34, ("G", 1): 36, ("F", 4): 22, ("F", 3): 24, ("F", 5): 20,
            ("C", 1): 32, ("C", 2): 30, ("C", 3): 28, ("C", 4): 26, ("C", 5): 24}
+PERCUSSION: Clef = ("percussion", 2, 0)     # a place on its staff is named as under a treble clef
+_SURE = 0.9                        # and is the page's between two bars only where it was seen so well
 _STEPS = "CDEFGAB"
 _SHARPS, _FLATS = "FCGDAEB", "BEADGCF"
 
@@ -595,12 +597,38 @@ def _clef_written(node: ET.Element) -> Clef | None:
         return None
 
 
+def _clef_in_file(node: ET.Element) -> Clef | None:
+    """As `_clef_written`, and a percussion clef, which may state no line."""
+    return PERCUSSION if (node.findtext("sign") or "").strip() == PERCUSSION[0] \
+        else _clef_written(node)
+
+
+def _divisions_of(part: ET.Element) -> list[int]:
+    from . import noteheads
+
+    return noteheads._divisions(part)
+
+
 def _middle(clef: Clef) -> int | None:
     base = _MIDDLE.get(clef[:2])
     return None if base is None else base + 7 * clef[2]
 
 
+def _place(clef: Clef) -> int | None:
+    """The middle line under a clef, a percussion clef's as its notes are
+    written (`display-step`)."""
+    return _MIDDLE["G", 2] if clef[0] == PERCUSSION[0] else _middle(clef)
+
+
+def _any_clef_seen(token: dict) -> Clef | None:
+    if witness._detected(token) == "clef_perc":
+        return PERCUSSION if witness._confidence(token) >= _SURE else None
+    return _clef_seen(token)
+
+
 def _clef_name(clef: Clef) -> str:
+    if clef[0] == PERCUSSION[0]:
+        return "percussion"
     known = {("G", 2): "treble", ("F", 4): "bass", ("C", 3): "alto", ("C", 4): "tenor",
              ("F", 3): "baritone", ("C", 1): "soprano"}
     name = known.get(clef[:2], f"{clef[0]} on line {clef[1]}")
@@ -658,7 +686,8 @@ def _write_clef(measure: ET.Element, number: int, several: bool, clef: Clef) -> 
     for child in list(node):
         node.remove(child)
     ET.SubElement(node, "sign").text = clef[0]
-    ET.SubElement(node, "line").text = str(clef[1])
+    if clef[0] != PERCUSSION[0]:
+        ET.SubElement(node, "line").text = str(clef[1])
     if clef[2]:
         ET.SubElement(node, "clef-octave-change").text = str(clef[2])
 
@@ -691,6 +720,118 @@ def _move(measure: ET.Element, number: int, steps: int, fifths: int) -> None:
                 pitch.insert(1, node)
         pitch.find("step").text = fresh
         pitch.find("octave").text = str(at // 7)
+
+
+_ACCIDENTALS = {"accid_flat": (-1, "flat"), "accid_sharp": (1, "sharp"),
+                "accid_natural": (0, "natural"), "accid_doubleFlat": (-2, "flat-flat"),
+                "accid_doubleSharp": (2, "double-sharp")}
+
+
+def _accidentals_by(measure: ET.Element, number: int, divisions: int,
+                    tokens: Sequence[dict]) -> dict[int, tuple[int, str]]:
+    """`id` of each note with an accidental printed by its head -> what it is:
+    the sign stands left of the head, as high as it, within three heads."""
+    from . import noteheads
+
+    signs = [(t, _ACCIDENTALS[witness._detected(t)]) for t in tokens
+             if t.get("box") and witness._detected(t) in _ACCIDENTALS
+             and witness._real(t) >= witness.REAL]
+    paired = noteheads.pair(tokens, noteheads._staff_notes(measure, number, divisions)) \
+        if signs else None
+    out = {}
+    for token, said in signs if paired else ():
+        beside = []
+        for head, (_onset, note) in paired:
+            x0, y0, x1, y1 = head["box"]
+            gap, wide, middle = x0 - token["box"][2], x1 - x0, (y0 + y1) / 2
+            if -0.3 * wide <= gap <= 3 * wide and token["box"][1] < middle < token["box"][3] \
+                    and abs(_foot_of(token) - middle) <= 0.6 * (y1 - y0):
+                beside.append((gap, id(note)))
+        if beside:
+            out[min(beside)[1]] = said
+    return out
+
+
+def _foot_of(token: dict) -> float:
+    """How far down the place an accidental is for: a flat's belly is its
+    lower part, the others stand round their middle."""
+    y0, y1 = token["box"][1], token["box"][3]
+    return y0 + (0.72 if "lat" in witness._detected(token) else 0.5) * (y1 - y0)
+
+
+def _to_pitched(measure: ET.Element, number: int, want: Clef, fifths: int,
+                printed: Mapping[int, tuple[int, str]], held: dict) -> None:
+    """The staff's notes without pitch as the pitches they are under `want`:
+    the same place on the staff, with the accidental printed by the head, one
+    carried along the bar or a tie, or the key's.  `held`: place -> alter of
+    the last note there, across the bars, for the tie."""
+    steps = _place(want) - _place(PERCUSSION)
+    along: dict[int, int] = {}
+    for note in measure.findall("note"):
+        where = note.find("unpitched")
+        if where is None or not _on_staff(note, number):
+            continue
+        step, octave = (where.findtext("display-step") or "").strip(), \
+            (where.findtext("display-octave") or "").strip()
+        if step not in _STEPS or not step or not octave.lstrip("-").isdigit():
+            continue
+        at = int(octave) * 7 + _STEPS.index(step) + steps
+        fresh = _STEPS[at % 7]
+        sign = printed.get(id(note))
+        tied = any(t.get("type") == "stop" for t in note.findall("tie"))
+        alter = sign[0] if sign else held[at] if tied and at in held \
+            else along.get(at, _key_alter(fresh, fifths))
+        if sign:
+            along[at] = alter
+        held[at] = alter
+        pitch = ET.Element("pitch")
+        ET.SubElement(pitch, "step").text = fresh
+        if alter:
+            ET.SubElement(pitch, "alter").text = str(alter)
+        ET.SubElement(pitch, "octave").text = str(at // 7)
+        note[list(note).index(where)] = pitch
+        if sign and note.find("accidental") is None:
+            before = ("grace", "cue", "chord", "pitch", "duration", "tie", "instrument",
+                      "voice", "type", "dot")
+            k = max(k for k, child in enumerate(note) if child.tag in before)
+            node = ET.Element("accidental")
+            node.text = sign[1]
+            note.insert(k + 1, node)
+
+
+def _to_unpitched(measure: ET.Element, number: int, have: Clef) -> None:
+    """The staff's pitches as places on a staff without any."""
+    steps = _place(PERCUSSION) - _place(have)
+    for note in measure.findall("note"):
+        pitch = note.find("pitch")
+        if pitch is None or not _on_staff(note, number):
+            continue
+        step, octave = (pitch.findtext("step") or "").strip(), (pitch.findtext("octave") or "").strip()
+        if step not in _STEPS or not step or not octave.lstrip("-").isdigit():
+            continue
+        at = int(octave) * 7 + _STEPS.index(step) + steps
+        where = ET.Element("unpitched")
+        ET.SubElement(where, "display-step").text = _STEPS[at % 7]
+        ET.SubElement(where, "display-octave").text = str(at // 7)
+        note[list(note).index(pitch)] = where
+        for sign in note.findall("accidental"):
+            note.remove(sign)
+
+
+def _by_the_rest(tokens: Sequence[dict], seen: Sequence[tuple[int, dict]]
+                 ) -> tuple[list[dict], list[dict]] | None:
+    """(the clefs left of a bar's whole rest, those right of it), where the
+    bar holds one and the pictures of all of them are known; None where it
+    cannot be told at which end of the bar a clef stands."""
+    rests = [t for t in tokens if witness._detected(t).startswith(("mRest", "multiRest"))
+             and witness._real(t) >= witness.REAL]
+    if not rests or any(not t.get("box") for t in [*rests, *(t for _k, t in seen)]):
+        return None
+    left, right = min(t["box"][0] for t in rests), max(t["box"][2] for t in rests)
+    seen = sorted((token for _k, token in seen), key=lambda t: t["box"][0])
+    before = [t for t in seen if t["box"][2] <= left + 1]
+    after = [t for t in seen if t["box"][0] >= right - 1]
+    return (before, after) if len(before) + len(after) == len(seen) else None
 
 
 def _level(a: Sequence[float], b: Sequence[float]) -> bool:
@@ -753,10 +894,13 @@ def _not_this_staffs(bars: Mapping[tuple[int, int], list[dict]], row: int) -> se
 
 def _page_clefs(row: int, staves: Sequence, first_part: ET.Element, spans: Sequence,
                 readings: Mapping[int, dict], count: int
-                ) -> tuple[list[Clef | None], dict[int, int], list[tuple[int, Clef]]]:
+                ) -> tuple[list[Clef | None], dict[int, int], list[tuple[int, Clef]], dict[int, list]]:
     """The clef the page prints for a staff at each measure, where it is
-    known, the page each measure is on, and (measure, clef) of each clef seen
-    there that is not the staff's (`_not_this_staffs`) and is not used."""
+    known, the page each measure is on, (measure, clef) of each clef seen
+    there that is not the staff's (`_not_this_staffs`) and is not used, and
+    the tokens of each measure under a clef printed at the end of a bar
+    before it on its line."""
+    turned: dict[int, list] = {}
     page: list[Clef | None] = [None] * count
     page_of: dict[int, int] = {}
     aside: list[tuple[int, Clef]] = []
@@ -766,6 +910,7 @@ def _page_clefs(row: int, staves: Sequence, first_part: ET.Element, spans: Seque
         bars = witness.tokens_by_bar(reading, len(staves), printed,
                                      witness.staves_on(staves, span)) if reading else None
         held: Clef | None = None
+        mid = False                     # `held` was printed at the end of a bar, not at a line's head
         foreign = _not_this_staffs(bars, row) if bars else set()
         for index in range(span.first_measure, min(span.first_measure + span.measures, count)):
             page_of[index] = span.page
@@ -781,29 +926,39 @@ def _page_clefs(row: int, staves: Sequence, first_part: ET.Element, spans: Seque
                 continue
             if tokens is None:          # inside a rest of several bars
                 page[index] = held
+                if mid:
+                    turned[index] = []
                 continue
             sounding = [k for k, token in enumerate(tokens) if _sounds(token)]
             seen = [(k, token) for k, token in enumerate(tokens)
                     if witness._detected(token).startswith("clef_")
                     and witness._confidence(token) >= witness.SEEN]
             if seen and not sounding:
-                # Which end of an empty bar it stands at is not known, and does
-                # not matter where it is the clef in force.
-                if held is None or any(_clef_seen(token) != held for _k, token in seen):
-                    held = None
-                else:
-                    page[index] = held
-                continue
-            before = [token for k, token in seen if k < sounding[0]]
-            after = [token for k, token in seen if k > sounding[-1]]
+                sides = _by_the_rest(tokens, seen)
+                if sides is None:
+                    # Which end of an empty bar it stands at is not known, and
+                    # does not matter where it is the clef in force.
+                    if held is None or any(_any_clef_seen(token) != held for _k, token in seen):
+                        held = None
+                    else:
+                        page[index] = held
+                    continue
+                before, after = sides
+            else:
+                before = [token for k, token in seen if k < sounding[0]]
+                after = [token for k, token in seen if k > sounding[-1]]
             if before:
-                held = _clef_seen(before[-1])
+                held, mid = _any_clef_seen(before[-1]), False
             if len(before) + len(after) < len(seen):
                 held = None             # one between the notes
             page[index] = held
+            if mid and held is not None:
+                turned[index] = tokens
             if after:
-                held = _clef_seen(after[-1])
-    return page, page_of, aside
+                held, mid = _any_clef_seen(after[-1]), True
+            elif any(token.get("drums") for token in tokens):
+                held, mid = PERCUSSION, True        # by its shape (`drum_clef`)
+    return page, page_of, aside, turned
 
 
 def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
@@ -816,10 +971,18 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
     and can leave out a clef its detector saw: a change read as "the clef
     goes on", or a second clef printed straight after the first.  A clef
     before a bar's first note is that bar's (the last one, where two are
-    printed); after its last note, the next bar's.  Anything less plain --
-    between notes, in a bar with nothing else read, under 0.5, a percussion
-    clef, a bar where the file changes clef itself -- changes nothing, and
-    what the page prints is then not known until the next clef seen plainly.
+    printed); after its last note, or right of the rest in a bar that holds
+    only that, the next bar's: Copisteria drops a clef with no note by it, and
+    everything up to the line's end was read under the clef before (ten of the
+    owner's pieces, 2027-01-01).  Anything less plain -- between notes, in a
+    bar with nothing else read, under 0.5, a bar where the file changes clef
+    itself -- changes nothing, and what the page prints is then not known
+    until the next clef seen plainly.
+
+    A change to or from a percussion clef is set only where it is printed
+    inside a line, at the end of a bar: the notes then get or lose their
+    pitch at the same places (`_to_pitched`).  At a line's head the file's own
+    percussion clef stands.
 
     A clef that stands on another line of the page than the staff's notes
     (`_not_this_staffs`; the readings must carry boxes for that) is not the
@@ -836,7 +999,7 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
     for row, (part, number) in enumerate(staves):
         measures = part.findall("measure")
         several = sum(1 for which, _n in staves if which is part) > 1
-        page, page_of, aside = _page_clefs(row, staves, parts[0], spans, readings, count)
+        page, page_of, aside, turned = _page_clefs(row, staves, parts[0], spans, readings, count)
         # the file's clef at the start of each bar, and the bars it changes in
         written: list[Clef | None] = []
         changes: list[bool] = []
@@ -845,7 +1008,7 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
         for measure in measures[:count]:
             node, later = _file_clefs(measure, number, several)
             if node is not None:
-                clef = _clef_written(node)
+                clef = _clef_in_file(node)
             text = measure.findtext("attributes/key/fifths")
             if text and text.strip().lstrip("-").isdigit():
                 key = int(text)
@@ -853,23 +1016,33 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
             changes.append(later is not None)
             fifths.append(key)
             if later is not None:
-                clef = _clef_written(later)
+                clef = _clef_in_file(later)
+        divisions = _divisions_of(part)
         index = 0
         while index < count:
             have, want = written[index], page[index]
+            drums = PERCUSSION in (have, want)
             if have is None or want is None or have == want or changes[index] \
-                    or _middle(have) is None or _middle(want) is None:
+                    or _place(have) is None or _place(want) is None \
+                    or drums and index not in turned:
                 index += 1
                 continue
             end = index
             while end + 1 < count and written[end + 1] == have and page[end + 1] == want \
-                    and not changes[end + 1]:
+                    and not changes[end + 1] and (not drums or end + 1 in turned):
                 end += 1
-            steps = _middle(want) - _middle(have)
+            steps = _place(want) - _place(have)
+            held: dict[int, int] = {}
             for i in range(index, end + 1):
                 if i == index or _file_clefs(measures[i], number, several)[0] is not None:
                     _write_clef(measures[i], number, several, want)
-                _move(measures[i], number, steps, fifths[i])
+                if have == PERCUSSION:
+                    _to_pitched(measures[i], number, want, fifths[i], _accidentals_by(
+                        measures[i], number, divisions[i], turned[i]), held)
+                elif want == PERCUSSION:
+                    _to_unpitched(measures[i], number, have)
+                else:
+                    _move(measures[i], number, steps, fifths[i])
                 out.append({
                     "kind": KIND, "page": page_of.get(i), "part": part.get("id"),
                     "staff": number if several else None, "measure": i,
@@ -883,7 +1056,7 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
             index = end + 1
         for i, seen in aside:
             have = written[i] if i < len(written) else None
-            if have is None or seen[:2] == have[:2] or _middle(seen) is None:
+            if have in (None, PERCUSSION) or seen[:2] == have[:2] or _middle(seen) is None:
                 continue
             out.append({
                 "kind": witness.KIND, "page": page_of.get(i), "part": part.get("id"),
