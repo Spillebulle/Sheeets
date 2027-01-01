@@ -32,18 +32,26 @@ function scopeOf(name: string): Scope {
   return level === "common" ? { level: "common" } : { level: level as "setlist" | "piece", id };
 }
 
+/** The levels not known to be there.  Read and written in one step: another may be chosen while one is sent. */
+const unsentOf = (keeper: Keeper) => read<Record<string, Overrides>>(keeper, UNSENT, {});
+function wait(keeper: Keeper, name: string, set: Overrides): void { keeper.set(UNSENT, JSON.stringify({ ...unsentOf(keeper), [name]: set })); }
+/** `set` has its answer: it waits no more, unless another was chosen for its level since. */
+function settle(keeper: Keeper, name: string, set: Overrides): void {
+  const { [name]: now, ...rest } = unsentOf(keeper);
+  if (now && JSON.stringify(now) === JSON.stringify(set)) keeper.set(UNSENT, JSON.stringify(rest));
+}
+
 const offline = (error: unknown) => (error as { status?: number }).status === 0;
 
 /** Send what could not be sent before.  A level the server refuses (its set
  *  list or piece is gone) is given up; one it cannot be asked about waits. */
 async function flush(api: Pick<Api, "put">, keeper: Keeper): Promise<Record<string, Overrides>> {
-  const unsent = read<Record<string, Overrides>>(keeper, UNSENT, {});
-  for (const [name, set] of Object.entries(unsent)) {
-    try { await api.put(pathOf(scopeOf(name)), set); delete unsent[name]; }
-    catch (error) { if (offline(error)) break; delete unsent[name]; }
+  for (const [name, set] of Object.entries(unsentOf(keeper))) {
+    try { await api.put(pathOf(scopeOf(name)), set); }
+    catch (error) { if (offline(error)) break; }
+    settle(keeper, name, set);
   }
-  keeper.set(UNSENT, JSON.stringify(unsent));
-  return unsent;
+  return unsentOf(keeper);
 }
 
 /** Every level, from the server; or, with no network, as last seen here with
@@ -54,7 +62,7 @@ export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = 
     for (;;) {
       await turn;                // what was chosen a moment ago is on its way there
       const before = chosen;
-      unsent = await flush(api, keeper).catch(() => read<Record<string, Overrides>>(keeper, UNSENT, {}));
+      unsent = await flush(api, keeper).catch(() => unsentOf(keeper));
       all = tidy(await api.get("/api/viewer-settings"));
       // (chosen while this was on its way: the answer lacks it)
       if (before === chosen) break;
@@ -63,7 +71,7 @@ export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = 
   } catch (error) {
     if (!offline(error)) throw error;
     all = tidy(read(keeper, CACHE, NOTHING));
-    unsent = read<Record<string, Overrides>>(keeper, UNSENT, {});
+    unsent = unsentOf(keeper);
   }
   for (const [name, set] of Object.entries(unsent)) all = withLevel(all, scopeOf(name), clean(set));
   return all;
@@ -75,7 +83,7 @@ export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = 
 export function keptPrefs(keeper: Keeper = browserKeeper): AllPrefs | null {
   if (keeper.get(CACHE) === null) return null;
   let all = tidy(read(keeper, CACHE, NOTHING));
-  for (const [name, set] of Object.entries(read<Record<string, Overrides>>(keeper, UNSENT, {}))) all = withLevel(all, scopeOf(name), clean(set));
+  for (const [name, set] of Object.entries(unsentOf(keeper))) all = withLevel(all, scopeOf(name), clean(set));
   return all;
 }
 
@@ -90,23 +98,24 @@ let chosen = 0;
  *  last one the server gets stands. */
 let turn: Promise<unknown> = Promise.resolve();
 
-/** Set one level.  The change stands here at once; `sent` says whether the
- *  server has it.  With no network it is kept and sent at the next load. */
+/** Set one level.  The change stands here at once, and waits on the device
+ *  until the server has it (`sent`): with no network, or the app killed on the
+ *  way, it is sent at the next load. */
 export async function savePrefs(api: Pick<Api, "put">, all: AllPrefs, scope: Scope, set: Overrides,
   keeper: Keeper = browserKeeper): Promise<{ all: AllPrefs; sent: boolean }> {
   const next = withLevel(all, scope, set);
   chosen++;
   keeper.set(CACHE, JSON.stringify(next));
+  const name = nameOf(scope);
+  wait(keeper, name, set);
   try {
     const sent = turn.then(() => api.put(pathOf(scope), set));
     turn = sent.catch(() => {});
     await sent;
+    settle(keeper, name, set);
     return { all: next, sent: true };
   } catch (error) {
-    if (!offline(error)) { keeper.set(CACHE, JSON.stringify(all)); throw error; }
-    const unsent = read<Record<string, Overrides>>(keeper, UNSENT, {});
-    unsent[nameOf(scope)] = set;
-    keeper.set(UNSENT, JSON.stringify(unsent));
+    if (!offline(error)) { settle(keeper, name, set); keeper.set(CACHE, JSON.stringify(all)); throw error; }
     return { all: next, sent: false };
   }
 }

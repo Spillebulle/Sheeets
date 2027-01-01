@@ -145,6 +145,20 @@ On the development PC the same switch is `SHEEETS_COPISTERIA=copisteria-gpu`
 (a second environment with CUDA wheels, RTX 3080); plain `copisteria` stays
 on the CPU so that the benchmarks' cached readings stay comparable.
 
+## Old images
+
+A build takes the name from the image before it. A release removes those
+images, on both servers, after its checks have passed; only the running image
+and the one for `--rollback` stay. By hand:
+
+```console
+python docker/remote.py tidy 2 --look     # which unnamed Sheeets images nothing uses
+python docker/remote.py tidy 2            # take them away
+```
+
+`tools/leftovers.py` says which those are. Do not use `docker image prune` or
+`docker volume prune` on a server that other programs share.
+
 ## Data
 
 `/data` (volume `sheeets-data`) holds `sheeets.db` and `blobs/`. Back it up;

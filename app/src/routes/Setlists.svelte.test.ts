@@ -14,6 +14,7 @@ const list = (name: string, ...ids: string[]): Setlist => ({ id: "s1", name, cre
 const wait = async (ms = 10) => { await new Promise((r) => setTimeout(r, ms)); flushSync(); };
 
 beforeEach(() => {
+  localStorage.clear();
   answers = {}; held = {}; puts = []; kept = {};
   way.kept = async (path) => (path in kept ? new Response(JSON.stringify(kept[path])) : null);
   way.fetch = async (input, init = {}) => {
@@ -53,6 +54,56 @@ describe("the set lists", () => {
     go(); await wait(30);
     expect(puts.map((p) => [p.body.name, p.body.items.map((i) => i.id).join("")])).toEqual([["Sunday", "abx"]]);
     expect([fields().includes("Sunday"), text().includes("Piece x")]).toEqual([true, true]);
+  });
+  // (qa, 2027-01-01: a piece put in and the app killed within 0.6 s, gone 18 of 18 times)
+  describe("what is done to one is on the device at once, and sent a moment after", () => {
+    const unsent = () => Object.keys(localStorage).filter((k) => k.startsWith("sheeets.unsentlist."));
+    const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    /** The app gone with no time to do anything: what localStorage holds is all there is. */
+    const killed = async () => {
+      const left = { ...localStorage } as Record<string, string>, gone = way.fetch;
+      way.fetch = async () => { throw new TypeError("gone"); };
+      unmount(made!); made = null; await wait();
+      way.fetch = gone; puts = [];
+      localStorage.clear();
+      for (const [k, v] of Object.entries(left)) localStorage.setItem(k, v);
+    };
+    const open = async () => {
+      answers["/api/setlists/s1"] = list("Friday", "a", "b"); answers["/api/pieces"] = [{ id: "p-new", title: "Piece new", versions: [], uploads: [], created: 0, current_version_id: "v" }];
+      show("s1"); await wait(30);
+    };
+    it.each([
+      ["a piece put in", () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.includes("Add pieces"))!.click(); flushSync(); document.querySelector<HTMLButtonElement>(".pick")!.click(); }, "Friday", ["p-a", "p-b", "p-new"]],
+      ["a piece taken out", () => button("Take Piece a out of the list").click(), "Friday", ["p-b"]],
+      ["the order", () => button("Move Piece b earlier").click(), "Friday", ["p-b", "p-a"]],
+      ["the name", () => { const i = document.querySelector<HTMLInputElement>("input.name")!; i.value = "Sunday"; i.dispatchEvent(new Event("input", { bubbles: true })); }, "Sunday", ["p-a", "p-b"]],
+    ] as [string, () => void, string, string[]][])("%s", async (_, does, name, ids) => {
+      await open();
+      does(); flushSync();
+      expect(unsent()).toHaveLength(1);
+      expect(puts).toEqual([]);                               // gathered, not sent at every press
+      await killed();
+      show("s1"); await wait(700);
+      expect(puts.map((p) => p.body)).toEqual([expect.objectContaining({ name, items: ids.map((piece_id) => expect.objectContaining({ piece_id })) })]);
+      expect(unsent()).toEqual([]);
+    });
+    it("and seen in the list of them before the server has it", async () => {
+      await open();
+      button("Take Piece a out of the list").click(); flushSync();
+      await killed();
+      kept["/api/setlists"] = [list("Friday", "a", "b")];
+      show(); await wait(30);
+      expect(text()).toContain("1 piece ");
+    });
+    it("several within the wait are one sending, and nothing stays behind", async () => {
+      await open();
+      button("Move Piece b earlier").click(); flushSync();
+      button("Take Piece a out of the list").click(); flushSync();
+      await wait(700);
+      expect(puts.map((p) => p.body.items.map((i) => i.id))).toEqual([["b"]]);
+      expect(unsent()).toEqual([]);
+      expect(text()).toContain("Saved");
+    });
   });
   it("one deleted on another device is said to be, and nothing is sent", async () => {
     kept["/api/setlists/s1"] = list("Friday", "a"); kept["/api/pieces"] = [];

@@ -317,6 +317,37 @@ describe("the settings kept on this device for when the server is away", () => {
     expect(sent).toEqual([["/api/viewer-settings/common", { animation: "fade" }]]);
   });
 
+  // (chosen and the app killed before the server had answered: the next start took the server's and it was gone)
+  it("are among what waits from the moment they are chosen until the server has them", async () => {
+    const k = keeper(), unsent = () => JSON.parse(k.get("sheeets.viewerprefs.unsent") ?? "{}"), none = { common: {}, setlists: {}, pieces: {} };
+    const going: (() => void)[] = [];
+    const slow = { put: () => new Promise<unknown>((r) => { going.push(() => r({})); }) };
+    const first = savePrefs(slow as never, none, { level: "common" }, { paper: "warm" }, k);
+    expect(unsent()).toEqual({ common: { paper: "warm" } });
+    const second = savePrefs(slow as never, none, { level: "common" }, { paper: "night" }, k);
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    await tick(); going[0](); await first;
+    expect(unsent()).toEqual({ common: { paper: "night" } });
+    await tick(); going[1](); await second;
+    expect(unsent()).toEqual({});
+    const no = Object.assign(new Error("no"), { status: 422 });
+    await expect(savePrefs({ put: () => Promise.reject(no) } as never, none, { level: "common" }, { paper: "warm" }, k)).rejects.toThrow("no");
+    expect(unsent()).toEqual({});
+  });
+
+  it("one chosen while those that waited are sent is not lost with them", async () => {
+    const k = keeper(), none = { common: {}, setlists: {}, pieces: {} };
+    await savePrefs({ put: gone } as never, none, { level: "common" }, { paper: "warm" }, k);
+    let go = () => {};
+    const held = new Promise<void>((r) => { go = r; }), got: string[] = [];
+    const asked = loadPrefs({ get: async () => none, put: async (path: string) => { await held; got.push(path); return {}; } } as never, k);
+    await new Promise((r) => setTimeout(r, 0));
+    await savePrefs({ put: gone } as never, none, { level: "piece", id: "p" }, { paper: "night" }, k);
+    go(); await asked;
+    expect(got).toEqual(["/api/viewer-settings/common", "/api/viewer-settings/piece/p"]);
+    expect(k.get("sheeets.viewerprefs.unsent")).toBe("{}");
+  });
+
   it("are at hand before the server is asked, with what was changed here since", async () => {
     const k = keeper();
     expect(keptPrefs(k)).toBeNull();
