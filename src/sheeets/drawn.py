@@ -103,6 +103,7 @@ class Mark:
     width: float
     height: float
     round: bool = False        # in a circle
+    run: int = 0               # which run of letters: each movement has its own
 
 
 def _framed(layer: vector.Layer) -> list[tuple[vector.Box, str, bool]]:
@@ -1314,8 +1315,7 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
     engine read, each with the letter the run gives it.
 
     The boxes are found and read as `retype` finds and reads them
-    (`marks.find_marks` above each line, `marks.tidy_sequence` over the
-    piece: its rules about a run are not loosened here), but on the picture
+    (`marks.find_marks` above each line, `marks.tidy_runs` over the piece: its rules about a run are not loosened here), but on the picture
     the reading's boxes are measured on, so that a box has a place among the
     bars (`places`).  One part of one staff only: above a staff of a system
     there is another staff.
@@ -1342,13 +1342,13 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
                                             reach_spaces=reach):
                 found.append((span.page, Mark(box.text, box.x + box.width / 2,
                                               box.y + box.height / 2, box.width, box.height)))
-    letters, _said, kept = marks_mod.tidy_sequence([mark.text for _page, mark in found])
-    if not letters or len(kept) != len(letters):
-        return {}
     out: dict[int, list[Mark]] = {}
-    for at, text in zip(kept, letters):
-        page, mark = found[at]
-        out.setdefault(page, []).append(Mark(text, mark.x, mark.y, mark.width, mark.height))
+    for run, (letters, kept) in enumerate(
+            marks_mod.tidy_runs([mark.text for _page, mark in found])):
+        for at, text in zip(kept, letters):
+            page, mark = found[at]
+            out.setdefault(page, []).append(Mark(text, mark.x, mark.y, mark.width, mark.height,
+                                                 run=run))
     return out
 
 
@@ -1408,6 +1408,36 @@ def _rank(text: str) -> tuple[int, str]:
 
 def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                   found: Mapping[int, Sequence[Mark]]) -> list[dict]:
+    """`_place_run` for each run of letters found, within its own bars: from
+    the first bar a letter of it stands on to the first of the next run."""
+    runs = sorted({mark.run for marks in found.values() for mark in marks})
+    if len(runs) < 2:
+        return _place_run(tree, spans, readings, found)
+    if len(witness._staves(tree)) != 1:
+        return []
+    of_run = {run: {page: [mark for mark in marks if mark.run == run]
+                    for page, marks in found.items()} for run in runs}
+    begins = []
+    for run in runs:
+        at = [bar.index for span in spans for mark in of_run[run].get(span.page) or ()
+              for bar in [bar_under(mark, places.on_page(tree, span, readings.get(span.page)))]
+              if bar is not None]
+        begins.append(min(at, default=None))
+    if None in begins or begins != sorted(set(begins)):
+        return []
+    # What counting barlines put in knew one run only.
+    letters = {mark.text for marks in found.values() for mark in marks}
+    for measure in witness._staves(tree)[0][0].findall("measure"):
+        for direction in measure.findall("direction"):
+            if _only(direction, "rehearsal") and "".join(direction.itertext()).strip() in letters:
+                measure.remove(direction)
+    ends = [*begins[1:], len(witness._staves(tree)[0][0].findall("measure"))]
+    return [doubt for run, first, end in zip(runs, [0, *begins[1:]], ends)
+            for doubt in _place_run(tree, spans, readings, of_run[run], range(first, end))]
+
+
+def _place_run(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+               found: Mapping[int, Sequence[Mark]], within: range | None = None) -> list[dict]:
     """Put each boxed letter found in a scan's picture (`letters_in_picture`)
     on the bar that starts under its box.  Changes `tree`; one doubt per
     page: resolved where a letter was put in or moved, open for the letters
@@ -1454,6 +1484,8 @@ def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
         return []
     held: dict[str, tuple[int, ET.Element]] = {}
     for index, measure in enumerate(measures):
+        if within is not None and index not in within:
+            continue
         for direction in measure.findall("direction"):
             if _only(direction, "rehearsal"):
                 held["".join(direction.itertext()).strip()] = (index, direction)

@@ -705,6 +705,19 @@ def test_a_letter_found_in_the_picture_is_put_on_the_bar_that_starts_under_it():
     assert "A from bar 3 to bar 2" in out[0]["detail"]
 
 
+def test_the_letters_of_two_movements_are_placed_each_among_its_own_bars():
+    """The second movement's A to G were written and the first one's G to L
+    lost, with nothing said (2027-01-01)."""
+    from dataclasses import replace
+
+    tree = _with_marks(_score(*[QUARTERS] * 6), {1: "A"})
+    found = {1: [_letter("A", 0), _letter("B", 2), replace(_letter("A", 1, row=1), run=1),
+                 replace(_letter("B", 2, row=1), run=1)]}
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {0: "A", 2: "B", 4: "A", 5: "B"}
+    assert len(out) == 2 and all(d["resolved"] for d in out)
+
+
 def test_a_letter_the_file_has_that_was_not_found_is_left_where_it_is():
     tree = _with_marks(_score(*[QUARTERS] * 6), {0: "A", 2: "B"})
     out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])},
