@@ -405,6 +405,25 @@ def test_after_a_sign_nobody_has_named_before_the_notes_the_rest_of_the_line_is_
                                            confirm.AGREES]
 
 
+def test_a_line_that_opens_under_an_unknown_clef_and_changes_it_costs_only_its_own_bar(page):
+    """A bar of rest with a signature, between a clef that is not
+    certain (an 8 stands under it) and a G clef for the bar after: the check stopped with an
+    error, and two pages of a printed part were held against nothing
+    (sv-116, 2027-01-01)."""
+    def odd(page, x, y):
+        page.glyph("Text", ord("8"), LEFT + 8, y + 4 * SPACE, size=20.0)
+        page.sign(SHARP, "accid_sharp", LEFT + 30, y - 2 * SPACE)
+        page.rested(x, y)
+        page.sign(GCLEF, "clef_G2", x + 120, y + SPACE, 20.0, 30.0)
+
+    page.staff_of(odd, fours)
+    rest = [(None, "whole", {})]
+    tree = score(MIXED, FOURS, KNOWN, KNOWN, KNOWN, KNOWN, MIXED, MIXED, FOURS, rest, FOURS)
+    found = held(page, tree)
+    assert [v.what for v in found[:9]] == [confirm.AGREES] * 9
+    assert found[9].what == confirm.UNCHECKED and "clef is not certain" in found[9].why[0]
+
+
 def test_the_rest_of_a_silent_voice_that_the_file_leaves_out_contradicts_nothing(page):
     """One drum-kit part of the second engraved set draws a whole rest over
     the hands in 46 bars whose every note is right; each was a doubt, and they

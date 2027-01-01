@@ -1138,7 +1138,7 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
         head.clef = clef
     key_marks: list = []
     if opens:
-        if changes[-1][1] is None or not clefs:
+        if not clefs or None in (changes[1][1], changes[-1][1]):     # the line's own, and the last
             raise Unsure("the clef is not certain")
         key_marks = _at_head(accidentals, clefs[0].right, first, space, heads)
         held_key = _signature(key_marks, ["G2"] if changes[1][1] == "percussion"
