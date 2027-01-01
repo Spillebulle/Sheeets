@@ -31,6 +31,10 @@ SAME = {
     "key-change-late": "{detail}",
 }
 
+# A staff with nothing read on it for bars on end: no time signature's fault.
+NOTHING = ("nothing was read in these bars, no note and no rest (they {detail}): the original may print nothing on this "
+           "staff there")
+
 
 def bars_said(numbers: Sequence[str]) -> str:
     """"Bars: 3, 7, 12-15." of printed numbers."""
@@ -117,11 +121,11 @@ def together(tree: ET.ElementTree, doubts: list) -> list:
     numbers = _numbers(tree)
     out = _of_heads(doubts, numbers)
     groups = _groups(out, lambda d: ("cause", d.kind, d.cause) if d.cause else None)
-    groups.update(_groups(out, lambda d: ("same", d.kind, d.detail) if d.kind in SAME and not d.cause
-                          and not d.detail.startswith("adds up to 0 ") else None))
+    groups.update(_groups(out, lambda d: ("same", d.kind, d.detail) if d.kind in SAME and not d.cause else None))
     gone = {id(doubt) for same in groups.values() for doubt in same}
     out = [doubt for doubt in out if id(doubt) not in gone]
     for (_part, _staff, how, kind, said), same in groups.items():
-        out.append(_one(same, numbers, said if how == "cause" else SAME[kind].format(
+        out.append(_one(same, numbers, said if how == "cause" else
+                        (NOTHING if said.startswith("adds up to 0 ") else SAME[kind]).format(
             detail=said.replace("adds up to", "add up to", 1))))
     return [doubt if doubt.cause is None and doubt.seen is None else replace(doubt, cause=None, seen=None) for doubt in out]

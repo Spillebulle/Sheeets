@@ -137,6 +137,8 @@ _LYRICIST = re.compile(
 _COMPOSER = re.compile(
     r"^\(?\s*((words\s*(and|&)\s*)?music|composed|musikk|musik|komponert|comp\.)\s*"
     r"(by|av|von)?\s*[.:]?\s+(?P<name>\S.*)$", re.I)
+# A part's name with its number and nothing else: "Percussion 1", "Solo Cornet 2".
+_NUMBERED = re.compile(r"^[^\W\d_]{4,}\.?(?: [^\W\d_]+)?\.? ?\d$")
 _RIGHTS = re.compile(r"©|\(c\)|copyright|all rights|rights reserved|public domain|"
                      r"printed in|international copyright", re.I)
 _DEDICATION = re.compile(r"^(to|for|dedicated to|in memoriam|in memory of|til|für|à|"
@@ -1135,6 +1137,12 @@ def _first_page(head, lines, detected, left, right, used, item, reading, heading
         part = min(named, key=lambda line: line.box[1])
     if part is not None:
         numeral = _roman_misread(part.text) if part.source == "ocr" else None
+        # "Percussion 1" over the instruments its player has is the part's name,
+        # and the others are no rivals of it (2027-01-01: two parts of it were
+        # called "Part 1").
+        if len(corner) > 1 and _NUMBERED.match(part.text) \
+                and not any(_NUMBERED.match(line.text) for line in corner if line is not part):
+            corner = [part]
         item("part", part,
              sure=len(corner) <= 1 and (part in corner or len(named) == 1) and not numeral,
              why=f"its last word may be a roman numeral: {numeral!r}" if numeral else

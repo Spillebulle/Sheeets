@@ -50,13 +50,14 @@ def test_few_bars_and_settled_ones_are_left_as_they_are():
     assert [d.bars for d in found] == [None, [0, 1, 3, 4]]
 
 
-def test_bars_that_all_add_up_to_the_same_wrong_sum_are_one_doubt_but_empty_ones_are_not():
+def test_bars_that_all_add_up_to_the_same_wrong_sum_are_one_doubt_and_empty_ones_another():
     def short(total):
         return [Doubt("bar-length", f"adds up to {total} of a whole note where the metre asks for 3/4", part="P1", measure=k,
                       number=str(k + 1)) for k in range(5)]
     (one,) = grouped.together(_tree(), short("5/4"))
     assert one.bars == [0, 1, 2, 3, 4] and "add up to 5/4" in one.detail and "time signature" in one.detail
-    assert len(grouped.together(_tree(), short("0"))) == 5
+    (one,) = grouped.together(_tree(), short("0"))      # 23 such on one part's second staff (2027-01-01)
+    assert one.bars == [0, 1, 2, 3, 4] and "nothing was read" in one.detail and "time signature" not in one.detail
 
 
 def test_a_second_reading_under_another_clef_is_one_doubt():
