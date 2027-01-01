@@ -23469,3 +23469,63 @@ many staves and lined up none of it. Scored one part at a time: 1,638 bars confi
 
 Not built: a staff of *two* lines (a hand drum, heads above, between and below). One part of a bundle has them; 28 bars read of
 about 84, and the page's own numbers say so.
+
+## What a question is worth, and heads looked at again (2027-01-02)
+
+**The second reading against the first.** The drawn pieces read as pictures, clean and damaged, have a key: the bars of
+the drawn reading that the drawing confirms. Of 4,238 clean bars 83 were wrong and 12 of them said by nothing (damaged: 4,184, 132, 33).
+"Read twice, and the readings differ" was asked on 299 and 310 of those bars:
+
+| the second reading | clean: file right / second right / neither | damaged |
+|---|---|---|
+| has another clef, every note the same | 87 / 0 / 0 | 45 / 0 / 6 |
+| has more notes | 28 / 16 / 2 | 36 / 17 / 3 |
+| has notes where the file has a rest | 37 / 0 / 2 | 47 / 0 / 3 |
+| differs in the rhythm only | 24 / 4 / 7 | 28 / 7 / 10 |
+| has no such bar | 14 / 0 / 5 | 24 / 0 / 11 |
+| lacks notes the file has | 21 / 0 / 0 | 16 / 0 / 1 |
+| has one other pitch | 11 / 3 / 0 | 11 / 3 / 1 |
+| has other notes, fewer | 8 / 0 / 0 | 10 / 0 / 0 |
+| has other notes, more | 12 / 0 / 3 | 8 / 1 / 4 |
+
+Four bundles of parts, in no figure until the day before, say the same. Two kinds are settled by it (`two_engines._only_less`): the second
+reading only lacks notes and the bar fills its time (65 of 65; the one exception did not add up), and the bar is a rest the second
+reading took for a whole note (52 of 52; a quarter of all these questions on clean pictures). The rest stays asked. No kind was worth
+taking the second reading for. The clef is asked once per stretch already, and two such questions were true.
+
+**Heads of no known shape** (`noteheads.second_look`). "A black head that is neither ordinary nor a cross" was the
+commonest question on drum parts. All black heads of 105 tuning pieces were cut out, 25,560; 2,202 were of no shape, and a dozen of each
+line of each piece were looked at:
+
+| what they were | heads | told by | written |
+|---|---|---|---|
+| ordinary, by hand or smudged | 703 | black in the middle, leaning to the right | nothing to ask |
+| slashes | 429 | one slanted stroke, white beside it | `slash`, three on a line, any clef |
+| diamonds, hollow and black | 365 | no ink in the corners of the box | `diamond`, `filled="no"` where hollow |
+| crosses over another head | 216 | one half of the box, mirrored, is a cross | where most heads of the line are crosses |
+| ordinary heads in a ring | 120 | white all round the middle, then a ring | `circled` (Verovio draws it plain) |
+| blots that look like half a cross | 45 | the same, but one in hundreds on the line | still asked |
+| not told | 324 | | still asked |
+
+Of the other 23,358 heads none is a slash or a hollow diamond by these tests. On the 15 pieces with most of them the bars asked
+about went from 571 to 105 and about 1,000 heads were written. Left as it is: a ring so thin that the head in it passes for a cross (drawn in a test, seen on no page).
+
+**Fermatas on pictures** (`drawn._stands_over`). A fermata the detector boxed at 0.9 and more was a question wherever the page has no
+drawing. All 32 on seven drawn parts and all 71 on 56 real scans were looked at: every one is a fermata. Written over the note or rest under it;
+one over a barline, over a rest of several bars, or over no note that can be told stays a question (7 of 33 on the scans).
+
+**Old fonts' digits and time signs** (`ruled.OLD_FONTS`). The shared layout of the older music fonts also names the digits of time signatures and C and cut C: 135 learned digits in
+24 parts all stood on their own codes. Three parts had no known metre at all before.
+
+**Small heads played in time are no graces** (`confirm._in_time`): seven bars of four pieces where the bar fills only with them. One-line staves are written from the
+drawing as five-line ones are (`drawn_whole._height`).
+
+**The two readings are paired by the place on the staff** (`two_engines.reread_doubts`), whatever clef each took: three parts were paired eight bars off and asked
+about rests against notes.
+
+**A small percussion clef inside a line** (`drum_clef.before`, `frame._page_clefs`): 45 of 47 drawn ones are found on pictures, 13 before, none false on 302
+pages. On four real scans about 45 bars stood under the wrong clef.
+
+**A new part begins where the first page's head stands again** (`printed_parts.block_again`): two lines or more at the same place and size over another
+line at the left margin. Two bundles read two parts as one on pictures. On 45 files of the backup and 72 of the server's with more than one page
+nothing else changed.
