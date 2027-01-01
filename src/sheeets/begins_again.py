@@ -120,6 +120,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
                 measures[at].set("number", str(at - start + first))
             if not first:
                 measures[start].set("implicit", "yes")
+                for rest in _padding(measures[start]):
+                    measures[start].remove(rest)
             _closed(measures[start - 1])
     for doubt in doubts:
         if doubt.measure is not None and begins and doubt.measure >= begins[0][0]:
@@ -137,11 +139,23 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
     return found
 
 
+def _padding(measure: ET.Element) -> list[ET.Element]:
+    """The hidden rests a bar ends with: the engine fills a pickup up with one."""
+    out = []
+    for node in reversed([n for n in measure if n.tag in ("note", "backup", "forward")]):
+        if node.tag != "note" or node.find("rest") is None or node.get("print-object") != "no":
+            break
+        out.append(node)
+    return out
+
+
 def _length(measure: ET.Element) -> int:
-    """How long what is in a bar is, in its divisions: its first voice's."""
+    """How long what is printed in a bar is, in its divisions: its first voice's."""
+    hidden = _padding(measure)
     notes = [n for n in measure.findall("note") if n.find("chord") is None and n.find("grace") is None]
     voice = notes[0].findtext("voice") if notes else None
-    return sum(int(float(n.findtext("duration") or 0)) for n in notes if n.findtext("voice") == voice)
+    return sum(int(float(n.findtext("duration") or 0)) for n in notes
+               if n.findtext("voice") == voice and n not in hidden)
 
 
 def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
@@ -159,19 +173,24 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
     if sum(at + 1 == value for at, value in printed) < LINES or any(at == value for at, value in printed) \
             or any(m.get("number") != str(k) for k, m in enumerate(measures)):
         return []
+    # half a bar or less is a pickup this original counts; more is a bar something was lost from
+    short = 2 * _length(measures[0]) <= rest_counts._bar_durations(parts[0])[0]
     for part in parts:
         for k, measure in enumerate(part.findall("measure")):
             measure.set("number", str(k + 1))
-            measure.attrib.pop("implicit", None)
+            if not short:
+                measure.attrib.pop("implicit", None)
     for doubt in doubts:
         if doubt.measure is not None and doubt.number == str(doubt.measure):
             doubt.number = str(doubt.measure + 1)
     say("the first bar is counted, as the numbers printed at the lines do")
     return [{"kind": "written-as-printed", "page": spans[0].page if spans else None, "part": parts[0].get("id"),
-             "measure": 0, "number": "1", "resolved": "counted as bar 1",
+             "measure": 0, "number": "1", "resolved": "counted as bar 1" if short else "",
              "detail": "the first engine took this bar for a pickup, which is not counted, and the numbers the "
                        "original prints at its lines count it: it is bar 1, and every bar after it has the "
-                       "number printed.  It is shorter than its time signature, so something in it was not read"}]
+                       "number printed"
+                       + ("" if short else ".  It is shorter than its time signature, so something in it "
+                                           "may not have been read")}]
 
 
 def _closed(measure: ET.Element) -> None:

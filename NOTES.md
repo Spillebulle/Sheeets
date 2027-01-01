@@ -22894,5 +22894,13 @@ first page decided how many there are (`transcribe._widen`).
 
 Some parts number each movement from 1. `begins_again` finds the place by two
 or more of the lines' own numbers after a printed heading (one page prints 22,
-30 and after "II." 5, 9, 13) and writes them so. Off unless
+30 and after "II." 5, 9, 13) and writes them so. A movement that opens with a
+pickup is counted from the bar after it, and the hidden rest the engine fills a
+pickup up with is not printed. Right on the three pieces that have it. Off unless
 `SHEEETS_MOVEMENT_NUMBERS=1`, until the app bears two bars of one number.
+
+The other way round, and not behind the switch: the first engine calls an
+opening bar it read short a pickup and numbers it 0. Of 13 such pieces the
+numbers at the lines count that bar on four (two a full bar of slashes read one
+short, two a real pickup the page does count), which were one too low from end
+to end (`begins_again.first_bar`).

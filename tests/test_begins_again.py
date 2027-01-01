@@ -75,8 +75,10 @@ def test_a_movement_that_opens_with_a_pickup_is_counted_from_the_bar_after_it(mo
 
 def test_a_first_bar_the_page_counts_is_bar_1():
     """Four slashes read as three: called a pickup, numbered 0, and the part one too low."""
-    def opening(numbers):
+    def opening(numbers, long=3):
         tree = part(45, HEADS)
+        lengths(tree, ())
+        tree.getroot().find("part/measure/note/duration").text = str(long)
         for k, measure in enumerate(tree.getroot().iter("measure")):
             measure.set("number", str(k))
         tree.getroot().find("part/measure").set("implicit", "yes")
@@ -89,3 +91,5 @@ def test_a_first_bar_the_page_counts_is_bar_1():
     assert opening({(1, 1): 9, (1, 2): 21}) == ("0", "yes", 0, "36")        # a pickup, as printed
     assert opening({(1, 1): 10, (1, 2): 22, (1, 3): 31}) == ("0", "yes", 0, "36")  # they disagree
     assert opening({(1, 1): 10}) == ("0", "yes", 0, "36")                   # one line is not enough
+    # a pickup this original counts: bar 1, and still as long as it is
+    assert opening({(1, 1): 10, (1, 2): 22}, long=1) == ("1", "yes", 1, "37")
