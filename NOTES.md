@@ -23317,3 +23317,42 @@ such box: the "2" over a rest is one.
 notes each under a name of its own, is the first one ringing on.  Different *heads* prove nothing:
 46 ties join a cymbal's hollow head (circled cross, diamond) to a cross, and ten other pairs were
 one cymbal too.  Nor does a name over the second note alone: names stand a note late now and then.
+
+**A chord never got its roll** (`strokes.direction`, `rhythm.rolled`).  A roll's strokes are looked
+for along the stem, on the side the detector names, and the detector names no side for a head of a
+chord (`stem_dir` is `<na>` on every one: 64 of 64 halves of one page).  So no rolled chord was ever
+found on a picture, and nothing said so: a third of all bars that were wrong and unasked there.
+Where no side is named it is now looked for in the ink, past the chord's outermost head.  Three
+strokes seen that way: 46 bars marked on the two picture sets, 44 exactly the drawing's, two with one
+of their two rolls; none invented.  One or two strokes: five on real scans, two or three of them
+rolls, the others a third head or a smudge, so they are an open `roll-not-written` and do not touch
+the note's value.
+
+**Crosses read as ordinary heads** (`noteheads.shape`, the third way).  Crosses of hair strokes end
+before the corners of their box (0.07 to 0.33 inked there), thick ones on a ledger line fill three
+quarters of it; both were "neither ordinary nor a cross".  The sign that holds is the white above and
+below the middle with ink in it, and two diagonals of about equal strength (a slash: 0.19 to 0.43 of
+one to the other).  Looked at: 52 heads of 52 on damaged pictures, 67 of 67 on drawn pages, and on
+the scans of 101 more pieces every one the last guard let through but one.  Crosses in the files:
+about 305 more on the clean pictures, 328 on the damaged ones, and some 430 on the backup pieces as
+they are (one drawn kit part 4 -> 176).  **The drawn readings had these wrong too**, so they are no
+key for a head's shape, and the scorer does not compare heads at all: a figure of right bars says
+nothing about crosses.
+
+With it two guards went.  A second engine that saw no cross on the line no longer stops crosses the
+page repeats (all 126 heads it had stopped were crosses in the key), and the clef need not be a
+percussion clef: two scanned parts print whole lines of crosses under a treble clef (23 and 31), and
+three mallet parts a few; all looked at, all crosses.  Three on a line are asked for, as before.
+
+**A question and the bars that copy its bar** (`grouped.with_repeats`).  A bar under a repeat sign
+sounds the bar it repeats, faults and all: 459 such copies of asked bars had no question, and 174 had
+the same one again.  The question of the source now names its copies (`repeats` in the sidecar) and
+theirs are left out.
+
+**A missing bar settled from another line** (`rest_run_in.settle`).  "A bar is missing on line 8" was
+taken as answered by a rest put in on line 1, the count being right again.  A doubt that names a
+line is settled only by a rest on that line.
+
+**A long rest under an open bar-repeat** (`repeat_signs.ended_by_rests`).  A multi-bar rest put in
+where a repeat sign was running left the sign open, and three bars of printed rest played the bar
+before them.  The rest closes it.
