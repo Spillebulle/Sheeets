@@ -90,7 +90,7 @@ async function main() {
       sh(`input swipe ${want[0]} ${want[1]} ${want[0]} ${want[1]} ${HOLD}`); await until("window.__at", 5000); await sleep(400); const at = await run("window.__at"); await run("document.getElementById('cal').remove(); 1"); off = [want[0] / ratio - at[0], want[1] / ratio - at[1]];
     }
     for (let k = 0; k < +rounds; k++) {
-      await press(tag, "More", VISIBLE("[data-more]"), "document.querySelector('[data-some-of]')");
+      await press(tag, "More", VISIBLE("[data-more]"), "document.querySelector('[data-more][aria-expanded=true]') && document.querySelector('[data-more-menu], .menu')");
       await press(tag, "Only some of its instruments", VISIBLE("[data-some-of]"), D, "document.querySelector('[data-some-rows] .row input')");
       await press(tag, "tick an instrument", `return ${BOX(1)}`, `${BOX(1)}.checked`);
       await press(tag, "tick another", `return ${BOX(4)}`, `${BOX(4)}.checked`);
