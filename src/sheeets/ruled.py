@@ -606,7 +606,7 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
             if abs(nearest.y - g.y) <= 9 * nearest.space:
                 round_[id(nearest)].append(g)
     for line in rows:
-        left = line.x0
+        left, opening = line.x0, None
         for a, b in ends[line.y]:
             if a - left > 2 * line.space:
                 bar = Bar(left, a)
@@ -614,14 +614,21 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
                               if left - 0.3 * line.space <= g.x < a - 0.3 * line.space]
                 _count(bar, line, layer, known, classes, counted, rows)
                 # A line that opens with a repeat sign has an upright behind
-                # its clef, and that is no bar.
+                # its clef, and that is no bar.  A time signature printed there is
+                # the next bar's (2027-01-01: a 4/4 before a repeat's start was
+                # not seen, and 16 bars of it were put under the 3/4 before).
                 named = [classes.get(g.key, "") for g in bar.glyphs]
                 if not line.bars and not bar.line and a - left < 12 * line.space \
                         and any(name.startswith("clef") for name in named) \
                         and not any(name.startswith(sounds) for name in named):
                     left = b
+                    _metre(bar, line, known, sounds, classes)
+                    opening = bar
                     continue
                 _metre(bar, line, known, sounds, classes)
+                if opening is not None and bar.metre is None and not bar.unread:
+                    bar.metre, bar.unread = opening.metre, opening.unread
+                opening = None
                 line.bars.append(bar)
             left = b
         line.number = _head_number(layer, line)

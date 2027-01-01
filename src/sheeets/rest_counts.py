@@ -35,6 +35,7 @@ digits need `tesseract`, and without it nothing is read and nothing is said.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -224,6 +225,11 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
 
     signs = [t["box"] for t in (reading.get("tokens") or {}).values()
              if isinstance(t, dict) and "box" in t and _is_sign(t)]
+    # A beam lies as a thick line across a staff of one line with four drawn
+    # round it: nothing is printed in the bar of a rest (2027-01-01).
+    music = [t["box"] for t in (reading.get("tokens") or {}).values()
+             if isinstance(t, dict) and "box" in t and witness._real(t) >= witness.REAL
+             and str(witness._value(t, "cls") or "").startswith("note_")]
     out = []
     lines = lines_of(reading)
     page = _margins(lines)
@@ -236,6 +242,9 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
                 continue
             if any(b[0] <= rest.x1 and rest.x0 <= b[2] and top - space <= (b[1] + b[3]) / 2
                    <= top + 5 * space for b in signs):
+                continue
+            if any(rest.x0 <= (b[0] + b[2]) / 2 <= rest.x1 and top - 2 * space <= (b[1] + b[3]) / 2
+                   <= top + 6 * space for b in music):
                 continue
             out.append({"line": k, "x": rest.centre_x, "y": top + 2 * space, "space": space,
                         "count": rest.count})
@@ -529,6 +538,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
             cells = [rows.get(row) for row in range(len(here))]
             if alone and any(_proved(cell.box, lines_drawn) for one in cells for cell in one or ()):
                 continue
+            cells = _agreed_on(cells, [ms[index] for ms in measures if index < len(ms)])
             if any(one is None for one in cells) or len({len(one) for one in cells}) != 1 \
                     or not any(cell.many for cell in cells[0]) \
                     or any(index >= len(ms) or _held(ms[index]) is not None for ms in measures) \
@@ -562,6 +572,32 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         "notes": any(n.find("rest") is None for ms in measures
                                      for n in ms[index].findall("note"))})
     return out
+
+
+def _agreed_on(cells: list, bars: Sequence[ET.Element]) -> list:
+    """The cells of one bar on each staff of a score, where some staves say how
+    many bars it rests and the others could not be told: a rest of many bars is
+    printed on every staff, so two staves that count alike, or one whose old
+    signs and number say the same, speak for a staff that shows nothing (None)
+    or was taken for one bar of rest.  Only where the file has no note in the
+    bar on any staff.  Else as given.
+
+    A score of three percussion staves (2027-01-01) printed each count three
+    times, and lost five of its first ten rests to the one staff whose block or
+    number had not been made out."""
+    if len(cells) < 2 or all(one is not None for one in cells) and len({
+            tuple(cell.count for cell in one) for one in cells}) == 1:
+        return cells
+    saying = [one for one in cells if one is not None and len(one) == 1 and one[0].many
+              and one[0].count is not None]
+    if not saying or any(_notes_in(bar) for bar in bars) \
+            or any(one is not None and not (len(one) == 1 and (one in saying or one[0].count in (None, 1)))
+                   for one in cells) \
+            or len({one[0].count for one in saying}) != 1:
+        return cells
+    if len(saying) < 2 and not (saying[0][0].signs and saying[0][0].signs == saying[0][0].number):
+        return cells
+    return [one if one in saying else saying[0] for one in cells]
 
 
 def _not_said(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -686,8 +722,8 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     divides later; 2027-01-01).  Each staff's count is
     read as on a part of its own; one count printed between two staves is
     as near both and read for both (`barnum.nearer_another`).  The bar's
-    count is the one every staff read; where they differ or one was not
-    read, it is None, and "counts" says what each staff read.  "held" is
+    count is the one every staff read, or two of them where no other read
+    another; else it is None, and "counts" says what each staff read.  "held" is
     the file's count where every part holds the same, else the bar is left
     out."""
     staves = witness._staves(tree)
@@ -740,7 +776,9 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         seen[k] = {**one, "count": again["count"]}
                         break
             counts = [one["count"] for one in seen]
-            count = counts[0] if len(set(counts)) == 1 else None
+            said = [one for one in counts if one is not None]
+            # two staves that read the same speak for one that read nothing (`_agreed_on`)
+            count = said[0] if len(set(said)) == 1 and (len(said) == len(counts) or len(said) > 1) else None
             out.append({"page": span.page, "measure": index,
                         "line": all(one["line"] for one in seen), "count": count,
                         "held": helds.pop(), "counts": counts})
@@ -846,6 +884,62 @@ def _bar_durations(part: ET.Element) -> list[int]:
 
 def _notes_in(measure: ET.Element) -> bool:
     return any(note.find("rest") is None for note in measure.findall("note"))
+
+
+def _empty(measure: ET.Element) -> bool:
+    """Nothing was read in the bar: a gap, and no note, rest or sign."""
+    return measure.find("note") is None and not measure.findall("attributes/measure-style") \
+        and not measure.findall("direction")
+
+
+def _with_empties(measures: Sequence[ET.Element], index: int, held: int, count: int) -> int | None:
+    """The first bar of a rest of `count` bars the file holds as one of `held`
+    beside as many bars nothing was read in as it lacks, made one rest; None,
+    nothing changed, where the two do not come out the same.
+
+    A thick line's end strokes count as barlines, and one rest of 8 came out
+    as two empty bars and a rest of 6, which the bar numbers had set
+    (2027-01-01)."""
+    lacks = count - held
+    if lacks < 1:
+        return None
+    before = 0
+    while before < lacks and index - before > 0 and _empty(measures[index - before - 1]) \
+            and measures[index - before].find("print") is None:
+        before += 1
+    after = 0
+    end = index + held
+    while before + after < lacks and end + after < len(measures) and _empty(measures[end + after]) \
+            and measures[end + after].find("print") is None:
+        after += 1
+    if before + after != lacks:
+        return None
+    first, rest = index - before, measures[index].find("note")
+    style = next(s for s in measures[index].findall("attributes/measure-style")
+                 if s.find("multiple-rest") is not None)
+    if rest is None or any(line.get("location", "right") == "right" or line.find("repeat") is not None
+                           for m in measures[first:index] for line in m.findall("barline")):
+        return None
+    for k in [*range(first, index), *range(end, end + after)]:
+        for gap in [c for c in measures[k] if c.tag in ("forward", "backup")]:
+            measures[k].remove(gap)
+        at = next((n for n, c in enumerate(measures[k]) if c.tag == "barline"
+                   and c.get("location", "right") == "right"), len(measures[k]))
+        measures[k].insert(at, copy.deepcopy(rest))
+    # Whoever lines the file up with the reading finds its bars there still.
+    own = [m for m in measures[first:index + 1] + measures[end:end + after]
+           if not (m.get("id") or "").startswith(witness.PUT_IN)]
+    if len(own) > 1 and not measures[first].get("id") and not measures[index].get("id"):
+        measures[first].set("id", f"{witness.READ_AS}{len(own)}-{first}")
+    if before:
+        measures[index].find("attributes").remove(style)
+        attributes = measures[first].find("attributes")
+        if attributes is None:
+            attributes = ET.Element("attributes")
+            measures[first].insert(1 if measures[first].find("print") is not None else 0, attributes)
+        attributes.append(style)
+    style.find("multiple-rest").text = str(count)
+    return first
 
 
 def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dict]:
@@ -970,6 +1064,14 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      f"and the count was read off the original and written in "
                                      f"({count - 1} bars added; the bars after are renumbered).  "
                                      "Nothing else checks the number: look at it"})
+        elif held is not None and count is not None and count != held and len(parts) == 1 \
+                and (begins := _with_empties(now, at, held, count)) is not None:
+            doubts.append({**base, "measure": begins, "number": now[begins].get("number"),
+                           "kind": KIND, "resolved": RESOLVED,
+                           "suggestions": [],
+                           "detail": f"a rest of {count} bars, as the number over or under it on the original "
+                                     f"says: the reading had {held} of them, and nothing in the "
+                                     f"{count - held} bar(s) beside them"})
         elif held is not None and count is not None and count != held and count >= 1:
             doubts.append({**base, "kind": DIFFERS, "resolved": "",
                            "suggestions": [f"a rest of {count} bars"],

@@ -350,6 +350,21 @@ def test_words_that_start_just_before_a_barline_are_the_next_bars():
     assert items[0]["measure"] == 1 and found[0]["resolved"] == drawn_signs.MOVED
 
 
+def test_words_moved_to_another_bar_stand_at_the_note_they_are_printed_over():
+    """Two instruments of one bar, over its second and fourth beat, both came
+    to stand at the first; and the tempo stood there twice (2027-01-01)."""
+    page = Page()
+    y = four_lines(page)[0]
+    tempo = said("Lively", "tempo")
+    tree = score([said("Hi-Hat", "instrument") + tempo + FOUR, tempo + FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    items = [text("Hi-Hat", LEFT + 1.6 * WIDE, y - 60, 0, kind="instrument"),
+             text("Lively", LEFT + WIDE + SPACE, y - 80, 0, kind="tempo")]
+    write(page, tree, items)
+    bar = [child.findtext("direction-type/words") or child.tag for child in measures(tree)[1]]
+    assert bar.count("Lively") == 1 and measures(tree)[0].find("direction") is None
+    assert bar.index("Hi-Hat") > bar.index("note")
+
+
 # ------------------------------------------------------------ a line and its text
 
 LINE = ('<direction placement="above" id="text-tempo-1"><direction-type><words>rit.</words>'

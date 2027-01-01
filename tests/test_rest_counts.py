@@ -6,7 +6,7 @@ are tokens in Copisteria's order, as in `test_rhythm.py`.
 """
 from xml.etree import ElementTree as ET
 
-from sheeets import rest_counts
+from sheeets import rest_counts, witness
 from sheeets.transcribe import PageRead
 
 
@@ -179,6 +179,12 @@ def test_a_thick_line_the_first_engine_has_no_sign_for_is_said():
 
 def test_a_thick_line_the_first_engine_boxed_is_not_said_twice():
     reading = _reading([[_head(100)], [_sign(300)], [_head(500)]])
+    assert rest_counts.thick_lines(reading, _picture()) == []
+
+
+def test_a_beam_along_a_staff_of_one_line_is_no_rest():
+    """Two lines of bongos were said to hold rests nobody could read (2027-01-01)."""
+    reading = _reading([[_head(100)], [_head(280), _head(320)], [_head(500)]])
     assert rest_counts.thick_lines(reading, _picture()) == []
 
 
@@ -421,6 +427,26 @@ def test_a_count_read_over_one_part_only_is_said_not_written():
     assert "10, nothing" in doubts[0]["detail"]
 
 
+def test_two_staves_that_say_the_same_speak_for_one_that_shows_nothing():
+    """A score of three percussion staves prints each count three times; one
+    block not made out cost five of its first ten rests (2027-01-01)."""
+    from sheeets.rest_cells import Cell
+
+    def cell(count, signs=None, number=None):
+        return [Cell(count, (0.0, 0.0, 1.0, 1.0), thick=False, signs=signs, number=number)]
+
+    bars = [ET.fromstring("<measure><note><rest/></note></measure>")]
+    two, sure = cell(2, 2), cell(2, 2, 2)
+    agreed = rest_counts._agreed_on
+    assert agreed([two, None, two], bars) == [two, two, two]
+    assert agreed([sure, None], bars) == [sure, sure]
+    assert agreed([two, cell(1), two], bars) == [two, two, two]
+    for cells in ([two, None], [two, cell(3, 3), two], [None, None]):
+        assert agreed(cells, bars) == cells
+    played = [ET.fromstring("<measure><note><pitch/></note></measure>")]
+    assert agreed([two, None, two], played) == [two, None, two]
+
+
 def test_the_count_under_the_staff_is_looked_for_too(monkeypatch):
     """count_over reads both sides; the nearer number stands."""
     from sheeets import barnum
@@ -493,3 +519,18 @@ def test_a_page_of_one_staff_keeps_its_counts_when_a_later_page_has_two_players(
         _two_reads({(300, 100): 10}))
     assert put == [(1, 9)]
     assert [len(p.findall("measure")) for p in tree.getroot().findall("part")] == [12, 12]
+
+
+def test_a_rest_the_file_holds_beside_empty_bars_is_one_rest_of_the_printed_count():
+    """One rest of 8 stood as two empty bars and a rest of 6."""
+    gap = "<forward><duration>4</duration></forward>"
+    tree = _score(NOTE, gap, gap, REST, REST, NOTE, counts={3: 2})
+    measures = tree.getroot().find("part").findall("measure")
+    assert rest_counts._with_empties(measures, 3, 2, 5) is None       # one bar short of it
+    assert rest_counts._with_empties(measures, 3, 2, 4) == 1
+    assert [m.findtext("attributes/measure-style/multiple-rest") for m in measures] == [
+        None, "4", None, None, None, None]
+    assert all(m.find("note/rest") is not None and m.find("forward") is None for m in measures[1:5])
+    part = tree.getroot().find("part")      # the reading has the two empty bars still
+    assert witness.printed_bars(part, 0, 6) == [0, 1, 5]
+    assert witness.read_bars(part, 0, 6) == [0, 1, 1, 1, 5]

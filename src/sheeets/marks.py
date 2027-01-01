@@ -120,6 +120,7 @@ def find_boxes(
         return []
 
     runs, starts = _down_runs(ink)
+    plain: list[tuple[int, int, int, int]] = []
     sides: list[tuple[int, int, int, int]] = []
     x = 0
     while x < width:
@@ -131,10 +132,31 @@ def find_boxes(
                and abs(int(starts[wide + 1]) - int(starts[x])) <= 3):
             wide += 1
         here = slice(x, wide + 1)
-        sides.append((x, wide, int(starts[here].min()),
-                      int((starts[here] + runs[here]).max())))
+        first, last = int(starts[here].min()), int((starts[here] + runs[here]).max())
+        plain.append((x, wide, first, last))
+        # A frame that leans by a pixel has each side's ends in the columns
+        # beside it: 1 box of 13 on a page lost by one row (2027-01-01).
+        for near in (x - 1, wide + 1):
+            if 0 <= near < width and runs[near] >= space and starts[near] <= last \
+                    and starts[near] + runs[near] >= first:
+                first = min(first, int(starts[near]))
+                last = max(last, int(starts[near] + runs[near]))
+        sides.append((x, wide, first, last))
         x = wide + 1
 
+    out = _rectangles(ink, plain, space, least, gap, edge_ink, inner_ink)
+    # One frame, one box: as its sides are, before the one they lean to.
+    for box in _rectangles(ink, sides, space, least, gap, edge_ink, inner_ink):
+        x, y = box[0] + box[2] / 2, box[1] + box[3] / 2
+        if not any(b[0] < x < b[0] + b[2] and b[1] < y < b[1] + b[3] for b in out):
+            out.append(box)
+    return sorted((x, y0 + y, w, h) for x, y, w, h in out)
+
+
+def _rectangles(ink: np.ndarray, sides: list[tuple[int, int, int, int]], space: float, least: int,
+                gap: tuple[float, float], edge_ink: float, inner_ink: float
+                ) -> list[tuple[int, int, int, int]]:
+    """(x, y, w, h) of each pair of sides closed top and bottom (`find_boxes`)."""
     out: list[tuple[int, int, int, int]] = []
     for i, left in enumerate(sides):
         for right in sides[i + 1:]:
@@ -163,8 +185,8 @@ def find_boxes(
             inside = box[margin:-margin, margin:-margin]
             if inside.size and inside.mean() > inner_ink:
                 continue
-            out.append((int(left[0]), int(y0 + over0), int(w), int(h)))
-    return sorted(out)
+            out.append((int(left[0]), int(over0), int(w), int(h)))
+    return out
 
 
 def _down_runs(ink: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -364,10 +386,22 @@ def tidy_sequence(texts: list[str]) -> tuple[list[str], list[str], list[int]]:
     # A to Z.  A run that is mostly correction is not a reading of the page.
     corrected = sum(1 for note in notes if note.endswith("corrected"))
     if corrected * 3 > len(letters):
+        # Boxes past the run that hold no letter at all (a page's own frames,
+        # a repeat sign's strokes) are no reason to doubt the letters that
+        # were read: without them the run stands where each letter given to a
+        # box stands between its two neighbours, both read (2027-01-01: A to F
+        # with one misread, and five empty boxes after it).
+        held = [k for k, (at, letter) in enumerate(zip(kept, letters)) if single[at] == letter]
+        if held:
+            kept, letters = kept[held[0]:held[-1] + 1], letters[held[0]:held[-1] + 1]
+            corrected = sum(1 for at, letter in zip(kept, letters) if single[at] != letter)
+    loose = _loose(letters, [single[at] for at in kept])
+    if corrected * 3 > len(letters) or loose and corrected < sum(
+            1 for note in notes if note.endswith("corrected")):
         return [], notes + [f"only {len(letters) - corrected} of {len(letters)} "
                             f"rehearsal letters could actually be read; the rest "
                             f"would have been invented, so none are used"], []
-    if letters[0] != "A" and (corrected or len(letters) < LATE_START):
+    if letters[0] != "A" and (loose or len(letters) < LATE_START):
         # Rehearsal letters begin at A, and a run that starts anywhere else
         # used to be refused outright: it is what a pile of misreadings that
         # happen to ascend looks like, and placing it would put the wrong
@@ -388,6 +422,34 @@ def tidy_sequence(texts: list[str]) -> tuple[list[str], list[str], list[int]]:
     for text in dropped:
         notes.append(f"dropped {text!r}: not part of the run")
     return letters, notes, sorted(kept)
+
+
+def _loose(letters: list[str], read: list[str]) -> int:
+    """How many letters of a run were given to a box without the letters
+    either side of it, both read, leaving only that one."""
+    return sum(1 for k, (letter, own) in enumerate(zip(letters, read)) if own != letter and not (
+        0 < k < len(letters) - 1 and read[k - 1] == letters[k - 1] and read[k + 1] == letters[k + 1]
+        and ord(letters[k - 1]) + 1 == ord(letter) == ord(letters[k + 1]) - 1))
+
+
+def tidy_runs(texts: list[str]) -> list[tuple[list[str], list[int]]]:
+    """(letters, which items they are) of each run of letters, in page order.
+
+    A piece of several movements begins at A again in each.  One run taken
+    for the whole lost all the letters of the other movement, silently
+    (2027-01-01: G to L of the one, before A to H of the next).  A new run
+    begins at an A with two of B, C and D in their places after it, where a
+    letter past them stands before."""
+    single = [t if len(t) == 1 and "A" <= t <= "Z" else "" for t in texts]
+    begins = [0] + [k for k in range(1, len(texts) - 2) if single[k] == "A"
+                    and sum(a == b for a, b in zip(single[k + 1:k + 4], "BCD")) >= 2
+                    and any(letter > "C" for letter in single[:k])]
+    out = []
+    for first, end in zip(begins, [*begins[1:], len(texts)]):
+        letters, _notes, kept = tidy_sequence(texts[first:end])
+        if letters and len(letters) == len(kept):
+            out.append((letters, [first + k for k in kept]))
+    return out
 
 
 def _gave_up(texts: list[str]) -> list[str]:

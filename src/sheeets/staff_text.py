@@ -506,21 +506,25 @@ def bars_of(tree: ET.ElementTree, span, reading: Mapping) -> list[Bar]:
     if staves and parts:
         on = witness.staves_on(staves, span)
         count = len(on) or 1
-        printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+        printed = witness.read_bars(parts[0], span.first_measure, span.measures)
         systems = systems_from_reading(dict(reading), count)
         # Where the file states its own lines (the second engine's file does,
         # and so does the first's once its breaks are marked), they have to
         # be the reading's: the same bars in all, dealt out differently, would
         # name every bar after the first difference wrongly.
         measures = parts[0].findall("measure")
-        own, size = [], 0
+        own, size, last = [], 0, span.first_measure - 1
         for index in printed:
-            mark = measures[index].find("print")
-            if size and mark is not None and "yes" in (mark.get("new-system"),
-                                                       mark.get("new-page")):
+            # A bar put in at the head of a line has the line's break and is
+            # not among `printed` (2027-01-01: seven words of a page listed as
+            # over no known bar, after two signs were put in at lines' heads).
+            if size and any("yes" in (mark.get("new-system"), mark.get("new-page"))
+                            for k in range(last + 1, index + 1)
+                            for mark in measures[k].findall("print")):
                 own.append(size)
                 size = 0
             size += 1
+            last = index
         own.append(size)
         if systems and len(own) > 1 and own != list(systems):
             systems = None

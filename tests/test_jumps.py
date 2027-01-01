@@ -128,6 +128,15 @@ def test_an_order_with_nowhere_to_go_is_said():
     assert ["D.S." in d["detail"] for d in jumps.unanswered(_score(_sign("segno"), "", ""))] == [True]
 
 
+def test_a_repeat_that_opens_and_never_ends_is_said():
+    opens, ends = (f'<barline location="{side}"><repeat direction="{way}"/></barline>'
+                   for side, way in (("left", "forward"), ("right", "backward")))
+    told = jumps.unended(_score(opens, "", opens, ends, opens, ""))
+    assert [d["number"] for d in told] == ["1", "5"] and not any(d["resolved"] for d in told)
+    assert "before the next one opens at bar 3" in told[0]["detail"] and "the last bar" in told[1]["detail"]
+    assert jumps.unended(_score(opens + ends, ends, opens, ends)) == []
+
+
 def test_the_words_are_known_by_their_letters():
     assert [jumps.order(t) for t in ("D.S. al Coda", "To coda 2nd time", "D.C.", "Fine", "rall. al fine", "Cod")] == [
         "dal-segno", "to-coda", "da-capo", "fine", None, None]

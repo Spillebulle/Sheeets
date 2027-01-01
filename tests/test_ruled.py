@@ -130,6 +130,18 @@ def test_a_repeat_sign_behind_the_clef_does_not_make_a_bar():
     assert [len(line.bars) for line in lines(page)] == [2, 1, 1]
 
 
+def test_a_time_signature_before_a_repeat_that_opens_a_line_is_the_next_bars():
+    """A 4/4 there was dropped with the stretch before the repeat's line, and
+    sixteen bars of it stood under the 3/4 before (2027-01-01)."""
+    page = Page()
+    page.line(0, [1, 1], first=(3, 4))
+    y = page.line(1, [4])
+    page.line(2, [4])
+    page.metre(LEFT + 36, y, 4, 4)
+    page.upright(LEFT + 60, y - 2 * SPACE, y + 2 * SPACE)
+    assert [bar.metre for line in lines(page) for bar in line.bars] == [(3, 4), None, (4, 4), None]
+
+
 def _renumbered(page):
     """The digits of the music font in codes of their own, as a browser's PDF
     has them; what they are can only be learned."""

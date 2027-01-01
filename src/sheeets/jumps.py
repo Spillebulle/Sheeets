@@ -369,6 +369,36 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
     return out, {(name, index) for (name, _sign), found in unsure.items() for index, _page in found}
 
 
+def unended(tree: ET.ElementTree, page_of=lambda measure: None) -> list[dict[str, Any]]:
+    """A repeat that opens and that no later sign ends before the next opens,
+    or before the last bar.  No page prints that: one of its signs is lost,
+    or the one that opens it is none (2027-01-01: 15 times in 11 readings of
+    real pieces, and none of them said).  Once for a score's parts."""
+    out, told = [], set()
+    for part in tree.getroot().findall("part"):
+        measures, opened = part.findall("measure"), None
+        ends = []
+        for index, measure in enumerate(measures):
+            if measure.find("barline/repeat[@direction='forward']") is not None:
+                if opened is not None:
+                    ends.append((opened, index))
+                opened = index
+            if measure.find("barline/repeat[@direction='backward']") is not None:
+                opened = None
+        if opened is not None:
+            ends.append((opened, None))
+        for first, again in ends:
+            if (first, again) in told:
+                continue
+            told.add((first, again))
+            before = "the next one opens at " + _bars(part, [again]) if again is not None else "the last bar"
+            out.append(_doubt(part, [first], page_of(first),
+                              f"a repeat opens at {_bars(part, [first])} and the reading has no end of it before {before}: "
+                              f"the sign that ends it was not read, or no repeat opens here; these bars are played once",
+                              ["write the end of the repeat where it stands, or take this sign out"]))
+    return out
+
+
 def unanswered(tree: ET.ElementTree, page_of=lambda measure: None, asked: Iterable[tuple[str, int]] = ()
                ) -> list[dict[str, Any]]:
     """A word that sends a player to a sign the reading does not have, and a

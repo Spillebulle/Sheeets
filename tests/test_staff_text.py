@@ -431,6 +431,18 @@ def test_a_file_whose_own_lines_are_not_the_reading_s_names_no_bar():
     assert [d["resolved"] for d in doubts] == [""]
 
 
+def test_a_line_s_break_on_a_bar_put_in_at_its_head_is_still_the_line_s():
+    """Two signs put in at lines' heads took the breaks with them, and seven
+    words of the page were listed as over no known bar (2027-01-01)."""
+    first, second = _reading(2), _reading(2, top=TOP + 300)
+    tokens = [*first["tokens"].values(), *second["tokens"].values()]
+    reading = {"tokens": {str(i): t for i, t in enumerate(tokens)}, "staves": 2, "systems": 2}
+    tree = _file(5, extra={2: '<print new-system="yes"/>'})
+    tree.getroot().find("part").findall("measure")[2].set("id", "not-read-1")
+    _tree, _doubts, block = _write([_line("l.v", 320, 490)], tree=tree, bars=5, reading=reading)
+    assert block["items"][0]["measure"] == 4
+
+
 # ------------------------------------------------- words read off a picture
 
 

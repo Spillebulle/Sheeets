@@ -23310,9 +23310,13 @@ kept, rests where only the others play (`share.py` makes the music, `server/shar
   bars.  The same name is never swept out with the others: with "Snare drum" ticked, "Snare drum?" elsewhere stays to be decided, and the other way round.
   The first version left it out with the rest, and "leave out the others" was the easiest way to lose your own notes.
 - *Kept and left out are counted* and must come to all there were, or nothing is made.
+- *Tried on every real part there is* (1,402 choices over 137 parts of two things or more): every note kept or counted as left out, each bar full or said to have a hole, and
+  every kept note sounds as it did, but for one part on a bass clef: three lines under "Tambourine" are played as pitches there, and one of them alone is played as the
+  tambourine the page names.
 - **A hole is not a rest.**  A `<forward>` or a hidden rest is where the reader saw nothing, and on three real pieces held against the paper something
   was printed there in all five bars that had one.  The first version printed a rest over it as soon as something else left the bar, so the player would sit out their own
-  entry.  Now it stays a hole (a hidden rest), the bar is not counted into a long rest, and a doubt asks.  A rest is written where a note went or
+  entry.  Now it stays a hole (a hidden rest), the bar is not counted into a long rest, and a doubt asks.  But the hidden whole-bar rests within
+  a counted rest are how the reader writes its bars, and are silence.  A rest is written where a note went or
   another voice's silence was.
 - *What is written over the notes*: a dynamic goes with the note it stands at, or ends at; one the player enters under later is written where they enter,
   with a doubt.  A hairpin begins at their first note under it.  Beams are the original's groups less what went, not new ones by the beat.
@@ -23325,3 +23329,131 @@ kept, rests where only the others play (`share.py` makes the music, `server/shar
 
 Playback, found on the way: "To Coda", D.S., D.C. and Fine over a counted rest act at the end of the rest's last bar (`sounding._jumps`).  They stand on its
 first bar in the file, and every bar of the rest but that one was left out.
+
+## What was wrong and said by nothing (2027-01-01)
+
+A percussionist compared a dozen finished readings with their pages. The figures
+above had called the work done; most of what they found had no open doubt at its
+place. Each cause below was looked for on every set, and each mend has its guard in
+the module named. "sv-" and "bk-" are pieces of the private sets.
+
+**Bars missing where a doubt said the matter was settled** (`line_numbers`,
+`several_parts.settle_lengths`). The printed numbers were used early and never again:
+bars were put in later, and what had been said of them stayed, or was answered while
+2 to 4 bars of four parts were still missing. The numbers at the lines are now held
+against the reading as it ends, line by line, and parts of one movement that differ
+in length are said. A framed mark that is its bar's own number counts as one.
+
+**A rest's number that touches the staff** was read as a chord of two whole notes, and
+a rest of 3 bars became one bar of notes. The range printed under it ("(5-7)") or the
+numbers at the lines prove it.
+
+**Accents written as one-stroke rolls** (`strokes`). A mark at a stem's tip is an
+accent unless it is the last stroke of a roll: of 385 rolled notes on the sets 52
+changed, all rightly by eye. Two strokes of which one was found are still written as
+one (sv-009, two snare bars).
+
+**Characters of a music font written as words** (112 in one part). What a font's
+letters are used for on the page decides: a font whose characters stand as heads and
+rests is no text, whatever the letters spell.
+
+**Small print as music's words** (`staff_text.small_print`, `front_matter`): the line
+at a page's foot and a stamp on two pages were in the music 22 times on 5 pieces, and
+an ending's "1." or a bare number opened a movement 4 times.
+
+**Segno and coda** (`jumps`, `jump_shapes`): the first engine had called numbers in
+circles codas and counts over rests segnos, 87 on 19 pieces. Each is held against the
+sign's outline in five free fonts; on 33 pieces every false one went and every true
+one stayed. The ones it missed are found by the same shape (a coda's four white
+fields; a segno's two dots) and written only where another sign or word on the page
+sends the player on, else asked about. An order that leads nowhere is said.
+
+**Boxed names and circled numbers** (`marks`): "BD", "LC", "A2" in a box are a change
+of instrument, written as words on the staff; a number in a circle is a rehearsal
+mark.
+
+**Bars the page does not print** (`extra_bars.as_counted`, `drawn_bars`): one printed
+bar cut in three is one bar again where the line's numbers count it so and the pieces'
+music follows on. Every doubt now names its bars by the numbers they end with; they
+had been counted from the page.
+
+**Signs on a drawn page that prints no bar numbers** (`drawn_bars._given`). A line was
+held against its drawing only where printed numbers proved it. It is proved as well
+by a file that holds exactly the line's bars. One set of three parts (sv-009) had
+never been held against its drawing at all: bars lost 3, 2 and 2 -> 0 of 55 each,
+open doubts 77 -> 24.
+
+**Repeat signs at their own slope** (`repeat_shape._stroke`): the thick stroke was
+looked for at one slope and a bolder sign's best slope is not its middle. On 12,362
+bars of 289 pages 33 signs more, all printed, none lost.
+
+**Final barlines inside a part** (`end_lines`): 20 of 45 were double barlines. Final
+is a thin stroke and a thick one, double is two alike. Where the strokes cannot be
+told apart the barline is left as read and that is said (six known, all listed).
+
+**The second reading under another clef** (`same_clef`). Where a staff has no pitch a
+clef is no opinion about any note, and the second reading's notes stood 12 steps
+lower under a bass clef: a doubt on each of 55 bars.
+
+**Two staves under one name** (`transcribe.one_player`). A marimba on two staves came
+back as two players. They are one part where the engine read exactly two parts of one
+staff, treble over bass, equally long, and the one instrument named over them is
+written on two staves. Four voices of a choir, a glockenspiel over timpani and two
+drum staves stay as they are; no other piece of the sets changed.
+
+**Notes under beams between two staves** (`other_staff`), found through the last. The
+engine gives such a head's height from the staff the beam began on: on the three pages
+of one book (sv-116) that print such beams, 185 notes, every one of the lower staff,
+were two or three octaves too low or on the wrong staff, and half the bars had the lower chord beside
+the wrong beat. The head's own box is right to half a step in 99% of 120,000 notes of
+all sets, so the height is taken from it, but only where the engine's is a staff off:
+on a bent page the box is the worse witness (bk-068: 4 steps). A bar whose columns of
+heads fill it is laid out from them. Those two pages went from 180 open doubts to 55,
+and the page's own drawing then agreed with 93 bars it had not agreed with.
+
+**A rest's count in a score of several staves** (`rest_counts._agreed_on`). A count was
+written only where every staff gave it. Two staves that say the same, or one whose old
+signs and number agree, now speak for one that shows nothing, where no staff has a
+note: of ten rests on the first two pages of a three-staff score (sv-147) three were
+written before, nine now, all as printed.
+
+**Rehearsal marks** (`marks`). A box whose frame leans (a scan a little askew) lost its
+strokes; boxes with no letter read stood past the end of a run; and letters that
+begin at A again in the next movement were refused as out of order. Each run now
+stands for its own movement. Numbers in frames over the staves are marks where most
+equal the number of the bar they stand at: one part writes its bar numbers so, another
+its marks.
+
+**Bars that shifted what hangs on them** (`witness.READ_AS`, `sign_bars.slots`). Later
+steps line the reading's heads up with the file's bars. Where a rest of several bars
+had been read in pieces and was written as one, or a bar was put in at the head of a
+line, nothing on that page lined up any more, and its letters, words and numbers were
+lost without a word (sv-019: six letters and most words; sv-057: seven numbers). The
+bar now keeps how many bars of the reading it was. The start of a repeat in the middle
+of a line had made a second bar of the sign before it.
+
+**The number over a multi-bar rest read as a dynamic** (`dynamics.counts_taken_out`).
+Four of one page's printed 2s came back as `p`, at 0.20 to 0.31 of the detector's
+confidence. Taken out, and said, where the bar is such a rest with nothing else in it
+and the dynamic stands over the middle of its sign.
+
+**Let ring on a scan** (`ringing`). The curve from a note to nothing was written from a
+drawing only. The detector sees both halves of such a curve at 0.97 and more; it is
+written where a curve begins at a head, no head stands under it or at its end, and it
+ends over a rest or runs into a bar of nothing but rest. 23 on one piece's two pages (sv-145), each printed.
+
+**Time signatures printed before a repeat that opens a line** (`ruled.read`) belong to
+the bar after the repeat. They were given to a strip of no width, and 16 bars of one
+part stayed in the time before (sv-016).
+
+**A bent scan** (`detect/single`) drifts half a space from a straight line, and the
+outer line of a five-line staff then counted for a one-line staff. A stretch with the
+other four lines near it is no one-line staff; the four real ones on the sets stand.
+**A beam with heads in it** is no multi-bar rest (`rest_counts.thick_lines`: two false
+questions on sv-057). **A repeat that opens and never ends** is said (`drawn_signs`). A
+question after bars missing at named places is answered where each of them has its
+signs put in, also where more stood there than were asked for (`sign_bars._each_place`).
+
+**One doubt for many bars** (`grouped`). One cause on every bar is one doubt with its
+bars listed, kept apart where the offers differ: 406 heads in one piece were 406
+doubts. The app shows it at each bar and one answer holds for all.

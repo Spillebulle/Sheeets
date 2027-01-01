@@ -2274,18 +2274,28 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
     else:
         failed = None
     found = []
+    if boxed:       # notes measured from the staff beside their own
+        from . import other_staff
+        before = copy.deepcopy(trial)
+        try:
+            found = other_staff.as_printed(trial, spans, boxed)
+        except Exception as exc:
+            trial, found = before, []
+            if warnings is not None:
+                warnings.append(f"the notes under beams between two staves were not looked at ({exc})")
     if boxed:       # octave lines and clefs by the figure the original has at them
         from . import drum_clef, noteheads, octave_ink
         before = copy.deepcopy(trial)
         try:
             pictures = noteheads.page_images(
                 Path(readings), Path(readings).parent / "pages", spans)
-            found = octave_ink.as_printed(trial, spans, boxed, pictures)
+            octaves = octave_ink.as_printed(trial, spans, boxed, pictures)
             for page, reading in boxed.items():
                 if pictures.get(page) is not None:
                     drum_clef.mark(reading, noteheads._picture(pictures[page]))
+            found += octaves
         except Exception as exc:
-            trial, found = before, []
+            trial = before
             if warnings is not None:
                 warnings.append(f"the octave signs were not held against the original ({exc})")
     found += frame.as_printed(trial, spans,
@@ -3013,6 +3023,7 @@ def read_with_two_engines(
             warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
 
         main = lines_held(tree, holder, main, source, doubts, warnings, say, front_block, text_block)
+        numbers_proved(tree, doubts)    # no step after this puts a bar in or takes one out
 
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
@@ -3258,7 +3269,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     that may be another shape in a bar whose heads are all drawn.  On a
     scan, a doubt that letters could not be placed by counting is resolved
     where every letter it names is now in the file or in a doubt of its own."""
-    from . import drawn, drawn_heads, drawn_rolls, noteheads, rhythm, vector
+    from . import drawn, drawn_heads, drawn_rolls, noteheads, rhythm, ringing, vector
 
     try:
         readings = holder / "first" / "xml"
@@ -3276,6 +3287,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
                 rolls = drawn_rolls.as_printed(tree, spans, read, layers, look)
                 doubts = [d for d in doubts if not drawn_rolls.answered(d, rolls)]
                 found += rolls + drawn_heads.as_printed(tree, spans, read, layers, look)
+            found += ringing.as_printed(tree, spans, read, seen, layers)    # a scan's curves to nothing
         finally:
             if look is not None:
                 look.close()
@@ -3754,9 +3766,12 @@ def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
     try:
         trial = copy.deepcopy(tree)
         found, asked = jumps.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
-        found += jumps.unanswered(trial, lambda index: next(
-            (span.page for span in spans if span.first_measure <= index < span.first_measure + span.measures), None),
-            asked)
+        def page_of(index: int) -> int | None:
+            return next((span.page for span in spans
+                         if span.first_measure <= index < span.first_measure + span.measures), None)
+
+        found += jumps.unanswered(trial, page_of, asked)
+        found += jumps.unended(trial, page_of)
     except Exception as exc:
         warnings.append(f"the segno and coda signs were not held against the original ({exc})")
         return
@@ -3764,6 +3779,20 @@ def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
     doubts.extend(Doubt(**fields) for fields in found)
     if found:
         say(f"segno, coda and the words that go with them: {len(found)} doubt(s)")
+
+
+def numbers_proved(tree: ET.ElementTree, doubts: list[Doubt]) -> None:
+    """The numbers in frames put on their bars (`drawn.numbers_proved`), after
+    the last step that changes how many bars there are and before the bars are
+    numbered anew by movement."""
+    from . import drawn
+
+    found = drawn.numbers_proved(tree)
+    doubts.extend(Doubt(**fields) for fields in found)
+    if any(fields["resolved"] for fields in found):
+        for doubt in doubts:
+            if doubt.kind == drawn.MARKS and not doubt.resolved and "box-like shape(s)" in doubt.detail:
+                doubt.resolved = drawn.NUMBERS_PLACED
 
 
 def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,

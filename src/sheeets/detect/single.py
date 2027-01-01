@@ -340,6 +340,28 @@ def _beside(thin: np.ndarray, line: SingleLine, space: float, along: float = 0.0
     return count
 
 
+def _five_lines(thin: np.ndarray, line: SingleLine, lo: int, hi: int, space: float) -> bool:
+    """Whether the page has a staff of five lines along columns lo..hi of
+    `line`, wherever its lines stand: in half the windows or more, four rows or
+    more a space apart.  `_beside` looks where the other lines would be from a
+    straight `line`, and a scan's staff is a little bent: half a space off at
+    its end, a bar of a plain five-line staff was read as one line and all its
+    notes put elsewhere, settled and said by nothing (2027-01-01)."""
+    step = max(8, int(4 * space))
+    found = []
+    for x0 in range(line.x0 + lo, line.x0 + hi + 2 - step, step):
+        middle = int(round(line.y_at(x0 + step / 2)))
+        first = max(middle - int(4.5 * space), 0)
+        rows = thin[first:middle + int(4.5 * space) + 1, x0:x0 + step].mean(axis=1) > 0.6
+        centres = [(a + b) / 2 for a, b in _intervals(rows) if b - a + 1 <= 0.45 * space]
+        longest = here = min(len(centres), 1)
+        for a, b in zip(centres, centres[1:]):
+            here = here + 1 if 0.8 * space <= b - a <= 1.2 * space else 1
+            longest = max(longest, here)
+        found.append(longest >= 4)
+    return bool(found) and 2 * sum(found) >= len(found)
+
+
 def strokes_across(ink: np.ndarray, line, apart: float) -> list[list[tuple[int, int, int]]]:
     """The upright strokes through `line` that end a space above it and a
     space below, both ways alike: each a run of columns (x, top, bottom).
@@ -590,6 +612,8 @@ def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
             # five lines for the width of a clef and then one: alone all the same
             if dense[lo:hi + 1].mean() > 0.5:
                 continue      # a staff's lines, cut to pieces by heads and beams
+            if _five_lines(thin, line, lo, hi, space):
+                continue      # a bent staff: its lines are not where a straight one's would be
             whole = staffed.sum() < STRETCH_SPACES * space
             piece = SingleLine(a=line.a, b=line.b, x0=line.x0 + lo, x1=line.x0 + hi,
                                thickness=line.thickness)

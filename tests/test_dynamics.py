@@ -224,6 +224,34 @@ def test_on_a_scan_nothing_is_put_in_or_taken_out():
     assert (13, 0, "p") in _held(tree) and not [h for h in _held(tree) if h[2] == "sfz"]
 
 
+def _rest_with(box, confidence):
+    """A rest of two bars with `p` in it, read at `box`."""
+    rest = '<note><rest measure="yes"/><duration>16</duration></note>'
+    tree = _score("<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>"
+                  + _dyn("p") + rest, rest, _bar())
+    tokens = [{"cls": {"v": "measure", "det": "measure"}, "real": {"p": 1.0}, "clef": {"v": "perc"},
+               "box": [LEFT, TOP, LEFT + BAR, TOP + 4 * SPACE]},
+              _token("multiRest", [LEFT + 100, TOP + 21, LEFT + 300, TOP + 35]),
+              {**_token("dynam_p", box), "real": {"p": 1.0, "det": confidence},
+               "cls": {"v": "dynam_p", "det": "dynam_p", "p": confidence}},
+              _token("barLine_single", [LEFT + BAR - 2, TOP, LEFT + BAR + 2, TOP + 56])]
+    second = _reading(1)["tokens"].values()
+    for token in second:
+        token["box"] = [token["box"][0] + BAR, token["box"][1], token["box"][2] + BAR, token["box"][3]]
+        token.pop("clef", None)
+    read = {"tokens": {str(i): t for i, t in enumerate([*tokens, *second])}, "staves": 1, "systems": 1}
+    out = dynamics.as_printed(tree, [PageRead(page=1, first_measure=0, measures=3, parts=1)], {1: read}, {}, {})
+    return [d["resolved"] for d in out], len(list(tree.iter("dynamics")))
+
+
+def test_the_number_over_a_multi_bar_rest_is_no_dynamic():
+    over = [LEFT + 190, TOP - 35, LEFT + 210, TOP - 12]
+    assert _rest_with(over, 0.31) == ([dynamics.COUNTED], 0)
+    assert _rest_with(over, 0.9) == ([], 1)                                    # surely one
+    assert _rest_with([LEFT + 190, TOP + 80, LEFT + 210, TOP + 102], 0.31) == ([], 1)     # under the staff
+    assert _rest_with([LEFT + 20, TOP - 35, LEFT + 40, TOP - 12], 0.31) == ([], 1)        # at the bar's head
+
+
 def test_a_dynamic_is_never_moved_to_a_later_note():
     """The first engine's rule only ever writes one late.  In a part written
     by hand, the one move to a later note was wrong."""

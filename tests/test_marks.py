@@ -336,3 +336,37 @@ def test_rectangles_that_are_not_rehearsal_boxes_name_nothing():
     from sheeets.marks import tidy_sequence
 
     assert tidy_sequence(["U1", "O", "0", "O", "", "0", "", "J"])[0] == []
+
+
+def test_a_frame_that_leans_by_a_pixel_is_found_once():
+    """H of eight letters on a real page, lost by one row: each side stood in
+    two columns, and neither of its two runs was as tall as the frame."""
+    image, top = page_with_box("")
+    image = image.copy()
+    image[95:160, 395:460] = 255
+    for row in range(100, 151):
+        for x in (400, 450):
+            at = x + (row < 112) * (1 if x == 400 else -1)
+            image[row, at:at + 2] = 0
+    image[100:102, 400:452] = 0
+    image[149:151, 400:452] = 0
+    found = find_boxes(image, top, SPACE)
+    assert len(found) == 1
+
+
+def test_empty_boxes_after_a_run_do_not_cost_its_letters():
+    from sheeets.marks import tidy_sequence
+
+    read = ["A", "B", "9", "D", "", "E", "F", "", "", "", "", ""]
+    assert tidy_sequence(read)[0] == list("ABCDEF")
+    # The one misread letter has to be the only one that fits.
+    assert tidy_sequence(["A", "B", "9", "E", "F", "G", "", "", "", "", ""])[0] == []
+
+
+def test_each_movement_s_letters_are_a_run_of_their_own():
+    from sheeets.marks import tidy_runs
+
+    read = ["G", "H", "1", "J", "K", "L", *"ABCDEFGH"]
+    assert [(letters, kept[0]) for letters, kept in tidy_runs(read)] == [
+        (list("GHIJKL"), 0), (list("ABCDEFGH"), 6)]
+    assert [letters for letters, _kept in tidy_runs(list("ABCDEFGH"))] == [list("ABCDEFGH")]

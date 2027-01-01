@@ -705,6 +705,61 @@ def test_a_letter_found_in_the_picture_is_put_on_the_bar_that_starts_under_it():
     assert "A from bar 3 to bar 2" in out[0]["detail"]
 
 
+def test_the_letters_of_two_movements_are_placed_each_among_its_own_bars():
+    """The second movement's A to G were written and the first one's G to L
+    lost, with nothing said (2027-01-01)."""
+    from dataclasses import replace
+
+    tree = _with_marks(_score(*[QUARTERS] * 6), {1: "A"})
+    found = {1: [_letter("A", 0), _letter("B", 2), replace(_letter("A", 1, row=1), run=1),
+                 replace(_letter("B", 2, row=1), run=1)]}
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {0: "A", 2: "B", 4: "A", 5: "B"}
+    assert len(out) == 2 and all(d["resolved"] for d in out)
+
+
+def _numbered(*marks, bars=6):
+    """A part with boxed numbers put on their bars: (number, bar, line)."""
+    tree = _score(*[QUARTERS] * bars)
+    for index, measure in enumerate(tree.getroot().find("part").findall("measure")):
+        measure.set("number", str(index + 1))
+    drawn.numbers_under(tree, _spans(bars), {1: _reading([3, bars - 3])},
+                        [(1, _letter(text, bar, row=row)) for text, bar, row in marks])
+    return tree, drawn.numbers_proved(tree)
+
+
+def test_boxed_numbers_of_their_own_bars_are_rehearsal_marks():
+    """Seven of seven read right, and said to be boxes nothing could be read in."""
+    tree, out = _numbered(("2", 1, 0), ("4", 0, 1), ("6", 2, 1))
+    assert _marks(tree) == {1: "2", 3: "4", 5: "6"}
+    assert [d["resolved"] for d in out] == [drawn.NUMBERS_PLACED]
+    assert not any(d.get("id") for d in tree.iter("direction"))
+
+
+def test_a_bar_the_reading_has_as_several_does_not_lose_the_page():
+    """A rest read in three pieces and made one left the page's other bars
+    with no place, and seven boxed numbers over no known bar (2027-01-01)."""
+    tree = _score(*[QUARTERS] * 4)
+    tree.getroot().find("part").find("measure").set("id", "read-as-3-0")
+    bars = places.on_page(tree, _spans(4)[0], _reading([3, 3]))
+    assert [b.index for b in bars] == [0, 1, 2, 3]
+    assert bars[0].x1 - bars[0].x0 > 2 * (bars[1].x1 - bars[1].x0)
+    found = [(1, _letter(text, bar, row=1)) for text, bar in (("2", 0), ("3", 1), ("4", 2))]
+    drawn.numbers_under(tree, _spans(4), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {1: "2", 2: "3", 3: "4"}
+
+
+def test_boxed_numbers_that_are_not_their_bars_numbers_are_taken_out_and_said():
+    tree, out = _numbered(("12", 1, 0), ("14", 0, 1), ("16", 2, 1))
+    assert _marks(tree) == {} and "12 14 16" in out[0]["detail"] and not out[0]["resolved"]
+
+
+def test_one_boxed_number_over_another_bar_says_that_bars_are_missing_before_it():
+    tree, out = _numbered(("1", 0, 0), ("2", 1, 0), ("3", 2, 0), ("9", 1, 1))
+    assert _marks(tree)[4] == "9"
+    assert [(d.get("number"), bool(d["resolved"])) for d in out] == [("5", False), (None, True)]
+
+
 def test_a_letter_the_file_has_that_was_not_found_is_left_where_it_is():
     tree = _with_marks(_score(*[QUARTERS] * 6), {0: "A", 2: "B"})
     out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])},

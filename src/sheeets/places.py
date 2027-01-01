@@ -160,8 +160,28 @@ def on_page(tree: ET.ElementTree, span, reading: Mapping | None) -> list[Bar]:
     if not staves or not reading:
         return []
     printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
-    by_bar = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
+    rows = witness.staves_on(staves, span)
+    apart = witness.read_bars(staves[0][0], span.first_measure, span.measures)
+    if len(apart) > len(printed):       # a bar of the file is several of the reading
+        by_place = witness.tokens_by_place(reading, rows, apart) if len(rows) == len(staves) else None
+        if by_place:
+            return cut_off(staves[0][0], _joined(bars(reading, by_place), apart))
+    by_bar = witness.tokens_by_bar(reading, len(staves), printed, rows)
     return cut_off(staves[0][0], bars(reading, by_bar)) if by_bar else []
+
+
+def _joined(found: Sequence[Bar], at: Sequence[int]) -> list[Bar]:
+    """`found`, whose index is a place in `at`, as bars of the file: the
+    several that are one measure made one, from the first to the last."""
+    out: dict[tuple[int, int], Bar] = {}
+    for bar in sorted(found, key=lambda b: b.index):
+        bar.index = at[bar.index]
+        held = out.setdefault((bar.row, bar.index), bar)
+        if held is not bar and min(held.bottom, bar.bottom) > max(held.top, bar.top):
+            held.x0, held.x1 = min(held.x0, bar.x0), max(held.x1, bar.x1)
+            held.tokens = [*held.tokens, *bar.tokens]
+    return sorted(out.values(),
+                  key=lambda bar: (round(bar.top / max(bar.bottom - bar.top, 1.0)), bar.x0))
 
 
 _SIGNS = ("mRest", "multiRest")

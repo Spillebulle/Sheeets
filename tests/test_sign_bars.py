@@ -5,6 +5,8 @@ Drawn as in `test_repeat_ink`: one line of bars on an array, Copisteria's
 reading of it, and the MusicXML it would write.
 """
 
+from xml.etree import ElementTree as ET
+
 import numpy as np
 
 from sheeets import repeat_ink, repeat_signs, sign_bars
@@ -83,6 +85,24 @@ def test_bars_of_repeat_signs_run_into_the_bar_before_are_put_in():
     assert (doubts[0].measure, doubts[0].number, doubts[0].detail) == (3, "4", "bar 4 is read two ways")
     assert doubts[1].resolved
     assert doubts[2].resolved == sign_bars.PUT and doubts[2].measure == 1
+
+
+def test_more_signs_put_in_than_were_asked_for_answer_what_was_asked():
+    """The page's bars are counted by its barlines, and one of those missed is
+    a bar too few asked for: 7 signs went in where 6 bars were said to lack
+    (one real page, 2027-01-01), and the question stayed open.  A place named
+    that got none keeps it open."""
+    said = "about 1 bar of this page may be missing"
+    there = "put back the 1 bar the original prints after bar {}: a bar-repeat sign"
+    for bars, answered in ((["1"], True), (["1", "4"], False)):
+        page = _page()
+        first = _head(page, 200)
+        for x in (550, 850):
+            _sign(page, x)
+        doubts = [Doubt("missing-bars", said, page=1, part="P1", measure=0, number="1",
+                        suggestions=[there.format(bar) for bar in bars])]
+        _put(_score(A, B), page, _reading((first, 3), (_head(page, 1100), 1)), doubts)
+        assert "2 put in since" in doubts[0].detail and bool(doubts[0].resolved) == answered
 
 
 def test_a_run_of_signs_stops_at_a_bar_that_is_not_one():
@@ -166,3 +186,73 @@ def test_place_is_shared_with_the_step_that_fills_bars():
     page = _page()
     reading = _reading((_head(page, 200), 1), ([], 1))
     assert repeat_ink.place(reading, repeat_ink._bars(reading)[1])[:2] == (403.0, 700.0)
+
+
+def _closed(reading, nth, name):
+    """The `nth` barline of a reading as another kind of barline."""
+    lines = [t for t in reading["tokens"].values() if "box" in t and "barLine" in str(t)]
+    lines[nth].update(_token(name, lines[nth]["box"]))
+    return reading
+
+
+def test_a_sign_at_the_head_of_a_line_takes_the_break_and_the_repeat_it_ends():
+    """A line that began with a sign and the end of a repeat had no bar for
+    either: two repeats opened one after the other, and nothing said so
+    (2027-01-01)."""
+    page = _page()
+    _sign(page, 250)
+    tree = _score(A, B)
+    part = tree.getroot().find("part")
+    bar = part.findall("measure")[1]
+    bar.insert(0, ET.Element("print", {"new-system": "yes"}))
+    reading = _closed(_reading((_head(page, 550), 2)), 0, "barLine_repeat_end")
+    spans = [PageRead(page=1, first_measure=0, measures=1, parts=1),
+             PageRead(page=2, first_measure=1, measures=1, parts=1)]
+    _spans, put, single, _longer = sign_bars.put_in(tree, spans, {2: (reading, page)}, [])
+    assert put == single == [1] and _bars(tree) == ["C", "C", "E"]
+    made, after = part.findall("measure")[1:]
+    assert made.find("print") is not None and after.find("print") is None
+    assert made.find("barline/repeat").get("direction") == "backward"
+
+
+def test_no_bar_stands_before_the_start_of_a_repeat_in_the_middle_of_a_line():
+    """A repeat's start put to the bar after it closed a bar of its own, the
+    sign before it a second time (2027-01-01: one bar too many at a letter)."""
+    page = _page()
+    _sign(page, 250)
+    x = BARLINES[0]
+    sign = _token("mRpt", [230, MIDDLE - 20, 270, MIDDLE + 20])
+    start = _token("barLine_repeat_start", [x - 2, TOP, x + 14, BOTTOM + 2])
+    tree = _score(A, A, B)
+    spans = [PageRead(page=1, first_measure=0, measures=1, parts=1),
+             PageRead(page=2, first_measure=1, measures=2, parts=1)]
+    reading = _reading(([sign], 1), ([start, *_head(page, 550)], 1))
+    assert sign_bars.put_in(tree, spans, {2: (reading, page)}, [])[1] == []
+    assert _bars(tree) == ["C", "C", "E"]
+
+
+def test_a_sign_read_among_others_run_together_does_not_hide_them():
+    page = _page()
+    first = _head(page, 200)
+    for x in (550, 850, 1150):
+        _sign(page, x)
+    tree = _score(A)
+    sign = _token("mRpt", [830, MIDDLE - 20, 870, MIDDLE + 20])
+    assert _put(tree, page, _reading(([*first, sign], 4)))[1] == [1, 2, 3]
+    assert _bars(tree) == ["C"] * 4
+
+
+def test_a_sign_with_one_dot_is_one_only_on_a_page_of_sure_signs(monkeypatch):
+    monkeypatch.setattr(sign_bars, "SURE", 2)
+
+    def put(*whole):
+        page = _page()
+        first = _head(page, 200)
+        for x in whole:
+            _sign(page, x)
+        _sign(page, 550)
+        page[MIDDLE - 14:MIDDLE - 3, 525:541] = 255          # its upper dot
+        return _put(_score(A), page, _reading((first, 2 + len(whole))))[1]
+
+    assert put() == [] and put(850) == []
+    assert put(850, 1150) == [1, 2, 3]

@@ -66,7 +66,7 @@ openhat | Hi-hat, open | O. H.-H. | open hi hat, open hat, open hh, hi hat open,
 pedal | Hi-hat, with the foot | Ped. H.-H. | pedal hi hat, foot hi hat, hi hat pedal, hi hat with foot, hh pedal
 ride | Ride cymbal | Ride | ride cym, ride cymb, ride, r c
 ridebell | Ride cymbal, the bell | Ride Bell | ride bell, bell of ride, bell of the ride, bell of cymbal, bell of cym
-crash | Crash cymbal | Crash | crash cym, crash cymb, cr cym, crash, kit crash
+crash | Crash cymbal | Crash | crash cym, crash cymb, cr cym, cr, crash, kit crash
 splash | Splash cymbal | Splash | splash cym, splash cymb, splash, spl cym
 china | China cymbal | China | china cym, china cymb, china, chinese cymbal, chinese cym, china type, china type cymbal, swish, swish cymbal, becken chinesisch, chinesisches becken
 stack | Clap stack | Stack | clap stack, stack, cymbal stack, cym stack, stacked cymbals, stacker, trash stack, hat stack, x hat, trash cymbal, trash cym, trash hat, clapstack

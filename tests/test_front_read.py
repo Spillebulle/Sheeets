@@ -396,6 +396,15 @@ def test_instruments_listed_under_each_other_are_one_part_name():
     assert [i.role for i in found.items] == ["title", "part"]
 
 
+def test_a_part_with_its_number_is_the_name_whatever_instruments_stand_by_it():
+    listed = pdf("Glockenspiel, Bass Drum", 178, 300, 560, 335)
+    found = read([centred("Nocturne", 165, 80), pdf("Percussion 1", 178, 59, 400, 102), listed])
+    assert found.best("part").text == "Percussion 1"
+    found = read([centred("Nocturne", 165, 80), pdf("Percussion 1", 178, 59, 400, 102),
+                  pdf("Percussion 2", 178, 300, 400, 335)])
+    assert found.best("part") is None                  # two names: which is not known
+
+
 def test_a_list_of_instruments_on_one_line_names_a_part_and_a_key_does_not_stop_one():
     assert fr.instrument_in("Glockenspiel, Percussion, Tam-tam, Tambourine, Bass Drum")
     assert fr.instrument_in("Timpani in F, C") == "timpani"
