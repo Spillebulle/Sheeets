@@ -846,7 +846,21 @@ def _is_a_warning(bar: list[tuple[str, list[float]]], before: list[tuple[str, li
     barline = max(closing)
     space = (barline[3] - barline[1]) / 4
     left, right = min(box[0] for _k, box in bar), max(box[2] for _k, box in bar)
-    return -space <= left - barline[2] <= 1.5 * space and right - left <= 2.1 * space
+    return -space <= left - barline[2] <= 1.5 * space and right - left <= 2.35 * space
+
+
+def _box_of(key: str, name: str | None, sure: float | None, detections: list[dict]
+            ) -> list[float] | None:
+    """The box of a token: its key is the detection's place in the list, but a
+    faint one's is a few places off, and then the only detection of its class
+    and confidence is it.  Two lines' bars of a time signature stayed bars of
+    whole notes because one faint digit's box was another sign's (2027-01-01)."""
+    at = int(key) if str(key).isdigit() else -1
+    if 0 <= at < len(detections) and detections[at].get("cls", name) == name:
+        return detections[at]["xyxy"]
+    same = [d["xyxy"] for d in detections if d.get("cls") == name and sure is not None
+            and abs(float(d.get("conf", -1)) - sure) < 0.002]
+    return same[0] if len(same) == 1 else None
 
 
 def drop_warned_bars(tree, reading: dict, detections: list[dict], staves: int) -> int:
@@ -860,7 +874,7 @@ def drop_warned_bars(tree, reading: dict, detections: list[dict], staves: int) -
     bar with a note in it was made a rest.  Over 25,650 lines of cached
     readings 41 end so, none further than 0.8 of a space from the barline nor
     wider than 1.9 spaces; the nearest real bar is 2.4 wide and holds
-    quarter notes.
+    quarter notes.  A hand-set 9/8 is 2.2 wide (2027-01-01).
 
     Both are changed in place; the number of bars taken out is returned, and
     the reading says which (`WARNED`, the bar's place in the file as it was)."""
@@ -884,8 +898,14 @@ def drop_warned_bars(tree, reading: dict, detections: list[dict], staves: int) -
         return 0
 
     def seen(keys: list[str]) -> list[tuple[str, list[float]]]:
-        return [(str((tokens[k].get("cls") or {}).get("v")), detections[int(k)]["xyxy"])
-                for k in keys[1:] if int(k) < len(detections)]
+        out = []
+        for k in keys[1:]:
+            cls = tokens[k].get("cls") or {}
+            box = _box_of(k, cls.get("det") or cls.get("v"),
+                          (tokens[k].get("real") or {}).get("det"), detections)
+            if box is not None:
+                out.append((str(cls.get("v")), box))
+        return out
 
     at, gone = 0, []
     for system in systems:
