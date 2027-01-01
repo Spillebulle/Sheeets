@@ -39,6 +39,12 @@ export function pagesSaid(pages: number[]): string {
   return `${pages.length === 1 ? "page" : "pages"} ${runs.join(", ")} of the original`;
 }
 
+/** What a part is called in the list: its name, or the whole title of its piece where that is not the split piece's own
+ *  (two cards, each of another tune and both "Drums", could not be told apart). */
+export function partName(p: Pick<Part, "name" | "title">, piece: string): string {
+  return p.name && p.title.startsWith(piece) ? p.name : p.title || p.name;
+}
+
 /** What is said of a part under its name. */
 export function partLine(p: Part): string {
   return [`${p.bars} bar${p.bars === 1 ? "" : "s"}`, pagesSaid(p.pages), p.markings ? `${p.markings} marking${p.markings === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");

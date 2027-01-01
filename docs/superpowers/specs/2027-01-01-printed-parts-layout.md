@@ -31,6 +31,9 @@ split ... if in the same staff it should be that way in our reading too".
 - **Edits** that go through a score go through the printed part (`alone`, as now).
 - **55 parts**: each is laid out by itself (0.1 s against 9.5 s together); a new version should lay out again only the part that changed (keep a paper's pages by what is in it).
 
-## Order of work
-1. `printed.py`, `Print.sheet`, whole pages and index (server). 2. The desk: page, edit, save. 3. The app: whose page, Play, Edit, Check, print. 4. Splitting, with pages, doubts and
-markings. 5. Playback of the part shown. 6. Speed with 55 parts; pictures on phone, tablet and desktop for the owner.
+## Done (2027-01-01)
+All of it, in this order: whole pages and index, the desk, the app, splitting, playback, 55 parts. What was measured and what is left: `NOTES.md`, "A piece of several printed parts looks
+like its original, and is split on request". Not measured on the tablet.
+- **Split**: `GET /api/pieces/{id}/split` lists the parts (name, title, bars, pages, markings, the piece made before); `POST` with `{part, id}` makes one. The new piece's version has
+  `split_from: {piece, version, part}`; part ids stay as they were in the whole. Markings of older versions are placed by the maps between versions.
+- **Playback**: `/api/versions/{id}/sound?paper=k`; without `paper` the first. An ordinary piece asks as before.

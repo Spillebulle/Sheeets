@@ -22893,8 +22893,8 @@ a bar to its place in the scan goes by the first part's pages.
 
 ## Several printed parts in one piece, and bar numbers that begin again: the app (2027-01-01)
 
-A file of several printed parts is one piece with the parts under one another, each from its own bar 1 (`several_parts`). What took such a piece for a score was
-wrong in the app. Tried on invented pieces of 2, 6 and 55 parts and a part of four tunes (`app/tools/parts-walk.mjs`), on the PC; nothing on the tablet.
+A file of several printed parts is one piece, and in the file the parts stand under one another, each from its own bar 1 (`several_parts`). They were shown so too at
+first; since the same evening one follows the other (the next section). What took such a piece for a score was wrong in the app. Tried on invented pieces of 2, 6 and 55 parts and a part of four tunes (`app/tools/parts-walk.mjs`), on the PC; nothing on the tablet.
 
 - **One map of bars for all parts put markings on the wrong bar.** A later version with a bar less in one of three parts kept that part's markings where they were,
   a bar off from there on, whichever part it was. `part_maps.places` lines each printed part up by itself, the most alike with each other, and a piece read before as
@@ -22911,7 +22911,34 @@ wrong in the app. Tried on invented pieces of 2, 6 and 55 parts and a part of fo
   tune's last bar). Both now stop where the numbers go down. Everything kept goes by a bar's place in the file, never by its number; "Go to bar" lists the pages
   where a number occurs more than once. Not changed: `drawn_bars.py`, where two bars that were one rest are joined, lowers every later number, past a new beginning too.
 - **The page of the original** is the part's own (`whose_pages` in the version's row, `piece/printed.ts`); a bar with no known place is never shown at another paper's.
-- 55 parts at once cannot be read or edited: one line of music to a page as a thin column, 9.5 s to draw, 6.2 s for the page after an edit, where one part alone takes 0.1 s.
+- 55 parts *under one another* could not be read or edited: one line of music to a page as a thin column, 9.5 s to draw, 6.2 s for the page after an edit, where one part
+  alone takes 0.1 s. This is why each is laid out, and edited, by itself now.
+
+## A piece of several printed parts looks like its original, and is split on request (2027-01-01)
+
+The owner: "I want it to reflect the original, with some kind of option to split it into separate parts. But that would make a new piece"; "just when it's actually split
+... if in the same staff it should be that way in our reading too". Design: `docs/superpowers/specs/2027-01-01-printed-parts-layout.md`. One printed part is a **paper** in the
+code. Made-up pieces only (`app/tools/seed_parts.py`: four parts, a pair of staves, two cards, 55 parts, one ordinary); everything measured on the PC, **nothing on the tablet**.
+
+- **Only the reader's mark makes papers** (`sheeets-printed-parts` in the file, `papers.groups`). Without it every page, index and id is to the byte as before, and no step is added
+  to a press or a turn. A mark that does not put every part in exactly one entry counts as none.
+- **Laid out one after another** (`papers.alone`, `viewer.Print`): each from a file of its own parts, its own name, title and bar numbers; the filling bars (`filled-`) are not
+  drawn, counted, played or printed. The index says whose each page is (`whose`) and what each paper holds (`sheets`). A bar has the same place in its paper as in the whole file,
+  so what is kept with a piece (markings, doubts, edits) needs no second count. In the app a bar alone is not enough any more: it is found by bar *and* part (`piece/papers.ts`).
+- **A desk for each paper** (`server/paper_desk.py`), so that an edit costs what it costs in a piece of one part. Above them one desk replays the whole file for what is told.
+- **After a save only the changed part is laid out again**: a drawn paper is kept by what is in it (`viewer._DRAWN`, packed, 12 MB). 55 parts: 1.9 s before, 0.34 s now.
+- **Playback plays the paper on the screen** (`/sound?paper=k`, `sounding.sound_of`), with its own repeats and tempos. It goes over to another paper when the page does, not while
+  it plays. The offline copy keeps each one's sound.
+- **Split** (`server/split.py`, `SplitDialog.svelte`; in the piece's menu and Edit's Instruments): one call for each part, so 55 can be stopped half way and gone on with. A new piece has the
+  part's music as it is *now*, its pages of the original, its doubts with what was answered, its markings. It says where it came from (`split_from`), so it is not made twice unseen.
+  The original piece is not touched. A marking that has no place in the present reading stays behind, and the dialog says how many. Older versions stay behind too.
+  A sheet that held two cards goes whole with each: **reading such a piece again would read both cards**.
+- **Measured** (`presscost`, unslowed, 800 x 1280), 55 parts beside one ordinary part: a page turn 2 to 4 ms to its frame in both; a note written 2 ms; the line engraved again 15 ms
+  against 13, the quick answer 20 against 14. The list of 55 to split 0.13 s, all 55 made in 6.6 s.
+- **Seen in pictures, by no test**: two cards, both "Drums", stood in the dialog under the same name; they have their tune before it now. More's menu in Check lay under the zoom
+  buttons, and in Play a sentence about a missing recording stood behind the bar where that has two rows (the tablet upright). Both were so on every piece.
+- **Left**: no quick way to a part in a book of 55 but turning; the order of the doubts goes by what most likely is wrong, so it jumps between the parts.
+- Walks: `app/tools/parts-walk.mjs`, `parts-edit-walk.mjs`, `split-walk.mjs`.
 
 
 ## Builds that clean up after themselves (tidy-builds, 2027-01-01)

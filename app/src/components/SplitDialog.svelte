@@ -5,7 +5,7 @@
   import { BookOpen, X } from "@lucide/svelte";
   import type { Api } from "../lib/api";
   import { over } from "../lib/over";
-  import { partLine, partsOf, splitOff, tickedAtFirst, type Part } from "../lib/split";
+  import { partLine, partName, partsOf, splitOff, tickedAtFirst, type Part } from "../lib/split";
   import type { Piece } from "../lib/types";
 
   let { api, piece, only = null, onclose }: {
@@ -65,7 +65,7 @@
           {@const made = fresh.get(p.part) ?? p.piece}
           <div class="part">
             <label><input type="checkbox" checked={wanted.has(p.part)} disabled={doing !== null} onchange={() => tick(p.part)} />
-              <span><span class="name">{p.name || p.title}</span><small>{fresh.has(p.part) ? "Made" : p.piece ? `${partLine(p)} · made before` : partLine(p)}</small></span></label>
+              <span><span class="name">{partName(p, piece.title)}</span><small>{fresh.has(p.part) ? "Made" : p.piece ? `${partLine(p)} · made before` : partLine(p)}</small></span></label>
             {#if made}<button type="button" class="btn ghost" disabled={doing !== null} onclick={() => close(made)} aria-label={`Open ${p.title}`}><BookOpen size={16} strokeWidth={1.5} />Open</button>{/if}
           </div>
         {/each}

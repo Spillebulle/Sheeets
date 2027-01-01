@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { OFFLINE, SAVING, pagesSaid, partLine, splitOff, tickedAtFirst, whyNot, type Part } from "./split";
+import { OFFLINE, SAVING, pagesSaid, partLine, partName, splitOff, tickedAtFirst, whyNot, type Part } from "./split";
 
 const part = (id: string, more: Partial<Part> = {}): Part => ({ part: id, name: id, title: `Invented: ${id}`, bars: 12, pages: [1], markings: 0, piece: null, ...more });
 
@@ -25,4 +25,10 @@ it("makes them one after another and stops between two", async () => {
   await splitOff({ post } as never, "p1", ["P1", "P2", "P3"], (_, id) => made.push(id), () => made.length === 2);
   expect(made).toEqual(["of P1", "of P2"]);
   expect(new Set(post.mock.calls.map(([, body]) => (body as { id: string }).id)).size).toBe(2);
+});
+
+it("a part is called by its name, and by its own tune where it has one: two cards, both Drums", () => {
+  expect(partName({ name: "Timpani", title: "Overture: Timpani" }, "Overture")).toBe("Timpani");
+  expect(partName({ name: "Drums", title: "Second March: Drums" }, "March cards")).toBe("Second March: Drums");
+  expect(partName({ name: "", title: "Overture" }, "Overture")).toBe("Overture");
 });

@@ -126,8 +126,8 @@ def test_a_versions_sound_is_worked_out_once_and_again_when_its_code_changes(rea
 
 def test_the_sound_key_follows_the_code_of_sounding():
     assert editing.SOUND == "sound." + editing.made_by(
-        sounding, editing.edits, editing.front_matter, editing.instruments, editing.streams,
-        editing.texts)
+        sounding, editing.edits, editing.front_matter, editing.instruments, editing.papers,
+        editing.streams, editing.texts)
     assert editing.made_by(sounding) != editing.made_by(editing.edits)
 
 

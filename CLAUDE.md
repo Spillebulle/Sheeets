@@ -395,6 +395,12 @@ read differently, while all 90 bars they agreed on were right. So:
   every part id in exactly one entry, in the order printed. One staff stays one
   part however many instruments it names. A file of one part goes to the
   reader with the very arguments it came with.
+  **In the app such a piece looks like its original** (`papers.py`, the owner,
+  2027-01-01): part after part, each laid out, edited and played by itself, so
+  a bar is found by its place *and* its part, never by its place alone; a
+  piece without the mark must stay to the byte as it was. Made into pieces of
+  their own only on request (`server/split.py`). `NOTES.md`, "A piece of
+  several printed parts looks like its original".
 - **The ink is the witness for what the first engine has no class for**
   (2026-12-31; `NOTES.md`, from "Rests of many bars that were lost" on). Each
   of these looks at the picture itself, between barlines the reading kept, and
@@ -1591,6 +1597,8 @@ actually writes one.
 | `test_sheets.py` | 13 | The printed pages on one sheet: framed cards and facing pages cut, a copy told mark for mark, the box a system draws round itself not taken for a card. |
 | `test_printed_parts.py` | 18 | Where one printed part ends and the next begins, from the heads of the pages: another name with a title, the title block again, another number; a movement's heading, an instrument over the first bar and "wooden mallets" are none of these. |
 | `test_several_parts.py` | 12 | A file of several printed parts read part by part and set under one another, a part printed twice in it once, a part that begins on a later page numbered from there, one part's failure not costing the others, and an ordinary file handed on untouched. |
+| `test_papers.py`, `test_paper_desk.py` | 43 | A piece of several printed parts laid out one after another, each from its own bar 1 and with its own head, no filling bar shown; edited on a desk for each part; played part by part; and a piece without the reader's mark to the byte as it was. |
+| `test_server_split.py` | 11 | A printed part made a piece of its own with its pages, doubts and markings, once however often it is sent, and the piece it came from untouched. |
 | `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
 | `test_rest_cells.py` | 12 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said. |
