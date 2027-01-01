@@ -33,7 +33,7 @@ const ev = async (expression) => { const r = await send("Runtime.evaluate", { ex
 const until = async (x, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await ev(x).catch(() => null); if (v) return v; if (Date.now() > end) throw new Error(`never came: ${x.slice(0, 120)}`); await sleep(150); } };
 async function attach() {
   ws?.close();
-  for (let k = 0; k < 120; k++) { try { const pid = sh(`pidof ${PKG}`); if (pid) { adb("forward", `tcp:${CDP}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((x) => x.type === "page" && !x.url.startsWith("about:"));
+  for (let k = 0; k < 120; k++) { try { const pid = sh(`pidof ${PKG}`); if (pid) { adb("forward", `tcp:${CDP}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((x) => x.type === "page" && /^https?:/.test(x.url));
     if (t) { ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); { const mine = ws; mine.onclose = () => { if (mine === ws) for (const [k, w] of waiting) { waiting.delete(k); w({ error: { message: "the page went away" } }); } }; } ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } else if (m.method === "Runtime.exceptionThrown") said.add(m.params.exceptionDetails.exception?.description?.slice(0, 160)); }; await send("Runtime.enable"); return; } } } catch { /* not yet */ } await sleep(250); }
   throw new Error("the test app did not come up");
 }
@@ -100,7 +100,7 @@ try {
   const own = sh("pm list packages io.github.spillebulle.sheeets"); log("installed before:", own.replace(/\s+/g, " "));
   if (own.split(/\s+/).includes(`package:${PKG}`)) adb("uninstall", PKG);
   log(adb("install", apk).trim()); undo.push(() => adb("uninstall", PKG)); adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`); undo.push(() => adb("reverse", "--remove", `tcp:${PORT}`));
-  sh(`am start -W -n ${PKG}/.MainActivity`); await attach(); await until("document.readyState === 'complete'");
+  sh(`am start -W -n ${PKG}/.MainActivity`); await attach(); await until("/^http/.test(location.protocol) && document.readyState === 'complete' && localStorage.length >= 0");
   await ev(`localStorage.setItem("sheeets.server", ${JSON.stringify(base)}); localStorage.setItem("sheeets.token", ${JSON.stringify(readFileSync(join(data, "token"), "utf8").trim())}); 1`); await sleep(800);
   await start(1500); await calibrate(); all.version = await ev(`document.documentElement.outerHTML.length && fetch("/").then(() => navigator.userAgent)`); all.screen = await ev("[innerWidth, innerHeight, devicePixelRatio].join(' ')"); if (await ev("innerWidth > innerHeight")) throw new Error("the tablet lies on its side: it is to stand upright, as it is played from");
   all.rate = (sh("dumpsys display").match(/mActiveRenderFrameRate=([\d.]+)/) ?? [])[1] ?? "?"; log(label, "signed in,", all.screen, all.rate, "Hz, battery saver", sh("settings get global low_power"));
