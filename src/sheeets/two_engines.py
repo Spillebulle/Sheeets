@@ -2690,11 +2690,18 @@ def read_with_two_engines(
                         "unread and its second reading holds the bar and the rest of it")
             except Exception as exc:
                 warnings.append(f"no gap was filled from {FIRST}'s second reading ({exc})")
+        pictures, scanned = {}, {}
+        try:
+            pictures, scanned = page_pictures(holder, main.pages, source)
+        except Exception as exc:
+            warnings.append(f"the original's pictures were not looked at again ({exc})")
+        # Before the repeat signs: a sign after a bar of slashes repeats slashes.
+        sign_bars = slashes_as_printed(tree, main.pages, pictures, doubts, sign_bars,
+                                       sign_shapes, warnings, say)
         try:  # an empty bar whose ink is the page's own bar-repeat sign; see `repeat_ink`
-            scanned = scanned_pages(holder, main.pages, source)
             inked = signs_in_ink(tree, main.pages, scanned, doubts)
         except Exception as exc:
-            scanned, inked = {}, []
+            inked = []
             warnings.append(f"the empty bars were not held against the original's own "
                             f"bar-repeat signs ({exc})")
         if inked:
@@ -2927,21 +2934,42 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
         return []
 
 
-def scanned_pages(holder: Path, spans: Sequence[PageRead], source) -> dict:
-    """page -> (its reading with boxes, its picture), for the pages that are
-    scanned, not drawn (a drawn page's signs are its drawing's,
-    `drawn_bars`)."""
+def page_pictures(holder: Path, spans: Sequence[PageRead], source) -> tuple[dict, dict]:
+    """page -> (its reading with boxes, its picture), for every page, and for
+    the pages that are scanned, not drawn (a drawn page's repeat signs are its
+    drawing's, `drawn_bars`)."""
     from . import drawn, noteheads, repeat_ink
 
     readings, pages = holder / "first" / "xml", holder / "first" / "pages"
     layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
-    return repeat_ink.load(readings, pages, [span for span in spans if span.page not in layers])
+    every = repeat_ink.load(readings, pages, spans)
+    return every, {page: held for page, held in every.items() if page not in layers}
+
+
+def slashes_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], pictures: dict,
+                       doubts: list[Doubt], sign_bars: list[tuple[int, int]], sign_shapes: dict,
+                       warnings: list[str], say) -> list[tuple[int, int]]:
+    """Rhythm slashes written as slashes (`slashes.as_printed`).  Returns the
+    bars written out from a repeat sign as they then are; `sign_shapes`
+    follows them."""
+    from . import repeat_signs, slashes
+
+    try:
+        changed = slashes.as_printed(tree, spans, pictures, doubts)
+        still, again = slashes.follow(tree, spans, sign_bars, changed)
+    except Exception as exc:
+        warnings.append(f"the rhythm slashes were not read off the original ({exc})")
+        return sign_bars
+    if changed:
+        say(f"{len(changed)} bar(s) of rhythm slashes written as slashes")
+    sign_shapes.update(repeat_signs.shapes(tree, again))
+    return still
 
 
 def signs_in_ink(tree: ET.ElementTree, spans: Sequence[PageRead], scanned: dict,
                  doubts: list[Doubt]) -> list[tuple[int, int]]:
     """The bars `repeat_ink.fill` writes out: on the scanned pages
-    (`scanned_pages`), each empty bar a `repeat-sign-unread` doubt names whose
+    (`page_pictures`), each empty bar a `repeat-sign-unread` doubt names whose
     ink is the sign as the page prints it elsewhere, or is the sign by its
     shape; and then each bar a `two-bar-repeat` doubt names whose sign is a
     one-bar sign with a counting number over it (`repeat_ink.counted`), after
