@@ -203,15 +203,10 @@ def test_a_sign_kept_among_notes_or_unsurely_teaches_nothing():
     faint box may be anything."""
     page = _page()
     among = _token("mRpt", _sign(page, 550), det=0.99)
-    _sign(page, 850)
-    tree = _score(A, A, EMPTY)
-    doubts = [_unread(2)]
     note = _token("note_quarter", [600, 120, 610, 150])
-    filled, _ = _fill(tree, {1: (_reading(_groove(page), [among, note], []), page)}, doubts)
-    assert filled == []
     faint = _token("mRpt", among["box"], det=0.6)
-    filled, _ = _fill(tree, {1: (_reading(_groove(page), [faint], []), page)}, doubts)
-    assert filled == []
+    for bar in ([among, note], [faint]):
+        assert not repeat_ink.templates({1: (_reading(_groove(page), bar, []), page)})
 
 
 def test_a_page_without_a_sign_of_its_own_borrows_one_from_a_page_of_the_same_size():
@@ -430,3 +425,19 @@ def test_a_counted_sign_after_a_bar_of_rest_keeps_its_doubt():
     doubts = [_two_bar(2)]
     assert _counted(tree, page, reading, doubts) == ([], [])
     assert not doubts[0].resolved
+
+
+def test_a_page_with_no_sure_sign_has_its_signs_known_by_their_shape():
+    """Four scanned pieces of 153 held 70 empty bars with a perfectly clear
+    sign and not one the detector was sure of: no template, nothing filled."""
+    page = _page()
+    groove = _groove(page)
+    _sign(page, 550)
+    reading = _reading(groove, [], [], [])
+    tree = _score(A, EMPTY, EMPTY, REST)
+    doubts = [_unread(1), _unread(2)]
+    filled, looked = _fill(tree, {1: (reading, page)}, doubts)
+    assert filled == [(0, 1)] and looked[0]["shape"]
+    assert len(_notes(tree, 1)) == 4 and not _notes(tree, 2)
+    assert "by its shape" in doubts[0].resolved and not doubts[1].resolved
+

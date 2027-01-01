@@ -249,7 +249,7 @@ def _server(args) -> int:
 def _transcribe(args, dpi) -> int:
     from .transcribe import transcribe
 
-    from . import two_engines
+    from . import several_parts, two_engines
 
     progress = None if args.quiet else (lambda line: print(f"  {line}", file=sys.stderr))
     options = dict(
@@ -263,10 +263,11 @@ def _transcribe(args, dpi) -> int:
         name=Path(args.score).stem if Path(args.score).is_file() else "",
     )
     if args.engine is None and two_engines.both_available():
-        result = two_engines.read_with_two_engines(args.score, out=args.out,
-                                                   thorough=args.thorough, **options)
+        result = several_parts.read(args.score, two_engines.read_with_two_engines, out=args.out,
+                                    thorough=args.thorough, **options)
     else:
-        result = transcribe(args.score, out=args.out, engine=args.engine, **options)
+        result = several_parts.read(args.score, transcribe, out=args.out, engine=args.engine,
+                                    **options)
     for warning in result.warnings:
         print(f"warning: {warning}", file=sys.stderr)
     print(result.summary())

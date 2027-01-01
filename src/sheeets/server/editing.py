@@ -905,9 +905,12 @@ def carried(report: dict, parent: ET.ElementTree, tree: ET.ElementTree) -> dict:
             isinstance(p, dict) and "first_measure" in p and "measures" in p for p in pages):
         made, start = [], 0
         for k, span in enumerate(pages):
+            closes = k == len(pages) - 1 or pages[k + 1].get("part") != span.get("part")
+            if k and pages[k - 1].get("part") != span.get("part"):
+                start = 0               # another printed part, from its own first bar
             last = span["first_measure"] + span["measures"]
             ends = [where[i] for i in range(span["first_measure"], last) if i in where]
-            end = count if k == len(pages) - 1 else (max(ends) + 1 if ends else start)
+            end = count if closes else (max(ends) + 1 if ends else start)
             end = max(end, start)
             made.append({**span, "first_measure": start, "measures": end - start})
             start = end

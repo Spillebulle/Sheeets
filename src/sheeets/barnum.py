@@ -56,11 +56,13 @@ class Candidate:
 
 def _clusters(
     image: np.ndarray, left: int, right: int, top: int, space: float, threshold: int,
-    joined: bool = False,
+    joined: bool = False, under: bool = False,
 ) -> list[tuple[int, int, int, int]]:
     """Digit-sized ink in the band above a staff, grouped into numbers.
     `joined`: a piece may be two digits touching (a rest's count, whose
-    digits' shapes are checked after, `count_digits`)."""
+    digits' shapes are checked after, `count_digits`).  `under`: the band
+    under the staff instead, `top` then being its bottom line -- a count some
+    publishers print under the rest, hanging from the bottom line."""
     from scipy import ndimage
 
     y1 = max(0, int(top - 0.3 * space))
@@ -69,17 +71,28 @@ def _clusters(
     # every one was cut off (2026-11-11).  The box itself, about 3 spaces
     # tall and 3.3 wide, is still too big to pass for a digit below.
     y0 = max(0, int(top - 6.0 * space))
+    if under:
+        y0, y1 = int(top + 0.3 * space), min(image.shape[0], int(top + 6.0 * space))
     left = max(0, int(left))
     right = min(image.shape[1], int(right))
     if y1 - y0 < 4 or right - left < 4:
         return []
     band = image[y0:y1, left:right] < threshold
+    if under:
+        # The staff's bottom line, where the band starts on it (the line's
+        # place taken from the bar boxes was 2 px high on a photocopy, and
+        # a 3 with the line through it became one piece with the line).
+        near = band[:max(1, int(space))]
+        near[near.mean(axis=1) >= LINE_ROW] = False
+    elif joined:
+        near = band[-max(1, int(space)):]       # the top line, the same way
+        near[near.mean(axis=1) >= LINE_ROW] = False
     labels, _ = ndimage.label(band, structure=np.ones((3, 3), dtype=int))
     pieces: list[tuple[int, int, int, int]] = []
-    for k, slices in enumerate(ndimage.find_objects(labels), start=1):
-        if slices is None:
-            continue
-        ys, xs = slices
+    found = [one for one in ndimage.find_objects(labels) if one is not None]
+    if joined and not under:
+        found = _mended(found, band.shape[0], space)
+    for ys, xs in found:
         height, width = ys.stop - ys.start, xs.stop - xs.start
         # A digit at this size is between two thirds of a staff space and two
         # and a half, and taller than it is wide.  That rejects the staff line
@@ -136,8 +149,190 @@ def _clusters(
             continue
         if gx1 - gx0 > 6.0 * space:
             continue
-        out.append((left + gx0, y0 + gy0, gx1 - gx0, gy1 - gy0))
+        top_y = y0 + gy0
+        if under and gy0 <= space:
+            out.append(_hanging(image, (left + gx0, y0 + gy0, gx1 - gx0, gy1 - gy0),
+                                top, space, threshold))
+            continue
+        if joined and not under and y0 + gy1 >= y1 - 1:
+            out.append(_standing(image, (left + gx0, top_y, gx1 - gx0, gy1 - gy0),
+                                 top, space, threshold))
+            continue
+        out.append((left + gx0, top_y, gx1 - gx0, y0 + gy1 - top_y))
     return out
+
+
+def _hanging(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
+             threshold: int) -> tuple[int, int, int, int]:
+    """The whole of digits that hang from the staff's bottom line (`line`),
+    of which the band under the staff holds the part in `box`: their top was
+    cut where the band starts, and a 7's top stroke with it (left a narrow
+    stem, too narrow and too tall for a digit) or a 2's (too wide for one).
+    The ink round the box, up to a space over the line, is taken as far as
+    it is joined to the box's own, with the staff line's rows left out
+    where nothing goes on through them."""
+    from scipy import ndimage
+
+    x, y, w, h = box
+    x0, x1 = max(0, int(x - space)), min(image.shape[1], int(x + w + space))
+    y0 = max(0, int(line - space))
+    ink = image[y0: y + h, x0: x1] < threshold
+    wide = image[y0: y + h, max(0, int(x - 3 * space)): int(x + w + 3 * space)] < threshold
+    rows = wide.mean(axis=1) >= LINE_ROW
+    for row in np.nonzero(rows)[0]:
+        lo, hi = row, row
+        while lo - 1 >= 0 and wide[lo - 1].mean() >= LINE_EDGE:
+            lo -= 1
+        while hi + 1 < len(wide) and wide[hi + 1].mean() >= LINE_EDGE:
+            hi += 1
+        above = ink[lo - 1] if lo >= 1 else np.zeros(ink.shape[1], bool)
+        below = ink[hi + 1] if hi + 1 < len(ink) else np.zeros(ink.shape[1], bool)
+        # The line's last row over a digit's ink is the digit's top, where
+        # the digit touches the line: a 6 lost it and read as a 0.
+        ink[lo:hi] &= above & below
+        ink[hi] &= below
+    labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
+    mine = set(np.unique(labels[y - y0: y + h - y0, x - x0: x + w - x0])) - {0}
+    if not mine:
+        return box
+    ys, xs = np.nonzero(np.isin(labels, list(mine)))
+    whole = (x0 + int(xs.min()), y0 + int(ys.min()), int(xs.max() - xs.min() + 1),
+             int(ys.max() - ys.min() + 1))
+    # joined to more than a number is (a stem, a slur): the band's part stands
+    if whole[3] > 3.2 * space or whole[2] > 6.0 * space:
+        return box
+    return whole
+
+
+def _line_rows(image: np.ndarray, x: int, w: int, y0: int, y1: int) -> tuple[int, int] | None:
+    """(first, last) row of the staff line between rows `y0` and `y1`, looked
+    for across three times the width of the digits at `x`, `w`: a 7's or a
+    5's own stroke can fill theirs.  With its ragged edges (LINE_EDGE)."""
+    wide = (image[:, max(0, x - w): x + 2 * w] < THRESHOLD_FOR_EDGES)
+    y0, y1 = max(0, int(y0)), min(image.shape[0], int(y1))
+    if y1 <= y0 or not wide.shape[1]:
+        return None
+    rows = np.nonzero(wide[y0:y1].mean(axis=1) >= LINE_ROW)[0]
+    if not rows.size:
+        return None
+    first = last = y0 + int(rows[0])
+    while first - 1 >= y0 and wide[first - 1].mean() >= LINE_EDGE:
+        first -= 1
+    while last + 1 < image.shape[0] and wide[last + 1].mean() >= LINE_EDGE:
+        last += 1
+    return first, last
+
+
+def _mended(found: list, end: int, space: float) -> list:
+    """The pieces of ink in a band over the staff, with one that runs into
+    the staff (the band ends at row `end`) and is cut off from the ink
+    straight over it made one with it: a 5 whose thin stroke the print has
+    lost is a flag over a bowl, neither tall enough for a digit."""
+    out = list(found)
+    for low in found:
+        ys, xs = low
+        if ys.stop < end - 1 or not 0.25 * space <= ys.stop - ys.start < 1.2 * space \
+                or xs.stop - xs.start > 1.8 * space:
+            continue
+        over = [one for one in out if one is not low
+                and -0.1 * space <= ys.start - one[0].stop <= 0.3 * space
+                and one[0].stop - one[0].start < 1.2 * space
+                and min(xs.stop, one[1].stop) - max(xs.start, one[1].start)
+                >= 0.6 * min(xs.stop - xs.start, one[1].stop - one[1].start)
+                and one[1].stop - one[1].start >= 0.4 * space]
+        if len(over) != 1 or low not in out:
+            continue
+        top = over[0]
+        out.remove(low)
+        out[out.index(top)] = (slice(top[0].start, ys.stop),
+                               slice(min(xs.start, top[1].start), max(xs.stop, top[1].stop)))
+    return out
+
+
+def _standing(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
+              threshold: int) -> tuple[int, int, int, int]:
+    """The whole of digits the staff's top line (`line`) goes through: a
+    count a publisher prints low, its foot nearly on the second line (eight
+    files of the owner's, 25 of 27 unread counts, 2026-12-31).  The band over
+    the staff holds only its upper part, `box`.  Nothing else is printed in
+    the white under the top line over a rest, so what stands there in the
+    digits' columns is theirs; digits that end at the line keep `box`."""
+    from scipy import ndimage
+
+    x, y, w, h = box
+    found = _line_rows(image, x, w, line - 0.4 * space, line + 0.4 * space)
+    if found is None:
+        # No line there: over a one-line staff the digits stand on the thick
+        # bar itself, a space lower than over five lines.
+        below = y + h
+        second = _line_rows(image, x, w, below, line + 1.6 * space)
+        if second is None:
+            return box
+        end = second[0]
+    else:
+        below = found[1] + 1
+        second = _line_rows(image, x, w, below + 0.4 * space, line + 1.4 * space)
+        end = second[0] if second else int(line + 1.1 * space)
+    if end <= below:
+        return box
+    x0, x1 = max(0, int(x - 0.5 * space)), min(image.shape[1], int(x + w + 0.5 * space))
+    ink = image[below:end, x0:x1] < threshold
+    labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
+    mine = set(np.unique(labels[:max(1, int(0.2 * space)), x - x0: x + w - x0])) - {0}
+    if not mine:
+        return box
+    ys, xs = np.nonzero(np.isin(labels, list(mine)))
+    if ys.max() + 1 < 0.15 * space:
+        return box              # the line's own ragged edge
+    left, right = min(x, x0 + int(xs.min())), max(x + w, x0 + int(xs.max()) + 1)
+    return left, y, right - left, below + int(ys.max()) + 1 - y
+
+
+def _standing_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> np.ndarray | None:
+    """A count the staff's top line goes through, as `_count_crop` gives one
+    clear of it: the line taken out except where the digits' own strokes
+    cross it, and nothing under the digits' foot kept.  None where no line
+    goes through the lower part of `box`."""
+    from scipy import ndimage
+
+    x, y, w, h = box
+    found = _line_rows(image, x, w, y + h // 3, y + h)
+    if found is None or found[1] >= y + h - 1:
+        return None
+    first, last = found
+    top, left = max(0, y - pad), max(0, x - pad)
+    crop = image[top: y + h + pad, left: x + w + pad].copy()
+    if crop.size == 0:
+        return None
+    crop[y + h - top:] = 255
+    ink = crop < THRESHOLD_FOR_EDGES
+    over, under = ink[first - top - 1], ink[last - top + 1]
+
+    def crossed(reach: int) -> np.ndarray:
+        """The crop with the line kept only where ink stands over it and
+        under it, each within `reach` columns."""
+        near = np.ones(2 * reach + 1, dtype=bool)
+        keep = ndimage.binary_dilation(over, near) & ndimage.binary_dilation(under, near)
+        out = crop.copy()
+        out[first - top: last - top + 1, ~keep] = 255
+        return out
+
+    def pieces(picture: np.ndarray) -> int:
+        return ndimage.label(picture < THRESHOLD_FOR_EDGES, structure=np.ones((3, 3), dtype=int))[1]
+
+    # A stroke crosses the line straight, or leans as it does, and a bowl's
+    # foot closes across it: as little of the line as leaves the digits whole.
+    tries = [crossed(reach) for reach in range(2 * (last - first + 1) + 1)]
+    whole = pieces(tries[-1])
+    best = next(t for t in tries if pieces(t) <= whole)
+    # A thin stroke the print has lost (`_mended`) is drawn again: ink over
+    # ink, a tenth of the digits' height apart.
+    gap = max(1, int(round(0.1 * h)))
+    joined = ndimage.binary_closing(np.pad(best < THRESHOLD_FOR_EDGES, gap),
+                                    np.ones((gap + 1, 1), dtype=bool))[gap:-gap, gap:-gap]
+    if pieces(np.where(joined, 0, 255)) < pieces(best):
+        best = np.where(joined, np.minimum(best, THRESHOLD_FOR_EDGES // 2), best).astype(best.dtype)
+    return _only_what_is_inside(best, THRESHOLD_FOR_EDGES)
 
 
 # Which of tesseract's page-segmentation modes to ask, per kind of number.
@@ -203,10 +398,12 @@ def _ocr_digits(
 
 # A row of the crop this much ink across is a staff line, not a digit's stroke.
 LINE_ROW = 0.8
+# A row beside such a line this much ink across is still the line.
+LINE_EDGE = 0.5
 
 
 def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
-                lines: bool = False) -> np.ndarray:
+                lines: bool = False, under: bool = False) -> np.ndarray:
     """A count's digits and the margin round them, with the ink that runs off
     the crop's edge made white (`_only_what_is_inside`).  `lines`: first make
     white the rows a staff line crosses the whole crop on below the digits,
@@ -217,6 +414,11 @@ def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     as 12 once the line was gone)."""
     x, y, w, h = box
     top, left = max(0, y - pad), max(0, x - pad)
+    if under:
+        return _hanging_crop(image, box, pad)
+    across = _standing_crop(image, box, pad)
+    if across is not None:
+        return across
     inside = image[top: y + h + pad, left: x + w + pad]
     if inside.size == 0:
         return inside
@@ -244,20 +446,69 @@ def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
     return _only_what_is_inside(above, THRESHOLD_FOR_EDGES)
 
 
-def _ocr_count(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> tuple[str, bool]:
+def _hanging_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> np.ndarray:
+    """A count under the staff, as `_count_crop` gives one over it with
+    `lines`.  One publisher hangs the digits from the bottom line, touching
+    it or with their top inside the staff and the line through them (two
+    of the owner's parts, 2026-12-19); `_clusters` with `under` then
+    reaches the box up as far as the ink goes on in the digits' columns.
+    With the line, the digits run off the crop's edge and
+    `_only_what_is_inside` makes them white, so a staff line across the
+    box's upper half is made white, except where a stroke goes on through
+    it from above to below; and nothing over the box's top is kept."""
+    x, y, w, h = box
+    start, left = max(0, y - pad), max(0, x - pad)
+    crop = image[start: y + h + pad, left: x + w + pad].copy()
+    if crop.size == 0:
+        return crop
+    crop[:y - start] = 255
+    # A line is looked for across three times the digits' width: a 7's or a
+    # 5's top stroke can fill the crop's width, and taken for the line it is
+    # made white (a 7 left as a 1).
+    strip = image[y: y + h // 2 + 1, max(0, x - w - pad): x + 2 * w + pad] < THRESHOLD_FOR_EDGES
+    rows = np.nonzero(strip.mean(axis=1) >= LINE_ROW)[0]
+    if rows.size:
+        first, last = y + int(rows[0]), y + int(rows[-1])
+        # and its ragged edges, half across (a photocopy's line is three
+        # rows solid and a fourth half there)
+        wide = image[:, max(0, x - w - pad): x + 2 * w + pad] < THRESHOLD_FOR_EDGES
+        while first - 1 >= y and wide[first - 1].mean() >= LINE_EDGE:
+            first -= 1
+        while last + 1 < image.shape[0] and wide[last + 1].mean() >= LINE_EDGE:
+            last += 1
+        ink = crop < THRESHOLD_FOR_EDGES
+        above, below = first - 1 - start, last + 1 - start
+        none = np.zeros(crop.shape[1], bool)
+        through = (ink[above] if 0 <= above < crop.shape[0] else none) \
+            & (ink[below] if 0 <= below < crop.shape[0] else none)
+        touching = ink[below] if 0 <= below < crop.shape[0] else none
+        for row in range(max(0, first - start), min(crop.shape[0], last + 1 - start)):
+            # the line's last row stays over the digits' ink: their top
+            crop[row, ~(through | touching if row == last - start else through)] = 255
+    return _only_what_is_inside(crop, THRESHOLD_FOR_EDGES)
+
+
+def _ocr_count(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
+               under: bool = False) -> tuple[str, bool]:
     """tesseract's reading of a rest's count, as `_ocr_digits` gives it with
     `COUNT_MODES`, and whether tesseract is sure of it: the same digits at
     every enlargement, each with confidence at least TESS_SURE."""
     if not shutil.which("tesseract"):
         return "", False
-    inside = _count_crop(image, box, pad)
+    inside = _count_crop(image, box, pad, under=under)
+    if inside.size and not (inside < THRESHOLD_FOR_EDGES).any():
+        inside = _count_crop(image, box, pad, lines=True, under=under)      # it stood on a line
     if inside.size == 0:
         return "", False
     answers = _count_answers(inside.tobytes(), inside.shape)
     texts = [t for t, _ in answers if t]
     if not texts:
         return "", False
-    text = max(set(texts), key=lambda a: (texts.count(a), -texts.index(a)))
+    # Where the enlargements differ, the surer one: a clear 5 came back as 0
+    # at 50 and 5 at 86, and the first was taken (2026-12-31).  `count_digits`
+    # still wants the digits' shape to say the same.
+    text = max(set(texts), key=lambda a: (
+        texts.count(a), max(c for t, c in answers if t == a), -texts.index(a)))
     sure = len(answers) >= 2 and all(t == text and c >= TESS_SURE for t, c in answers)
     return text, sure
 
@@ -333,7 +584,8 @@ MARGIN = 0.08
 TESS_SURE = 50.0
 
 
-def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> str | None:
+def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
+                 under: bool = False) -> str | None:
     """The digits of the count over a multi-bar rest; "" where nothing is
     read as digits or the ink is not digit-shaped (a word), None where
     digit-shaped ink cannot be vouched for (the caller looks no further: the
@@ -351,17 +603,20 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
     reading (`_ocr_count`), one piece of ink stands for each digit it read,
     and no piece is like a font's digit (AGREE) other than the one tesseract
     read there, its reading stands: the shapes overrule tesseract only where
-    they say another digit, not where they say nothing."""
+    they say another digit, not where they say nothing.
+
+    `under`: the count is printed under the staff (`_hanging_crop`), and a
+    frame round it is looked for under it, away from the staff."""
     from . import digits
 
-    text, sure = _ocr_count(image, box, pad)
-    inside = _count_crop(image, box, pad, lines=True)
+    text, sure = _ocr_count(image, box, pad, under)
+    inside = _count_crop(image, box, pad, lines=True, under=under)
     if inside.size == 0:
         return ""
     seen = digits.read(inside, THRESHOLD_FOR_EDGES)
     shape = "".join(str(d.digit) for d in seen)
     digit_like = bool(seen) and all(d.score >= AGREE for d in seen)
-    if digit_like and _framed(image, box, 2 * pad):
+    if digit_like and _framed(image, box, 2 * pad, under):
         return None
     if seen and _one_number(seen):
         if text == shape and digit_like:
@@ -372,7 +627,7 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
         # as 00 and "tempo" as 0, sure, one piece each, nothing beside).
         if sure and len(seen) == len(text) and not text.startswith("0") \
                 and not any(d.score >= AGREE and str(d.digit) != c for d, c in zip(seen, text)):
-            if _framed(image, box, 2 * pad):
+            if _framed(image, box, 2 * pad, under):
                 return None
             if _alone(image, box):
                 return text
@@ -382,17 +637,42 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
     return None if text and digit_like else ""
 
 
-def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int) -> bool:
+def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int,
+            under: bool = False) -> bool:
     """Whether ink stands close left of, right of and above the number: a
     frame round it.  A number in a frame or an oval is a mark (a bar number,
     a rehearsal number), not a rest's count: one in an oval over a rest of 4
-    was written as a rest of 140."""
+    was written as a rest of 140.  `under`: below it instead of above, the
+    side away from the staff (above a count under the staff is the staff)."""
     x, y, w, h = box
     ink = image < THRESHOLD_FOR_EDGES
-    left = ink[y:y + h, max(0, x - reach):max(0, x - 1)]
-    right = ink[y:y + h, x + w + 1:x + w + reach]
-    above = ink[max(0, y - reach):max(0, y - 1), x:x + w]
-    return all(part.size and part.any() for part in (left, right, above))
+    # a staff line through the number is no side of a frame
+    rows = np.arange(y, min(y + h, image.shape[0]))
+    rows = rows[ink[rows, max(0, x - w - reach): x + 2 * w + reach].mean(axis=1) < LINE_EDGE]
+    left = ink[rows, max(0, x - reach):max(0, x - 1)]
+    right = ink[rows, x + w + 1:x + w + reach]
+    above = ink[y + h + 1:y + h + reach, x:x + w] if under \
+        else ink[max(0, y - reach):max(0, y - 1), x:x + w]
+    return all(part.size and part.any() for part in (left, right, above)) \
+        or _in_a_box(ink, box)
+
+
+def _in_a_box(ink: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """Whether a drawn rectangle stands round the number, up to a number's
+    height off it: an upright each side as tall as the number, and a level
+    line over it and under it.  A publisher's boxed rehearsal number has a
+    whole space of white round it, more than `_framed` looks through for any
+    ink at all, and 55 in such a box was written as a rest of 55 bars
+    (2026-12-31).  Unbroken strokes only, so it may look further."""
+    x, y, w, h = box
+    x0, y0 = max(0, x - h), max(0, y - h)
+    near = ink[y0:y + 2 * h, x0:x + w + h]
+    if near.size == 0:
+        return False
+    tall = near[y - y0:y - y0 + h].mean(axis=0) >= 0.95
+    wide = near[:, x - x0:x - x0 + w].mean(axis=1) >= 0.95
+    return bool(tall[:x - x0].any() and tall[x - x0 + w:].any()
+                and wide[:y - y0].any() and wide[y - y0 + h:].any())
 
 
 # How far either side of a count no other ink may stand, for its height.
@@ -597,8 +877,67 @@ class MultiRest:
         return (self.x0 + self.x1) // 2
 
 
+def thick_bars(image: np.ndarray, staff, threshold: int = 160,
+               min_width_spaces: float = 1.2) -> list[tuple[int, int]]:
+    """(left, right) of every thick bar on one staff's middle line
+    (`multi_rests`, which has the shape), without its number.
+
+    A bar a whole space thick is one only where it is FULL spaces long: a
+    publisher draws its rests so (no rest of 14 on a page was found, and two run
+    into one bar took a rehearsal number for their count, 2026-12-31), and a
+    notehead on the middle line is as high."""
+    lines = [float(y) for y in staff.lines]
+    if len(lines) < 5:
+        return []
+    space = float(staff.space)
+    middle = lines[2]
+
+    def rows(a: float, b: float) -> slice:
+        return slice(max(0, int(round(middle + a * space))),
+                     max(0, int(round(middle + b * space))))
+
+    ink = image < threshold
+    core = ink[rows(-0.28, 0.28)]
+    if core.size == 0:
+        return []
+    solid = core.mean(axis=0) >= 0.9
+
+    def runs(clear: float) -> list[tuple[int, int]]:
+        white = ~ink[rows(-0.82, -clear)].any(axis=0) & ~ink[rows(clear, 0.82)].any(axis=0)
+        return _solid_runs(solid, solid & white, max(2, int(0.5 * space)))
+
+    out = [run for run in runs(0.45) if run[1] - run[0] >= min_width_spaces * space]
+    for a, b in runs(0.62):
+        if b - a >= FULL * space and not any(x0 <= b and a <= x1 for x0, x1 in out):
+            out.append((a, b))
+    return sorted(out)
+
+
+#: The least length, in spaces, of a rest's bar drawn a whole space thick.
+FULL = 4.0
+
+
+def _solid_runs(solid: np.ndarray, hit: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """(first, last) of each run of columns that `hit`, across what is no
+    end of a bar."""
+    columns = np.nonzero(hit)[0]
+    if columns.size == 0:
+        return []
+    groups: list[list[int]] = [[int(columns[0])]]
+    for x in columns[1:]:
+        # A speck on the white over a long bar, or a stretch where a tilted
+        # line comes near it, does not end the bar: it goes on as long as its
+        # own ink does (a rest of 8 came as three pieces, its number over none).
+        if x - groups[-1][-1] <= gap or solid[groups[-1][-1]:x].all():
+            groups[-1].append(int(x))
+        else:
+            groups.append([int(x)])
+    return [(group[0], group[-1]) for group in groups]
+
+
 def multi_rests(
     image: np.ndarray, staff, threshold: int = 160, min_width_spaces: float = 1.2,
+    others: tuple[tuple[float, float], ...] = (),
 ) -> list[MultiRest]:
     """Every multi-measure rest on one staff, with the number above it.
 
@@ -617,62 +956,108 @@ def multi_rests(
     for it.
 
     Only then is the number read, from the band above, exactly as the bar
-    numbers are.  Finding the shape first is what makes the reading narrow
-    enough to trust.
+    numbers are, and from the band under the staff, where some publishers
+    print it (`count_beside`).  `others`: (top line, bottom line) of the
+    page's other staves, so that a number nearer one of them is not taken.
+    Finding the shape first is what makes the reading narrow enough to trust.
     """
     lines = [float(y) for y in staff.lines]
     if len(lines) < 5:
         return []
     space = float(staff.space)
-    middle = lines[2]
-
-    def rows(a: float, b: float) -> slice:
-        return slice(max(0, int(round(middle + a * space))),
-                     max(0, int(round(middle + b * space))))
-
-    ink = image < threshold
-    core = ink[rows(-0.28, 0.28)]
-    if core.size == 0:
-        return []
-    solid = core.mean(axis=0) >= 0.9
-    clear_above = ~ink[rows(-0.82, -0.45)].any(axis=0)
-    clear_below = ~ink[rows(0.45, 0.82)].any(axis=0)
-    hit = solid & clear_above & clear_below
-    columns = np.nonzero(hit)[0]
-    if columns.size == 0:
-        return []
-    groups: list[list[int]] = [[int(columns[0])]]
-    for x in columns[1:]:
-        if x - groups[-1][-1] <= max(2, int(0.5 * space)):
-            groups[-1].append(int(x))
-        else:
-            groups.append([int(x)])
-
     out: list[MultiRest] = []
     pad = max(1, int(round(0.4 * space)))
-    for group in groups:
-        x0, x1 = group[0], group[-1]
-        if x1 - x0 < min_width_spaces * space:
-            continue
-        count = None
-        for box in _clusters_between(image, x0, x1, int(lines[0]), space, threshold):
-            text = count_digits(image, box, pad)
-            if text is None:
-                break           # digits there that cannot be vouched for: not the next ink
-            if text and text.isdigit() and 2 <= int(text) <= 999:
-                count = int(text)
-                break
-        out.append(MultiRest(x0, x1, count))
+    for x0, x1 in thick_bars(image, staff, threshold, min_width_spaces):
+
+        def side(found: list, under: bool):
+            for box in found:
+                if under and abs(box[0] + box[2] / 2 - (x0 + x1) / 2) > space + 0.1 * (x1 - x0):
+                    continue        # under the staff a count is centred on its rest
+                if under and not _alone(image, box):
+                    continue            # "(87-88)", the bars a rest stands for, under it
+                text = count_digits(image, box, pad, under)
+                if text is None:
+                    return None, box    # digits there that cannot be vouched for: not the next ink
+                if text and text.isdigit() and 2 <= int(text) <= 999:
+                    return int(text), box
+            return NOTHING, None
+
+        out.append(MultiRest(x0, x1, count_beside(
+            lambda under: _clusters_between(image, x0, x1, int(lines[-1 if under else 0]),
+                                            space, threshold, under),
+            side, lines[0], lines[-1], space, others)))
     return out
+
+
+#: What a side of the staff gives where no ink there is a number at all.
+NOTHING = "nothing"
+#: How much nearer another staff a number must stand to be that staff's.
+NEARER = 0.5
+
+
+def gap_to(box: tuple[int, int, int, int], edge: float, under: bool) -> float:
+    """How far the ink in `box` stands from the staff's line `edge` (its top
+    line, or with `under` its bottom line)."""
+    x, y, w, h = box
+    return y - edge if under else edge - (y + h)
+
+
+def nearer_another(box: tuple[int, int, int, int], edge: float, under: bool, space: float,
+                   others: tuple[tuple[float, float], ...]) -> bool:
+    """Whether the ink in `box`, on its side of the staff whose line is
+    `edge`, stands clearly nearer another staff (`others`: (top line, bottom
+    line) each) than this one: between two parts' staves a number belongs to
+    the staff it is nearest.  Within NEARER of a space it is as near both,
+    and neither is denied it (one player's two staves resting together, one
+    number printed between them, 2026-12-19)."""
+    x, y, w, h = box
+    mine = gap_to(box, edge, under)
+    for top, bottom in others:
+        if under and top >= edge:
+            theirs = top - (y + h)
+        elif not under and bottom <= edge:
+            theirs = y - bottom
+        else:
+            continue
+        if theirs < mine - NEARER * space:
+            return True
+    return False
+
+
+def count_beside(clusters, side, top: float, bottom: float, space: float,
+                 others: tuple[tuple[float, float], ...] = ()) -> int | None:
+    """A rest's count from over the staff or under it, whichever side's
+    number stands nearer the staff.
+
+    `clusters(under)` gives the digit-sized ink on one side, nearest the
+    rest's middle first; `side(boxes, under)` reads them: (a count, or None
+    where digits there cannot be vouched for, and the box that said so), or
+    (NOTHING, None).  Ink nearer
+    another staff is left out first (`nearer_another`).  A side's answer
+    stands where the other side has nothing; where both have something, the
+    nearer side's first box decides, so digits that cannot be vouched for
+    close under the staff are not overruled by a number farther over it."""
+    found = []
+    for under in (False, True):
+        edge = bottom if under else top
+        boxes = [b for b in clusters(under) if not nearer_another(b, edge, under, space, others)]
+        answer, box = side(boxes, under)
+        if answer != NOTHING:
+            found.append((gap_to(box, edge, under) if box else 0.0, answer))
+    if not found:
+        return None
+    return min(found, key=lambda one: one[0])[1]
 
 
 def _clusters_between(
     image: np.ndarray, x0: int, x1: int, top: int, space: float, threshold: int,
+    under: bool = False,
 ) -> list[tuple[int, int, int, int]]:
-    """Digit-sized ink above one span of staff, nearest its middle first."""
+    """Digit-sized ink above one span of staff (with `under`, under it, `top`
+    then the bottom line), nearest its middle first."""
     centre = (x0 + x1) / 2
     found = _clusters(image, int(centre - 3.0 * space), int(centre + 3.0 * space),
-                      top, space, threshold, joined=True)
+                      top, space, threshold, joined=True, under=under)
     return sorted(found, key=lambda b: abs(b[0] + b[2] / 2 - centre))
 
 
@@ -731,7 +1116,12 @@ def survey(detected_pages, staff_of_page=None, threshold: int = 160,
                                 threshold),
             ))
             staff = system.staves[mine if 0 <= mine < len(system.staves) else -1]
-            rests = multi_rests(page.image, staff, threshold)
+            # The page's other staves: a count printed between two of them
+            # is the nearer one's (`nearer_another`).
+            others = tuple((float(other.top), float(other.bottom))
+                           for each in page.systems for other in each.staves
+                           if other is not staff)
+            rests = multi_rests(page.image, staff, threshold, others=others)
             # Which written bar each rest sits in.  `system_barlines` returns
             # the barlines it can see, and the one at the very start of a
             # system is not among them — the clef and key sit on top of it — so

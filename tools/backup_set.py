@@ -396,13 +396,19 @@ def read_named(args) -> int:
     PDF's own stem, which in a set is its id)."""
     from sheeets import two_engines
     from sheeets.transcribe import transcribe
+    try:
+        from sheeets.several_parts import read
+    except ImportError:             # code from before a file could hold several parts
+        def read(source, reader, **more):
+            return reader(source, **more)
 
     options = dict(readings=3, workdir=args.work, reuse=True, jobs=args.jobs, preview=False,
                    progress=lambda line: print(f"  {line}", file=sys.stderr), name=args.name)
     if two_engines.both_available():
-        result = two_engines.read_with_two_engines(args.pdf, out=args.out, thorough=False, **options)
+        result = read(args.pdf, two_engines.read_with_two_engines, out=args.out, thorough=False,
+                      **options)
     else:
-        result = transcribe(args.pdf, out=args.out, **options)
+        result = read(args.pdf, transcribe, out=args.out, **options)
     for warning in result.warnings:
         print(f"warning: {warning}", file=sys.stderr)
     print(result.summary())

@@ -20,6 +20,7 @@ import re
 from typing import Callable, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
+from .. import page_spans
 from . import choices
 
 WHOLE = [0.0, 0.0, 1.0, 1.0]
@@ -61,6 +62,7 @@ class Evidence:
         self.tree, self.report, self.boxes = tree, report, boxes
         self.size_of, self.own, self.own_paired = size_of, own, own_paired
         self.parts = tree.getroot().findall("part")
+        self.ids = page_spans.ids_of(tree)
         self.spans = [s for s in report.get("pages") or []
                       if isinstance(s, dict) and isinstance(s.get("page"), int)]
 
@@ -73,9 +75,10 @@ class Evidence:
     def _lines(self, page: int) -> list[list[int]]:
         """The measures of each line of a page, top to bottom."""
         span = next((s for s in self.spans if s["page"] == page), None)
-        if span is None or not self.parts:
+        part = self._part(span.get("part")) if span is not None else None
+        if span is None or part is None:
             return []
-        measures = self.parts[0].findall("measure")
+        measures = part.findall("measure")
         first = int(span.get("first_measure") or 0)
         out: list[list[int]] = []
         for index in range(first, min(first + int(span.get("measures") or 0), len(measures))):
@@ -84,10 +87,18 @@ class Evidence:
             out[-1].append(index)
         return out
 
-    def _page_of(self, measure: int) -> int | None:
-        return next((s["page"] for s in self.spans
+    def _span_of(self, measure: int, part_id: str | None) -> dict | None:
+        return next((s for s in page_spans.of_part(self.spans, part_id, self.ids)
                      if int(s.get("first_measure") or 0) <= measure
                      < int(s.get("first_measure") or 0) + int(s.get("measures") or 0)), None)
+
+    def _page_of(self, measure: int, part_id: str | None = None) -> int | None:
+        span = self._span_of(measure, part_id)
+        return span["page"] if span else None
+
+    def _whose(self, page: int) -> str | None:
+        """The part a page is of, where the file holds several printed ones."""
+        return next((s.get("part") for s in self.spans if s["page"] == page), None)
 
     def _seen(self, part_id: str | None, first: int, last: int) -> tuple[int, list[float]] | None:
         """(page, box) of these bars, every one of them that has a box on the
@@ -112,11 +123,12 @@ class Evidence:
             return None
         last = min(last, len(measures) - 1)
         seen = self._seen(part_id, first, last)
-        page, box = seen if seen else (self._page_of(first), None)
+        page, box = seen if seen else (self._page_of(first, part_id), None)
         if box is None and page is not None:       # its line, or else the page
             line = next((ln for ln in self._lines(page) if first in ln), None)
             near = self._seen(part_id, line[0], line[-1]) if line else None
-            box = near[1] if near and near[0] == page else list(WHOLE)
+            box = near[1] if near and near[0] == page else \
+                list((self._span_of(first, part_id) or {}).get("box") or WHOLE)
         out = {"label": label, "page": page, "box": box, "mark": None, "text": None,
                "svg": "", "again": None, "agree": False}
         mine = self._drawn(self.tree, part.get("id"), first, last, f"{name}a")
@@ -194,10 +206,11 @@ class Evidence:
             lines = self._lines(page)
             at = int(line[1]) - 1
             if 0 <= at < len(lines):
-                found = self._bars(None, lines[at][0], lines[at][-1],
+                found = self._bars(self._whose(page), lines[at][0], lines[at][-1],
                                    f"Line {at + 1} of page {page}", "l")
                 return [found] if found else []
-        part = self._part(None)
+        whose = self._whose(page)
+        part = self._part(whose)
         numbers: dict[str, int | None] = {}
         for k, measure in enumerate(part.findall("measure") if part is not None else []):
             number = measure.get("number") or ""
@@ -209,10 +222,10 @@ class Evidence:
                                 [(n, n) for n in re.findall(r"\d+", match[1])]):
                 a, b = numbers.get(first), numbers.get(last)
                 if a is None or b is None or b < a or b - a > 12 or (a, b) in done \
-                        or self._page_of(a) != page or len(out) >= MOST:
+                        or self._page_of(a, whose) != page or len(out) >= MOST:
                     continue
                 done.add((a, b))
-                found = self._bars(None, a, b, f"Bar {first}" if a == b else
+                found = self._bars(whose, a, b, f"Bar {first}" if a == b else
                                    f"Bars {first} to {last}", f"b{len(out)}")
                 if found:
                     out.append(found)

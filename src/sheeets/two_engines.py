@@ -54,6 +54,7 @@ from .transcribe import (
     _page_of,
     _preview,
     number_doubts,
+    staves_declared,
     transcribe,
 )
 
@@ -2118,8 +2119,19 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
         failed: Exception | None = exc
     else:
         failed = None
-    found = frame.as_printed(trial, spans,
-                             {**witness.readings(Path(readings), spans), **(boxed or {})})
+    found = []
+    if boxed:       # octave lines and clefs by the figure the original has at them
+        from . import noteheads, octave_ink
+        before = copy.deepcopy(trial)
+        try:
+            found = octave_ink.as_printed(trial, spans, boxed, noteheads.page_images(
+                Path(readings), Path(readings).parent / "pages", spans))
+        except Exception as exc:
+            trial, found = before, []
+            if warnings is not None:
+                warnings.append(f"the octave signs were not held against the original ({exc})")
+    found += frame.as_printed(trial, spans,
+                              {**witness.readings(Path(readings), spans), **(boxed or {})})
     try:
         if failed is not None:
             raise failed
@@ -2573,6 +2585,7 @@ def read_with_two_engines(
                 theirs, front_block = front_matter_of(
                     other, check.pages, source, pages, dpi, title, list(check.doubts),
                     warnings, say, name)
+                staves_declared(other, theirs)
                 other.write(out, encoding="UTF-8", xml_declaration=True)
                 result = replace(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
@@ -2695,18 +2708,50 @@ def read_with_two_engines(
                         "unread and its second reading holds the bar and the rest of it")
             except Exception as exc:
                 warnings.append(f"no gap was filled from {FIRST}'s second reading ({exc})")
-        try:  # an empty bar whose ink is the page's own bar-repeat sign; see `repeat_ink`
-            inked = signs_in_ink(tree, holder, main.pages, source, doubts)
+        pictures, scanned = {}, {}
+        try:
+            pictures, scanned = page_pictures(holder, main.pages, source)
         except Exception as exc:
+            warnings.append(f"the original's pictures were not looked at again ({exc})")
+        # Before the repeat signs: a sign after a bar of slashes repeats slashes.
+        sign_bars = slashes_as_printed(tree, main.pages, pictures, doubts, sign_bars,
+                                       sign_shapes, warnings, say)
+        try:  # an empty bar whose ink is the page's own bar-repeat sign; see `repeat_ink`
+            inked = signs_in_ink(tree, main.pages, scanned, doubts)
+        except Exception as exc:
+            inked = []
             warnings.append(f"the empty bars were not held against the original's own "
                             f"bar-repeat signs ({exc})")
+        if inked:
+            from . import repeat_signs
+            say(f"{len(inked)} bar(s) hold the bar-repeat sign by their ink: each is the "
+                "bar before again")
+            sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
+            sign_shapes.update(repeat_signs.shapes(tree, inked))
+        from . import dropped_bars, repeat_signs
+        from . import sign_bars as lost
+        longer: list[tuple[int, int]] = []
+        try:  # the bars of signs the reading ran together, and those under a longer sign
+            before = copy.deepcopy(tree), copy.deepcopy(doubts)
+            pages_now, put, single, longer = lost.put_in(tree, main.pages, scanned, doubts)
+        except Exception as exc:
+            tree, doubts = before
+            sign_shapes = repeat_signs.shapes(tree, sign_bars)
+            warnings.append(f"no bar of a bar-repeat sign the reading ran together was put in "
+                            f"({exc})")
         else:
-            if inked:
-                from . import repeat_signs
-                say(f"{len(inked)} bar(s) hold the bar-repeat sign as the page prints it "
-                    "elsewhere: each is the bar before again")
-                sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
-                sign_shapes.update(repeat_signs.shapes(tree, inked))
+            if put:
+                say(f"{len(put)} bar(s) put in: the original prints a bar-repeat sign there "
+                    f"and {FIRST} ran them into the bar before")
+                main = replace(main, pages=pages_now, measures=main.measures + len(put))
+                moved = dropped_bars.shifted(list(sign_shapes), put)
+                sign_shapes = dict(zip(moved, sign_shapes.values()))
+                sign_bars = dropped_bars.shifted(sign_bars, put)
+            under = {k for first, count in longer for k in range(first, first + count)}
+            fresh = [(0, k) for k in single]
+            sign_bars = sorted({bar for bar in (*map(tuple, sign_bars), *fresh)
+                                if bar[1] not in under}, key=lambda bar: (bar[1], bar[0]))
+            sign_shapes.update(repeat_signs.shapes(tree, fresh))
         if sign_bars:  # last, so that a bar taken above is not marked as its old self
             try:
                 sign_bars, stale = repeat_signs.follow(tree, main.pages, sign_bars, sign_shapes)
@@ -2716,8 +2761,14 @@ def read_with_two_engines(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the reading ({exc})")
-        main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches, source)
+        if longer:
+            from . import repeat_signs
+            say(f"{len(longer)} sign(s) that repeat several bars, found by their ink, written out")
+            repeat_signs.mark_longer(tree, [(0, first, count) for first, count in longer])
+        main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches, source,
+                                drawn_round=drawn)
         doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
+        waves_as_printed(tree, holder, main.pages, doubts, warnings, say)
         if again is not None:
             try:
                 keep_second_reading(again, twice, tree, holder, drawn, stretches)
@@ -2753,6 +2804,8 @@ def read_with_two_engines(
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
+        # Every staff named is stated, from the part's first bar: no note is touched.
+        staves_declared(tree, doubts)
         # Keep this last: each bar of the file as it is written held against the page.
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
@@ -2899,27 +2952,55 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
         return []
 
 
-def signs_in_ink(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
-                 doubts: list[Doubt]) -> list[tuple[int, int]]:
-    """The bars `repeat_ink.fill` writes out: on the pages that are scanned,
-    not drawn (a drawn page's signs are its drawing's, `drawn_bars`), each
-    empty bar a `repeat-sign-unread` doubt names whose ink is the sign as the
-    page prints it elsewhere; and then each bar a `two-bar-repeat` doubt
-    names whose sign is the page's one-bar sign with a counting number over
-    it (`repeat_ink.counted`), after those so that it repeats the bar just
-    before it as it now stands.  Returns them, (staff from 0, measure index)."""
+def page_pictures(holder: Path, spans: Sequence[PageRead], source) -> tuple[dict, dict]:
+    """page -> (its reading with boxes, its picture), for every page, and for
+    the pages that are scanned, not drawn (a drawn page's repeat signs are its
+    drawing's, `drawn_bars`)."""
     from . import drawn, noteheads, repeat_ink
 
-    if not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved for d in doubts):
-        return []
     readings, pages = holder / "first" / "xml", holder / "first" / "pages"
     layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
-    scanned = [span for span in spans if span.page not in layers]
-    if not scanned:
+    every = repeat_ink.load(readings, pages, spans)
+    return every, {page: held for page, held in every.items() if page not in layers}
+
+
+def slashes_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], pictures: dict,
+                       doubts: list[Doubt], sign_bars: list[tuple[int, int]], sign_shapes: dict,
+                       warnings: list[str], say) -> list[tuple[int, int]]:
+    """Rhythm slashes written as slashes (`slashes.as_printed`).  Returns the
+    bars written out from a repeat sign as they then are; `sign_shapes`
+    follows them."""
+    from . import repeat_signs, slashes
+
+    try:
+        changed = slashes.as_printed(tree, spans, pictures, doubts)
+        still, again = slashes.follow(tree, spans, sign_bars, changed)
+    except Exception as exc:
+        warnings.append(f"the rhythm slashes were not read off the original ({exc})")
+        return sign_bars
+    if changed:
+        say(f"{len(changed)} bar(s) of rhythm slashes written as slashes")
+    sign_shapes.update(repeat_signs.shapes(tree, again))
+    return still
+
+
+def signs_in_ink(tree: ET.ElementTree, spans: Sequence[PageRead], scanned: dict,
+                 doubts: list[Doubt]) -> list[tuple[int, int]]:
+    """The bars `repeat_ink.fill` writes out: on the scanned pages
+    (`page_pictures`), each empty bar a `repeat-sign-unread` doubt names whose
+    ink is the sign as the page prints it elsewhere, or is the sign by its
+    shape; and then each bar a `two-bar-repeat` doubt names whose sign is a
+    one-bar sign with a counting number over it (`repeat_ink.counted`), after
+    those so that it repeats the bar just before it as it now stands.
+    Returns them, (staff from 0, measure index)."""
+    from . import repeat_ink
+
+    if not scanned or not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved
+                              for d in doubts):
         return []
-    loaded = repeat_ink.load(readings, pages, scanned)
-    filled, _looked = repeat_ink.fill(tree, scanned, loaded, doubts)
-    counted, _looked = repeat_ink.counted(tree, scanned, loaded, doubts)
+    here = [span for span in spans if span.page in scanned]
+    filled, _looked = repeat_ink.fill(tree, here, scanned, doubts)
+    counted, _looked = repeat_ink.counted(tree, here, scanned, doubts)
     return sorted({*counted, *filled}, key=lambda bar: (bar[1], bar[0]))
 
 
@@ -2927,12 +3008,22 @@ def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
                ) -> dict[int, list[tuple[str, Sequence[float]]]]:
     """page -> (class, box) of each thing the first engine's detector was sure
     enough of to count as seen (`drawn.sure_of`)."""
-    from . import drawn
+    from . import drawn, noteheads, octave_ink, rhythm
 
-    return {span.page: [(d.get("cls", ""), d["xyxy"])
+    seen = {span.page: [(d.get("cls", ""), d["xyxy"])
                         for d in _detections(Path(pages), span.page) or ()
                         if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
             for span in spans}
+    signed = [span for span in spans if any(
+        name.startswith("octave_") or octave_ink._CLEF.match(name) for name, _b in seen[span.page])]
+    if not signed:
+        return seen
+    readings = Path(pages).parent / "xml"
+    try:            # an octave line or clef by the number the original has at it
+        return octave_ink.boxes_as_read(seen, rhythm.load(readings, pages, signed),
+                                        noteheads.page_images(readings, pages, signed))
+    except Exception:
+        return seen
 
 
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
@@ -2993,6 +3084,26 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
             "noteheads, fermatas, rolls and barlines written as the file draws them")
     return doubts
+
+
+def waves_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                     doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The rolls and trills written as a wavy line over their notes
+    (`waved.as_printed`), which neither engine reads.  After every step that
+    writes a bar anew from a reading, which would lose them."""
+    from . import noteheads, rhythm, waved
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        found = waved.as_printed(tree, spans, rhythm.load(readings, pages, spans),
+                                 noteheads.page_images(readings, pages, spans))
+    except Exception as exc:
+        warnings.append(f"the original was not looked over for wavy lines ({exc})")
+        return
+    doubts.extend(Doubt(**fields) for fields in found)
+    written = sum(1 for fields in found if fields["resolved"])
+    if written:
+        say(f"{written} roll(s) or trill(s) written that the page draws as a wavy line")
 
 
 def held_against_drawing(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
@@ -3094,14 +3205,20 @@ def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, la
     then each bar the drawing still contradicts, written whole where the
     drawing is sure of it (`drawn_whole`).  The bars are added up again where
     anything changed.  On a copy, as `bars_as_drawn`."""
-    from . import drawn_notes, drawn_whole
+    from . import drawn_notes, drawn_whole, tuplet_brackets
     from .transcribe import REST_AND_NOTES, VOICE_RESTS, arithmetic_doubts
 
     try:
         trial = copy.deepcopy(tree)
+        bracketed = drawn_notes.brackets(trial, spans, readings, layers, seen)
         found = drawn_notes.as_drawn(trial, spans, readings, layers, seen)
         whole = drawn_whole.as_drawn(trial, spans, layers, seen)
         found += whole
+        # Last: a bar written again above has its tuplets' brackets guessed
+        # from its beams; the page says which it draws.
+        page_of = {index: span.page for span in spans
+                   for index in range(span.first_measure, span.first_measure + span.measures)}
+        found += tuplet_brackets.write(trial, bracketed, page_of, "draws")
         sums = arithmetic_doubts(trial, spans) if found else []
     except Exception as exc:
         warnings.append(f"the reading's notes were not held against the ones the original draws ({exc})")
@@ -3154,7 +3271,8 @@ def signs_as_drawn(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead]
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
                      doubts: list[Doubt], warnings: list[str], say,
-                     stretches: dict | None = None, source=None) -> TranscribeResult:
+                     stretches: dict | None = None, source=None,
+                     drawn_round: dict | None = None) -> TranscribeResult:
     """The count over each multi-bar rest, read off the page and written in
     (`rest_counts.as_printed`, which has the rule).  After everything that
     holds a bar by its index: bars are added, every doubt keeps its bar and
@@ -3166,7 +3284,7 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         part = tree.getroot().find("part")
         was = [m.get("number") for m in part.findall("measure")] if part is not None else []
         plain = rest_counts.as_printed_pictures(readings, holder / "first" / "pages",
-                                                main.pages) if stretches else {}
+                                                main.pages) if stretches or drawn_round else {}
         # On a page whose PDF draws its music, a count the drawn bars under
         # the sign deny is not taken (`rest_counts.found`).
         drawn_lines: dict[int, list] = {}
@@ -3178,12 +3296,13 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
                                                               main.pages),
                                            [span.page for span in main.pages]):
                     drawn_lines.setdefault(line.page, []).append(
-                        (line.y, line.space, [(bar.x0, bar.x1, bar.count) for bar in line.bars]))
+                        (line.y, line.space, [(bar.x0, bar.x1, bar.count) for bar in line.bars],
+                         line.checked))
         found, put = rest_counts.as_printed(
             tree, main.pages, rhythm.load(readings, holder / "first" / "pages", main.pages),
             rest_counts.images(readings, holder / "first" / "pages", main.pages),
-            one_line={page: (stretches[page], plain[page]) for page in plain
-                      if page in stretches},
+            one_line={page: ((stretches or {}).get(page), plain[page]) for page in plain
+                      if page in (stretches or {}) or page in (drawn_round or {})},
             drawn=drawn_lines)
     except Exception as exc:
         warnings.append(f"the multi-bar rests' counts were not read off the original ({exc})")

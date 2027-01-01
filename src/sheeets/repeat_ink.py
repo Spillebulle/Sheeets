@@ -18,6 +18,9 @@ in it, is that sign, and is written out as `repeat_signs.fill` writes a sign
 the second engine read: Copisteria's own bar before again.  Measured
 thresholds and what each guard turned away are in `NOTES.md`.
 
+Where the page has no sure sign to learn from, or prints its signs unevenly,
+the sign is known by its own shape instead (`repeat_shape`, `by_shape`).
+
 `templates` and `seen` work on arrays; `fill` changes the tree it is given
 and the doubts; `load` is the one that reads files.
 """
@@ -31,7 +34,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from . import repeat_signs, witness
+from . import repeat_shape, repeat_signs, witness
 
 KIND = repeat_signs.UNREAD
 TWO = repeat_signs.TWO_BAR
@@ -272,29 +275,46 @@ def _extra(gray: np.ndarray, left: float, right: float, top: float, bottom: floa
     return float(band.sum()) / max(1.0, float(own))
 
 
+def place(reading: dict, tokens: Sequence[dict]) -> tuple[float, float, float, float] | None:
+    """(left, right, top, bottom) of the staff in the bar whose reading is
+    `tokens`; None where it does not end in exactly one barline, or nothing
+    on its staff opens it."""
+    closing = _closing(tokens)
+    if len(closing) != 1:
+        return None
+    right, top, _x, bottom = closing[0]["box"]
+    opens = [t["box"][2] for t in _tokens(reading) if "box" in t
+             and (witness._detected(t).startswith(("barLine", "clef")))
+             and t["box"][2] < right - 5 and not (t["box"][3] < top or t["box"][1] > bottom)]
+    return (max(opens), right, top, bottom) if opens else None
+
+
+def by_shape(reading: dict, gray: np.ndarray, tokens: Sequence[dict]) -> bool:
+    """The bar holds the one-bar sign and nothing else, by the sign's own
+    shape, and the detector saw no note or rest in it surely."""
+    at = place(reading, tokens)
+    return at is not None and repeat_shape.find(gray, *at) is not None and not any(
+        _family(t) in _OTHER and _family(t) != "multiRpt" and witness._confidence(t) >= OTHER
+        for t in tokens)
+
+
 def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
          found: Sequence[np.ndarray]) -> dict | None:
     """How the bar whose reading is `tokens` matches the page's signs: the
     best correlation, where, and the ink beside it (`score`, `x`, `extra`);
     None where the bar cannot be placed on the picture -- it does not end in
     exactly one barline, or nothing on its staff opens it."""
-    closing = _closing(tokens)
-    if len(closing) != 1 or not found:
+    at = place(reading, tokens)
+    if at is None or not found:
         return None
-    right = closing[0]["box"]
-    top, bottom = right[1], right[3]
-    opens = [t["box"][2] for t in _tokens(reading) if "box" in t
-             and (witness._detected(t).startswith(("barLine", "clef")))
-             and t["box"][2] < right[0] - 5 and not (t["box"][3] < top or t["box"][1] > bottom)]
-    if not opens:
-        return None
-    left, middle, h = max(opens), (top + bottom) / 2, bottom - top
+    left, right, top, bottom = at
+    middle, h = (top + bottom) / 2, bottom - top
     best = None
     for template in found:
         th = template.shape[0]
         # The sign stands on the middle of the staff.
         y0 = int(round(middle - th / 2 - 0.15 * h))
-        region = gray[max(y0, 0):int(round(middle + th / 2 + 0.15 * h)), int(left):int(right[0])]
+        region = gray[max(y0, 0):int(round(middle + th / 2 + 0.15 * h)), int(left):int(right)]
         scores = correlation(region, template)
         if scores is None:
             continue
@@ -303,7 +323,7 @@ def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
         if best is None or score > best["score"]:
             x = int(left) + int(k[1])
             best = {"score": score, "x": x, "y": middle, "width": template.shape[1],
-                    "extra": _extra(gray, left, right[0], top, bottom, x, template)}
+                    "extra": _extra(gray, left, right, top, bottom, x, template)}
     return best
 
 
@@ -421,7 +441,7 @@ def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dic
     done: list[tuple[int, int]] = []
     looked: list[dict] = []
     for span in spans:
-        if span.page not in pages or span.page not in shapes:
+        if span.page not in pages:
             continue
         reading, gray = pages[span.page]
         printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
@@ -455,11 +475,13 @@ def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dic
             here = repeat_signs._of_staff(measure, number)
             if here and repeat_signs._shape(here) != repeat_signs._shape(was):
                 continue
-            match = at_box(reading, gray, signs[0]["box"], shapes[span.page])
-            sign = is_counted(tokens, signs[0], match)
+            match = at_box(reading, gray, signs[0]["box"], shapes.get(span.page, ()))
+            learnt = is_counted(tokens, signs[0], match)
+            sign = learnt or by_shape(reading, gray, tokens)
             closes = _rest_after(measures, doubt.measure, number)
             looked.append({"page": span.page, "measure": doubt.measure,
                            "number": measure.get("number"), "sign": sign and not closes,
+                           "shape": sign and not learnt,
                            "empty": not here, **({"rest_after": True} if closes else {}),
                            **({k: (round(v, 3) if isinstance(v, float) else v)
                                for k, v in match.items()} if match else {})})
@@ -469,8 +491,9 @@ def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dic
                 repeat_signs._copy_bar(measure, measures[source])
             done.append((row, doubt.measure))
             doubt.detail += (
-                "; but the ink in this bar is the one-bar repeat sign as this page prints it "
-                "elsewhere, inside one bar with no barline through it: the number over it "
+                "; but the ink in this bar is the one-bar repeat sign"
+                + (" as this page prints it elsewhere" if learnt else " by its shape")
+                + ", inside one bar with no barline through it: the number over it "
                 "counts the bars of a run of one-bar signs, so the bar is the bar before it "
                 f"(bar {measures[source].get('number')}) again"
                 + ("" if here else ", written out"))
@@ -495,7 +518,7 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
     filled: list[tuple[int, int]] = []
     looked: list[dict] = []
     for span in spans:
-        if span.page not in pages or span.page not in shapes:
+        if span.page not in pages:
             continue
         reading, gray = pages[span.page]
         printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
@@ -521,11 +544,13 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
                                          for n in repeat_signs._of_staff(measures[source], number)):
                 continue
             tokens = bars[(row, doubt.measure)]
-            match = seen(reading, gray, tokens, shapes[span.page])
-            sign = is_sign(tokens, match)
+            match = seen(reading, gray, tokens, shapes.get(span.page, ()))
+            learnt = is_sign(tokens, match)
+            sign = learnt or by_shape(reading, gray, tokens)
             closes = _rest_after(measures, doubt.measure, number)
             looked.append({"page": span.page, "measure": doubt.measure,
                            "number": measure.get("number"), "sign": sign and not closes,
+                           "shape": sign and not learnt,
                            **({"rest_after": True} if closes else {}),
                            **({k: round(v, 3) for k, v in match.items()} if match else {})})
             sign = sign and not closes
@@ -533,9 +558,11 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
                 continue
             repeat_signs._copy_bar(measure, measures[source])
             filled.append((row, doubt.measure))
-            doubt.detail += (f"; the ink in this bar is the bar-repeat sign as this page prints "
-                             f"it elsewhere, so it is written out as the bar before it "
+            doubt.detail += (f"; the ink in this bar is the bar-repeat sign "
+                             + ("as this page prints it elsewhere" if learnt
+                                else "by its shape, a stroke with a dot either side")
+                             + f", so it is written out as the bar before it "
                              f"(bar {measures[source].get('number')}) again")
             doubt.resolved = ("written out as the bar before: the bar holds the bar-repeat sign "
-                              "as the original prints it elsewhere")
+                              + ("as the original prints it elsewhere" if learnt else "by its shape"))
     return filled, looked

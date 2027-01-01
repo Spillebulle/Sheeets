@@ -69,9 +69,15 @@ class Found:
     lines: list[SingleLine] = field(default_factory=list)
     staves: int = 0             # five-line staves the comb found
     head: float | None = None   # the page's head height, the median of its lines'
+    # The lines were told by the percussion clef each prints (`clefs`), which
+    # is proof enough without a count of heads; `head` is then the staff space
+    # the clefs give.
+    clefs: bool = False
 
     @property
     def one_line_page(self) -> bool:
+        if self.clefs:
+            return self.staves == 0 and bool(self.lines)
         return (self.staves == 0 and bool(self.lines) and self.head is not None
                 and sum(line.heads for line in self.lines) >= HEADS_A_LINE * len(self.lines))
 
@@ -228,8 +234,9 @@ def find(page: np.ndarray, threshold: int = 160) -> Found:
     measured = [line.head for line in alone if line.head is not None]
     head = float(np.median(measured)) if measured else None
     found = Found(staves=len(staves), head=head)
+    printed = _lines_with_a_clef(ink) if not staves else []
     if head is None:
-        return found
+        return _by_their_clefs(found, printed, middle)
     heavy = line_candidates(ink, min_width_frac=0.04, max_thickness=12.0, run_frac=0.03)
     for line in alone:
         if _partnered(heavy, line, head):
@@ -239,7 +246,24 @@ def find(page: np.ndarray, threshold: int = 160) -> Found:
                       default=float("inf"))
         if nearest >= 3 * head and line.crossings:
             found.lines.append(line)
-    return found
+    return _by_their_clefs(found, printed, middle)
+
+
+def _by_their_clefs(found: Found, printed: list, middle: float) -> Found:
+    """The lines a clef stands on, where any does, with those of a page
+    already known by its heads that have none."""
+    if not printed:
+        return found
+    space = printed[0].space
+    left, right = (float(np.median([getattr(p, end) for p in printed])) for end in ("x0", "x1"))
+
+    def as_long(line) -> bool:      # as the page's other staves, where there are some to go by
+        return len(printed) > 1 and abs(line.x0 - left) <= space and abs(line.x1 - right) <= space
+
+    others = [line for line in found.lines if found.one_line_page
+              and (line.heads >= 4 or as_long(line))
+              and all(abs(line.y_at(middle) - p.y_at(middle)) > 2 * space for p in printed)]
+    return Found(sorted([*printed, *others], key=lambda line: line.y_at(middle)), 0, space, True)
 
 
 # ---------------------------------------------------------------------------
@@ -363,6 +387,120 @@ def _clef_before(strokes, x1: int, apart: float) -> bool:
     return any(0 < b[0][0] - a[-1][0] <= apart for a, b in zip(thick, thick[1:]))
 
 
+# A clef's bars are two spaces tall: between these many pixels at 300 dpi (a
+# space of 11 to 34; print is 15 to 26).
+CLEF_TALL = (22, 68)
+# A one-line staff runs on from its clef over this much of the page's width.
+CLEF_RUN = 0.25
+
+
+def clefs(ink: np.ndarray) -> list[tuple[int, int, float, float]]:
+    """The percussion clefs of a page: (left, right, middle, space).
+
+    Two upright bars alike, side by side, two spaces tall in every music font
+    seen.  Nothing else has to be known about the page: where a line is mostly
+    rests its heads are too few to measure a space by (`HEADS_A_LINE`), and
+    the thick bars of the rests cut the line itself into pieces too short to be
+    taken for one, and those are the pages a percussionist gets most of."""
+    from scipy import ndimage
+
+    least, most = CLEF_TALL
+    upright = ndimage.binary_opening(ink, structure=np.ones((least, 1), dtype=bool))
+    labels, _ = ndimage.label(upright)
+    bars = []
+    for where in ndimage.find_objects(labels):
+        rows, columns = where
+        tall, wide = rows.stop - rows.start, columns.stop - columns.start
+        if least <= tall <= most and 0.08 * tall <= wide <= 0.45 * tall:
+            bars.append((columns.start, columns.stop - 1, rows.start, rows.stop - 1))
+    bars.sort()
+    out = []
+    for k, a in enumerate(bars):
+        for b in bars[k + 1:]:
+            tall = max(a[3] - a[2], b[3] - b[2]) + 1
+            if b[0] - a[1] - 1 > 0.5 * tall:
+                break
+            wide = (a[1] - a[0] + 1, b[1] - b[0] + 1)
+            if abs(a[2] - b[2]) <= 0.12 * tall and abs(a[3] - b[3]) <= 0.12 * tall \
+                    and min(wide) >= 0.6 * max(wide) and b[0] - a[1] - 1 >= 0.04 * tall:
+                out.append((a[0], b[1], (a[2] + a[3] + b[2] + b[3]) / 4,
+                            (a[3] - a[2] + b[3] - b[2] + 2) / 4))
+                break
+    return out
+
+
+def _followed(ink: np.ndarray, clef) -> SingleLine | None:
+    """The line a clef stands on, followed along its ink both ways: through
+    heads, barlines and the thick bars of rests, to where the ink stops."""
+    left, right, middle, space = clef
+    height, width = ink.shape
+    thin: list[tuple[int, float]] = []       # where the line stands alone: (x, its middle)
+    thick: list[int] = []
+
+    def walk(xs) -> int:
+        y, missed, last = middle, 0, None
+        for x in xs:
+            at = next((r for r in (int(round(y)) + d for d in (0, -1, 1, -2, 2))
+                       if 0 <= r < height and ink[r, x]), None)
+            if at is None:
+                missed += 1
+                if missed > 0.7 * space:
+                    break
+                continue
+            missed, last, top, bottom = 0, x, at, at
+            while top > 0 and ink[top - 1, x] and at - top < space:
+                top -= 1
+            while bottom < height - 1 and ink[bottom + 1, x] and bottom - at < space:
+                bottom += 1
+            if bottom - top + 1 <= 0.4 * space:
+                y += 0.2 * ((top + bottom) / 2 - y)
+                thin.append((x, (top + bottom) / 2))
+                thick.append(bottom - top + 1)
+        return last if last is not None else -1
+
+    end = walk(range(right + 1, width))
+    start = walk(range(left - 1, -1, -1))
+    if end < 0 or len(thin) < 2 * space:
+        return None
+    xs, ys = np.array([t[0] for t in thin]), np.array([t[1] for t in thin])
+    slope, level = np.polyfit(xs, ys, 1) if xs.max() - xs.min() > 10 * space else (0.0, float(np.median(ys)))
+    return SingleLine(a=float(level), b=float(slope), x0=start if start >= 0 else left, x1=end,
+                      thickness=float(np.median(thick)), width=end - (start if start >= 0 else left) + 1)
+
+
+def _lines_with_a_clef(ink: np.ndarray, known: list[Stretch] = ()) -> list[Stretch]:
+    """The one-line staves of a page by the clef each prints: the line it
+    stands on runs on over a quarter of the page, and no other lines run
+    beside it where a staff's would.  Not those in `known`."""
+    width = ink.shape[1]
+    found = []
+    for clef in clefs(ink):
+        line = _followed(ink, clef)
+        if line is None or line.x1 - clef[1] < CLEF_RUN * width or clef[0] - line.x0 > 6 * clef[3]:
+            continue
+        space = clef[3]
+        if any(abs(s.y_at(clef[0]) - clef[2]) < space and s.x0 <= clef[1] + 2 * space
+               and s.x1 >= clef[0] for s in known):
+            continue
+        beside = _beside(_thin_rows(ink, space), line, space)
+        if (beside >= 1).mean() > 0.35:
+            continue
+        found.append((line, space))
+    if not found:
+        return []
+    space = float(np.median([s for _line, s in found]))
+    out: list[Stretch] = []
+    for line, own in found:
+        if abs(own - space) > 0.25 * space:       # one publisher sets a page's clefs in one size
+            continue
+        _measure(ink, line)
+        ticks = [s for s in strokes_across(ink, line, space) if len(s) <= TICK * space]
+        out.append(Stretch(a=line.a, b=line.b, x0=line.x0, x1=line.x1, thickness=line.thickness,
+                           space=space, whole=True, crossings=line.crossings, ticks=len(ticks),
+                           clef=True, aligned=True))
+    return sorted(out, key=lambda s: s.y_at(width / 2))
+
+
 def _intervals(mask: np.ndarray) -> list[tuple[int, int]]:
     padded = np.concatenate(([False], mask, [False]))
     change = np.flatnonzero(padded[1:] != padded[:-1])
@@ -380,10 +518,8 @@ def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
     width = ink.shape[1]
     middle = width / 2
     space = space_from_runs(ink)
-    if not space:
-        return []
     wide = [line for line in _long_lines(ink, widest=True) if line.width >= 0.2 * width]
-    staves = comb_staves([line.y_at(middle) for line in wide], space)
+    staves = comb_staves([line.y_at(middle) for line in wide], space) if space else []
     if not staves:
         return []
     thin = _thin_rows(ink, space)
@@ -445,5 +581,12 @@ def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
                                clef=clef,
                                aligned=abs(line.x0 - left) <= 2 * space
                                and abs(line.x1 - right) <= 2 * space))
+    # A line of rests is cut to pieces by their thick bars and is not among
+    # the long lines at all; its clef finds it.  It begins where the page's
+    # staves do (a pedal's line after a boxed letter, a trill's, do not), in
+    # their size, and is no line found above seen again from its clef on.
+    out += [line for line in _lines_with_a_clef(ink, out)
+            if abs(line.x0 - left) <= space and abs(line.space - space) <= 0.25 * space
+            and not any(abs(line.y_at(s.x0) - s.y_at(s.x0)) < space for s in out)]
     out.sort(key=lambda s: (s.y_at(middle), s.x0))
     return out

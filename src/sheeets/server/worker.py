@@ -56,14 +56,15 @@ def default_read(source: Path, out: Path, workdir: Path, title: str,
     """`thorough`: the second engine reads the piece too (`two_engines`).  `name`
     is the upload's file name without its ending: a second witness
     for a title the page's type hides (`front_read.in_name`), never a title."""
-    from .. import two_engines
+    from .. import several_parts, two_engines
     from ..transcribe import transcribe
 
     options = dict(readings=READINGS, workdir=workdir, jobs=jobs, preview=True, title=title,
                    progress=progress, name=name)
     if two_engines.both_available():
-        return two_engines.read_with_two_engines(source, out=out, thorough=thorough, **options)
-    return transcribe(source, out=out, **options)
+        return several_parts.read(source, two_engines.read_with_two_engines, out=out,
+                                  thorough=thorough, **options)
+    return several_parts.read(source, transcribe, out=out, **options)
 
 
 def default_front(source: Path, progress: Callable[[int, int], None], name: str = "") -> dict:

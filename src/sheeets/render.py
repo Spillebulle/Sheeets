@@ -238,8 +238,11 @@ def staff_round_single_lines(page: np.ndarray, whole_pages: bool = True) -> np.n
     from .detect import single
 
     found = single.find(page)
+    # told by its clefs, a page's lines are drawn round as a stretch's are:
+    # the staff space is known, and with it what is a barline and what a count
+    by_head = found.one_line_page and not found.clefs
     if found.one_line_page:
-        drawn = [(line, found.head) for line in found.lines] if whole_pages else []
+        drawn = [(line, found.head) for line in found.lines] if whole_pages or found.clefs else []
     else:
         drawn = [(stretch, stretch.space) for stretch in single.stretches(page)]
     if not drawn:
@@ -251,7 +254,7 @@ def staff_round_single_lines(page: np.ndarray, whole_pages: bool = True) -> np.n
         thick = max(1, int(round(line.thickness)))
         rows = np.clip(np.round(line.y_at(xs)).astype(int), 0, height - 1)
         grey = int(np.median(page[rows, xs]))
-        clear = (np.ones(xs.size, dtype=bool) if found.one_line_page
+        clear = (np.ones(xs.size, dtype=bool) if by_head
                  else ~_over_a_long_rest(page, line, apart))
         for step in (-2, -1, 1, 2):
             centre = line.y_at(xs) + step * apart
@@ -260,7 +263,7 @@ def staff_round_single_lines(page: np.ndarray, whole_pages: bool = True) -> np.n
                 y = first + k
                 keep = (y >= 0) & (y < height) & (clear | (step > 0))
                 out[y[keep], xs[keep]] = np.minimum(out[y[keep], xs[keep]], grey)
-        if not found.one_line_page:
+        if not by_head:
             _barlines_to_the_staff(out, page, line, apart)
     return out
 

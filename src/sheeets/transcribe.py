@@ -114,6 +114,15 @@ class PageRead:
     measures: int
     parts: int
     readings: int = 1
+    # Only of a file that holds several printed parts (`several_parts`): the id
+    # of the first of the `parts` this page is of, and the piece of the sheet
+    # it is where a sheet was cut.
+    part: str | None = None
+    box: list | None = None
+
+    def as_dict(self) -> dict:
+        return {key: value for key, value in asdict(self).items()
+                if value is not None or key not in ("part", "box")}
 
 
 @dataclass
@@ -210,7 +219,7 @@ class TranscribeResult:
             "preview": str(self.preview) if self.preview else None,
             "measures": self.measures,
             "parts": self.parts,
-            "pages": [asdict(p) for p in self.pages],
+            "pages": [p.as_dict() for p in self.pages],
             "readings": {"bars_compared": self.compared, "bars_agreed": self.agreed,
                          "bars_unchecked": self.unchecked},
             "bars_to_check": len(self.flagged()),
@@ -434,8 +443,122 @@ def _mark_page(measure: ET.Element) -> None:
     printing.set("new-page", "yes")
 
 
+def _end_of(measure: ET.Element) -> int:
+    """Where a bar's own writing stops, in divisions: after its last note,
+    forward or backup."""
+    at = 0
+    for node in measure:
+        if node.tag == "backup":
+            at -= score_xml._count(node.findtext("duration"))
+        elif node.tag == "forward" or (node.tag == "note" and node.find("chord") is None
+                                       and node.find("grace") is None):
+            at += score_xml._count(node.findtext("duration"))
+    return max(at, 0)
+
+
+def _as_staves(parts: list[ET.Element]) -> ET.Element:
+    """One-staff parts of one page written as the staves of the first, top
+    to bottom: each later part's bars follow the first's after a backup, its
+    notes, forwards and directions on its own staff, in voices four higher
+    (the second staff's voices are 5 to 8, as the engines write a piano), its
+    clefs numbered for its staff.  Its print and barlines are the first's."""
+    keep = copy.deepcopy(parts[0])
+    rows = [part.findall("measure") for part in parts]
+    for measure, *others in zip(keep.findall("measure"), *rows[1:]):
+        for staff, other in enumerate(others, start=2):
+            end = _end_of(measure)
+            if end:
+                backup = ET.SubElement(measure, "backup")
+                ET.SubElement(backup, "duration").text = str(end)
+            for node in other:
+                if node.tag in ("print", "barline"):
+                    continue
+                if node.tag == "attributes":
+                    kept = ET.Element("attributes")
+                    for child in node:
+                        if child.tag in ("clef", "staff-details"):
+                            moved = copy.deepcopy(child)
+                            moved.set("number", str(staff))
+                            kept.append(moved)
+                    if len(kept):
+                        measure.append(kept)
+                    continue
+                moved = copy.deepcopy(node)
+                if moved.tag in ("note", "forward"):
+                    voice = moved.find("voice")
+                    if voice is not None:
+                        voice.text = str(4 * (staff - 1) + (score_xml._count(voice.text) or 1))
+                if moved.tag in score_xml._STAFFED:
+                    score_xml.put_staff(moved, staff)
+                measure.append(moved)
+    return keep
+
+
+def _fold_into_staves(others: list[ET.Element], staves: int) -> ET.Element | None:
+    """The page's parts as the one part's staves, where that is surely what
+    they are: the piece is one part, read with `staves` staves on another
+    page, and this page holds exactly that many parts of one staff each, all
+    with the same bars.  Otherwise None.
+
+    Measured on a ninety-page book of mallet parts (2026-12-19): the pages of
+    a marimba on two staves were read as one part of two staves eight times
+    and once as two parts of one, and `join_pages` paired the parts from the
+    top and dropped the second: 73 notes in 26 bars of the lower staff."""
+    if staves < 2 or len(others) != staves or any(_staves_in(part) != 1 for part in others):
+        return None
+    if len({len(part.findall("measure")) for part in others}) != 1:
+        return None
+    return _as_staves(others)
+
+
+def _widen(root: ET.Element, pages: Sequence[tuple[int, ET.Element]], widest: int) -> int:
+    """Give the first page's file the parts only a later page has, resting,
+    where a later page holds notes in them: how many were added.
+
+    The first page used to decide how many parts a piece has, and a percussion
+    part that opens on one staff and divides later lost every second staff:
+    three pages of one part, its tom-toms, cymbal and bass drum (2027-01-01)."""
+    parts = root.findall("part")
+    wanted, model = len(parts), {}
+    for _page, other in pages:
+        others = other.findall("part")
+        if len(parts) == 1 and _fold_into_staves(others, widest) is not None:
+            continue
+        for at, part in enumerate(others):
+            if at >= len(parts) and any(n.find("rest") is None for n in part.iter("note")):
+                wanted = max(wanted, at + 1)
+        for at, part in enumerate(others):
+            model.setdefault(at, part)
+    used = {part.get("id") for part in parts}
+    listed = root.find("part-list")
+    if listed is None:
+        listed = ET.Element("part-list")
+        root.insert(list(root).index(parts[0]), listed)
+    for at in range(len(parts), wanted):
+        name = next(f"P{n}" for n in range(at + 1, at + 2 + len(used)) if f"P{n}" not in used)
+        used.add(name)
+        entry = ET.SubElement(listed, "score-part", id=name)
+        ET.SubElement(entry, "part-name").text = f"Part {at + 1}"
+        part = ET.Element("part", id=name)
+        for measure in parts[0].findall("measure"):
+            part.append(_blank_measure(measure))
+        stated = ET.Element("attributes")
+        mine = parts[0].find("measure/attributes")
+        for tag in ("divisions", "key", "time"):
+            node = mine.find(tag) if mine is not None else None
+            if node is not None:
+                stated.append(copy.deepcopy(node))
+        clef = model[at].find(".//clef")
+        if clef is not None:
+            stated.append(copy.deepcopy(clef))
+        part.find("measure").insert(0, stated)
+        root.insert(list(root).index(root.findall("part")[-1]) + 1, part)
+    return wanted - len(parts)
+
+
 def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
-               divisions: int | None = None) -> tuple[ET.ElementTree, list[PageRead]]:
+               divisions: int | None = None, widen: bool = False
+               ) -> tuple[ET.ElementTree, list[PageRead]]:
     """Put the pages end to end, part by part.
 
     `retype` joins one part; a score has to keep its parts lined up, because a
@@ -446,6 +569,9 @@ def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
     An orchestral score that hides its resting staves does this legitimately on
     every other page, and telling that from a staff the engine lost needs the
     instrument names, which is not done here.  It is reported either way.
+
+    `widen`: a page with more parts than the first gives the file those parts
+    (`_widen`); without it their music is left out, and said.
     """
     if not pages:
         raise ValueError("nothing to join")
@@ -465,6 +591,12 @@ def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
     shape = _shape(root)
     spans = [PageRead(page=first_page, first_measure=0,
                       measures=len(parts[0].findall("measure")), parts=len(parts))]
+    opened = len(parts)
+    # The most staves the one part of a one-part piece is read with on any page.
+    widest = max((_staves_in(page_parts[0]) for page_parts in (r.findall("part") for r in roots)
+                  if len(page_parts) == 1), default=1) if len(parts) == 1 else 1
+    if widen and _widen(root, [(page, tree.getroot()) for page, tree in pages[1:]], widest):
+        parts = root.findall("part")
     for page, tree in pages[1:]:
         other = tree.getroot()
         others = other.findall("part")
@@ -475,11 +607,37 @@ def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
             doubts.append(Doubt(PAGE_FAILED, "the engine returned no music for this page",
                                 page=page))
             continue
-        if _shape(other) != shape:
+        folded = _fold_into_staves(others, widest) if opened == 1 else None
+        if folded is not None:
+            doubts.append(Doubt(
+                PARTS_CHANGED,
+                f"this page was read as {len(others)} parts of one staff each, where the "
+                f"piece is one part read with {widest} staves on other pages; they were "
+                f"written as its {widest} staves, top to bottom",
+                page=page, resolved="written as the one part's staves"))
+            others = [folded]
+            spans[-1].parts = 1
+        elif opened < len(others) <= len(parts):
+            doubts.append(Doubt(
+                PARTS_CHANGED,
+                f"this page was read as {len(others)} part(s) with staves {_shape(other)}, "
+                f"where page {first_page} has {opened} with {shape}; parts were paired "
+                f"from the top, and the lowest {len(others) - opened} rest(s) on the pages "
+                "that do not print them — check which staff is which",
+                page=page))
+        elif len(others) > len(parts):
+            doubts.append(Doubt(
+                PARTS_CHANGED,
+                f"this page was read as {len(others)} part(s) with staves {_shape(other)}, "
+                f"where page {first_page} has {opened} with {shape}; parts were paired "
+                f"from the top and the music of the lowest {len(others) - len(parts)} "
+                f"part(s) of this page is not in the reading — check which staff is which",
+                page=page))
+        elif _shape(other) != shape:
             doubts.append(Doubt(
                 PARTS_CHANGED,
                 f"this page was read as {len(others)} part(s) with staves "
-                f"{_shape(other)}, where page {first_page} has {len(parts)} with "
+                f"{_shape(other)}, where page {first_page} has {opened} with "
                 f"{shape}; parts were paired from the top and any left over are "
                 f"empty on this page — check which staff is which",
                 page=page))
@@ -492,15 +650,37 @@ def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
                 if n == 0:
                     _mark_page(measure)
                 mine.append(measure)
+    # A page with more staves than the first states them where it begins;
+    # the part has to state them from its first bar (`declare_staves`).
+    for line in score_xml.declare_staves(first_tree):
+        doubts.append(Doubt(REPAIRED, line, resolved="repaired in the reading"))
+    opening = parts[0].find("measure")
     for part in parts:
-        _renumber(part)
+        _renumber(part, pickup=opening is not None and opening.get("implicit") == "yes")
         _drop_restatements(part)
     return first_tree, spans
 
 
-def _renumber(part: ET.Element) -> None:
-    """Number the bars through the piece; a pickup stays bar 0."""
+def staves_declared(tree: ET.ElementTree, doubts: list[Doubt]) -> None:
+    """The last thing before a reading is written: every staff a note,
+    direction or clef names is declared, from the part's first bar
+    (`score_xml.declare_staves`), and the parts number their bars alike
+    (`score_xml.same_numbers`), so that no step after `join_pages` can leave
+    a file Verovio cannot draw.  Each repair is a resolved doubt."""
+    for line in [*score_xml.declare_staves(tree), *score_xml.same_numbers(tree)]:
+        doubts.append(Doubt(REPAIRED, line, resolved="repaired in the reading"))
+
+
+def _renumber(part: ET.Element, pickup: bool | None = None) -> None:
+    """Number the bars through the piece; a pickup stays bar 0.  `pickup`:
+    whether the first part opens with one, which every part then does (a bar
+    is a column; `score_xml.same_numbers`)."""
     measures = part.findall("measure")
+    if pickup is not None and measures:
+        if pickup:
+            measures[0].set("implicit", "yes")
+        else:
+            measures[0].attrib.pop("implicit", None)
     number = 0 if measures and measures[0].get("implicit") == "yes" else 1
     for measure in measures:
         measure.set("number", str(number))
@@ -1484,6 +1664,9 @@ def transcribe(
                                 resolved="" if missing else "see the detail"))
                             say(line)
 
+    # A part a later page is the first to print: the second engine's file is
+    # held against the first's part by part, and keeps the parts it opened with.
+    widen = bool(getattr(recognizer, "writes_every_staff", False))
     main_pages: list[tuple[int, ET.ElementTree]] = []
     page_doubts: dict[int, list[Doubt]] = {index: list(found)
                                            for index, found in cut_doubts.items() if found}
@@ -1535,10 +1718,10 @@ def transcribe(
                 aligned.append((page, copy.deepcopy(main_tree)))
         if own:
             try:
-                others[f"reading {rank + 1}"] = (join_pages(aligned, [], divisions)[0], own)
+                others[f"reading {rank + 1}"] = (join_pages(aligned, [], divisions, widen)[0], own)
             except Exception as exc:
                 warnings.append(f"could not line up reading {rank + 1}: {_brief(exc)}")
-    tree, spans = join_pages(main_pages, doubts, divisions)
+    tree, spans = join_pages(main_pages, doubts, divisions, widen)
     for span in spans:
         span.readings = readings
         for doubt in page_doubts.get(span.page - 1, []):
@@ -1581,6 +1764,7 @@ def transcribe(
     if front:   # the title, the names, the movements: read off the page, not the engine
         doubts, front_block = front_matter_of(tree, spans, src, indices, dpi, title,
                                               doubts, warnings, say, name)
+    staves_declared(tree, doubts)
     musicxml = score_xml.write(tree, out)
     parts = _describe_parts(tree)
     measures = max((len(p.findall("measure")) for p in tree.getroot().findall("part")),

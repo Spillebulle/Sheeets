@@ -255,6 +255,22 @@ def mark(tree: ET.ElementTree, bars: Sequence[tuple[int, int]]) -> int:
     return marked
 
 
+def mark_longer(tree: ET.ElementTree, longer: Sequence[tuple[int, int, int]]) -> None:
+    """Write `<measure-repeat>` with its count over the bars of each sign that
+    repeats several, (staff from 0, first bar's index, how many), beside the
+    signs already marked: a run that ends where another begins is closed
+    before it is opened (`signs._sign_bars`)."""
+    from . import signs
+
+    staves = witness._staves(tree)
+    for row in sorted({row for row, _first, _count in longer}):
+        measures = staves[row][0].findall("measure")
+        under, known = signs._signed(measures)
+        new = [(first, first + count, count) for r, first, count in longer if r == row]
+        taken = {k for first, after, _ in new for k in range(first, after)}
+        signs._sign_bars(measures, under - taken, [*known, *new])
+
+
 def _numbers(measures: list[ET.Element], indexes: Sequence[int]) -> str:
     said = [measures[i].get("number", str(i + 1)) for i in indexes]
     return ", ".join(said[:12]) + (f" and {len(said) - 12} more" if len(said) > 12 else "")

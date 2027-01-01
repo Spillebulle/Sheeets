@@ -326,6 +326,31 @@ def test_a_time_signature_printed_as_a_warning_after_a_line_is_no_bar(tmp_path):
     assert doubt.resolved and doubt.page == 1
 
 
+def test_a_faint_digit_whose_key_is_a_few_places_off_is_found_by_its_class(tmp_path):
+    """A hand-set 6/8 came back as three whole notes; the faint third one's key
+    pointed at a sign at the other end of the line, so the bar seemed a
+    hundred spaces wide and stayed (two parts, 2027-01-01)."""
+    import json
+
+    from sheeets.recognize.engines import mark_systems
+
+    xml = _line_end(tmp_path, ("note_whole", [490, 100, 508, 119]),
+                    ("note_whole", [490, 121, 512, 140]))
+    path, found = tmp_path / "page001.reading.json", tmp_path / "page001.dets_v7_2048.json"
+    reading, boxes = json.loads(path.read_text()), json.loads(found.read_text())
+    tokens = {}
+    for key, token in reading["tokens"].items():
+        tokens[key] = token
+        if boxes[int(key)]["xyxy"] == [490, 121, 512, 140]:     # the faint one after it
+            tokens[str(len(boxes))] = {"cls": {"v": "note_whole"}, "real": {"det": 0.131}}
+    boxes += [{"cls": "artic_accent", "conf": 0.13, "xyxy": [100, 90, 110, 96]},
+              {"cls": "note_whole", "conf": 0.131, "xyxy": [491, 104, 510, 118]}]
+    path.write_text(json.dumps({**reading, "tokens": tokens}))
+    found.write_text(json.dumps(boxes))
+    assert mark_systems(xml)
+    assert len(ET.parse(xml).getroot().find("part").findall("measure")) == 4
+
+
 def test_a_last_bar_with_music_in_it_is_kept_whatever_closes_it(tmp_path):
     from sheeets.recognize.engines import mark_systems
 

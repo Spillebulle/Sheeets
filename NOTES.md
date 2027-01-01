@@ -22327,3 +22327,509 @@ build: 2 without the library before, 0 after, and "Try again" 0 of 2 before. So 
 the fault about every time, and the emulator, where it was one start in three, has the last word.
 
 Trap: a test that takes a `Proxy` for a shelf must answer `then` with nothing, or `await` never ends.
+## The reading campaign on the servers (2026-12-20)
+
+`tools/remote/camp.py` (with `camp_server.py`, `docker_api.py`, `server_set.py`) runs the campaign's reads, the
+frozen scorer, the test suite and the web build on lin-pancake-01 and lin-fridge-01 instead of the PC, each in a
+container `sheeets-camp` (volume `sheeets-camp` at /camp) that is no live service. How to use it is in the
+campaign's own README beside the sets (`D:\sheeets-work\remote\README.md`); what was measured is here.
+
+- **The whole suite on pancake**: 2,533 tests pass in 763 s with 24 processes (pancake busy with other work:
+  load 36 on 32 threads); the smoke test's 3.5-4 min was on an idle machine.
+- **The web app on fridge** (AVX2; a throwaway `node:22-bookworm` container): `npm ci` and `vite build` in 18 s,
+  with vitest 80 s (85 files pass). Vitest needs `tests/doubt_kinds.json`, README.md, CHANGELOG.md and the Cargo
+  files beside `app/`, or three of its files fail.
+- **A cached read, piece by piece**: pancake took 2.5 times the PC's time on an idle host (bk-001 68 s against
+  26 s) and 4-5 times with 28 of its cores busy (raster-clean bk-008 2,034 s); fridge's 5 cores took 3-4 times
+  (owner parts 1,206-2,572 s against 251-843 s). Memory is not the limit: a cached read holds about 0.2 GB, a
+  Copisteria page on a processor about 1 GB.
+- **tesseract takes every core per call** unless `OMP_THREAD_LIMIT=1`: load 45 on fridge's 6 cores with four
+  pieces reading. The runs set it; the Copisteria wrapper unsets it and gives torch 4 threads on a processor.
+- **The cache is not whole for today's code.** Reading the finding sets with origin/main 8c9172d still ran
+  Copisteria afresh: drawn 24 pages, rclean 21, scans 5, owner 18, rscan 23. Most are page 1 of a piece given to
+  Copisteria again (no new file is left: `adopt` found 0 new files for the owner set's 18 calls, 6 for drawn's 24).
+- **Device did not matter where measured**: the owner set read on fridge's card and on pancake's processors (18
+  fresh pages each) gave byte-identical readings and sidecars for all 8 parts. A read on the PC and on pancake of
+  the same code: 7 of 8 drawn pieces identical (line endings aside), one (a 7-page owner part) written
+  differently in a multi-bar rest's notes (`print-object="no"` without a voice against a voiced rest). So: compare
+  server runs with server runs, never with a PC read.
+- **The server set's first reading** (163 originals, 458 pages, no cache): about 4.5 hours over both hosts with
+  rounds reading beside it. With pancake's 28 CPUs full, a one-page scan took 11-29 min there (Copisteria on the
+  processor, then Audiveris) and 3-5 min on fridge's card; a 90-page drawn piece about 2 hours on fridge, where it
+  had passed 9 hours' estimate on pancake. Its readings were then adopted into the set's cache: read again from it,
+  4 pieces (two read on each host's device) came out byte-identical, with 0 and 2 fresh Copisteria calls.
+- **The live GPU worker reads on its processor**: inside `sheeets-gpu-worker-1` (up 7 days on 2026-12-20)
+  `torch.cuda.is_available()` is False and `nvidia-smi` says "Failed to initialize NVML"; a container made fresh
+  from the same image on the same host has the card. `engines._run` falls back to the processor after two failures,
+  so nothing fails visibly. The cure is to make the container anew (stack 61); not done here (a live stack).
+
+## Triangle and diamond noteheads read off the page (2026-12-20)
+
+Items 1 and 5 of "Reading faults the owner found on their own parts" (pieces
+in the private `tests.md`). Counted first, printed against written, on every
+drawn piece of the backup set's finding side and the owner set (65 PDFs):
+each music-font character the detector boxed as a note, judged glyph by glyph
+(`drawn.head_characters`), against the heads in the m5 readings.
+
+| piece (backup id) | printed | written before |
+|---|---|---|
+| bk-158, a percussion part | 43 black + 14 hollow triangles point up, 8 hollow diamonds | 0, 0 |
+| bk-162, timpani | 8 black + 7 hollow diamonds | 0 |
+| bk-019 | 8 hollow diamonds | 1 |
+| bk-071 | 11 hollow diamonds (a pitched staff, pp. 67-68) | 0 |
+| bk-004, bk-060, bk-161 | 34, 15, 7 hollow diamonds | 46, 12, 7 |
+
+No other piece prints either. Where each was lost:
+
+- **Neither engine's first reader has a head shape.** Copisteria's classes are
+  `note_<value>` only; Audiveris has `x`, `diamond`, `inverted triangle`,
+  `circle-x` and no triangle point up.
+- **A triangle point up had no name.** `noteheads.shape` told a cross, an
+  ordinary head and a triangle point down; point up was "other", so on a
+  drawn page the character was never named and on a scan only a doubt.
+- **A hollow head was never looked at.** `drawn.write_heads` touched black
+  values only, and `noteheads.as_printed` judged black heads only. Every
+  hollow diamond and hollow triangle of the table is a half note, read as one
+  (the value was right; the head was lost).
+- **A tie through a corner unnamed a character.** bk-162's black diamonds were
+  6 diamonds and 2 "other" of 8, under the four-in-five rule.
+
+What was done:
+
+- `noteheads.triangle`: point up or down, black or hollow, by the white
+  beside the point (half a box past each slanted side) and the ink in the
+  base's corners. On bk-158's 57 triangles: beside the point 0.00 every one,
+  base 0.60-0.82, inside 1.00 black / 0.00 hollow; its other heads beside the
+  point 0.07 at least (hollow diamond, whose base is 0.00), 0.23 (crosses,
+  circled crosses), 0.28 for 90 % of 1,516 ordinary heads. `diamond` moved
+  here from `drawn` (unchanged). `hollow_shape` judges a hollow head for these
+  shapes only.
+- Drawn page: a character named a hollow diamond or triangle is written on
+  half and whole notes too (no `filled`, a half is hollow); a black character
+  on a note read as a half is left alone; for a diamond or triangle a glyph of
+  no name ("other") is left out of the four-in-five count (a circled cross,
+  24 crosses and 10 "other", keeps the old count and stays unnamed).
+- Scan: triangles point up and diamonds are written with the same witnesses as
+  a cross (`as_printed`); a triangle point up also by the page's own
+  repetition (`REPEATED`) when a second engine read the page, since it has no
+  class for one. One of them alone on its line, confirmed by nothing, is not
+  offered: on the 56 raster-clean pieces 7 such offers stood where nothing of
+  the kind is printed and 1 where it is; with the rule 2 and 0.
+
+Measured by running the changed step on the finished m5 readings with their
+cached pages (not a full re-read: the campaign is paused; the full chain is
+queued in `D:\sheeets-work\remote\LOCAL-QUEUE.md`):
+
+| set | before (8c9172d) | after |
+|---|---|---|
+| drawn, bk-158 | 0 triangles, 0 diamonds | 56 of 57 triangles, 8 of 8 diamonds |
+| drawn, bk-162 | 0 of 15 diamonds | 12 of 15 |
+| drawn, bk-019 | 1 of 8 | 8 of 8 |
+| drawn, bk-004, 060, 071, 161 | unchanged | unchanged (bk-071's bars on those pages do not pair) |
+| raster-clean (56 pieces as pictures) | 0 written | bk-158 52 triangles, 8 diamonds; bk-162 5; bk-019 5; nothing elsewhere; 2 false diamond offers (bk-056) |
+| real scans (56, finding) | 0 | 0 written; 3 diamond offers in 2 pieces, not looked at |
+| fleet, cached two-engine outputs (6 cases) | | the head step writes and offers exactly as before on each; timpani nothing |
+
+Every head written stands on a printed triangle or diamond (drawn: paired with
+a glyph of that character; raster: bars 10-14, 27-37, 347-366, 505-527 of
+bk-158, the printed triangle and antique-cymbal passages). Cost: one more
+small numpy look per head box at reading time; nothing on the device.
+
+Left: bk-071's pitched-staff diamonds; the 5 raster triangles not written
+(lone on their line or unpaired); the full before/after re-read of the
+finding sides; the real-scan offers looked at by eye.
+
+## A rest's count printed under the staff, or between two staves (2026-12-20)
+
+Items 2 and 3 of "Reading faults the owner found on their own parts". Two of
+the owner's scanned parts (one publisher) print every rest's count under the
+staff, and a third prints one count between the two staves of one player's
+system, for both. Neither was read: `rest_counts.count_over`,
+`barnum.multi_rests` and `ruled._count` looked only over the staff, and
+`rest_counts.found` refused any file that was not one part of one staff. On
+the owner's live readings none of those counts was written; nothing named a
+wrong staff, the bars were simply too few (missing-bars doubts of 1, 9 and
+3-7 bars a page).
+
+**What the page looks like.** The publisher hangs the digits from the bottom
+line: touching it, or with their top third inside the staff and the line
+through them (a scan's line is three rows solid and a fourth half there).
+The band under the staff, started a little under the line as the band over
+it is, then holds only the digits' lower part: a 2 was too wide for one digit
+(1.09 of its height, the limit 1.0), a 7 a narrow stem, and with the line in
+the crop every digit touched its edge and went white. So:
+
+- `barnum._clusters(under=True)` looks in the band under the staff, and where
+  a group starts at the band's top it is taken whole (`_hanging`): the ink
+  joined to it up to a space over the line, the line's rows left out except
+  where a stroke goes on through them, and only if the whole is no taller
+  than 3.2 spaces (a 2 of 2.8 spaces on a photocopy).
+- `barnum._hanging_crop` (for tesseract and the digit shapes): nothing over
+  the box, a staff line across its upper half made white except where a
+  stroke goes through it; the line is looked for across three times the
+  digits' width (a 7's top stroke fills the crop's width). `_framed` looks
+  for a frame under a number under the staff, away from it.
+- **Which side.** `barnum.count_beside`: each side's first deciding box
+  (a count, or digits that cannot be vouched for); where both sides have
+  one, the one nearer the staff decides, so digits that cannot be vouched
+  for close under the staff are not overruled by a number farther over it.
+- **Which staff.** `barnum.nearer_another`: ink clearly nearer (by half a
+  space) another of the page's staves than this one is that staff's. Within
+  half a space it is as near both and neither is denied it: one count
+  between two resting staves is read for both.
+- **Several parts.** `rest_counts._together`: a page of several parts, one
+  staff each (Copisteria reads one player's two staves as two parts). A bar
+  becomes many bars only where every part's staff holds only rest signs,
+  every part's bar is plain rest, and every staff read the same count; it is
+  written into every part (a MusicXML measure is the score's). Counts that
+  differ, or one read and one not, are a doubt naming each, and nothing is
+  written. A rest in one part while another plays is left alone.
+- **Drawn pages** (`ruled._count`): where nothing stands over the staff, one
+  clean number of known digits under it, taken from the whole drawing (a
+  number between two staves has its pen nearer the lower one), not clearly
+  nearer another staff. Anything less there is ignored: letting other
+  characters under the staff say "not known", as over it, made four bars of
+  plain rest on the owner's set unknown. On the drawn finding side (1,400
+  rest bars, 1,184 counted) and the owner's set (326) no count stands under
+  a staff, and every drawn bar's count is as before.
+- Doubt wording: the count stands "over or under" the bar.
+- `survey` (the retype and transcribe paths) passes the page's other staves,
+  so `reconcile` gets the same counts.
+
+**Measured** (cached readings; base 8c9172d against this; each pair read
+on one server, `tools/remote/camp.py`):
+
+- **Real scans, finding side** (56 pieces of the owner's backup, both read on
+  fridge): measures 6,840 -> 6,894; rest counts written 234 -> 241;
+  `rest-count-unread` 46 -> 49; no `rest-count-differs`. 52 of the 56
+  MusicXML files are byte-identical, the fleet's timpani part among them.
+  Every new count was held against the page: a two-staff part with 16, 5
+  and 13 printed over both staves (the bar numbers 31, 47, 52 prove them),
+  a four-voice choir page's 17 over every voice (71 + 17 + 4 = the 92
+  printed on the next line), a three-player percussion score's 5 over all
+  three, and a 3 and a 2 hanging under the staff of one of the owner's two
+  parts that print counts there (that part's 17, broken by the photocopy,
+  and a later 2 are still not read). The three new doubts are all on the
+  three-player score, each a rest whose count was read with some of its
+  staves only ("2, nothing, 2"; "5, nothing, 5"; "nothing, 3, 3"); on the
+  page each is the count shown, over all three.
+- **Owner's set** (8 parts, fridge) and **raster-scan** (56 pieces, fridge):
+  every score figure and every rest doubt the same as the baseline (the
+  wording "over or under it" aside).
+- **Drawn finding side and raster-clean** (pancake, against the baseline
+  read there): 55 of 57 pieces of each read (the 90-page piece still
+  reading, and the piece that always fails); every rest count and rest
+  doubt the same.
+- **Drawn**: every drawn bar's count on the finding side and the owner's
+  set is as before (`ruled.lines_of` dumped with both versions).
+- **Rasters of the drawn finding side** (`raster-scan`): screened by
+  reading every rest sign's count both ways; the pieces it could reach (two
+  of two staves, one of 90 pages, one with tuplet 3s under rests) were read
+  again: no change on three. The screen found two kinds of ink under a
+  rest that a count read there must not take, and each is now a guard:
+  "(87-88)", the bars a rest stands for, printed under it by one publisher
+  (`_alone`: no count is read beside other ink, and such ink only passes
+  the side over, it does not decide), and a tuplet's 3 two spaces off a
+  rest's middle in a bar of notes (under the staff a count must be within a
+  space of the rest's middle).
+- **A bar number under a barline** (found by the last scan of the finding
+  side to finish reading, a book of fifteen short pieces that numbers
+  every bar under its barline): an earlier version of this change read 7,
+  9, 10 and 3 under bars of one whole rest set near the bar's start, and
+  wrote 25 bars that are not there. The tighter reach under the staff
+  happened to stop all four, but by a few pixels (the numbers stood 1.5 to
+  2 spaces from the rests' middles), so the rule is said outright: under the
+  staff a number within half a space of one of the staff's barlines is the
+  bar's number and is passed over (`count_over(barlines=)`). On that book
+  every bar number under a rest touches its barline; the owner's 2 under a
+  rest stands five spaces clear of the nearest.
+- On the owner's part with counts under the staff (held out, looked at
+  only as the owner's report, by the counts on its cached reading): the 7,
+  3, 2, 2 and 1s under its rests are read; one 7, thickened by the line
+  through its top stroke, is not vouched for (tesseract 0, shape 0.75) and
+  stays one bar. On the part that prints one count between its two staves
+  (held out too) few counts are read at all: Copisteria's file lacks 3-7
+  bars a page there and most counts fall on bars the reading does not line
+  up; reading it well needs those bars first.
+
+What is left: a thick line the first engine has no sign for, broken by the
+photocopy into pieces (a rest of 17 under one), still gets no count; one
+count per side is read, so a count printed both over and under (none seen)
+takes the nearer.
+
+## Tuplet brackets and beams read from the original (2026-12-19)
+
+Items 6 and 7 of "Reading faults the owner found on their own parts". The
+owner's part (the one in `tests.md`, born-digital) prints nearly every
+triplet with the number alone, many of them inside a beam that runs on past
+them; a reading that says nothing about `bracket` leaves it to Verovio, which
+draws a bracket wherever the tuplet's notes are not exactly one beam of their
+own (`edits._looks` says what Verovio does).
+
+**What the readings said before** (the finding side's latest readings, read
+by 0.7.1). Drawn pieces: 614 tuplets, 315 with `bracket` written (the drawn
+path writes it where it writes a bar's values again), 299 with none, of which
+Verovio drew 193 with a bracket. Scans: 218 tuplets, none said, 104 drawn
+with a bracket. And the drawn path's `bracket` was not always the page's:
+`drawn_whole` writes a bar again with the bracket guessed from its beams (one
+beam over the tuplet: none), and on one owner's part a bar of two sextuplets
+under one beam, each printed in a bracket, came back with none.
+
+**Reading the bracket off the picture** (`tuplet_brackets.framed`). The
+detector boxes the number (`tupletNum`) and the bracket only now and then
+(`tuplet_3` wide boxes, `spanEnd_*` corners; on the finding pages 1,138
+numbers, 438 `tuplet_3`, about 200 of each corner). So the bracket is looked
+for in the ink: a thin (at most 0.3 of a head), nearly level line on each
+side at the number's middle, starting within a head of it and at least 0.8
+of a head long, ending before 25 heads (a staff line runs on), with a hook at
+one end at least; nothing level on either side is no bracket; anything else
+is not known. An italic figure's ink runs a pixel or two past its box: the
+first try took that for a line and left 207 of 637 drawn figures unknown;
+starting 0.15 of a head out left 44. Looked at on contact sheets of 36
+random figures each, drawn and scanned: every one called yes or no was
+right.
+
+**Reading it off a drawn page** (`tuplet_brackets.drawn`, through
+`drawn_notes.brackets`): level strokes ending within 2.5 spaces each side at
+the number's height, one left end and one right (as `stems._bracket`), yes;
+no level stroke at its height either side and none through it, no.
+
+**Held against each other** on the 56 drawn finding pieces (617 tuplets,
+every figure the readings' bars pair with a tuplet): picture and drawing
+told the same 358 times (64 yes, 294 no) and never differently; the picture
+alone told 88, the drawing alone 29; 79 neither. Against the `bracket` the
+readings had: 4 differ, all the bar above, where both witnesses say yes and
+`drawn_whole`'s guess said no.
+
+**What is written.** Each bar's figures, left to right, are paired with the
+file's tuplets of that staff in the order they begin, only where they are as
+many and the tuplets are one voice and do not nest; each told figure sets
+`bracket="yes|no"` on its tuplet's start. On every reading with a picture
+(`rhythm.load` marks the figures, `rhythm.as_read` writes; scans and drawn
+pages alike), then on a drawn page the drawing's answer last of all, after
+`drawn_whole` (`two_engines.notes_as_drawn`). A resolved `written-as-printed`
+record per page. No note's time changes.
+
+**Beams.** A drawn page's beams were already written as drawn, but only in a
+bar whose values were read whole (`here.file`). Now also in a bar whose
+columns are known and whose every note is a head drawn in order
+(`drawn_notes._paired`, `_match` with nothing missing), whatever its values.
+A beam over a rest is written as MusicXML has it, begin before the rest and
+end after, and Verovio 6.4.1 puts the rest inside the beam (checked on its
+MEI). Scans keep Copisteria's beams: its writer builds them from the same
+beam boxes, and it already writes 335 beams over a rest on the finding scans.
+
+**Two guards learned on the first read.**
+
+- A bar's figures and its tuplets are not always as many: the reading of the
+  owner's bar (the one in `tests.md`) holds two of the three triplets the page
+  prints, and another bar one of three, so neither was written and both kept
+  Verovio's bracket. Where every figure of a bar was told, and all alike,
+  every tuplet of the bar takes that answer (`tuplet_brackets._paired`);
+  figures that differ, or one not told, still leave the bar alone.
+- The beams of a bar whose values were not read whole came out empty on one
+  finding piece: twelve bars of dotted eighths and sixteenths lost every beam,
+  because no beam was seen on the columns' stems. A note is now given its
+  column's beams only where its value is the one those beams give
+  (`drawn_notes._paired`): a column whose beams were not seen is worth a
+  quarter, and the bar is left as read.
+
+**Before and after, read on this PC from the cached engine readings** (origin
+8c9172d against the first version, dfb773a, before the two guards; the
+backup set's finding side, 111 of 112 pieces, bk-006 failing as always;
+each side its own copy of the work folders):
+
+- Not one note, rest, time, word or doubt of another kind differs: each pair
+  of readings is the same once beams and `bracket` are taken out.
+- Tuplets whose `bracket` is left to Verovio: drawn 240 of 556 -> 79, scans
+  142 of 142 -> 68, font-drawn 3 of 3 -> 0.
+- Tuplets drawn otherwise than before: 59 on drawn pieces, 6 on scans. Every
+  one looked at was the page's: a scan's triplets under longer beams printed
+  with the number alone (were drawn with brackets), a drawn part's sextuplets
+  with no bracket, another owner's part's bar of two bracketed sextuplets under
+  one beam (was drawn without), the owner's part's bars 548, 567 and 572
+  (three triplets each with the number alone, were drawn with brackets).
+- Notes whose beams changed: 124 on drawn pieces, 5 on font-drawn, 0 on
+  scans, in 8 pieces. Looked at: the owner's part's bars 594-595 (the second
+  beam broken between a triplet and the two sixteenths after it, as printed)
+  and 598, and the twelve bars that lost their beams (now guarded).
+- The fleet's timpani part (two engines, cached): byte-identical.
+- Reading time: 35,172 s against 35,224 s over the 111 pieces (+0.2%, inside
+  the noise of a loaded PC); the drawn page's brackets cost one more placing
+  of its bars, about 0.7 s a piece measured on its own. Nothing is on the
+  tablet's paths: Verovio only obeys an attribute it already read.
+
+## A reading Verovio cannot draw (2026-12-19/20)
+
+Item 4 of "Reading faults the owner found on their own parts". The piece
+(private `tests.md`, same item) is a book of mallet parts of ninety pages:
+most movements on one staff, a marimba's movements on two. Copisteria read
+pages 37-39, 47-49 and 79-80 as one part of two staves and page 87 as two
+parts of one staff. `join_pages` kept the first page's shape, one part of one
+staff, and appended each page's bars as read, so the joined part stated
+`<staves>2</staves>` first at bar 878 of 2,704 (where page 37 begins). Verovio
+6.4.1 does not read a change of staves inside a part: it warned "Staff 2
+cannot be found" 240-254 times and the process died (signal 11). An eight-bar
+file of the same shape kills it too. Page 87's second part was paired with
+nothing and left out: 73 notes in 26 bars of the lower staff (the page's own
+drawing put some back later, as `written-as-printed` on staff 2).
+
+**The survey.** Every current and latest-read version on the server (334
+files, 169 pieces, read-only download) and the m5 readings of the sets
+(backup drawn and scans, owner, raster clean and scan; 232 files) were drawn
+in a child process each, as the server draws (`render.score_pages_svg`), and
+linted for structure, on pancake in the `sheeets:latest` image. Before:
+
+| what | files | of 566 |
+|---|---|---|
+| process killed by Verovio | 5 | the piece above: 2 server versions, its 3 set readings |
+| a part's `<staves>` grows after its first bar | 5 | the same |
+| a `<backup>` to before the bar began | 17 | 34 bars; 22 straight after a bar rest `sanitize` had made a bar long |
+| a grace note marked `<chord/>` with no note before it (first of its voice after a backup) | 13 | 139 notes; Verovio leaves every one out of the drawing |
+| parts numbering one column differently ("Mismatching measure number", an error) | 2 | one two-part piece: part 1 opens with a pickup (0, implicit), part 2 with bar 1 |
+| "Unknown dur", "beamspans left without ending", "ties left open" | 9, 5, 33 | not structural; left |
+
+No note anywhere named a staff its part never stated: the one fault was the
+staves stated late.
+
+**What changed.**
+
+- `score_xml.declare_staves`: a part states in its first bar the most staves
+  anything in it states or names, and only there; a staff with no clef there
+  gets the first clef it has later (or the first staff's). Called at the end
+  of `join_pages` and, as `transcribe.staves_declared`, once more before
+  every write of a reading (`transcribe`, both writes in `two_engines`,
+  before `held_against_drawing`). A resolved `structural-repair` doubt says
+  each. No note is touched. The one-staff pages then show an empty lower
+  staff: Verovio 6.4.1 hides neither a staff with `<staff-details
+  print-object="no">` nor one `condense` could (`auto` and `encoded`, with
+  `condenseFirstPage`, measured on the eight-bar file). Drawn is better than
+  not drawn; hiding it is left.
+- `transcribe._fold_into_staves`: a page read as N parts of one staff, where
+  the piece is one part read with N staves on another page and the N parts
+  have the same bars, is written as the part's N staves (voices 5-8 for the
+  second, as the engines write a piano; its clefs numbered; directions on
+  their staff). A resolved `parts-changed` doubt. Where a page has more parts
+  than the piece and that does not hold, the doubt now says the lowest
+  parts' music is not in the reading, which it never was ("any left over are
+  empty" said nothing of it).
+- `join_pages` numbers every part's bars as the first part's pickup says, and
+  `score_xml.same_numbers` repeats that before writing.
+- `sanitize`: a backup to before the bar's start is cut to the start (or
+  taken out); `score_xml.lone_grace_chords` takes `<chord/>` off a grace note
+  with no note before it in its stream. Both said as repairs.
+- The drawn copy (`render.for_verovio` and `_prepared`) states the staves and
+  un-chords lone grace notes too, so readings already kept draw without
+  being read again (the owner's never-to-be-read pieces included). The file
+  is not changed. Whether to look is asked of the text (`_staves_wanted`,
+  `_lone_grace`): 1.3-1.9 ms on a reading of 860 kB and 8-10 ms on the one of
+  3.7 MB in CPython, nothing parsed for a file without the faults. A
+  pattern over the whole text for the grace notes took 6 ms on 860 kB and
+  was replaced by looking from each `<grace`.
+- `viewer.REFUSAL`: a failed drawing is kept with a tag; one kept without it
+  (every refusal before this release) is tried once more, so the piece above
+  draws after the deploy without `render.LAYOUT` changing, which would draw
+  every piece again.
+
+**Figures.** The survey again with this branch's drawing: the 5 killed files
+draw (79-82 pages, 13-19 s on pancake), "Staff N cannot be found" 0, page
+counts of the other 561 unchanged. Readings, origin/main against this branch,
+both from the same cached engine readings on the PC (`copisteria-gpu` caches), the
+pieces the change reaches and controls. Owner parts op-2, op-7 byte-identical;
+op-3: the same notes, three lone grace notes un-chorded, and one accent the
+drawing step had hung on the misread grace now stands on the chord the page
+prints it over (bar 83, checked on the page). Backup drawn: bk-001, bk-011,
+bk-021, bk-030, bk-158 byte-identical; bk-019 the same notes (one more repair
+said); bk-164 as op-3 (the same part). The mallet book (bk-071): 2,703
+measures both, lint clean (before: staves grown at bar 877 and 4 backups
+before their bar), page 87's lower staff written: 15 bars gain 42 notes
+(9,564 -> 9,606), `detections-differ` 31 -> 5 (the 26 were "read and not
+written" on that staff). Every page now reads as one part, so the second
+engine is not asked for it (`asked` in `two_engines`: only where pages hold
+different numbers of parts, or `thorough`); here it had failed anyway (the
+page image over PIL's pixel limit), so 572 `not-checked` line doubts give
+way to the file held against Copisteria's own second reading (5,406 staff-
+bars compared, 4,781 agree; `second-reading-differs` 663 -> 640), as every
+other one-part piece is read. The new reading draws with origin/main's own
+drawing code too (82 pages; the old one still kills the process). On the servers (camp tag `rstaves`, snapshot 7cc615f, the pieces the
+change reaches and controls, against g0 with the frozen scorer): raster-clean,
+13 pieces: agrees 2,393 -> 2,406, differs 427 -> 416, notes in agreeing bars
+6,626 -> 6,657, open doubts 2,927 -> 2,309, no agreeing measure lost.
+Raster-scan, 13: agrees 2,400 -> 2,413, differs 433 -> 421, notes in agreeing
+bars 6,443 -> 6,474, open doubts 2,998 -> 2,386, none lost (the gain and most
+of the doubts are bk-071). Owner, 3: identical figures. Scans, 7 (robust):
+identical but one open doubt fewer (bk-126). The drawn group was not
+comparable there (g0 records no device for it); the PC figures above stand
+for it. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
+on pancake (`tests/test_staves.py`, 11).
+
+## Several printed parts in one file (2026-12-31)
+
+A publisher's set, or a folder of parts scanned in one go, comes as one PDF:
+"Percussion 1" of three pages, then "Percussion 2" of three, then the timpani.
+It was read as one part, so the parts were played one after the other and
+everything checked by a running count (bar numbers, rest counts, clefs, the
+staves of a joined page) was checked against another player's page. The owner's
+ruling (2026-12-31): "These cases should become separate parts on the same
+sheet as in the original (if transformed to how separate parts are usually
+done, each line twice, once for each part that is fine)". So one piece, a part
+for every printed part, and a card printed twice is a part each time.
+
+**What tells parts apart** (`printed_parts`, no note is looked at). A part's
+first page has a title in large type and the part's name at the left margin;
+its later pages repeat the name small. A page begins another part when it has a
+title block and another name, or the last part's title block again (same words,
+same size) and not the very same name, or no title and the same word with
+another number. A page that says nothing belongs to the part before it. What
+it had to be taught, each from a real page: an instrument over the first bar is
+not a part's name (a name stands 4.5 spaces or more over the staff, words over
+a bar 0.5 to 4.1); "wooden mallets" says how, not who; "Timpani" with its last
+letter apart is not "Timpan I"; a movement's heading is not a new part while
+the name goes on; a title block printed again with a name nobody can read is
+still another part, since a part prints its title block once.
+
+**Sheets are cut before that** (`sheets`). A page can be a picture of two
+facing pages or of several framed cards; each becomes a page of its own. Where
+two are the same print (`same_page`), which pages go together is asked of the
+first of each alone, and the copies make a part beside it (`parts_of`): two
+copies of a part of two pages, side by side on two sheets, are two parts of two
+pages. A page with none of this is not touched, and a
+file that comes to one part with nothing cut is handed to the reader with the
+very same arguments as before, so nothing can change for it.
+
+**How it is written** (`several_parts`). Each part is read by itself, as if it
+had been its own upload, and the readings are put under one another as parts
+P1, P2, ...; a shorter part is filled with empty bars, because MusicXML wants
+every part to have every bar. A `several-parts` doubt names the parts and their
+pages, `sheet-cut` the sheets that were cut. Every page
+of the sidecar says which part it is (`part`), and where it was cut from
+(`box`); `page_spans` is the one place that turns that into bars.
+
+**The rule over every page there is** (607 pages, 122 files of more than one
+page: server pieces, backup finding side, owner's parts, fleet). 12 are sets
+and all 12 are split where the page begins another part: bk-004 (3 parts),
+bk-005 (3), bk-008 (4), bk-044 (2), bk-071 (54, a book), sv-016 (3), sv-023
+(3), sv-049 (2), sv-061 (4), sv-075 (3), sv-116 (54, the book again), sv-160
+(2). The other 110 are left as one. Median 1.4 s a page, since only the upper half is read.
+
+**Read again**, bars per part:
+
+| piece | before | now |
+|---|---|---|
+| sv-009 (three cards, each printed twice) | one part, all cards in a row | 51 / 55 / 10, and each again |
+| sv-016 | one part | 3 parts, 92 bars long |
+| sv-019 | one part | 39 / 131 |
+| sv-049 | one part | 161 / 61 |
+| sv-061 | one part | 310 / 331 / 331 / 318 |
+| sv-075 | one part | 39 / 39 / 39 |
+| sv-160 | one part | 101 / 100 |
+
+Parts of one piece should be the same length, which nothing in the rule asks
+for, so their lengths are a check that does not grade itself: sv-075 agrees,
+sv-160 and sv-061 nearly do, sv-009, sv-019 and sv-049 do not. There bars are
+still lost inside the parts (sv-009's third card is a one-line staff; sv-016's
+sixth page came back with nothing, as it did before).
+
+**Not solved.** Cut sheets have no per-bar boxes (the card is shown instead),
+and an offer to write a rhythm as printed is refused there. The app's jump from
+a bar to its place in the scan goes by the first part's pages.

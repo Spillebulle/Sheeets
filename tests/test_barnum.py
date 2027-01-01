@@ -6,6 +6,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from sheeets.barnum import (
+    _framed,
     BarNumber, Candidate, SystemFacts, bars_wanted, choose, multi_rests,
     with_first_bar,
 )
@@ -31,6 +32,18 @@ def _italic(size):
         return ImageFont.load_default(size)
     except TypeError:  # Pillow before 10.1 takes no size
         return ImageFont.load_default()
+
+
+def _bold(size):
+    """A bold roman, as counts are printed in: Times on Windows, its free copy
+    on the server.  (DejaVu's digits are like no publisher's.)"""
+    for name in ("C:/Windows/Fonts/timesbd.ttf",
+                 "/usr/share/fonts/opentype/urw-base35/NimbusRoman-Bold.otf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    pytest.skip("no bold roman font here")
 
 
 class _Staff:
@@ -224,3 +237,192 @@ def test_a_number_read_once_is_not_read_again(monkeypatch):
     assert first == "36" and n == 4            # a tie: the first setting tried
     assert barnum._ocr_digits(page.copy(), (20, 20, 10, 20), 4) == "36" and len(asked) == n
     barnum._digits_in.cache_clear()
+
+
+def page_with_counts_under(counts=(4, 16), hang=0.0, width=2400, height=500, top=120):
+    """The same rests with the count printed under the staff, as one
+    publisher prints it: the digits hang from the bottom line, `hang` spaces
+    of their height inside the staff (the line through them)."""
+    image = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(image)
+    staff = _Staff(top)
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=2)
+    middle = staff.lines[2]
+    font = _italic(int(SPACE * 1.9))
+    for n, count in enumerate(counts):
+        x = 400 + n * 700
+        draw.rectangle([x, middle - 0.3 * SPACE, x + 200, middle + 0.3 * SPACE], fill=0)
+        draw.line([(x, middle - 1.4 * SPACE), (x, middle + 1.4 * SPACE)], fill=0, width=4)
+        draw.line([(x + 200, middle - 1.4 * SPACE), (x + 200, middle + 1.4 * SPACE)],
+                  fill=0, width=4)
+        label = str(count)
+        box = draw.textbbox((0, 0), label, font=font)
+        draw.text((x + 100 - (box[2] - box[0]) // 2,
+                   staff.bottom - box[1] - hang * SPACE + 1), label, fill=0, font=font)
+    return np.asarray(image), staff
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+@pytest.mark.parametrize("hang", [0.0, 0.4])
+def test_a_count_printed_under_the_staff_is_read(hang):
+    """Two of the owner's parts (2026-12-11) print every rest's count under
+    the staff, hanging from the bottom line or with the line through its
+    top; only the band over the staff was looked at, and none was read."""
+    image, staff = page_with_counts_under((4, 16), hang)
+    assert [r.count for r in multi_rests(image, staff)] == [4, 16]
+
+
+def test_the_nearer_side_of_the_staff_gives_the_count():
+    from sheeets import barnum
+
+    over, under = [(100, 40, 20, 30)], [(100, 186, 20, 30)]     # 30 over the top line, 6 under the bottom
+
+    def read(boxes, below):
+        return (7, boxes[0]) if boxes and not below else (3, boxes[0]) if boxes else (barnum.NOTHING, None)
+
+    assert barnum.count_beside(lambda below: under if below else over, read,
+                               100.0, 180.0, 18.0) == 3
+    assert barnum.count_beside(lambda below: [] if below else over, read,
+                               100.0, 180.0, 18.0) == 7
+    assert barnum.count_beside(lambda below: under if below else [], read,
+                               100.0, 180.0, 18.0) == 3
+    assert barnum.count_beside(lambda below: [], read, 100.0, 180.0, 18.0) is None
+
+
+def test_digits_that_cannot_be_vouched_for_nearer_the_staff_win_over_a_count_farther():
+    from sheeets import barnum
+
+    over, under = [(100, 40, 20, 30)], [(100, 186, 20, 30)]
+
+    def read(boxes, below):
+        if not boxes:
+            return barnum.NOTHING, None
+        return (None, boxes[0]) if below else (7, boxes[0])
+
+    assert barnum.count_beside(lambda below: under if below else over, read,
+                               100.0, 180.0, 18.0) is None
+
+
+def test_a_number_between_two_staves_belongs_to_the_nearer():
+    """On a page of several parts the number under one staff is over the
+    next: it is the nearer staff's.  Within half a space of the middle it is
+    as near both, and neither is denied it: one player's two staves resting
+    together print one count between them."""
+    from sheeets import barnum
+
+    space = 10.0
+    # this staff's bottom line at 200, the next staff's top line at 300
+    near_mine = (50, 205, 12, 20)          # 5 under mine, 75 over theirs
+    near_theirs = (50, 270, 12, 20)        # 70 under mine, 10 over theirs
+    middle = (50, 240, 12, 20)             # 40 and 40
+    others = ((300.0, 340.0),)
+    assert not barnum.nearer_another(near_mine, 200.0, True, space, others)
+    assert barnum.nearer_another(near_theirs, 200.0, True, space, others)
+    assert not barnum.nearer_another(middle, 200.0, True, space, others)
+    # and from the lower staff's side, looking over it
+    assert barnum.nearer_another(near_mine, 300.0, False, space, ((160.0, 200.0),))
+    assert not barnum.nearer_another(middle, 300.0, False, space, ((160.0, 200.0),))
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_the_bars_a_rest_stands_for_printed_under_it_are_not_its_count():
+    """A publisher prints "(87-88)" under a rest of 2 (a raster of the
+    owner's backup, 2026-12-20): with nothing read over it, 87 was taken."""
+    image, staff = page_with_counts_under(("(87-88)",), 0.0)
+    assert [r.count for r in multi_rests(image, staff)] == [None]
+
+
+def page_with_counts_through_the_top_line(counts, low, line=3, speck=False):
+    """The rests with each count standing `low` spaces into the staff, the
+    top line through it."""
+    image, staff = page_with_counts_under((), 0.0)
+    picture = Image.fromarray(image)
+    draw = ImageDraw.Draw(picture)
+    font = _bold(int(SPACE * 3.0))      # digits two spaces tall, as those are
+    middle = staff.lines[2]
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=line)
+    for n, count in enumerate(counts):
+        x = 400 + n * 700
+        draw.rectangle([x, middle - 0.3 * SPACE, x + 300, middle + 0.3 * SPACE], fill=0)
+        if speck:
+            draw.rectangle([x + 60, middle - 0.7 * SPACE, x + 80, middle - 0.3 * SPACE], fill=0)
+        box = draw.textbbox((0, 0), str(count), font=font)
+        draw.text((x + 150 - (box[2] - box[0]) // 2, staff.lines[0] + low * SPACE - box[3]),
+                  str(count), fill=0, font=font)
+    return np.asarray(picture), staff
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+@pytest.mark.parametrize("low", [0.3, 0.6, 0.85])
+def test_a_count_with_the_top_line_through_it_is_read(low):
+    """Eight files of the owner's (2026-12-31) print the count over a rest so
+    low that the top line goes through it, its foot nearly on the second
+    line: 25 of the 27 counts nobody read on 36 pieces."""
+    image, staff = page_with_counts_through_the_top_line((5, 13, 6), low)
+    assert [r.count for r in multi_rests(image, staff)] == [5, 13, 6]
+
+
+def test_a_speck_over_a_long_rest_does_not_cut_it_in_two():
+    image, staff = page_with_counts_through_the_top_line((), 0.0)
+    whole, staff = page_with_counts_through_the_top_line((8,), 0.6, speck=True)
+    assert [r.x1 - r.x0 for r in multi_rests(whole, staff)] == [300]
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_a_count_standing_on_the_thick_bar_of_a_one_line_staff_is_read():
+    """Over one line a publisher sets the number on the bar itself, its foot
+    touching it (three parts of the owner's, 2026-12-31)."""
+    from sheeets import rest_counts
+
+    image = Image.new("L", (900, 300), 255)
+    draw = ImageDraw.Draw(image)
+    draw.line([(50, 200), (850, 200)], fill=0, width=3)
+    draw.rectangle([200, 200 - 0.4 * SPACE, 600, 200 + 0.4 * SPACE], fill=0)
+    font = _bold(int(SPACE * 3.0))
+    box = draw.textbbox((0, 0), "14", font=font)
+    draw.text((400 - (box[2] - box[0]) // 2, 200 - 0.4 * SPACE - box[3] + 1), "14", fill=0, font=font)
+    # the staff drawn round it has its top line two spaces over the one line
+    top = 200 - 2 * SPACE
+    assert rest_counts.count_over(np.asarray(image), (200, 190, 600, 210), top + SPACE, SPACE,
+                                  under=False) == 14
+
+
+def test_a_number_in_a_box_a_whole_space_off_it_is_a_mark():
+    """A boxed rehearsal number 55 between two rests run into one bar was
+    written as a rest of 55 bars (2026-12-31): its box stands a space from it."""
+    page = np.full((200, 200), 255, dtype=np.uint8)
+    page[80:104, 90:114] = 0                         # the number, 24 square
+    assert not _framed(page, (90, 80, 24, 24), 8)
+    for x in (72, 131):
+        page[62:124, x:x + 2] = 0
+    for y in (62, 122):
+        page[y:y + 2, 72:133] = 0
+    assert _framed(page, (90, 80, 24, 24), 8)
+    page[62:124, 131:133] = 255                      # three sides are no box
+    page[62:64, 72:133] = page[122:124, 72:133] = 255
+    assert not _framed(page, (90, 80, 24, 24), 8)
+
+
+def test_a_rests_bar_a_whole_space_thick_is_one_and_a_notehead_is_not():
+    from sheeets.barnum import thick_bars
+
+    page = np.full((300, 1000), 255, dtype=np.uint8)
+    staff = _Staff(100.0)
+    for y in staff.lines:
+        page[int(y) - 1:int(y) + 1, 20:980] = 0
+    middle = int(staff.lines[2])
+    page[middle - 9:middle + 9, 200:420] = 0         # the rest, twelve spaces long
+    page[middle - 9:middle + 9, 600:626] = 0         # a head on the middle line
+    page[middle - 9:middle + 9, 626:650] = 0         # and one a second chord's beside it
+    found = thick_bars(page, staff)
+    assert len(found) == 1 and abs(found[0][0] - 200) <= 1 and abs(found[0][1] - 419) <= 1

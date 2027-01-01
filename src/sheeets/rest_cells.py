@@ -1,0 +1,150 @@
+"""What stands between two barlines, where the original prints a rest of many bars.
+
+A rest of many bars is a thick line across its whole bar with a number over
+it, and nothing else is ever printed in that bar.  The first engine does not
+always see it so.  On a scan it takes the line for the staff's own, the number
+for a note ("11" over a rest came back as a whole note), or misses the barline
+between two rests and writes the two as one bar; `rest_counts.found` then has
+no rest's sign to read, or two for one bar, and 25 bars of rest are one bar of
+a note (`NOTES.md`, "Rests of many bars that were lost").
+
+Here each bar of the reading is looked at as the page prints it: the *cells*
+between its barlines, and in each cell the thick lines the picture shows and
+the signs the engine read.  A cell with a thick line is a rest, whatever was
+read there, where all that was read stands where the number does or on the
+line itself; one real note elsewhere in the cell and nothing is said of the
+bar.  A bar all of whose cells are rests is those rests, one after the other.
+
+Pure over tokens, a picture and a reader for the number.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Sequence
+
+from . import rest_signs, witness
+
+REAL = witness.REAL
+#: A thick line the engine has no sign for is at least this long, in spaces:
+#: a rest of one bar or half a bar is under two.
+LONG = 3.0
+
+
+@dataclass(frozen=True)
+class Cell:
+    """What one printed bar is: a rest of `count` bars (None: a thick line
+    whose number was not read, or old signs that say another count than the
+    number by them, `differs`)."""
+
+    count: int | None
+    box: tuple[float, float, float, float]
+    thick: bool = True
+    signs: int | None = None        # what the old signs count, where they are drawn (`rest_signs`)
+    number: int | None = None       # and the number read by them
+
+    @property
+    def many(self) -> bool:
+        """A rest of more bars than one, or of a number not known."""
+        return self.thick or self.signs is not None
+
+
+def _cls(token: dict) -> str:
+    return str(witness._value(token, "cls") or "")
+
+
+def _middle(token: dict) -> tuple[float, float]:
+    x0, y0, x1, y1 = token["box"]
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+def barlines(tokens: Sequence[dict], space: float, top: float | None = None) -> list[float]:
+    """The x of each barline of a bar's tokens, a double one once.  With
+    `top`, the staff's top line, not what is only two spaces tall and called
+    a barline (`rest_signs.is_barline`)."""
+    out: list[float] = []
+    for x in sorted(_middle(t)[0] for t in tokens
+                    if "box" in t and _cls(t).startswith("barLine") and witness._real(t) >= REAL
+                    and (top is None or rest_signs.is_barline(t["box"], top, space))):
+        if out and x - out[-1] <= 1.5 * space:
+            out[-1] = x
+        else:
+            out.append(x)
+    return out
+
+
+def staff(tokens: Sequence[dict]) -> tuple[float, float] | None:
+    """(top line, space) of the staff a line's tokens stand on: a single or a
+    double barline is as tall as the staff."""
+    boxes = sorted((t["box"][1], t["box"][3]) for t in tokens
+                   if "box" in t and _cls(t) in ("barLine_single", "barLine_double")
+                   and witness._real(t) >= REAL and t["box"][3] - t["box"][1] > 8)
+    if not boxes:
+        return None
+    tops, feet = sorted(b[0] for b in boxes), sorted(b[1] for b in boxes)
+    top, foot = tops[len(tops) // 2], feet[len(feet) // 2]
+    return float(top), (foot - top) / 4.0
+
+
+def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
+           thick: Sequence[tuple[float, float]],
+           read: Callable[[tuple[float, float, float, float]], int | None],
+           signs_in: Callable[[float, float, Sequence], tuple[int, tuple] | None] | None = None
+           ) -> list[Cell] | None:
+    """The cells of one bar of the reading, from `left` (the barline before
+    it) to its own last barline; None where any of them holds music, or
+    nothing that can be told.  `thick`: the thick lines the picture shows on
+    this staff.  `read` gives the number over a line in a box, `signs_in`
+    what the old signs between two barlines count (`rest_signs.count`)."""
+    edges = [x for x in barlines(tokens, space, top if signs_in else None) if x > left + space]
+    if not edges:
+        return None
+    middle = top + 2 * space
+    signs = [tuple(t["box"]) for t in tokens
+             if "box" in t and _cls(t).startswith("multiRest") and witness._real(t) >= REAL]
+    lines = [(float(a), middle - 0.3 * space, float(b), middle + 0.3 * space)
+             for a, b in thick if b - a >= LONG * space]
+    for box in signs:               # what the engine calls one, where the ink is worn
+        if not any(min(box[2], l[2]) - max(box[0], l[0]) > 0.3 * min(box[2] - box[0], l[2] - l[0])
+                   for l in lines):
+            lines.append(box)
+    out: list[Cell] = []
+    for a, b in zip([left, *edges], edges):
+        here = sorted(l for l in lines if a < (l[0] + l[2]) / 2 < b)
+        music = [t for t in tokens if "box" in t and witness._real(t) >= REAL
+                 and _cls(t).startswith(("note_", "rest_", "mRest")) and a < _middle(t)[0] < b]
+        if not here:
+            if b - a < 2 * space:
+                continue            # two strokes of one barline
+            old = signs_in(a, b, [t["box"] for t in tokens if "box" in t
+                                  and _cls(t).startswith(rest_signs.BESIDE)
+                                  and a - space < _middle(t)[0] < b + space]) \
+                if signs_in and not any(_cls(t).startswith("note_") for t in music) else None
+            if old is not None:
+                bars, box = old
+                number = read(box)
+                out.append(Cell(bars if number in (None, bars) else None, box, thick=False,
+                                signs=bars, number=number))
+                continue
+            if len(music) != 1 or not _cls(music[0]).startswith(("mRest", "rest_whole")):
+                return None
+            out.append(Cell(1, tuple(music[0]["box"]), thick=False))
+            continue
+        if any(not _of_a_rest(t, here, top, space) for t in music):
+            return None
+        out += [Cell(read(l), l) for l in here]
+    return out or None
+
+
+def _of_a_rest(token: dict, lines: Sequence[tuple], top: float, space: float) -> bool:
+    """Whether what was read here is a piece of a rest of many bars: the
+    number over it read as a note, or the line or its end read as a sign."""
+    x, y = _middle(token)
+    for x0, _y0, x1, _y1 in lines:
+        middle = (x0 + x1) / 2
+        if abs(x - middle) <= 1.7 * space + 0.1 * (x1 - x0) and top - 4 * space <= y <= top + 1.4 * space:
+            return True
+        if not _cls(token).startswith("note_") and x0 - space <= x <= x1 + space \
+                and top + 0.8 * space <= y <= top + 3.4 * space:
+            return True
+    return False

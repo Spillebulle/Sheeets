@@ -51,6 +51,8 @@ export const KINDS: Record<string, string> = {
   "instrument": "Which instrument is played from here?",
   "key-change-late": "A new key appears at the start of a line with no change read before it.",
   "parts-changed": "This page has a different number of parts from the others.",
+  "several-parts": "The original holds several printed parts.",
+  "sheet-cut": "One sheet of the original holds more than one printed page.",
   "page-failed": "No music was read from this page.",
   "structural-repair": "The reading was repaired so that it opens.",
   "metre": "The time signature was corrected to what its bars add up to.",

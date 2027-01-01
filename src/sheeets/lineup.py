@@ -55,6 +55,7 @@ from .recognize.engines import opens_line
 # Ways of choosing the lines' first bars that are tried before giving up.
 _LIMIT = 2000
 _STEPS = "CDEFGAB"
+_REPEATS = ("mRpt", "multiRpt")
 
 Row = tuple[ET.Element, int]            # a part and the number of a staff in it
 
@@ -181,8 +182,10 @@ def agreement(placed: dict[int, tuple[int, int]], read: Sequence[tuple[bool, lis
                    and (n.findtext("staff") or "1").strip() == str(number)]
         heads = [t for t in read[k][1] if str(_value(t, "cls") or "").startswith("note_")
                  and float((t.get("real") or {}).get("p", 1.0)) >= 0.5]
-        if not heads and not written:
-            continue
+        if not heads and (not written or any(
+                str((t.get("cls") or {}).get("det") or "").split("_", 1)[0] in _REPEATS
+                for t in read[k][1])):
+            continue            # nothing there, or a sign for the bar before written out in notes
         holding += 1
         heights = [_height(n) for n in written]
         if len(heads) != len(written) or any(h is None for h in heights):

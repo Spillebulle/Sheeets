@@ -380,6 +380,16 @@ read differently, while all 90 bars they agreed on were right. So:
 - **A system is not handed to Audiveris** when the staves differ: 166 → 162
   fresh, 332 → 311 first hundred, 413 → 366 held-out. `offer_other_staves`
   puts Audiveris's reading on the existing staves doubt as a suggestion only.
+- **A file of several printed parts is read as the parts it holds**
+  (`several_parts.read`, in front of both readers, 2026-12-31; `NOTES.md`,
+  "Several printed parts in one file"). `sheets` cuts a sheet of cards or of
+  two facing pages and leaves out a card printed twice; `printed_parts.split`
+  tells from the heads of the pages where another part begins; each is read on
+  its own and they stand under one another from their own bar 1, the shorter
+  filled with empty bars, all of it said (`several-parts`, `sheet-cut`). Only
+  then does a page's span in the sidecar carry `part` (and `box`): look a bar
+  up through `page_spans`, never by its index alone. A file of one part goes to
+  the reader with the very arguments it came with.
 - **One review order over every doubt** (`review.py`, a pure leaf; the sidecar
   carries `review_order`, the API a `rank` per doubt computed at request
   time): bars or a page the file lacks, bars Copisteria read two ways, other
@@ -1560,6 +1570,10 @@ actually writes one.
 | `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |
 | `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
 | `test_strokes.py` | 19 | Tremolo strokes counted from the image, on a stem and over or under a whole note: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
+| `test_sheets.py` | 13 | The printed pages on one sheet: framed cards and facing pages cut, a copy told mark for mark, the box a system draws round itself not taken for a card. |
+| `test_printed_parts.py` | 14 | Where one printed part ends and the next begins, from the heads of the pages: another name with a title, the title block again, another number; a movement's heading, an instrument over the first bar and "wooden mallets" are none of these. |
+| `test_several_parts.py` | 8 | A file of several printed parts read part by part and set under one another, a card printed twice a part each time, one part's failure not costing the others, and an ordinary file handed on untouched. |
+| `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
 | `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |

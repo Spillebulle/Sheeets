@@ -1,0 +1,66 @@
+"""One staff found twice by copisteria's front end is put together.
+
+The staves and symbols are the few fields of its own that `joined` reads.
+"""
+
+from types import SimpleNamespace as N
+
+from sheeets.recognize import one_staff
+
+
+def _staff(syms, y, x0, x1, *bars, space=18.0):
+    """A staff whose bars are boxes from x to x, each with its confidence."""
+    at = []
+    for a, b, p in bars:
+        syms.append(N(box=(a, y - 2 * space, b, y + 2 * space), cx=(a + b) / 2, p=p))
+        at.append(len(syms) - 1)
+    return N(bars=at, sp=space, y0=y - 2 * space, y1=y + 2 * space, x0=x0, x1=x1, mid=y)
+
+
+def _spans(syms, staff):
+    return [(syms[i].box[0], syms[i].box[2]) for i in staff.bars]
+
+
+def test_a_staff_found_as_two_rows_of_boxes_is_one():
+    # barlines and beams went to one, the notes to the other, and the part
+    # under it to a part of its own (a page of a three-stave score)
+    syms = []
+    first = _staff(syms, 2116, 160, 2272, (160, 900, .9), (900, 2272, .8))
+    twice = _staff(syms, 2107, 137, 2273, (165, 890, .6))
+    below = _staff(syms, 2320, 160, 2272, (160, 2272, .9))
+    out = one_staff.joined(syms, [first, below, twice])
+    assert len(out) == 2 and out[1] is below
+    assert (out[0].x0, out[0].x1) == (137, 2273)
+    assert _spans(syms, out[0]) == [(160, 900), (900, 2272)]    # the surer box of the two
+
+
+def test_the_two_halves_of_a_line_are_one_staff_with_the_bars_of_both():
+    syms = []
+    left = _staff(syms, 2835, 274, 1700, (274, 1000, .9), (1000, 1700, .9))
+    right = _staff(syms, 2836, 1709, 2200, (1709, 2200, .9))
+    (out,) = one_staff.joined(syms, [left, right])
+    assert _spans(syms, out) == [(274, 1000), (1000, 1700), (1709, 2200)]
+
+
+def test_two_pages_side_by_side_on_one_sheet_keep_their_staves():
+    syms = []
+    left = _staff(syms, 400, 100, 1000, (100, 1000, .9))
+    right = _staff(syms, 401, 1180, 2100, (1180, 2100, .9))
+    assert len(one_staff.joined(syms, [left, right])) == 2
+
+
+def test_staves_of_a_system_are_left_alone():
+    syms = []
+    staves = [_staff(syms, 400 + 110 * k, 100, 2000, (100, 2000, .9)) for k in range(4)]
+    assert one_staff.joined(syms, staves) == staves
+
+
+def test_patch_wraps_both_ways_of_finding_staves():
+    syms = []
+    pair = [_staff(syms, 400, 100, 900, (100, 900, .9)), _staff(syms, 402, 905, 1800, (905, 1800, .9))]
+    front = N(_staves=lambda syms: list(pair), _ink_staves=lambda gray, syms: list(pair) if gray else None)
+    one_staff.patch(front)
+    assert len(front._staves(syms)) == 1
+    assert front._ink_staves(None, syms) is None
+    pair[:] = [_staff(syms, 400, 100, 900, (100, 900, .9)), _staff(syms, 402, 905, 1800, (905, 1800, .9))]
+    assert len(front._ink_staves(True, syms)) == 1

@@ -357,3 +357,14 @@ def test_tesseract_is_sure_of_a_count_read_alike_at_both_sizes_with_confidence(
     page[40:100, 40:80] = 0                     # 72 px tall with its margin: enlarged 2 and 3 times
     assert barnum._ocr_count(page, (40, 40, 40, 60), 6) == expected
     barnum._count_answers.cache_clear()
+
+
+def test_where_the_enlargements_read_two_numbers_the_surer_one_is_taken(monkeypatch):
+    # A clear printed 5 standing on the staff's top line came back as 0 at
+    # confidence 50 and as 5 at 86; the first was taken and the rest's count
+    # lost (2026-12-31).
+    monkeypatch.setattr(barnum.shutil, "which", lambda name: "tesseract")
+    monkeypatch.setattr(barnum, "_count_answers", lambda pixels, shape: (("0", 49.6), ("5", 85.8)))
+    page = np.full((120, 120), 255, np.uint8)
+    page[45:95, 45:75] = 0
+    assert barnum._ocr_count(page, (40, 40, 40, 60), 6) == ("5", False)

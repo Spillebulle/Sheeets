@@ -383,6 +383,15 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     m = /found (\d+) staves on this page where the main reading found (\d+)/.exec(d);
     return m ? { title: `Are there ${m[2]} or ${m[1]} staves on a line?`, text: `The reading has ${m[2]} on this page, and another reading found ${m[1]}.` } : {};
   },
+  "several-parts": (d) => {
+    const m = /holds (\d+) printed parts, one after another: (.+?)\. Each was/.exec(d);
+    if (!m) return {};
+    const filled = d.includes("filled with empty bars") ? " The shorter ones are filled with empty bars at the end." : "";
+    return { title: `The original holds ${m[1]} printed parts.`, text: `Each was read on its own, from its own first bar: ${m[2]}.${filled} Any of them can be made a piece of its own.`, ask: "Are these the parts the original holds?" };
+  },
+  "sheet-cut": (d) => d.includes("a part of its own")
+    ? { title: "The same music is printed more than once on this sheet.", text: "Each was read as a part of its own.", ask: "Is each of them a part?" }
+    : { title: "This sheet holds more than one printed page.", text: d.includes("facing") ? "The two facing pages were read one after the other, the left one first." : "Each was read as a page of its own, from the top.", ask: "Were the pages read in the right order?" },
   "one-instrument": (d, doubt) => {
     if (doubt.resolved) return { title: "The lines were joined into one part.", text: `Each line has one staff, and the names at the start can be the same player's: ${inQuotes(quoted(d))}.` };
     const names = (/labels differ: (.+)$/.exec(d)?.[1] ?? "").split(" / ").filter(Boolean);
@@ -467,6 +476,8 @@ const PLAIN: Record<string, string> = {
   "instrument": "It decides which sound the notes are played back with.",
   "key-change-late": "Look for a new key signature earlier, on the line before.",
   "parts-changed": "Music may be in the wrong part. Check which staff is which on this page.",
+  "several-parts": "Each printed part was read on its own, and they stand under one another. Any of them can be made a piece of its own.",
+  "sheet-cut": "Each was read as a page of its own. One printed twice was read once.",
   "page-failed": "For a cover, a list of instruments or an empty page that is as it should be. If there is music on it, that music is missing from the reading.",
   "drum-notation": "Every staff on it has a percussion clef. Crosses that are not on the original may have been read.",
   "noteheads-from-second-engine": "Look at the crosses and other special noteheads: some may not be on the original.",

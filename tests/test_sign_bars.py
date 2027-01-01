@@ -1,0 +1,168 @@
+"""Bars of repeat signs the reading ran into the bar before, put in; and the
+bars under a sign that repeats several, written out.
+
+Drawn as in `test_repeat_ink`: one line of bars on an array, Copisteria's
+reading of it, and the MusicXML it would write.
+"""
+
+import numpy as np
+
+from sheeets import repeat_ink, repeat_signs, sign_bars
+from sheeets.transcribe import Doubt, PageRead
+from test_repeat_ink import (A, BARLINES, BOTTOM, EMPTY, MIDDLE, REST, SPACE, TOP, _disc, _n, _note,
+                             _page, _score, _sign, _token, _unread, _whole_rest)
+
+B = _n("E") * 4
+
+
+def _reading(*measures):
+    """Each measure of the reading: its tokens and how many of the line's
+    barlines were put to it."""
+    tokens, i, line = {}, 0, 0
+    for b, (bar, closes) in enumerate(measures):
+        tokens[str(i)] = {"cls": {"v": "measure", "p": 1.0},
+                          "clef": {"v": "percussion" if b == 0 else None}}
+        i += 1
+        extra = [_token("clef_perc", [30, TOP + SPACE, 80, BOTTOM - SPACE])] if b == 0 else []
+        ends = [_token("barLine_single", [x, TOP, x + 3, BOTTOM + 2])
+                for x in BARLINES[line:line + closes]]
+        line += closes
+        for token in [*extra, *bar, *ends]:
+            tokens[str(i)] = token
+            i += 1
+    return {"tokens": tokens, "staves": 1, "systems": 1}
+
+
+def _long_sign(page, barline, strokes=2):
+    for s in range(strokes):
+        x = barline + 1 + 22 * (s - (strokes - 1) / 2)
+        for t in np.linspace(-1, 1, 200):
+            cx, cy = x + 16 * t, MIDDLE - 18 * t
+            page[int(cy) - 3:int(cy) + 4, int(cx) - 4:int(cx) + 5] = 0
+    out = 11 * (strokes - 1) + 16
+    _disc(page, barline - out, MIDDLE - 9, 5)
+    _disc(page, barline + 2 + out, MIDDLE + 11, 5)
+
+
+def _head(page, x):
+    return [_token("note_quarter", _note(page, x))]
+
+
+def _put(tree, page, reading, doubts=()):
+    count = len(tree.getroot().find("part").findall("measure"))
+    spans = [PageRead(page=1, first_measure=0, measures=count, parts=1)]
+    return sign_bars.put_in(tree, spans, {1: (reading, page)}, doubts if isinstance(doubts, list) else [])
+
+
+def _bars(tree):
+    return ["".join(n.findtext("unpitched/display-step") or "r" for n in m.findall("note"))[:1]
+            for m in tree.getroot().find("part").findall("measure")]
+
+
+def _numbers(tree):
+    return [m.get("number") for m in tree.getroot().find("part").findall("measure")]
+
+
+def test_bars_of_repeat_signs_run_into_the_bar_before_are_put_in():
+    """The commonest loss of a bar on the scans: a line's last bars hold
+    signs the detector did not see, and all their barlines close the bar of
+    notes before them."""
+    page = _page()
+    first = _head(page, 200)
+    for x in (550, 850):
+        _sign(page, x)
+    tree = _score(A, B)
+    doubts = [Doubt("engines-differ", "bar 2 is read two ways", page=1, part="P1", measure=1, number="2"),
+              Doubt("bar-count", "page 1 system 1: 2 bar(s) the original has and the recognition does "
+                    "not; nothing was put in", page=1)]
+    spans, put, single, longer = _put(tree, page, _reading((first, 3), (_head(page, 1100), 1)), doubts)
+    assert _bars(tree) == ["C", "C", "C", "E"] and _numbers(tree) == ["1", "2", "3", "4"]
+    assert put == single == [1, 2] and longer == [] and spans[0].measures == 4
+    assert all(m.get("id").startswith("not-read-")
+               for m in tree.getroot().find("part").findall("measure")[1:3])
+    assert (doubts[0].measure, doubts[0].number, doubts[0].detail) == (3, "4", "bar 4 is read two ways")
+    assert doubts[1].resolved
+    assert doubts[2].resolved == sign_bars.PUT and doubts[2].measure == 1
+
+
+def test_a_run_of_signs_stops_at_a_bar_that_is_not_one():
+    """What stands between is not known, so a sign after it cannot be said to
+    repeat anything."""
+    page = _page()
+    first = _head(page, 200)
+    _sign(page, 550)
+    _whole_rest(page, 850)
+    _sign(page, 1150)
+    tree = _score(A)
+    doubts = [Doubt("missing-bars", "about 3 bars of this page may be missing", page=1)]
+    _spans, put, single, _longer = _put(tree, page, _reading((first, 4)), doubts)
+    assert put == single == [1] and _bars(tree) == ["C", "C"]
+    assert not doubts[0].resolved and "1 put in since" in doubts[0].detail
+
+
+def test_no_bar_is_put_in_after_a_bar_of_rest():
+    page = _page()
+    _sign(page, 550)
+    rest = [_token("mRest_measure", _whole_rest(page, 250))]
+    tree = _score(REST)
+    assert _put(tree, page, _reading((rest, 2)))[1] == [] and _bars(tree) == ["r"]
+
+
+def test_a_measure_that_holds_two_bars_of_notes_is_left():
+    page = _page()
+    _sign(page, 850)
+    both = [*_head(page, 200), *_head(page, 550)]
+    tree = _score(A, B)
+    assert _put(tree, page, _reading((both, 3), (_head(page, 1100), 1)))[1] == []
+
+
+def test_the_bars_under_a_sign_across_a_barline_are_the_two_bars_before_again():
+    page = _page()
+    first, second = _head(page, 200), _head(page, 550)
+    _long_sign(page, 1000)
+    tree = _score(A, B, EMPTY, EMPTY)
+    doubts = [_unread(2), _unread(3)]
+    _spans, put, _single, longer = _put(
+        tree, page, _reading((first, 1), (second, 1), ([], 1), ([], 1)), doubts)
+    assert put == [] and longer == [(2, 2)] and _bars(tree) == ["C", "E", "C", "E"]
+    assert all("bars 1 to 2" in d.resolved for d in doubts)
+    repeat_signs.mark_longer(tree, [(0, 2, 2)])
+    sign = tree.getroot().find("part").findall("measure")[2].find(
+        "attributes/measure-style/measure-repeat")
+    assert sign.get("type") == "start" and sign.text == "2"
+
+
+def test_a_bar_under_a_longer_sign_that_the_reading_lacks_is_put_in():
+    page = _page()
+    first, second = _head(page, 200), _head(page, 550)
+    _long_sign(page, 1000)
+    tree = _score(A, B, EMPTY)
+    _spans, put, single, longer = _put(tree, page, _reading((first, 1), (second, 1), ([], 2)),
+                                       [_unread(2)])
+    assert put == [3] and single == [] and longer == [(2, 2)]
+    assert _bars(tree) == ["C", "E", "C", "E"]
+
+
+def test_a_longer_sign_over_a_bar_with_notes_of_its_own_is_left():
+    page = _page()
+    first, second = _head(page, 200), _head(page, 550)
+    _long_sign(page, 1000)
+    tree = _score(A, B, _n("G") * 4, EMPTY)
+    assert _put(tree, page, _reading((first, 1), (second, 1), ([], 1), ([], 1)))[3] == []
+    assert _bars(tree) == ["C", "E", "G", ""]
+
+
+def test_a_longer_sign_after_a_bar_nobody_read_is_left_to_its_doubt():
+    page = _page()
+    first = _head(page, 200)
+    _long_sign(page, 1000)
+    tree = _score(A, EMPTY, EMPTY, EMPTY)
+    doubts = [_unread(k) for k in (1, 2, 3)]
+    assert _put(tree, page, _reading((first, 1), ([], 1), ([], 1), ([], 1)), doubts)[3] == []
+    assert not any(d.resolved for d in doubts)
+
+
+def test_place_is_shared_with_the_step_that_fills_bars():
+    page = _page()
+    reading = _reading((_head(page, 200), 1), ([], 1))
+    assert repeat_ink.place(reading, repeat_ink._bars(reading)[1])[:2] == (403.0, 700.0)

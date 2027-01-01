@@ -527,19 +527,27 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
                         "fill the bar exactly, and are written plain", PLAIN, part.get("id"))
             row += len(mine)
     out.extend(clefs_as_printed(tree, spans, readings))
-    out.extend(octave_clef_doubts(tree, spans))
+    out.extend(octave_clef_doubts(tree, spans, readings))
     return out
 
 
-def octave_clef_doubts(tree: ET.ElementTree, spans: Sequence) -> list[dict]:
+def octave_clef_doubts(tree: ET.ElementTree, spans: Sequence,
+                       readings: Mapping[int, dict] | None = None) -> list[dict]:
     """Each staff the file writes under a clef with an octave figure, once.
 
     Copisteria's detector called the 15 over a glockenspiel's treble clef an
     8 on all five lines of the one page in the keyed sets that prints such a
     clef (0.93 to 0.98, clean and photocopied): 116 notes an octave low.  One
     page is no ground for a correction, so this changes nothing and says where
-    to look.
+    to look.  Not where the number over each of them has been read off the
+    original since (`octave_ink.clefs_as_read`).
     """
+    clefs = [t for reading in (readings or {}).values()
+             for t in (reading.get("tokens") or {}).values()
+             if isinstance(t, dict) and witness._confidence(t) >= witness.SEEN
+             and (_clef_seen(t) or (None, None, 0))[2]]
+    if clefs and all(t.get("figure") for t in clefs):
+        return []
     out = []
     for part in tree.getroot().findall("part"):
         several = len({(c.get("number") or "1") for c in part.iter("clef")}) > 1
@@ -779,7 +787,12 @@ def _page_clefs(row: int, staves: Sequence, first_part: ET.Element, spans: Seque
                     if witness._detected(token).startswith("clef_")
                     and witness._confidence(token) >= witness.SEEN]
             if seen and not sounding:
-                held = None             # which end of an empty bar it stands at is not known
+                # Which end of an empty bar it stands at is not known, and does
+                # not matter where it is the clef in force.
+                if held is None or any(_clef_seen(token) != held for _k, token in seen):
+                    held = None
+                else:
+                    page[index] = held
                 continue
             before = [token for k, token in seen if k < sounding[0]]
             after = [token for k, token in seen if k > sounding[-1]]

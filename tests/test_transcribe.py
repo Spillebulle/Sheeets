@@ -71,6 +71,38 @@ def test_pages_with_different_divisions_keep_their_note_lengths():
     assert [e.duration for e in bars[0].notes] == [e.duration for e in bars[1].notes] == [1, 3]
 
 
+def test_a_part_that_divides_on_a_later_page_keeps_both_its_staves():
+    """A percussion part opened on one staff and printed two on pages 2, 3 and
+    5: the first page decided, and the lower staff, its tom-toms, cymbal and
+    bass drum, was left out of the file (2027-01-01)."""
+    low = note("G", octave=3, duration=16)
+    pages = lambda: [(1, page([BAR, BAR])),  # noqa: E731
+                     (2, page([BAR], [low], clef=("F", 4), time=None)),
+                     (3, page([BAR], time=None))]
+    doubts = []
+    tree, spans = tr.join_pages(pages(), doubts, widen=True)
+    upper, lower = notes.staves(tree)
+    assert [len(b.notes) for b in lower.bars] == [0, 0, 1, 0]
+    assert [len(b.notes) for b in upper.bars] == [4] * 4
+    assert [s.parts for s in spans] == [1, 2, 1]
+    part = tree.getroot().findall("part")[1]
+    assert part.findtext("measure/attributes/clef/sign") == "F"
+    assert part.findtext("measure/attributes/time/beats") == "4"
+    assert [(d.kind, d.page) for d in doubts] == [(tr.PARTS_CHANGED, 2)]
+    assert "rest(s) on the pages" in doubts[0].detail
+    # without it, as the second engine's file is joined: left out, and said
+    doubts = []
+    tree, _ = tr.join_pages(pages(), doubts)
+    assert len(tree.getroot().findall("part")) == 1 and "not in the reading" in doubts[0].detail
+
+
+def test_a_staff_a_later_page_adds_with_no_note_on_it_is_no_part():
+    rest = '<note><rest measure="yes"/><duration>16</duration><voice>1</voice></note>'
+    tree, _ = tr.join_pages([(1, page([BAR])), (2, page([BAR], [rest], time=None))], [],
+                            widen=True)
+    assert len(tree.getroot().findall("part")) == 1
+
+
 def test_a_page_with_a_part_missing_keeps_the_other_parts_lined_up():
     """A bar is a column through the system.  If the page that lost a staff
     simply had its measures appended, the part it lost would be a page short
