@@ -2,6 +2,7 @@
 // What is put on a page just as its new drawing arrives (found on the tablet, 2027-01-01: 4 strokes of 45 gone without a word).  Another device has changed the piece; Play shows
 // the page as it was; the pen goes down; the new drawing's answer is let through, and the pen is lifted so many ms after that drawing is on the page, graded (on the tablet it was about 30 ms).
 //   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 10] [--to 150]
+// With down=<piece> and downstamp=<piece> the pen comes DOWN so many ms after the answer was let through (0-900, a stroke of 60 ms): a stroke takes its page as it is at pen-down.
 // Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -48,6 +49,7 @@ async function one(kind, piece) {
   try {
     await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN); await sleep(4000);
     const rounds = []; for (let d = 0; d <= TO; d += kind === "ink" ? STEP : 2 * STEP) rounds.push(d);
+    const down = kind.startsWith("down"), tool = down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 900; d += tool === "ink" ? 50 : 100) rounds.push(d); }
     for (const [k, d] of rounds.entries()) {
       await go("library"); await sleep(900);
       const v = await current(), had = await live();
@@ -55,15 +57,18 @@ async function one(kind, piece) {
       let let_through; waiting = 0; gate = { open: new Promise((r) => (let_through = r)) };
       await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN);
       const x = 300, y = 480 + (k % 8) * 70, act = `${kind} ${d} ms`;
-      if (kind !== "ink") {
+      if (tool !== "ink") {
         if (!(await p.evaluate(() => !!document.querySelector('[aria-label="Write on the page"]')))) await p.mouse.click(400, 900);
         await sleep(300); await press("Write on the page"); await sleep(200);
-        if (kind === "text") await press("Text"); else { await press("Stamps"); await sleep(200); await press("Stamps"); }
+        if (tool === "text") await press("Text"); else { await press("Stamps"); await sleep(200); await press("Stamps"); }
         await sleep(300);
       }
       for (let j = 0; j < 60 && !waiting; j++) await sleep(50);
       if (!waiting) { sum.missed++; console.log("   ", `${act}: the new drawing was not asked for`); let_through(); gate = null; continue; }
       await p.evaluate(() => { window.__lift.length = 0; });
+      if (down) {
+        let_through(); await sleep(d); await pen("mousePressed", x, y); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", x + j * 8, y + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", x + 32, y);
+      } else {
       await pen("mousePressed", x, y);
       if (kind === "text") { await pen("mouseReleased", x, y); await p.waitForSelector("textarea.typing"); await p.keyboard.type("dolce"); }
       else for (let j = 1; j <= 5; j++) await pen("mouseMoved", x + j * 8, y + (j % 2) * 3);
@@ -71,10 +76,11 @@ async function one(kind, piece) {
       if (!(await shown)) { sum.missed++; console.log("   ", `${act}: the new drawing did not come in 9 s`); }
       await sleep(d);
       if (kind === "text") await p.keyboard.press("Enter"); else await pen("mouseReleased", x + 40, y);
+      }
       gate = null;
       let fresh = []; for (let j = 0; j < 14 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
-      const log = await p.evaluate(() => window.__lift), end = log.filter(([w]) => w === (kind === "text" ? "enter" : "pointerup")).at(-1), came = log.find(([w, n]) => w === "drawn" && Number(n) > 1);
-      const note = `new drawing ${came && end ? `${came[2] - end[2]} ms after the ${kind === "text" ? "text was closed" : "pen was lifted"}` : "not seen"}`;
+      const log = await p.evaluate(() => window.__lift), end = log.filter(([w]) => w === (kind === "text" ? "enter" : "pointerup")).at(-1), began = log.find(([w]) => w === "pointerdown"), came = log.find(([w, n]) => w === "drawn" && Number(n) > 1) ?? (await p.evaluate(() => new Promise((r) => setTimeout(() => r(window.__lift.find(([w, n]) => w === "drawn" && Number(n) > 1)), 1200))));
+      const note = down ? `pen down ${came && began ? `${began[2] - came[2]} ms after the new drawing was shown` : "and no new drawing seen"}` : `new drawing ${came && end ? `${came[2] - end[2]} ms after the ${kind === "text" ? "text was closed" : "pen was lifted"}` : "not seen"}`;
       if (fresh.length) sum.kept++; else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-${kind}-${d}.png` }); }
       console.log(fresh.length ? "    kept" : "    LOST", act, note, fresh.length ? "" : JSON.stringify(log));
       await p.keyboard.press("Escape");

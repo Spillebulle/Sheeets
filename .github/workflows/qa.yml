@@ -126,7 +126,7 @@ jobs:
     if: "contains(github.event.head_commit.message, '[only hold]')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [OLD, PRIOR, NEW], what: [gap, ink, text stamp], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { build: [OLD, PRIOR, NEW], what: [down, downstamp], n: [1, 2] } }
     name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
