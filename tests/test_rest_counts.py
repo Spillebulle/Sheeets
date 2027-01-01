@@ -182,6 +182,12 @@ def test_a_thick_line_the_first_engine_boxed_is_not_said_twice():
     assert rest_counts.thick_lines(reading, _picture()) == []
 
 
+def test_a_beam_along_a_staff_of_one_line_is_no_rest():
+    """Two lines of bongos were said to hold rests nobody could read (2027-01-01)."""
+    reading = _reading([[_head(100)], [_head(280), _head(320)], [_head(500)]])
+    assert rest_counts.thick_lines(reading, _picture()) == []
+
+
 def test_an_old_block_sign_read_in_pieces_is_one_rest_under_its_number():
     """LilyPond and older publishers print a rest of up to ten bars as
     blocks between the lines; the first engine boxes the pieces as whole-bar

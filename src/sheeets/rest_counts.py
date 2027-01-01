@@ -225,6 +225,11 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
 
     signs = [t["box"] for t in (reading.get("tokens") or {}).values()
              if isinstance(t, dict) and "box" in t and _is_sign(t)]
+    # A beam lies as a thick line across a staff of one line with four drawn
+    # round it: nothing is printed in the bar of a rest (2027-01-01).
+    music = [t["box"] for t in (reading.get("tokens") or {}).values()
+             if isinstance(t, dict) and "box" in t and witness._real(t) >= witness.REAL
+             and str(witness._value(t, "cls") or "").startswith("note_")]
     out = []
     lines = lines_of(reading)
     page = _margins(lines)
@@ -237,6 +242,9 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
                 continue
             if any(b[0] <= rest.x1 and rest.x0 <= b[2] and top - space <= (b[1] + b[3]) / 2
                    <= top + 5 * space for b in signs):
+                continue
+            if any(rest.x0 <= (b[0] + b[2]) / 2 <= rest.x1 and top - 2 * space <= (b[1] + b[3]) / 2
+                   <= top + 6 * space for b in music):
                 continue
             out.append({"line": k, "x": rest.centre_x, "y": top + 2 * space, "space": space,
                         "count": rest.count})

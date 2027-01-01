@@ -225,3 +225,21 @@ def test_a_line_alone_on_a_grey_and_grainy_page_is_still_found():
     page = np.clip(page.astype(float) * 0.9 + rng.normal(4, 5, page.shape), 0, 255).astype(np.uint8)
     (line,) = single.find(page).lines
     assert abs(line.x0 - 200) <= 5 and abs(line.x1 - 2200) <= 5
+
+
+def test_a_staff_bent_a_little_keeps_its_five_lines():
+    """The lines fitted straight drift half a space off a bent staff by its
+    end, and its last bar was read on one line (2027-01-01)."""
+    page = paper(900)
+    for x in range(200, 2300):
+        y = 400 + (0 if x < 1500 else round((x - 1500) * 0.7 * SPACE / 800))
+        for k in (-2, -1, 0, 1, 2):
+            page[y + k * SPACE - 1:y + k * SPACE + 2, x] = 0
+    thin = single._thin_rows(single.binarise(page, 160), SPACE)
+    line = single.SingleLine(a=400.0, b=0.0, x0=200, x1=2299, thickness=3.0)
+    assert (single._beside(thin, line, SPACE)[1700:] < 2).mean() > 0.5
+    assert single._five_lines(thin, line, 1700, 2099, SPACE)
+    page[350:390] = 255
+    page[410:500] = 255                                    # and where one line is left, it is one
+    thin = single._thin_rows(single.binarise(page, 160), SPACE)
+    assert not single._five_lines(thin, line, 200, 1200, SPACE)
