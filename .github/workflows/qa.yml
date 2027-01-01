@@ -9,6 +9,7 @@ permissions:
   actions: read
 env:
   NEW: e373bb3d2057a02a558c5401af5d7fd0ac79d419   # what is tested
+  BETA_NAME: 0.9.3-beta.6
   BETA: 3d8b3eebd6e397ff65671285ac9ee130c6e8acb2  # the app code of 0.9.3-beta.4
   OLD: v0.9.2
   PRIOR: 46f784402f1ba87e80db9462b395869a67097c3e # the candidate before it, to measure against
@@ -146,6 +147,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "hold-${{ matrix.build }}-${{ matrix.n }}", path: "shots\nout.log", retention-days: 3, if-no-files-found: ignore }
+
+  # NEW as a beta for the tablet: DevTools on, arm64, UNSIGNED (signed by hand, where the key is: no secret here)
+  beta:
+    if: "contains(github.event.head_commit.message, '[only beta]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: The commit, named as a beta
+        run: |
+          git checkout -q "$NEW"; cd app
+          sed -i -E "0,/\"version\": \"[^\"]+\"/s//\"version\": \"$BETA_NAME\"/" package.json
+          sed -i -E "s/export const __version__ = \"[^\"]+\"/export const __version__ = \"$BETA_NAME\"/" src/lib/version.ts
+          sed -i -E 's/^tauri = \{ version = "([^"]+)", features = \[\] \}/tauri = { version = "\1", features = ["devtools"] }/' src-tauri/Cargo.toml
+          grep -q '^tauri = .*"devtools"' src-tauri/Cargo.toml; grep -q "$BETA_NAME" src/lib/version.ts; git diff --stat
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri, key: beta }
+      - name: Build
+        working-directory: app
+        run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"; npm ci --no-audit --no-fund
+          npx tauri android init --ci; npx tauri icon src-tauri/icons/app-icon.json > /dev/null; npx tauri android build --ci --apk --target aarch64
+          mkdir -p ../out; cp $(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk') ../out/unsigned.apk; git rev-parse HEAD > ../out/commit.txt; (cd ../out; sha256sum unsigned.apk | tee sum.txt; cat commit.txt)
+      - uses: actions/upload-artifact@v4
+        with: { name: beta-unsigned, path: out/*, retention-days: 3, if-no-files-found: error }
 
   starts:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only starts]')"
