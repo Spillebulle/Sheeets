@@ -29,6 +29,7 @@ REAL = witness.REAL
 #: A thick line the engine has no sign for is at least this long, in spaces:
 #: a rest of one bar or half a bar is under two.
 LONG = 3.0
+AWAY = 15.0         # staff spaces: nothing of a bar stands further from its staff
 TORN = 4.0          # staff spaces: how wide a hole a worn line may have, inside one sign
 
 
@@ -76,10 +77,15 @@ def barlines(tokens: Sequence[dict], space: float, top: float | None = None) -> 
 
 def staff(tokens: Sequence[dict]) -> tuple[float, float] | None:
     """(top line, space) of the staff a line's tokens stand on: a single or a
-    double barline is as tall as the staff."""
-    boxes = sorted((t["box"][1], t["box"][3]) for t in tokens
-                   if "box" in t and _cls(t) in ("barLine_single", "barLine_double")
-                   and witness._real(t) >= REAL and t["box"][3] - t["box"][1] > 8)
+    double barline is as tall as the staff, and a final one where the line has
+    no other: a part's last line was two rests between a double barline boxed
+    as a final one and the end, and was not looked at (2027-01-01)."""
+    def tall(*names: str) -> list:
+        return sorted((t["box"][1], t["box"][3]) for t in tokens
+                      if "box" in t and _cls(t) in names
+                      and witness._real(t) >= REAL and t["box"][3] - t["box"][1] > 8)
+
+    boxes = tall("barLine_single", "barLine_double") or tall("barLine_final")
     if not boxes:
         return None
     tops, feet = sorted(b[0] for b in boxes), sorted(b[1] for b in boxes)
@@ -194,7 +200,14 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
     it) to its own last barline; None where any of them holds music, or
     nothing that can be told.  `thick`: the thick lines the picture shows on
     this staff.  `read` gives the number over a line in a box, `signs_in`
-    what the old signs between two barlines count (`rest_signs.count`)."""
+    what the old signs between two barlines count (`rest_signs.count`).
+
+    What stands more than AWAY spaces off the staff is another line's: the
+    reader's signs and the page's boxes are paired by kind and likelihood, and
+    now and then the wrong two."""
+    tokens = [{k: v for k, v in t.items() if k != "box"}
+              if "box" in t and not top - AWAY * space < _middle(t)[1] < top + (4 + AWAY) * space else t
+              for t in tokens]
     edges = [x for x in barlines(tokens, space, top if signs_in else None) if x > left + space]
     if not edges:
         return None
@@ -239,6 +252,28 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
             return None
         out += [Cell(read(l), l) for l in here]
     return out or None
+
+
+def by_blocks(tokens: Sequence[dict], left: float, top: float, space: float) -> bool:
+    """Whether one of a bar's cells is a long rest as a copyist draws it: a
+    small black block on the bottom line near each end, and the number between.
+
+    The engine reads each block as a half rest and the number as a note or as
+    nothing, so a rest of 8 was a chord and one of 5 a bar that adds up.  A
+    block is a whole space tall and stands on the bottom line; a half rest is
+    at most 0.7 of one, and stands so low only for a second voice (13 rests of
+    one part, no other bar of it: 2027-01-01)."""
+    edges = [x for x in barlines(tokens, space, top) if x > left + space]
+    blocks = [t["box"] for t in tokens if "box" in t and witness._real(t) >= REAL
+              and _cls(t).startswith(("rest_half", "rest_whole", "mRest"))
+              and 0.85 * space <= t["box"][3] - t["box"][1] <= 1.5 * space
+              and abs(t["box"][3] - top - 4 * space) <= 0.4 * space]
+    for a, b in zip([left, *edges], edges):
+        here = sorted(box for box in blocks if a < (box[0] + box[2]) / 2 < b)
+        if len(here) == 2 and here[1][0] - here[0][2] >= 2 * space \
+                and abs(here[0][0] + here[1][2] - a - b) / 2 <= 0.15 * (b - a):
+            return True
+    return False
 
 
 def _of_a_rest(token: dict, lines: Sequence[tuple], top: float, space: float) -> bool:

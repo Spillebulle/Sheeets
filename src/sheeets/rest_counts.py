@@ -48,6 +48,9 @@ UNREAD = "rest-count-unread"
 BY_ONE = ("the number over this long rest is written by hand, or in a type only one of the two number readers knows, and "
           "such a 3 is easily read as a 5: hold the rest's length against the original")
 DIFFERS = "rest-count-differs"
+BLOCKS_DRAWN = ("the original draws a rest of several bars here by hand, as two small blocks with a number between "
+                "them, and the number was not read: what the reading has in this bar is not the original's, and the "
+                "bars after it are numbered too low")
 
 SIGNS = ("mRest", "multiRest")
 
@@ -429,13 +432,13 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read=count_over,
           one_line: Mapping[int, tuple[Sequence, object]] | None = None,
           drawn: Mapping[int, Sequence[DrawnLine]] | None = None,
-          places: dict[int, list] | None = None) -> list[dict]:
+          places: dict[int, list] | None = None, by_hand: list | None = None) -> list[dict]:
     """Every bar of the file that the page prints as rests: `_signs`, bar by
     bar where the first engine read a rest's sign and nothing else, and
     `_by_cells` where it did not or read two rests as one bar."""
     seen = _signs(tree, spans, readings, pictures, read, one_line, drawn)
     at = {one["measure"]: k for k, one in enumerate(seen)}
-    for one in _by_cells(tree, spans, readings, pictures, read, one_line, drawn, places):
+    for one in _by_cells(tree, spans, readings, pictures, read, one_line, drawn, places, by_hand):
         k = at.get(one["measure"])
         if k is None:
             seen.append(one)
@@ -450,7 +453,7 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
 
 def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
               pictures: Mapping, read, one_line, drawn,
-              places: dict[int, list] | None = None) -> list[dict]:
+              places: dict[int, list] | None = None, by_hand: list | None = None) -> list[dict]:
     """The bars whose every cell between two barlines is a rest
     (`rest_cells`): {"page", "measure", "line", "held": None, "count" (of a
     bar of one cell), "cells" (each rest's count, None unread), "notes"
@@ -471,8 +474,14 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     two in the file as well: the bar before the block is then one of the
     rest's own, and the rest is written one shorter ("before", how many).
 
+    A bar not told so, or a rest with no number, is looked at once more with the thick lines followed from
+    column to column (`rest_cells.followed`): on a page that leans a little the
+    first of three rests in one bar was not seen, and eleven bars of rest stayed
+    one bar of two whole notes, the last rest's number (2027-01-01).
+
     `places`, where given, is filled with where each bar of the reading
-    stands: page -> [(measure, top, space, left, right)], for `_not_said`."""
+    stands: page -> [(measure, top, space, left, right)], for `_not_said`, and
+    `by_hand` with (page, measure) of the rests a copyist drew (`rest_cells.by_blocks`)."""
     from types import SimpleNamespace
 
     from . import barnum, rest_signs
@@ -529,8 +538,19 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         before[index + 1, row] = before.pop((index, row), 0) + 1
                         continue
                     carried = []
-                    by_index.setdefault(index, {})[row] = rest_cells.of_bar(
-                        tokens, left, top, space, ink, number, old_signs if lone is None else None)
+                    signs_in = old_signs if lone is None else None
+                    told = rest_cells.of_bar(tokens, left, top, space, ink, number, signs_in)
+                    if edges and (told is None or any(c.thick and c.count is None for c in told)):
+                        more = [(x0, x1) for x0, x1, _y in rest_cells.followed(
+                            gray, left, edges[-1], top, space)]
+                        if more:        # a piece of one of them is that one
+                            rest = [(c, d) for c, d in ink if not any(x0 <= d and c <= x1 for x0, x1 in more)]
+                            told = rest_cells.of_bar(tokens, left, top, space, sorted([*rest, *more]),
+                                                     number, signs_in) or told
+                    by_index.setdefault(index, {})[row] = told
+                    if by_hand is not None and told is None and alone and lone is None \
+                            and rest_cells.by_blocks(tokens, left, top, space):
+                        by_hand.append((span.page, index))
                     if places is not None:
                         places.setdefault(span.page, []).append(
                             (index, top, space, left, rest_cells.end_of(tokens, left, edges)))
@@ -1016,7 +1036,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     from . import dropped_bars
 
     places: dict[int, list] = {}
-    seen = found(tree, spans, readings, pictures, read, one_line, drawn, places)
+    by_hand: list[tuple[int, int]] = []
+    seen = found(tree, spans, readings, pictures, read, one_line, drawn, places, by_hand)
     parts = tree.getroot().findall("part")
     if not parts:
         return [], []
@@ -1102,6 +1123,14 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      "the staff) and the number over or under it could not be read; the "
                                      "reading has one bar of rest, so every bar after this one is "
                                      "numbered too low by the rest's length less one"})
+    known = {one["measure"] for one in seen if "cells" in one or one["line"]
+             or one["count"] is not None or one["held"] is not None}
+    by_hand = [(page, index) for page, index in by_hand if index not in known]
+    for page, index in by_hand if len(by_hand) >= 2 else ():        # one alone may be anything
+        at = where(index)
+        doubts.append({"page": page, "part": part_id, "staff": None, "measure": at,
+                       "number": now[at].get("number"), "kind": UNREAD, "resolved": "",
+                       "cause": BLOCKS_DRAWN, "suggestions": [], "detail": BLOCKS_DRAWN})
     for one in missed:
         at = None if one["measure"] is None else where(one["measure"])
         doubts.append({"page": one["page"], "part": part_id if len(parts) == 1 else None,

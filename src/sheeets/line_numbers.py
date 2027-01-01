@@ -210,6 +210,14 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
             doubt.resolved, doubt.suggestions, doubt.cause = AGREES, [], None
     out = []
     for stretch in wrong:
+        # The one rest of the stretch whose count was not read may be all that
+        # is short: what it would then count is offered, and not written.
+        unread = [d for d in doubts if d.kind == UNREAD and not d.resolved and d.measure is not None
+                  and stretch.first.at <= d.measure < stretch.last.at]
+        if stretch.short > 0 and len(unread) == 1 and "one bar of rest" in (unread[0].detail or ""):
+            count = stretch.short + 1
+            unread[0].suggestions = [f"a rest of {count} bars"]
+            unread[0].detail += f"; the numbers printed at the lines leave room for a rest of {count} bars here"
         many = abs(stretch.short)
         bar = f"{many} bar{'' if many == 1 else 's'}"
         first = stretch.first

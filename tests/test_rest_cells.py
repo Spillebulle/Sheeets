@@ -298,3 +298,53 @@ def test_a_number_read_as_a_note_with_no_place_leaves_its_thick_line_a_rest():
     assert [c.count for c in rest_cells.of_bar(tokens, 10, TOP, SPACE, thick, read)] == [8]
     beside = [number, barline(300), token("mRest_measure", 440, 460), barline(600)]
     assert rest_cells.of_bar(beside, 10, TOP, SPACE, thick, read) is None
+
+
+def leaning(*thick, down=4, width=1000):
+    """The same page with its thick lines leaning `down` pixels over their length."""
+    page = picture(width=width)
+    for x0, x1 in thick:
+        for x in range(x0, x1):
+            y = TOP + 2 * SPACE - down + round(2 * down * (x - x0) / (x1 - x0))
+            page[y - 3:y + 4, x] = 0
+    return page
+
+
+def test_a_leaning_thick_line_is_followed_where_the_bar_was_not_told():
+    """Rests of 4, 4 and 3 in one bar: the page leaned, the first thick line
+    was not seen, and the bar stayed two whole notes (2027-01-01)."""
+    tree = score(NOTE, NOTE)
+    bars = [(10, 600, [token("clef_perc", 12, 30), barline(300), number_as_note(450)]), (600, 980, [head(700)])]
+    page = np.minimum(leaning((50, 260)), picture((350, 550)))
+    measures, _doubts, _put = written(tree, bars, page, {2: 4, 4: 3})
+    assert len(measures) == 8
+    assert [m.findtext("attributes/measure-style/multiple-rest") for m in measures[:5]] == [
+        "4", None, None, None, "3"]
+
+
+def test_a_final_barline_gives_the_staff_where_the_line_has_no_other():
+    assert rest_cells.staff([token("barLine_final", 500, 510)]) == (TOP, SPACE)
+    assert rest_cells.staff([token("barLine_final", 500, 510, y1=TOP + 60), barline(300)]) == (TOP, SPACE)
+
+
+def test_what_stands_on_another_line_of_the_page_is_not_in_the_bar():
+    """The reader's sign paired with a box 90 spaces up the page."""
+    far = token("note_whole", 440, 460, TOP - 90 * SPACE, TOP - 88 * SPACE)
+    cells = rest_cells.of_bar([far, barline(600)], 10, TOP, SPACE, [(350, 550)], lambda box: 8)
+    assert [cell.count for cell in cells] == [8]
+
+
+def test_rests_a_copyist_drew_as_two_blocks_are_said():
+    """An 8 between two blocks was a chord of whole notes, a 5 a bar of two half rests, and nothing was said."""
+    def block(x):
+        return token("rest_half", x - 6, x + 6, TOP + 30, TOP + 41)
+    def low_rest(x):                       # a second voice's half rest
+        return token("rest_half", x - 6, x + 6, TOP + 34, TOP + 40)
+    bars = [(10, 300, [token("clef_perc", 12, 30), block(90), number_as_note(155), block(220)]),
+            (300, 600, [block(390), block(510)]), (600, 980, [head(700), low_rest(680), low_rest(900)])]
+    now, doubts, put = written(score(NOTE, REST, NOTE), bars, picture(), {})
+    assert [(d["measure"], d["kind"], d["resolved"]) for d in doubts] == [
+        (0, rest_counts.UNREAD, ""), (1, rest_counts.UNREAD, "")]
+    assert len(now) == 3 and now[0].find("note/pitch") is not None      # said, not changed
+    bars[1] = (300, 600, [head(450)])
+    assert written(score(NOTE, NOTE, NOTE), bars, picture(), {})[1] == []      # one alone may be anything
