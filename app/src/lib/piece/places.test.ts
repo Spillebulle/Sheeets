@@ -19,7 +19,7 @@ const NOWHERE = {};
 function entry(shown: Map<number, Preview>, marks: Marking[]) {
   const drawing = { state: "v/a", pages: 2, shown };
   const e = { key: "0:p", n: 0, surface: "score", drawing, rev: 1, hidden: [] as string[], versionId: "v",
-    marks: { live: new Map(marks.map((m) => [m.id, m])), knows: () => true, mapsTo: () => NOWHERE } };
+    marks: { live: new Map(marks.map((m) => [m.id, m])), knows: () => true, unsure: () => false, loose: [], mapsTo: () => NOWHERE } };
   return { e: e as unknown as Entry, drawing };
 }
 
@@ -64,10 +64,11 @@ describe("markings placed by bar on a drawing that is written on", () => {
     expect(after[0].y).toBeGreaterThan(before[0].y);
   });
 
-  it("are not placed by a page's staves as they were where a write moved its bars, until it is measured", () => {
+  it("stay where they stood where a write moved the page's bars, until it is measured; a doubt is not placed meanwhile", () => {
     // Task 21 review: a page drawn again and not measured yet kept its old
     // boxes, so after a bar was put in a marking stood in the bar that used
-    // to be there.  A marking in the wrong bar is worse than none.
+    // to be there.  A marking in the wrong bar is worse than none: it is placed
+    // by the page before until then, which is still the one on the screen.
     const places = new Places();
     // (each page says where it ends: page 1 holds drawn bars 0 and 1, page 2 the rest)
     const one = { ...page(1, SVG1), through: 2 }, two = { ...page(2, SVG1 + " "), through: 4 };
@@ -79,7 +80,7 @@ describe("markings placed by bar on a drawing that is written on", () => {
     const written = { ...page(2, SVG2), measures: 5, origins: [0, 1, null, 2, 3], through: 5 } as Preview;
     drawing.state = "v/b";
     drawing.shown = new Map([[1, { ...one, measures: 5, origins: [0, 1, null, 2, 3] }], [2, written]]);
-    expect(places.layoutOf(e).pages.get(2) ?? []).toHaveLength(0);
+    expect(places.layoutOf(e).pages.get(2)!.map((p) => p.x)).toEqual([0.7]);
     expect(places.doubtsOn({ ...e, doubts: [3] } as unknown as Entry, 2)).toHaveLength(0);
     // page 1, measured, is placed as it was, and the bar not placed on page 2 is not taken
     // for part of page 1's last bar either (a bar is placed in the rest drawn before it)
@@ -168,6 +169,20 @@ describe("places on a page drawn before a save", () => {
     expect(written(places, e, 2, 0.7)).toEqual(["v1", 3]);
     expect(places.layoutOf(e).pages.get(1)!.map((p) => Math.floor(p.x * 5))).toEqual([4]);
     expect(places.layoutOf(e).pages.get(2)!.map((p) => Math.floor(p.x * 5))).toEqual([3]);
+  });
+  it("a marking stays where it stood while the server has not said where its bar is now, and is not said to have lost it", () => {
+    const { places, e, drawing } = play([drawn({ is: "v1", origins: [0, 1, 2, 3, 4] })], [at(3, "v0"), at(1, "v1")], { v1: { v0: [0, 1, 2, 3] } });
+    const before = places.layoutOf(e).pages.get(1)!;
+    expect(before).toHaveLength(2);
+    // another device's version, whose bars are known from v1 only: v0's are for the server to say
+    const next = drawn({ is: "v2" });
+    drawing.shown = new Map([[1, next]]); drawing.state = "v2/a";
+    Object.assign(e.marks, { knows: () => true, unsure: () => true, mapsTo: () => ({ v1: [0, 1, 3, 4] }) });
+    places.keep(next, row);
+    const now = places.layoutOf(e);
+    expect(now.pages.get(1)!.map((p) => p.m.id).sort()).toEqual(["v0-3", "v1-1"]);
+    expect(now.pages.get(1)!.find((p) => p.m.id === "v0-3")!.x).toBe(before.find((p) => p.m.id === "v0-3")!.x);
+    expect(now.unplaced).toEqual([]);
   });
   it("a doubt is placed by the version whose it is, or not at all", () => {
     const { places, e } = play([drawn({ is: "v2" })], [], { v2: {} });

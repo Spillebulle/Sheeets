@@ -12,7 +12,8 @@ import {
   type Action, type ActionKind, type ActionRecord, type ActionState,
 } from "./history";
 import type { Api } from "./api";
-import { newId, type Marking } from "./marks";
+import { packed, unpacked, worked, type KeptLink, type Link, type Maps } from "./barlinks";
+import { newId, type Marking, type Put } from "./marks";
 
 export type Op =
   | { op: "add"; annotation: Marking } | { op: "remove"; id: string } | { op: "restore"; id: string }
@@ -28,7 +29,14 @@ export type Pulled = {
   of?: string;
 };
 
-export type Kept = { pending: Op[]; refused: Op[] };
+/** Drawn on a page whose bars are not known yet (it is not drawn, or not measured): where it lies on the page, until it
+ *  can be said which bar that is.  It is on the page and on the device meanwhile. */
+export type Loose = Put & { removed: string[]; said: Said };
+
+/** `links`: saves made here whose places the server has not told of yet (`barlinks.ts`). */
+export type Kept = { pending: Op[]; refused: Op[]; loose?: Loose[]; links?: KeptLink[] };
+/** Whether there is nothing in it to keep. */
+export const nothingKept = (kept: Kept): boolean => !kept.pending.length && !kept.refused.length && !kept.loose?.length && !kept.links?.length;
 /** A piece's markings as last seen, for opening it with no network. */
 export type Seen = {
   live: Marking[]; gone: Marking[]; actions: Action[]; more: boolean; cursor: number; past: number;
@@ -51,13 +59,13 @@ export const browserKeeper: Keeper = {
   load(piece) {
     try {
       const found = JSON.parse(localStorage.getItem(KEY + piece) ?? "null");
-      if (found && Array.isArray(found.pending)) return { pending: found.pending, refused: found.refused ?? [] };
+      if (found && Array.isArray(found.pending)) return { ...found, refused: found.refused ?? [] };
     } catch { /* nothing kept */ }
     return { pending: [], refused: [] };
   },
   save(piece, kept) {
     try {
-      if (kept.pending.length || kept.refused.length) localStorage.setItem(KEY + piece, JSON.stringify(kept));
+      if (!nothingKept(kept)) localStorage.setItem(KEY + piece, JSON.stringify(kept));
       else localStorage.removeItem(KEY + piece);
     } catch { /* this visit only */ }
   },
@@ -65,9 +73,9 @@ export const browserKeeper: Keeper = {
 
 /** Send these, and say what has happened since the two cursors (the
  *  markings' and the history's). */
-export type Sender = (ops: Op[], after: number, history: number) => Promise<Pulled>;
+export type Sender = ((ops: Op[], after: number, history: number) => Promise<Pulled>) & { of?: string };
 
-const NONE: Record<string, (number | null)[]> = {};
+const NONE: Maps = {};
 
 export class Markings {
   live = new Map<string, Marking>();
@@ -83,17 +91,93 @@ export class Markings {
   /** The version `maps` lead to, where that is known (kept by an app before 0.9.3 it is not), and those of the last few
    *  versions asked about: after a save the pages are still the version before's for a moment. */
   private mapped: string | undefined;
-  private held = new Map<string, Record<string, (number | null)[]>>();
+  private held = new Map<string, Maps>();
+  /** The saves made here, newest last: those some marking was drawn on, and the last. */
+  private links: Link[] = [];
+  /** Worked out from the links, and not told by the server yet: `true` where everything known before is in it. */
+  private own = new Map<string, boolean>();
   /** Whether it is known where the bars of other versions are in this one. */
-  knows(version: string): boolean { return this.held.has(version) || this.mapped === undefined; }
+  knows(version: string): boolean { return this.held.has(version) ? this.own.get(version) !== false : this.mapped === undefined; }
   /** Where they are, by version: none where it is not known. */
-  mapsTo(version: string): Record<string, (number | null)[]> { return this.held.get(version) ?? (this.mapped === undefined ? this.maps : NONE); }
+  mapsTo(version: string): Maps { return this.held.get(version) ?? (this.mapped === undefined ? this.maps : NONE); }
+  /** Whether a bar that is not in them may be there all the same: the server has not said yet. */
+  unsure(version: string): boolean { return !this.knows(version) || this.own.has(version); }
   private holdMaps(version: string | undefined): void {
     this.mapped = version;
     if (version === undefined) return;
     this.held.delete(version);
     this.held.set(version, this.maps);
-    while (this.held.size > 4) this.held.delete(this.held.keys().next().value!);
+    this.own.delete(version);
+    this.letGo();
+  }
+  // The version a stay in Edit began on is what every save of it is counted from: it never goes.  (Of four it was the
+  // first to, at the fifth save, and every marking left the page until the server answered: 2027-01-01.)
+  private letGo(): void {
+    const base = new Set(this.links.map((l) => l.of));
+    for (const version of [...this.held.keys()].slice(0, -4)) if (!base.has(version)) { this.held.delete(version); this.own.delete(version); }
+  }
+
+  /** A save made `is` of these bars of `of`: where everything is in it is known from now on. */
+  link(is: string, of: string, bars: (number | null)[]): void {
+    if (is === of || (this.held.has(is) && !this.own.has(is)) || this.links.some((l) => l.is === is && l.of === of)) return;
+    const used = new Set<string>();
+    for (const some of [this.live, this.gone]) for (const m of some.values()) if (m.anchor.surface === "score") used.add(m.anchor.version);
+    this.links = [...this.links.filter((l) => l.is !== is && (used.has(l.is) || l.is === this.mapped)), { is, of, bars: [...bars] }];
+    this.work();
+    this.save();
+    this.onChange();
+  }
+  /** What the links say of the versions the server has not told of; and where the bars of each save are in the others. */
+  private work(): void {
+    for (const l of this.links) {
+      if (this.held.has(l.is) && !this.own.has(l.is)) continue;
+      const before = [l.of, ...this.links.filter((o) => o.of === l.of && o.is !== l.is).map((o) => o.is)];
+      const whole = before.some((v) => this.held.has(v) && this.knows(v)) || this.mapped === undefined;
+      this.held.set(l.is, worked(l, this.links, (v) => this.held.get(v) ?? (this.mapped === undefined ? this.maps : undefined)));
+      this.own.set(l.is, whole);
+    }
+    // (an undo back past a save shows the version before again, with what was drawn on the one after it)
+    for (const l of this.links) {
+      const had = this.held.get(l.of);
+      if (had && !had[l.is]) this.held.set(l.of, { ...had, [l.is]: l.bars });
+    }
+    this.letGo();
+  }
+  /** Kept until the server has told of the last of them. */
+  private linksKept(): KeptLink[] {
+    const last = this.links.at(-1);
+    return last && this.own.has(last.is) ? this.links.map(packed) : [];
+  }
+
+  /** Drawn where no bar is known yet (`Loose`). */
+  loose: Loose[] = [];
+  hold(one: Loose): void {
+    // (one that lay loose already, moved: it stands for what that one stood for)
+    const off = this.loose.filter((had) => one.removed.includes(had.m.id));
+    const removed = [...one.removed.filter((id) => !off.some((had) => had.m.id === id)), ...off.flatMap((had) => had.removed)];
+    this.loose = [...this.loose.filter((had) => !off.includes(had)), { ...one, removed }];
+    this.save();
+    this.onChange();
+  }
+  /** What lies on a page whose bars are known now is put in its bar.  `at`: the marking with its anchor, null where there is still none. */
+  settle(page: number, pages: number, at: (one: Loose) => Marking | null): boolean {
+    let some = false;
+    for (const one of this.loose) {
+      if (one.page !== page && !(one.page > pages && page === pages)) continue;
+      const made = at(one);
+      if (!made) continue;
+      // (kept twice for a moment rather than not at all: the same name, so it is one marking)
+      this.act({ added: [made], removed: one.removed.flatMap((id) => this.live.get(id) ?? []) }, one.said);
+      this.loose = this.loose.filter((o) => o !== one);
+      this.save();
+      some = true;
+    }
+    if (some) this.onChange();
+    return some;
+  }
+  private save(): void {
+    const links = this.linksKept();
+    this.keeper.save(this.piece, { pending: this.pending, refused: this.refused, ...(this.loose.length ? { loose: this.loose } : {}), ...(links.length ? { links } : {}) });
   }
   pending: Op[];
   refused: Op[];
@@ -105,8 +189,11 @@ export class Markings {
     const kept = keeper.load(piece);
     this.pending = kept.pending;
     this.refused = kept.refused;
+    this.loose = (kept.loose ?? []).filter((one) => !this.pending.some((op) => op.op === "add" && op.annotation.id === one.m.id));
+    this.links = (kept.links ?? []).map(unpacked);
     // What was drawn and not yet sent is on the page from the start.
     for (const op of this.pending) this.fold(op);
+    if (this.links.length) { this.mapped = ""; this.work(); }
   }
 
   /** What the keeper holds of what was seen is what is here. */
@@ -125,7 +212,9 @@ export class Markings {
       this.actions = ordered([...seen.actions, ...mine]);
       Object.assign(this, { more: seen.more, cursor: seen.cursor, past: seen.past, maps: seen.maps });
       this.holdMaps(seen.mapped);
+      this.work();
       for (const op of this.pending) this.fold(op);
+      this.loose = this.loose.filter((one) => !this.live.has(one.m.id) && !this.gone.has(one.m.id));
       this.onChange();
     })();
     return this.recalling;
@@ -152,15 +241,29 @@ export class Markings {
   private queue(ops: Op[]): void {
     if (ops.length) this.seenIs = false;
     for (const op of ops) { this.fold(op); this.pending.push(op); }
-    this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
+    this.save();
     this.onChange();
   }
 
   /** Do one thing.  It becomes the newest row of the history, and the rows
    *  that were undone and could have been redone are dropped. */
   act(step: Step, said: Said): Action | null {
+    const [was] = step.removed, [made] = step.added;
+    if (was && made && made.anchor === was.anchor) {
+      // (another size, colour or wording of one that lies loose, or did when it was taken hold of)
+      const lies = this.loose.find((one) => one.m.id === was.id), now = this.live.get(was.id);
+      if (lies) { this.hold({ ...lies, m: made, removed: [was.id] }); return null; }
+      if (now && now.anchor !== was.anchor) step = { ...step, added: [{ ...made, anchor: now.anchor, ...(now.kind === "span" ? { to: now.to, d: now.d } : {}) } as Marking] };
+    }
     const removed = step.removed.filter((m) => this.live.has(m.id));
-    if (!step.added.length && !removed.length) return null;
+    const lay = this.loose.length;
+    if (lay) {
+      // (one that lies loose, moved or rubbed out: what it stood for goes with it)
+      const off = this.loose.filter((one) => step.removed.some((m) => m.id === one.m.id));
+      for (const one of off) for (const id of one.removed) { const m = this.live.get(id); if (m && !removed.includes(m)) removed.push(m); }
+      if (off.length) this.loose = this.loose.filter((one) => !off.includes(one));
+    }
+    if (!step.added.length && !removed.length) { if (lay !== this.loose.length) { this.save(); this.onChange(); } return null; }
     const record: ActionRecord = { id: newId(), ...said, added: step.added.map((m) => m.id), removed: removed.map((m) => m.id), at: Date.now() / 1000 };
     this.queue([
       ...this.actions.filter((a) => a.state === "undone").map((a): Op => ({ op: "state", id: a.id, state: "dropped" })),
@@ -171,7 +274,7 @@ export class Markings {
     return this.actions.find((a) => a.id === record.id) ?? null;
   }
 
-  get canUndo(): boolean { return undoTarget(this.actions) !== null; }
+  get canUndo(): boolean { return this.loose.length > 0 || undoTarget(this.actions) !== null; }
   get canRedo(): boolean { return redoTarget(this.actions) !== null; }
 
   private has = (id: string) => this.live.has(id);
@@ -179,6 +282,13 @@ export class Markings {
   /** Take back the last row that is done.  `missed`: how many of its
    *  markings something later had already changed. */
   undo(): { action: Action; missed: number } | null {
+    const last = this.loose.at(-1);
+    if (last) {
+      this.loose = this.loose.slice(0, -1);
+      this.save();
+      this.onChange();
+      return { action: { id: newId(), ...last.said, added: [last.m.id], removed: last.removed, at: Date.now() / 1000, seq: null, state: "undone", mine: true }, missed: 0 };
+    }
     const action = undoTarget(this.actions);
     if (!action) return null;
     const { ops, missed } = reversal(action, this.has);
@@ -240,7 +350,12 @@ export class Markings {
     }
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
-    if (pulled.maps) { this.maps = pulled.maps; this.holdMaps(pulled.of); }
+    if (pulled.maps) {
+      const kept = this.linksKept().length;
+      this.maps = pulled.maps; this.holdMaps(pulled.of);
+      this.work();                                    // (a save made since is worked out from it)
+      if (kept && !this.linksKept().length) this.save();
+    }
     if (!nothing) this.keeper.keep?.(this.piece, {
       live: [...this.live.values()], gone: [...this.gone.values()], actions: [...this.actions], more: this.more,
       cursor: this.cursor, past: this.past, maps: this.maps, ...(this.mapped ? { mapped: this.mapped } : {}),
@@ -269,19 +384,21 @@ export class Markings {
    * so the queue behind it can go.
    */
   sync(send: Sender): Promise<void> {
-    if (this.sending) return this.sending.then(() => (this.pending.length ? this.sync(send) : undefined));
+    // (asked for another version meanwhile, a save made since: its places are asked for too.  They were not, and came
+    // with the next marking drawn)
+    if (this.sending) return this.sending.then(() => (this.pending.length || (send.of && !this.trouble && (!this.held.has(send.of) || this.own.has(send.of))) ? this.sync(send) : undefined));
     const lot = this.pending.slice(0, 500);
     this.sending = send(lot, this.cursor, this.past).then((pulled) => {
       this.pending = this.pending.slice(lot.length);
       this.trouble = "";
-      this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
+      this.save();
       this.merge(pulled);
     }, (error: { status?: number; message?: string }) => {
       const status = error?.status ?? 0;
       if (lot.length && (status === 422 || status === 413 || status === 404)) {
         this.refused.push(...lot);
         this.pending = this.pending.slice(lot.length);
-        this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
+        this.save();
         this.keeper.keep?.(this.piece, null);       // it has what was refused in it
         this.seenIs = false;
         this.trouble = `${lot.length} change${lot.length === 1 ? " was" : "s were"} refused by the server and kept on this device: ${error?.message ?? ""}`;
@@ -302,9 +419,11 @@ let keeper = browserKeeper;
 export function keepMarkingsIn(other: Keeper): void { keeper = other; opened.clear(); }
 
 export function marksSender(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Sender {
-  return async (ops, after, history) => ({ ...await (ops.length
+  const send: Sender = async (ops, after, history) => ({ ...await (ops.length
     ? api.post<Pulled>(`/api/pieces/${piece}/annotations`, { ops, after, version: version ?? undefined, history })
     : api.get<Pulled>(`/api/pieces/${piece}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`)), ...(version ? { of: version } : {}) });
+  if (version) send.of = version;
+  return send;
 }
 
 /** Send what was drawn on a piece and take in what others drew, without
@@ -315,6 +434,13 @@ export async function markingsKept(api: Pick<Api, "get" | "post">, piece: string
   await marks.recalled();
   await marks.sync(marksSender(api, piece, version));
   return marks;
+}
+
+/** A save made here, for the piece's markings (`Markings.link`). */
+export function savedAs(piece: string, is: string, of: string, bars: (number | null)[]): void {
+  let found = opened.get(piece);
+  if (!found) { found = new Markings(piece, keeper); opened.set(piece, found); }
+  found.link(is, of, bars);
 }
 
 /** The markings of a piece for as long as the tab lives: opened again (with

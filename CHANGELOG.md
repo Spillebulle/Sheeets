@@ -11,6 +11,8 @@ are the releases of the apps; what changed in the reading itself is in
 - The app starts with your library even where its storage has trouble, and Settings says so. "Try again" on the start screen now looks for the copy on the device again too.
 - Edits sent just before the app was killed are no longer sent a second time.
 - After a bar is put in or taken out, markings, doubts and remarks stay on their own bars, and a new one is stored on the bar you put it on. Before, those behind that bar could be shown and stored a bar or two off, also after the piece was opened again.
+- What you draw or type on a page is kept also when another device's edit arrives at that very moment. Before, a word being typed could be lost.
+- Markings stay on the page right after an edit, also with no network. Before, they could be gone for some seconds until the server had answered.
 - When the server's reader loses its graphics card it says so, gives the piece back and restarts to get the card again. The top bar shows "No graphics card" or "Fast reader away" until it is back.
 - The server has to be updated to this release too.
 

@@ -69,7 +69,9 @@ export const AGAIN_QUIET = 1200;
  *  from what was kept, until `focus`. */
 type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string>; opens?: boolean;
   /** Keep the piece's other pages on the device too: the app. */
-  fills?: boolean; fillQuiet?: number; againQuiet?: number };
+  fills?: boolean; fillQuiet?: number; againQuiet?: number;
+  /** A page is the saved version `is`'s, and its bars are these of `of`: told of each save made here. */
+  savedAs?: (is: string, of: string, bars: (number | null)[]) => void };
 type Asked = { page: number; kept: boolean };
 
 /** The bars of page `p` (from 1): first, and the first after it. */
@@ -111,6 +113,7 @@ export class Drawing {
   private stopWaiting: () => void = () => {};
   private over = false;
   private againQuiet: number;
+  private savedAs: Deps["savedAs"];
   private notAgain: () => void = () => {};
   // Pages no edit since `state` has touched, whose drawings on the device
   // under that state's name are those of this one too (`untouched`).
@@ -133,6 +136,7 @@ export class Drawing {
     this.fills = !!deps.fills;
     this.fillQuiet = deps.fillQuiet ?? FILL_QUIET;
     this.againQuiet = deps.againQuiet ?? AGAIN_QUIET;
+    this.savedAs = deps.savedAs;
     live.add(this);
     this.open();
   }
@@ -272,7 +276,7 @@ export class Drawing {
   edited(got: Preview, opts: { local?: boolean; bars?: number[] | null } = {}): void {
     this.untouched(got, opts.bars ?? null);
     this.state = stateKey(this.version, this.unsent());
-    if (this.state === this.version) got.is = this.version;
+    if (this.state === this.version) { got.is = this.version; this.tell(got); }
     const was = this.starts, wasOrigins = this.origins;
     const now = got.starts ?? was, nowOrigins = got.origins;
     const mine = span(now, nowOrigins.length, got.page);
@@ -332,6 +336,7 @@ export class Drawing {
     this.fillQuiet = Math.max(this.fillQuiet, FILL_QUIET_EDITING);
     if (behind) { this.since = null; this.ids.clear(); this.stored.clear(); return this.writes; }
     if (to === newVersion) this.shown = new Map([...this.shown].map(([p, page]) => [p, this.stale.has(p) ? page : { ...page, is: newVersion }]));
+    for (const [p, page] of this.shown) if (!this.stale.has(p) && page.is === newVersion) { this.tell(page); break; }
     const unstored = [...this.shown].filter(([p]) => !this.stored.has(p) && !this.stale.has(p));
     const all = [...this.shown.keys()];
     const before = [...this.shown];
@@ -584,6 +589,7 @@ export class Drawing {
     // device by an app before 0.9.3 say nothing of it, and were taken for counted from the new version)
     got.of ??= this.version;
     got.is = this.state === this.version ? this.version : undefined;
+    this.tell(got);
     // a page kept from last time does not overrule where the pages begin as
     // drawn now: the editor finds a page holding less than thought as it draws
     if (got.starts && (!fromKept || !this.starts.length)) {
@@ -612,6 +618,13 @@ export class Drawing {
     this.touch(page);
     this.shown = held;
     Drawing.makeRoom(this, page);
+  }
+
+  private told = "";
+  private tell(p: Preview): void {
+    if (!p.is || !p.of || p.is === p.of || this.told === p.is) return;
+    this.told = p.is;
+    this.savedAs?.(p.is, p.of, p.origins);
   }
 
   /** A page kept that begins or ends elsewhere than the pages now do. */

@@ -136,6 +136,8 @@
   type Layer = { svg: string;
     /** The page of the part it is a drawing of. */
     page: number;
+    /** What it is a drawing of, as it was when it was put on. */
+    of: Preview;
     kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
     /** The screen density its picture was painted at. */
     dense?: number;
@@ -263,10 +265,11 @@
       }
       el.className = "ink";
       stack!.append(el);
-      layer = { svg: text, page, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
+      layer = { svg: text, page, of: preview, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
       if (parts) { build(layer, parts.rest, parts.measures, whole); if (!(ahead && !soon && !edit && !needsPlaces)) hurry(layer); }
       if (kind === "dom") performance.mark?.(parts ? "page laid out in parts" : "page laid out whole");
     }
+    layer.of = preview;
     const before = current;
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
@@ -931,6 +934,9 @@
    *  pages of the stress part: the same boxes, within 0.0006 page widths, a
    *  one-line staff given the five lines' height round its line, which places
    *  a marking where the line alone did (`marks.band`). */
+  /** What the drawing on the screen is of: the page before, for as long as the new one is not put on. */
+  export function onScreen(): Preview | null { return current ? (current.svg === preview.svg ? preview : current.of) : null; }
+
   // `of`: the drawing they are asked of.  The one on the screen may still be the one before (an edit just made):
   // taken for the new one's, every bar after one put in stood a bar off.
   export function staffBoxes(of?: string): { boxes: PageIndex["boxes"]; unit: number } | null {
@@ -948,7 +954,8 @@
         const k = root.getBoundingClientRect().width / w || 1;
         // A picture's drawing is laid out aside, unseen, measured and taken out.
         const began = performance.now(), el = layer.kind === "dom" ? layer.el : aside(layer.svg);
-        try { geo = scaled(measured(el, bars, through, "staves"), 1 / k); }
+        const its = layer.svg === preview.svg ? preview : layer.of;
+        try { geo = scaled(measured(el, its.bars, its.through, "staves"), 1 / k); }
         finally { if (el !== layer.el) { el.remove(); performance.measure?.("staff boxes aside", { start: began }); } }
         at = w;
       }

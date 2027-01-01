@@ -7,6 +7,7 @@
 // (`POST /api/pieces/<id>/print`, `printing.py`) puts the pages, the paper
 // and the markings together.
 import type { Api } from "./api";
+import type { Maps } from "./barlinks";
 import { markingsKept } from "./markstore";
 import { laidOut, type Marking, type PageIndex, type View } from "./marks";
 import { marksSvg } from "./marksvg";
@@ -39,7 +40,7 @@ export function playPaper(all: AllPrefs | null, piece: string, setlist: string |
  *  print string has them (not needed for the original). */
 export function printBody(o: {
   all: AllPrefs; piece: string; version: string | null; ask: PrintAsk; markings: Iterable<Marking>;
-  maps: Record<string, (number | null)[]>; hidden: string[]; index: PageIndex | null; print: string; fonts: { ui: string };
+  maps: Maps; hidden: string[]; index: PageIndex | null; print: string; fonts: { ui: string };
 }) {
   const values = inForce(o.all, o.ask.setlist ?? null, o.piece).values;
   const paper: Paper = o.ask.paper === "play" ? values.paper : "white";

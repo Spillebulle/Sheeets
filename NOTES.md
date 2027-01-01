@@ -22388,6 +22388,37 @@ The second bar of two was `staffBoxes`: asked while the drawing before was still
 - **The app without this** (0.9.2): opening the piece or the app again does not help. Another print size does, as does "Keep everything" off and on again: both draw the pages anew.
 - **Left**: something written on the very bar that is put in and not sent yet is stored from its neighbour's edge. It looks right on the page.
 
+## What is seen on the page stays (offline-safe, 2027-01-01)
+
+Found by qa on the owner's tablet and forced on a PC (`tools/qa/hold_and_gap.mjs gap=`,
+`tools/qa/lift.mjs down= downstamp= text=`, branch `qa-android-loss`):
+
+| | before |
+|---|---|
+| a stroke made while another device's edit arrives | 4 of 45 gone at the lift, not stored, nothing said. Forced in a browser at a quarter of its speed, the pen put down from 300 ms before the new page is shown to 70 ms after: 38 of 100 strokes and 28 of 68 stamps, in the build before e373bb3 35 and 25: it is old, seen in 0.9.2 too |
+| a word typed while it arrives | gone: 8 of 32; in 0.9.2 1 of 8 |
+| after the fifth save of one stay in Edit, and every one after it | no marking in Play until the server had answered: 6.4 s on a piece with 33 versions, with no network for good |
+| after the first save of a stay | the same, also in 0.9.2 |
+
+**The stroke.** A new drawing is known before it is on the screen, and on the screen before its staves are measured and kept (a frame and a task
+later). A press asked where the bars are on the *new* page, got none, and at the lift `if (anchor)` had no else. Now (`piece/putting.ts`):
+
+- **A press takes the page as it is on the screen** (`Page.onScreen`), with its staves, and what is made there is anchored by that page at the lift,
+  in the version *it* counts from, whatever has come since. The server places it in the newer one.
+- **Where no bar is known there either** (nothing drawn yet, or the page's only bars are put in and not saved) the marking lies where it was drawn:
+  `Markings.loose`, kept with the markings not sent, through a kill of the app. It is shown, can be moved, rubbed out and undone, and is put in its
+  bar when the page is measured (`settle`). It is not sent before that.
+- One way in for strokes, signs, signs with two ends, moved markings, moved ends and typed text. Typed text goes by the page as it was when the box was opened.
+- A pen's or mouse's stroke cut short (the system's `pointercancel`, another mode, the piece closed) is kept up to there. A finger's is not: Android
+  cancels a palm the same way.
+
+**The markings after a save.** `markstore` held the maps of four versions, and every save of a stay is counted from the version the stay began on:
+at the fifth that one fell out. It stays now. And the answer is not waited for: a drawn page of a save knows which of its bars is which of the version
+before (`origins`), so the maps to the new version are worked out on the device (`lib/barlinks.ts`, `Markings.link`), kept until the server has
+given its own, and replaced by those. Only what cannot be told here (another device's version, a bar put in and then moved about) waits for the server,
+and such a marking stays where it stood meanwhile. A page not measured yet has its markings where the page before had them: it is that page that is
+still on the screen. Doubts and the bar heard are not placed so: they were not there to begin with.
+
 ## Builds that clean up after themselves (tidy-builds, 2027-01-01)
 
 Docker's classic builder, which the servers use, gives the name to the new image and leaves the one before it without any. Nothing took those
