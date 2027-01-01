@@ -17,6 +17,7 @@ it, and the measured figures: D:\\sheeets-work\\remote\\README.md.
     python tools/remote/camp.py pause TAG | kill TAG | rm TAG
     python tools/remote/camp.py fetch PATH_ON_SERVER LOCAL_DIR
     python tools/remote/camp.py sh -- COMMAND...
+    python tools/remote/camp.py teardown [--host ...] [--volume]   the round is over: container and image go
     python tools/remote/camp.py npm [--worktree DIR] [--test] [--wait]   (web app built on fridge, fetched back)
 
 Every command takes `--host` (default fridge; `test` defaults to pancake).
@@ -37,6 +38,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from docker_api import Docker, tar_of, untar  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import leftovers  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 NAME = "sheeets-camp"
@@ -87,12 +90,49 @@ def split_by_host(groups: str, forced: str = "") -> dict[str, list[str]]:
 
 # ------------------------------------------------------------------ setup
 
+def caller(d: Docker):
+    """This host's Docker as `leftovers.py` asks it."""
+    return lambda method, path, params=None: d.http.request(method, d.prefix + path, params=params)
+
+
+def busy(d: Docker) -> str:
+    """What runs in the campaign's container now; empty where nothing does."""
+    code, out = d.exec(NAME, ["sh", "-c", "ps -eo args | grep '[c]amp_server.py' | head -3"])
+    return out.strip() if code == 0 else f"could not be asked ({out.strip()[:100]})"
+
+
+def teardown(host: str, volume: bool = False) -> None:
+    """The round is over: the container, its unnamed volumes and the image name
+    it was made from go.  The campaign's own volume (sets, readings, scores)
+    goes only with `--volume`: nothing can bring a reading back."""
+    with Docker(host) as d:
+        have = d.container(NAME)
+        if have and have["State"]["Running"]:
+            running = busy(d)
+            if running:
+                raise SystemExit(f"{host}: {NAME} is at work, nothing was taken away: {running}")
+        if have:
+            d.call("DELETE", f"/containers/{NAME}", params={"force": 1, "v": 1})   # v: the unnamed volumes only
+            say(f"{host}: container {NAME} is gone")
+        mine = IMAGE[host][1]
+        was = d.http.get(d.prefix + f"/images/{mine}/json")
+        leftovers.sweep(caller(d), lambda text: say(f"{host}: {text}"), names=[mine],
+                        only=[was.json()["Id"]] if was.status_code == 200 else [])
+        if volume:
+            d.call("DELETE", f"/volumes/{VOLUME}")
+            say(f"{host}: volume {VOLUME} is gone")
+        else:
+            say(f"{host}: volume {VOLUME} is kept (--volume takes it away)")
+
+
 def setup(host: str, renew: bool = False) -> None:
     with Docker(host) as d:
         source, mine = IMAGE[host]
         have = d.container(NAME)
+        was = d.http.get(d.prefix + f"/images/{mine}/json")
         if have and renew:
-            d.call("DELETE", f"/containers/{NAME}", params={"force": 1})     # the volume stays
+            # the volume stays; `v` takes the two unnamed ones the image declares
+            d.call("DELETE", f"/containers/{NAME}", params={"force": 1, "v": 1})
             have = None
         if have and not have["State"]["Running"]:
             d.call("POST", f"/containers/{NAME}/start")
@@ -117,6 +157,8 @@ def setup(host: str, renew: bool = False) -> None:
                 "Labels": {"com.centurylinklabs.watchtower.enable": "false", "purpose": "sheeets campaign"}})
             d.call("POST", f"/containers/{NAME}/start")
             say(f"{host}: container {NAME} made from {mine} ({image_id[7:19]})")
+            if was.status_code == 200 and was.json()["Id"] != image_id:
+                leftovers.sweep(caller(d), lambda text: say(f"{host}: {text}"), only=[was.json()["Id"]])
         d.exec(NAME, ["mkdir", "-p", "/camp/bin", "/camp/sets", "/camp/snap", "/camp/runs", "/camp/jobs",
                       "/camp/tmp", "/camp/logs", "/camp/build"])
         put_tools(d)
@@ -341,7 +383,7 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
             "Image": "node:22-bookworm", "Cmd": ["sh", "-c", script], "WorkingDir": where,
             "Env": ["SHEEETS_PYTHON=python3", "CI=1"],
             "HostConfig": {"Binds": [f"{VOLUME}:/camp"], "Memory": 8 * 2**30},
-            "Labels": {"com.centurylinklabs.watchtower.enable": "false"}}).json()
+            "Labels": {"com.centurylinklabs.watchtower.enable": "false", leftovers.THROWAWAY: "1"}}).json()
         cid = made["Id"]
         try:
             t = time.time()
@@ -359,7 +401,7 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
                 untar(got, target)
                 say(f"built web app fetched into {target / 'web'}")
         finally:
-            d.call("DELETE", f"/containers/{cid}", params={"force": 1})
+            d.call("DELETE", f"/containers/{cid}", params={"force": 1, "v": 1})
             d.exec(NAME, ["rm", "-rf", where])         # node_modules is ~0.5 GB a build; the npm cache stays
     return name
 
@@ -377,6 +419,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup")
     s.add_argument("--renew", action="store_true", help="re-tag the newest image and make the container anew")
+    td = sub.add_parser("teardown")
+    td.add_argument("--volume", action="store_true", help="the sets, readings and scores on that server too")
     p = sub.add_parser("push")
     p.add_argument("--worktree", default=".")
     t = sub.add_parser("test")
@@ -440,6 +484,9 @@ def main(argv=None) -> int:
     if a.cmd == "setup":
         for h in (["fridge", "pancake"] if host == "both" or not a.host else [host]):
             setup(h, a.renew)
+    elif a.cmd == "teardown":
+        for h in (["fridge", "pancake"] if host == "both" else [host]):
+            teardown(h, a.volume)
     elif a.cmd == "push":
         push(Path(a.worktree).resolve(), ["fridge", "pancake"] if a.host in ("", "both") else [a.host])
     elif a.cmd == "test":

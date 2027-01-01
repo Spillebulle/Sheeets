@@ -681,7 +681,9 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
     """`found` for a page of several parts, one staff each: a bar is a rest
     of many bars only in every part at once (MusicXML's measures are the
     score's), so it is one where every part's staff on the page holds only
-    rest signs and every part's bar is plain rest.  Each staff's count is
+    rest signs and every part's bar is plain rest: also that of a part whose
+    staff this page does not print (a player who opens on one staff and
+    divides later; 2027-01-01).  Each staff's count is
     read as on a part of its own; one count printed between two staves is
     as near both and read for both (`barnum.nearer_another`).  The bar's
     count is the one every staff read; where they differ or one was not
@@ -697,7 +699,7 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
         if not reading or gray is None:
             continue
         here = witness.staves_on(staves, span)
-        if len(here) != len(parts):
+        if not here or len({id(part) for part, _n in here}) != len(here):
             continue
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         page_lines = lines_of(reading)
@@ -706,7 +708,7 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
         for (row, index), tokens in (bars or {}).items():
             by_index.setdefault(index, {})[row] = tokens
         for index, rows in sorted(by_index.items()):
-            if sorted(rows) != list(range(len(parts))) \
+            if sorted(rows) != list(range(len(here))) \
                     or any(index >= len(bars_of) or not _only_rest(bars_of[index])
                            for bars_of in measures):
                 continue

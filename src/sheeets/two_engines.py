@@ -2121,11 +2121,15 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
         failed = None
     found = []
     if boxed:       # octave lines and clefs by the figure the original has at them
-        from . import noteheads, octave_ink
+        from . import drum_clef, noteheads, octave_ink
         before = copy.deepcopy(trial)
         try:
-            found = octave_ink.as_printed(trial, spans, boxed, noteheads.page_images(
-                Path(readings), Path(readings).parent / "pages", spans))
+            pictures = noteheads.page_images(
+                Path(readings), Path(readings).parent / "pages", spans)
+            found = octave_ink.as_printed(trial, spans, boxed, pictures)
+            for page, reading in boxed.items():
+                if pictures.get(page) is not None:
+                    drum_clef.mark(reading, noteheads._picture(pictures[page]))
         except Exception as exc:
             trial, found = before, []
             if warnings is not None:
