@@ -522,8 +522,8 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         tokens, left, top, space, ink, number, old_signs if lone is None else None)
                     if places is not None:
                         places.setdefault(span.page, []).append(
-                            (index, top, space, left, edges[-1] if edges else left))
-                    left = edges[-1] if edges else left
+                            (index, top, space, left, rest_cells.end_of(tokens, left, edges)))
+                    left = rest_cells.end_of(tokens, left, edges)
         lines_drawn = (drawn or {}).get(span.page)
         for index, rows in sorted(by_index.items()):
             cells = [rows.get(row) for row in range(len(here))]

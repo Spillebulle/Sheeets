@@ -149,6 +149,20 @@ def _line_width(ink, space: float) -> float:
     return float(np.median(runs)) if runs.size else 0.0
 
 
+def end_of(tokens: Sequence[dict], left: float, edges: Sequence[float]) -> float:
+    """Where the next bar begins: at this one's last barline, or after the
+    last thing read in it where that barline has no place.
+
+    The reader can keep a sign the page's boxes have no place for.  A double
+    barline without one left the next bar beginning a bar too early, with the
+    thick line of the rest before it inside: a cymbal's note was written over as
+    that rest (2027-01-01)."""
+    if edges:
+        return max(left, edges[-1])
+    return max([left, *(float(t["box"][2]) for t in tokens if "box" in t and witness._real(t) >= REAL
+                        and _cls(t).startswith(("note_", "rest_", "mRest", "multiRest")))])
+
+
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
            thick: Sequence[tuple[float, float]],
            read: Callable[[tuple[float, float, float, float]], int | None],
@@ -160,8 +174,9 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
     this staff.  `read` gives the number over a line in a box, `signs_in`
     what the old signs between two barlines count (`rest_signs.count`)."""
     edges = [x for x in barlines(tokens, space, top if signs_in else None) if x > left + space]
-    if not edges:
-        return None
+    if not edges or any("box" not in t and witness._real(t) >= REAL
+                        and _cls(t).startswith(("note_", "rest_")) for t in tokens):
+        return None                 # no end, or music somewhere in it that has no place
     middle = top + 2 * space
     signs = [tuple(t["box"]) for t in tokens
              if "box" in t and _cls(t).startswith("multiRest") and witness._real(t) >= REAL]

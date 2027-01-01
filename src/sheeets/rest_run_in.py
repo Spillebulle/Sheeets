@@ -169,7 +169,7 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                 if one:
                     out.append(Found(span.page, number, index, one["before"], one["after"],
                                      one["heads"], one["music"], one["signs"], one["ends"], one["edges"]))
-                left = max([left, *rest_cells.barlines(tokens, space, top)])
+                left = rest_cells.end_of(tokens, left, rest_cells.barlines(tokens, space, top))
     return out
 
 

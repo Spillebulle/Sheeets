@@ -235,3 +235,27 @@ def test_a_rest_written_in_is_not_also_said_to_have_no_sign():
         tree, [PageRead(page=1, first_measure=0, measures=2, parts=1)],
         {1: reading(bars)}, {1: picture((330, 960))}, drawn={1: [line]})
     assert put == [(1, 13)] and [d["kind"] for d in doubts] == [rest_counts.KIND]
+
+
+def test_signs_with_no_place_do_not_put_the_rest_before_into_the_next_bar():
+    """A double barline and the whole note after it that the page's boxes had
+    no place for: the next bar seemed to begin a bar too early, held the thick
+    line of the rest before it and no note, and a cymbal was written over as
+    that rest (2027-01-01)."""
+    tree = score(REST, NOTE, REST)
+    sheet = reading([(10, 300, [token("multiRest", 60, 250)]), (300, 600, [number_as_note(450)]),
+                     (600, 900, [token("multiRest", 650, 850)])])
+    unplaced = [t for t in sheet["tokens"].values() if t["cls"]["v"] in ("note_whole", "barLine_single")][:2]
+    assert [t["cls"]["v"] for t in unplaced] == ["barLine_single", "note_whole"]
+    for t in unplaced:
+        del t["box"]
+    rest_counts.as_printed(tree, [PageRead(1, 0, 3, 1)], {1: sheet}, {1: picture((60, 250), (650, 850))},
+                           read=numbers({2: 2, 1: 2, 8: 2, 7: 2}))
+    held = [[n.find("rest") is None for n in m.findall("note")] for m in tree.getroot().find("part")]
+    assert sum(map(any, held)) == 1
+
+
+def test_a_bar_whose_barline_has_no_place_ends_after_what_was_read_in_it():
+    tokens = [token("multiRest", 60, 250), token("dynam_f", 400, 420)]
+    assert rest_cells.end_of(tokens, 10.0, []) == 250
+    assert rest_cells.end_of(tokens, 10.0, [300.0]) == 300
