@@ -175,6 +175,16 @@ def counted(state: dict, key: str = "tree") -> list[int | None]:
     return held[key]
 
 
+def _mover(tree: ET.ElementTree, was: list, now: list, before: ET.ElementTree | None = None):
+    """Where lines and pages begin after the edits that made `tree`, from where
+    they began before them (`before`: the file then; else the version's own)."""
+    still = edits.stillest(tree)
+    if still is None:
+        return lambda starts: one_page.moved(starts, was, now)
+    old, new = was if before is None else edits.origins(before, still), edits.origins(tree, still)
+    return lambda starts: one_page.followed(starts, old, new)
+
+
 def flagged(state: dict) -> list[dict]:
     """The bars of a state that do not add up, counted once.  After a quick
     edit only the bars it changed are counted again."""
@@ -549,9 +559,9 @@ class Desk:
         if relaid or state.get("fresh"):
             made["fresh"] = True
         if "views" in state and not relaid:     # (relaid: found again in `laid_out`)
-            was, now = counted(state), counted(made)
-            made["views"] = {how: {"starts": one_page.moved(view["starts"], was, now), "pages": {},
-                                   "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
+            moved = _mover(tree, counted(state), counted(made), state["tree"])
+            made["views"] = {how: {"starts": moved(view["starts"]), "pages": {},
+                                   "lines": moved(view["lines"]), "was": view["was"]}
                              for how, view in state["views"].items()}
         return self.put(keys[-1], made)
 
@@ -988,10 +998,9 @@ class Desk:
         if how not in views:
             index = shelf.index(how)
             lines = _lines(index)
-            was, now = list(range(len(index["numbers"]))), counted(state)
+            moved = _mover(state["tree"], list(range(len(index["numbers"]))), counted(state))
             first = _starts(index)
-            views[how] = {"starts": one_page.moved(first, was, now), "pages": {},
-                          "lines": one_page.moved(lines, was, now), "was": first}
+            views[how] = {"starts": moved(first), "pages": {}, "lines": moved(lines), "was": first}
         return views[how]
 
     def drawn(self, shelf, state: dict, how: viewer.Print, page: int, measure: int | None

@@ -8,6 +8,7 @@ import pytest
 
 from sheeets import dropped_bars, edits, page_spans
 from sheeets.server import desk, viewer
+from test_breaks import Shelf as Opened
 from test_part_maps import file_of, music
 from tests.test_server_actions import finish
 from tests.test_server_api import client, settings, signed_in, upload, worker  # noqa: F401
@@ -140,6 +141,25 @@ def test_the_editor_draws_what_a_fresh_one_draws_and_says_which_parts_are_printe
         assert got["printed"] == [["P1"], ["P2"]]
         assert same(got["svg"]) == same(desk.Desk().preview(shelf, ops[:k], page=1)["svg"])
     assert got["measures"] == 29            # the longest, a bar shorter
+
+
+def test_lines_and_pages_stay_when_one_printed_part_is_edited():
+    """A bar put into one part crammed 35 bars on one line, and taking it back left them there: every bar after it
+    counted as new, so no line or page began where it had (2027-01-01)."""
+    tree, _ = file_of(music([41, 40]))
+    how = viewer.Print.of("page")
+    shelf, work = Opened(ET.tostring(tree.getroot(), encoding="unicode"), how), desk.Desk()
+    first = work.preview(shelf, [], page=1)
+
+    def bars(got):
+        return [len(re.findall(r'id="m-0-\d+"', line)) for line in re.split(r'class="[^"]*\bsystem\b[^"]*"', got["svg"])[1:]]
+    assert len(first["starts"]) > 1 and max(bars(first)) < 9
+    put = [{"op": "insert-bar", "measure": 5, "alone": ["P2"]}]
+    out = [*put, {"op": "delete-bar", "measure": 20, "alone": ["P1"]}, {"op": "delete-bar", "measure": 21, "alone": ["P1"]}]
+    for ops in (put, out, put, []):
+        got = work.preview(shelf, ops, page=1)
+        assert len(got["starts"]) == len(first["starts"]) and abs(got["starts"][1] - first["starts"][1]) <= 2, (ops, got["starts"])
+        assert max(bars(got)) < 9, (ops, bars(got))
 
 
 @pytest.mark.parametrize("at, where", [(3, "after"), (7, "after"), (8, "before")])

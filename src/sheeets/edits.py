@@ -2154,6 +2154,16 @@ def origins(tree: ET.ElementTree, part: str | None = None) -> list[int | None]:
     return [_int(m.get(WAS)) for m in mine.findall("measure")]
 
 
+def stillest(tree: ET.ElementTree) -> str | None:
+    """The part whose bars the edits moved least, where the parts were edited
+    apart (else None).  Its `origins` are what the lines and pages of the whole
+    go by: by the answer for all parts nothing behind the edit was known."""
+    if not tree.getroot().get(APART):
+        return None
+    return max((p.get("id") for p in _parts(tree)),
+               key=lambda part: sum(was == k for k, was in enumerate(origins(tree, part))), default=None)
+
+
 def _told(measure: ET.Element, frame: Frame) -> list[str]:
     """A bar as a list of what is in it, one line a note, for the record."""
     out = []

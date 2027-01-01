@@ -49,6 +49,15 @@ def moved(starts: list[int], old: list[int | None], new: list[int | None]) -> li
     return tidy(out, len(new))
 
 
+def followed(starts: list[int], old: list[int | None], new: list[int | None]) -> list[int]:
+    """The same where several printed parts were edited each for itself, by the
+    bars of one of them: each start goes with its own bar, or the next one still
+    there.  (Bars that fill a part up come and go at its end, and `moved` looks
+    from the end.)"""
+    now = {w: k for k, w in enumerate(new) if w is not None}
+    return tidy([next((now[w] for w in old[s:] if w in now), s) for s in starts], len(new))
+
+
 def tidy(starts: list[int], bars: int) -> list[int]:
     return [0, *sorted({s for s in starts if 0 < s < bars})]
 

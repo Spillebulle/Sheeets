@@ -22848,6 +22848,8 @@ wrong in the app. Tried on invented pieces of 2, 6 and 55 parts and a part of fo
   `editor.inPrinted`), `edits._in_one_printed_part` does it on a view of the file with that part only, and the parts are made equally long at their ends. A bar that only
   fills a part up is its measure rest and nothing else; a part's own last bar has its barline. Until the edit is saved, a bar that is not the same one in every part has
   no origin, so nothing is drawn, marked or listed at a wrong one. In a score it goes into every staff, as before.
+  Lines and pages do not go by that answer: nothing behind the edit had begun anywhere then, and 35 bars stood on one line, after undo too (seen in a picture,
+  by no test). They go by the bars of the part that moved least (`edits.stillest`, `one_page.followed`).
 - **Numbers that begin again**: one bar put in anywhere in an 8-bar tune made the next tune's 1-8 into 10-17 (`edits._put`; `dropped_bars._renumber` after the
   tune's last bar). Both now stop where the numbers go down. Everything kept goes by a bar's place in the file, never by its number; "Go to bar" lists the pages
   where a number occurs more than once. Not changed: `drawn_bars.py`, where two bars that were one rest are joined, lowers every later number, past a new beginning too.
