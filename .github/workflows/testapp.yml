@@ -1,0 +1,68 @@
+name: Test app beside the user's own
+
+# On this test branch only.  Two builds of one test app (another package, another name under the icon), DevTools on and UNSIGNED: the code to be measured and the
+# release it is measured against.  Made-up music, no secret, nothing published.  Ends green whatever it finds; what it found is in the log and the artifacts.
+on:
+  push:
+    branches: ["qa-testapp"]
+permissions:
+  contents: read
+  actions: read
+env:
+  NEW: bf2ab4711f9c44ec30f47af32b0c300d71d55a6a
+  OLD: 32467451952e2451359f3b3f7f594bd4f5404f6c   # v0.9.3
+jobs:
+  pytest:
+    if: "!contains(github.event.head_commit.message, '[only')"
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: pyproject.toml }
+      - run: |
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends tesseract-ocr lilypond ffmpeg fonts-dejavu-core > /dev/null
+          pip install -q -e ".[dev,server]" "verovio==6.4.1" pytest-xdist; python -m pytest -q -n 4 2>&1 | tail -40
+
+  app:
+    if: "!contains(github.event.head_commit.message, '[only try]')"
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: new, version: 0.10.0-beta.1 }
+          - { which: old, version: 0.10.0-beta.0 }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: The commit, as the test app
+        env: { V: "${{ matrix.version }}", WHICH: "${{ matrix.which }}" }
+        run: |
+          git checkout -q "$([ $WHICH = new ] && echo $NEW || echo $OLD)"; cd app
+          sed -i -E "0,/\"version\": \"[^\"]+\"/s//\"version\": \"$V\"/" package.json
+          sed -i -E "s/export const __version__ = \"[^\"]+\"/export const __version__ = \"$V\"/" src/lib/version.ts
+          sed -i -E 's/^tauri = \{ version = "([^"]+)", features = \[\] \}/tauri = { version = "\1", features = ["devtools"] }/' src-tauri/Cargo.toml
+          sed -i -E 's/"identifier": "io.github.spillebulle.sheeets"/"identifier": "io.github.spillebulle.sheeets.test"/; s/"productName": "Sheeets"/"productName": "Sheeets test"/' src-tauri/tauri.conf.json
+          grep -q '^tauri = .*"devtools"' src-tauri/Cargo.toml; grep -q "$V" src/lib/version.ts; grep -q 'sheeets.test' src-tauri/tauri.conf.json; git diff --stat
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri, key: testapp }
+      - name: Build
+        working-directory: app
+        run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"; npm ci --no-audit --no-fund
+          npx tauri android init --ci; npx tauri icon src-tauri/icons/app-icon.json > /dev/null
+          # (a throwaway server over adb, in plain http: the test app alone may)
+          sed -i 's/manifestPlaceholders\["usesCleartextTraffic"\] = "false"/manifestPlaceholders["usesCleartextTraffic"] = "true"/' src-tauri/gen/android/app/build.gradle.kts; grep -n Cleartext src-tauri/gen/android/app/build.gradle.kts
+          npx tauri android build --ci --apk --target aarch64
+          mkdir -p ../out; cp $(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk') ../out/${{ matrix.which }}.apk; git rev-parse HEAD > ../out/${{ matrix.which }}.commit; (cd ../out; sha256sum *.apk)
+      - uses: actions/upload-artifact@v4
+        with: { name: "testapp-${{ matrix.which }}", path: out/*, retention-days: 5, if-no-files-found: error }
