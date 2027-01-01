@@ -52,6 +52,25 @@ def test_a_note_or_a_quarter_rest_beside_them_and_nothing_is_said():
     assert count(page) is None
 
 
+def test_worn_staff_lines_and_specks_do_not_stand_in_the_way():
+    # two hands' parts on worn copies: 30 of 33 such rests on one of them were
+    # refused for dots a pixel or two high (a tenth of a space) in the white of the staff
+    page = drawn(FOUR, ONE)
+    for k in range(5):
+        page[TOP + k * SPACE - 2:TOP + k * SPACE + 3, 320:345:3] = 0     # a line worn ragged
+    for x, y in ((350, 4), (380, 15), (420, 26), (600, 35), (640, 6)):
+        page[TOP + y, x:x + 4] = 0
+    assert count(page) == 5
+
+
+def test_the_line_a_system_opens_with_is_no_music():
+    page = drawn(FOUR, TWO)
+    page[TOP:TOP + 4 * SPACE, 311:315] = 0
+    assert count(page) == 6
+    page[TOP:TOP + 4 * SPACE, 440:444] = 0          # as tall in the middle of the bar: a stem
+    assert count(page) is None
+
+
 def test_a_clef_the_engine_named_does_not_stand_in_the_way():
     page = drawn(TWO)
     page[TOP + 5:TOP + 36, 330:350] = 0

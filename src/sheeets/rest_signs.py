@@ -23,6 +23,8 @@ FULL = 0.85             # of a space's height inked, a block fills it
 MOST = 12               # bars; longer is never written so
 WIDE = (0.18, 1.05)     # a block's width, in spaces: a hand's whole rest is wider
 WHOLE = (0.6, 2.0)      # a whole rest's
+DIRT = 0.25             # of the white between two lines: less ink than this is a worn line or a speck
+EDGE = 1.2              # spaces from a bar's ends, a line as tall as the staff is a barline
 APART = 5.0             # white between two signs of one rest, in spaces, at most
 
 
@@ -72,7 +74,11 @@ def count(gray: np.ndarray, left: float, right: float, top: float, space: float,
     free = np.ones(b - a, dtype=bool)
     for box in known:
         free[max(0, int(box[0] - 0.3 * space) - a):max(0, int(box[2] + 0.3 * space) - a + 1)] = False
-    some = [part.any(axis=0) & free for part in (outer, upper, lower, last)]
+    some = [part.mean(axis=0) > DIRT for part in (outer, upper, lower, last)]
+    for x0, x1 in _runs(np.logical_and.reduce(some), 1):    # the line a system opens with
+        if x1 < EDGE * space or x0 > b - a - EDGE * space:
+            free[max(0, x0 - 2):x1 + 3] = False
+    some = [part & free for part in some]
     if (some[0] | some[3]).sum() > 0.15 * space:
         return None                         # a note's stem, a number, a word
     # down to the next line: a whole rest drawn thick hangs clear of it
