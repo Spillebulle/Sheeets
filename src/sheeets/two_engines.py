@@ -2802,6 +2802,13 @@ def read_with_two_engines(
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
+        try:  # numbers only: behind a switch until the app bears two bars of one number
+            from . import begins_again
+            doubts.extend(Doubt(**found) for found in begins_again.as_printed(
+                tree, main.pages, front_block, source, doubts, say))
+        except Exception as exc:
+            warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
+
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
         # Keep this last: each bar of the file as it is written held against the page.
