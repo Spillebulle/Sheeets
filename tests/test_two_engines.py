@@ -2120,6 +2120,25 @@ def test_a_part_a_later_page_adds_does_not_stop_the_others_being_compared():
         (two.ENGINES_DIFFER, "P1", 2), (two.NOT_CHECKED, "P2", 2)]
 
 
+def test_a_staff_only_a_later_page_of_the_second_reading_has_is_left_out_of_it():
+    tree = page([_tune(0), _tune(1), _tune(2)])
+    again = page([_tune(0), _tune(1), _tune(2)], [note(rest=True) * 4, note(rest=True) * 4, _tune(3)])
+    twice = _spans(2, 1)
+    twice[1].parts = 2
+    assert two.same_parts(tree, _spans(2, 1), again, twice) == set()
+    assert [p.get("id") for p in again.getroot().findall("part")] == ["P1"]
+
+
+def test_a_part_the_second_reading_has_nothing_of_is_not_read_differently_by_it():
+    tree = page([_tune(0), _tune(1)], [note(rest=True) * 4, _tune(3)])
+    spans = _spans(1, 1)
+    spans[1].parts = 2
+    again = page([_tune(0), _tune(2)])
+    two.same_parts(tree, spans, again, _spans(1, 1))
+    found = two.reread_doubts(tree, again, [("P1", 1, 1), ("P2", 1, 1)], spans)
+    assert [(d.part, d.measure) for d in found] == [("P1", 1)]
+
+
 def test_files_that_differ_from_their_first_page_on_are_given_no_part():
     tree, other = page([BAR], [BAR]), page([BAR])
     spans = _spans(1)

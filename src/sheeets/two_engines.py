@@ -267,6 +267,26 @@ def rest_beside(tree: ET.ElementTree, spans: Sequence[PageRead],
     return {part.get("id", "") for part in parts[opened:]}
 
 
+def same_parts(tree: ET.ElementTree, spans: Sequence[PageRead],
+               other: ET.ElementTree, other_spans: Sequence[PageRead]) -> set[str]:
+    """Give `other` the parts of `tree` where the two differ only by what a
+    later page added to one of them: added to `tree`, they rest in `other`
+    (`rest_beside`, whose ids are returned); added to `other`, they are left out
+    of it.  A false staff on the last page of the first engine's second reading
+    had kept six bars of a part from being filled out of it (2027-01-01)."""
+    parts, theirs = tree.getroot().findall("part"), other.getroot().findall("part")
+    opened = next((span.parts for span in other_spans if span.measures), 0)
+    if opened == len(parts) < len(theirs):
+        listed = other.getroot().find("part-list")
+        for part in theirs[opened:]:
+            other.getroot().remove(part)
+            for entry in listed.findall("score-part") if listed is not None else ():
+                if entry.get("id") == part.get("id"):
+                    listed.remove(entry)
+        return set()
+    return rest_beside(tree, spans, other)
+
+
 def not_checked_doubts(tree: ET.ElementTree, spans, unchecked, why: str) -> list[Doubt]:
     """One doubt for each line of each part holding bars no second engine checked.
 
@@ -380,6 +400,9 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
     else:
         pairs = [(mine[i], twice[j]) for i, j in match_staves(mine, twice)]
     wanted = set(unchecked)
+    # a staff the second reading holds nothing of is no reading of it (`rest_beside`)
+    pairs = [(x, y) for x, y in pairs if any(bar.notes for bar in y.bars)
+             or not any(bar.notes for bar in x.bars)]
     if not pairs or not wanted:
         return []
     a, b = [x.bars for x, _ in pairs], [y.bars for _, y in pairs]
@@ -2353,7 +2376,8 @@ def five_lines_as_printed(source, holder: Path, first, tree: ET.ElementTree,
 def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequence[Doubt],
                common: dict, say, unchecked: bool = False,
                second: tuple | None = None, reading: str = "deskew",
-               spans: list[PageRead] | None = None) -> ET.ElementTree | None:
+               spans: list[PageRead] | None = None,
+               pages: Sequence[PageRead] | None = None) -> ET.ElementTree | None:
     """Read the pages once more with the first engine's other way of reading
     (`second_opinion()`: Copisteria's small detector), mark the bars the
     engines differ on with whether that reading differs too, and return it.
@@ -2369,7 +2393,8 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
     the reading's keys are then set as the first reading's were (`set_keys`).
     `reading` is how the page is prepared, as for the first reading: with
     lines drawn round a one-line staff where the first had them.
-    `spans` is filled with the pages of this reading.
+    `spans` is filled with the pages of this reading; `pages` are those of
+    `tree`, where given, for the two to hold the same parts (`same_parts`).
     """
     engine = first if isinstance(first, Recognizer) else get_recognizer(first)
     other_way = getattr(engine, "second_opinion", None)
@@ -2395,6 +2420,8 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
             again = set_keys(again, reread.pages, holder / "again" / "pages", *second)[0]
         except Exception:
             pass
+    if pages is not None:
+        same_parts(tree, pages, again, reread.pages)
     second_reading_marks(tree, again, doubts)
     return again
 
@@ -2586,7 +2613,8 @@ def read_with_two_engines(
         if not asked:
             try:
                 again = read_again(source, holder, first, tree, doubts, common, say,
-                                   unchecked=True, reading=reading, spans=twice)
+                                   unchecked=True, reading=reading, spans=twice,
+                                   pages=main.pages)
                 if again is not None:
                     tree, doubts = keys_set(tree, main.pages, holder, again, twice, doubts,
                                             signature, warnings, say, "its second reading")
@@ -2609,7 +2637,8 @@ def read_with_two_engines(
                                              f"{SECOND} read nothing"))
             try:  # the first engine's own second reading is the only other witness
                 again = read_again(source, holder, first, tree, doubts, common, say,
-                                   unchecked=bool(unchecked), reading=reading, spans=twice)
+                                   unchecked=bool(unchecked), reading=reading, spans=twice,
+                                   pages=main.pages)
                 if again is not None:
                     doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
             except Exception as failed:
@@ -2672,7 +2701,7 @@ def read_with_two_engines(
             try:  # which of those bars to look at first; see `second_reading_marks`
                 again = read_again(source, holder, first, tree, doubts, common, say,
                                    unchecked=bool(unchecked), second=(other, check.pages),
-                                   reading=reading, spans=twice)
+                                   reading=reading, spans=twice, pages=main.pages)
                 if again is not None and unchecked:
                     doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
             except Exception as exc:
@@ -2692,7 +2721,9 @@ def read_with_two_engines(
                 took = 0
                 if again:
                     try:   # the second reading as written, beside the first as written
-                        apart = timed_apart(as_read, ET.parse(holder / "again" / "score.musicxml"))
+                        raw = ET.parse(holder / "again" / "score.musicxml")
+                        same_parts(as_read, main.pages, raw, twice)
+                        apart = timed_apart(as_read, raw)
                     except (OSError, ET.ParseError):
                         apart = set()
                     took = take_second_readings(tree, again, other, doubts, apart)
