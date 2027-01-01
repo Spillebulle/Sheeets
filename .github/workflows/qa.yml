@@ -97,7 +97,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: list, how: "--last list --after 1500" }
+          - { name: stroke, how: "--last stroke" }
+          - { name: edit, how: "--last edit" }
+          - { name: at-once, how: "--last stroke --after 0" }
+          - { name: both-stores, how: "--last edit --after 3000 --both" }
+          - { name: often, how: "--last none --again 30" }
+          - { name: often-2, how: "--last none --again 30" }
+          - { name: often-3, how: "--last none --again 30" }
+          - { name: edits, how: "--last none --edits 14" }
+          - { name: edits-2, how: "--last none --edits 14" }
+          - { name: lists, how: "--last none --lists 3" }
           - { name: refused, how: "--last none --refused" }
+          - { name: beta, how: "--from beta/*.apk --last edit --after 5000 --keep" }
+          - { name: beta-soon, how: "--from beta/*.apk --last edit --after 5000 --keep --then 2000" }
+          - { name: beta-databases, how: "--from beta/*.apk --last edit --after 5000" }
+          - { name: beta-both, how: "--from beta/*.apk --last edit --after 5000 --both" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
