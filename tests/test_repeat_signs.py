@@ -589,3 +589,24 @@ def test_a_bar_under_a_sign_is_written_out_again_when_its_bar_has_changed_since(
     assert repeat_signs._shape(measures[2].findall("note")) == repeat_signs._shape(measures[0].findall("note"))
     assert len(measures[3].findall("note")) == len(measures[4].findall("note")) == 1
     assert repeat_signs.renewed(tree) == 0
+
+
+def test_a_long_rest_put_in_under_signs_ends_them():
+    """The stroke was written into each bar of a printed rest of three."""
+    note = "<note><rest/><duration>4</duration></note>"
+    stroke = ("<note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched>"
+              "<duration>4</duration><type>whole</type></note>")
+
+    def style(what):
+        return f"<attributes><measure-style>{what}</measure-style></attributes>"
+
+    tree = ET.ElementTree(ET.fromstring(
+        "<score-partwise><part id='P1'>" + "".join(f"<measure number='{k}'>{body}</measure>" for k, body in enumerate((
+            stroke, style("<measure-repeat type='start'>1</measure-repeat>") + stroke,
+            style("<multiple-rest>3</multiple-rest>") + note, note, note,
+            style("<measure-repeat type='stop'/>") + stroke), 1)) + "</part></score-partwise>"))
+    assert repeat_signs.ended_by_rests(tree) == 1 and repeat_signs.renewed(tree) == 0
+    bars = tree.getroot().findall("part/measure")
+    assert [b.find("note/rest") is not None for b in bars] == [False, False, True, True, True, False]
+    assert [(b.get("number"), e.get("type")) for b in bars for e in b.iter("measure-repeat")] == [("2", "start"), ("3", "stop")]
+    assert repeat_signs.ended_by_rests(tree) == 0

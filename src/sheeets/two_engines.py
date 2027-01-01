@@ -3023,6 +3023,7 @@ def read_with_two_engines(
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
         from . import repeat_signs
+        repeat_signs.ended_by_rests(tree)
         again = repeat_signs.renewed(tree)
         if again:
             say(f"{again} bar(s) under a repeat sign written out again as the bar they repeat now stands")
