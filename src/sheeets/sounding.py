@@ -489,6 +489,16 @@ def _given(listed, name: str) -> dict[str, str]:
     return {key: _BAND.get(which, which) for key, which in out.items()}
 
 
+HELD = "as-"                               # before the id of an instrument that only holds a note to what it was played as (`share`)
+
+
+def _told(listed) -> dict[str, str]:
+    """The recording of each instrument a part's notes name by `id`, where
+    Sheeets itself wrote down which it is (`share`)."""
+    said = {one.get("id"): (one.findtext("instrument-sound") or "").strip() for one in listed.findall("score-instrument")} if listed is not None else {}
+    return {key: one.removeprefix(texts.SOUND) for key, one in said.items() if one.startswith(texts.SOUND)}
+
+
 def _is_kit(part, frames) -> bool:
     """A staff of drums with no name: a kit has its hi-hat or ride on top."""
     if not any(c[0] == "percussion" for f in frames for c in (f.clefs or {}).values()):
@@ -773,6 +783,7 @@ def sound(tree: ET.ElementTree) -> dict:
             total += bar.length
         given = _given(listed, name)
         kit = ("kit",) if not given and not _named(name) and _is_kit(part, made[p]) else ()
+        given = {**given, **_told(listed)}
         asked = _asked(part, made[p], read[p], name)
         uses = _uses(read[p], asked)
         measures = part.findall("measure")
@@ -817,6 +828,7 @@ class Asked:
     whole: bool = False                   # the part is this one instrument's
     only: bool = False                    # the last naming named drums and nothing with pitches
     back: "Asked | None" = None           # what was in hand before it
+    by: ET.Element | None = field(default=None, compare=False)  # the text that names them; None: the part's name
 
 
 def _player(name: str, plays: list[str]) -> str:
@@ -893,7 +905,7 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
             ways = instruments.ways_in(texts.spelled(node))
             if chosen is None and instruments.is_any(said):      # "To Perc.": as the part began
                 turn += 1
-                now = Asked(now.shift, now.pitched, own.drums, (), (), turn, own.whole)
+                now = Asked(now.shift, now.pitched, own.drums, (), (), turn, own.whole, by=node)
                 line.append((at, now))
                 continue
             if chosen is None and now.pitched and instruments.plain(said) == "mallets":   # no longer with a bow
@@ -905,13 +917,13 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
                 if mallets and not drums and not instruments.in_text(said) and percussion and mallets not in _KEYS:
                     continue                # another player's, over a cue
                 if mallets or drums:
-                    shift = _written(said, clef) if mallets and not drums and not says else now.shift
+                    shift = _written(instruments.BY_KEY[mallets].name if mallets in instruments.BY_KEY else said, clef) if mallets and not drums and not says else now.shift
                     turn += 1
                     before = now.before
                     if drums:
                         before = tuple(d for d in (*before, *now.drums) if d not in drums)
                     now = Asked(shift, mallets or now.pitched, drums or now.drums, ways, before, turn, now.whole and not drums,
-                                bool(drums) and not mallets, now if now.back is None or not now.only else now.back)
+                                bool(drums) and not mallets, now if now.back is None or not now.only else now.back, node)
                     line.append((at, now))
                     continue
             if ways and not instruments.rest_of(said):
@@ -1008,6 +1020,9 @@ def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties
 
     def what(note) -> tuple[int | None, str, int]:
         """Its pitch, the recording, and how far off that."""
+        told = note.find("instrument")
+        if told is not None and (told.get("id") or "").startswith(HELD) and told.get("id") in given:
+            return None, given[told.get("id")], 0       # also of a stroke written with a pitch
         struck = not percussion and note.find("pitch") is not None and _on_drums(asked, note, staff, uses)
         pitch = None if percussion or struck or note.find("unpitched") is not None else _pitch(note, asked.shift)
         if pitch is not None:
