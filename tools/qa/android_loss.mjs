@@ -5,13 +5,14 @@
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both] [--again 30] [--edits]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both | --keep] [--again 30] [--edits 12] [--refused]
+//        [--from <older.apk>  everything made on that one, the new one put over it before the loss, and lost a second time --then 12000 ms after its first start]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), again = +option("--again", 0), edits = flag("--edits"), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), keep = flag("--keep"), again = +option("--again", 0), edits = +option("--edits", 0), refused = flag("--refused"), from = option("--from", ""), then = +option("--then", 12000), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
 const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
@@ -57,16 +58,22 @@ const press = async (css, text) => { for (let k = 0; k < 40; k++) { const at = a
 const key = async (k, code, n) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: n, ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
 const HELD = `(async()=>{const P=q=>new Promise((a,b)=>{q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)}),o={},have=new Set((await indexedDB.databases()).map(d=>d.name));
  for(const[n,ss]of[["sheeets",["answers","listed","marks","queue","pending"]],["sheeets-drawings",["pages","meta"]]]){if(!have.has(n))continue;const d=await P(indexedDB.open(n));for(const s of ss)if(d.objectStoreNames.contains(s))o[s]=await P(d.transaction(s).objectStore(s).count());d.close()}
- for(const s of["said","local","copy","drawn"])o["file_"+s]=(await __TAURI_INTERNALS__.invoke("safe_names",{space:s})).length;return o})()`;
+ for(const s of["said","dear","local","copy","drawn"])o["file_"+s]=(await __TAURI_INTERNALS__.invoke("safe_names",{space:s}).catch(()=>[])).length;return o})()`;
+const NOTES = `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`;
+/** What may not be lost of localStorage: the sign-in, the edits not sent, a draft of an older app. */
+const DEAR = `JSON.stringify(Object.keys(localStorage).filter(k=>/^sheeets\\.(token|server|unsent|draft|marks|viewerprefs\\.unsent)/.test(k)).sort().map(k=>[k,localStorage.getItem(k)]))`;
+/** Two of those compared, without a value in the log. */
+const same = (a, b) => { const A = new Map(JSON.parse(a)), B = new Map(JSON.parse(b)), off = [...new Set([...A.keys(), ...B.keys()])].filter((k) => A.get(k) !== B.get(k)); return [!off.length && A.size > 0, `${B.size} of ${A.size} keys${off.length ? "; not as they were: " + off.map((k) => `${k} ${A.get(k)?.length ?? "-"}->${B.get(k)?.length ?? "-"} letters`).join(", ") : ""}`]; };
 const PIECE = "Invented loss study", LIST = "Made with no server", DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
 
 // ---- an app that has everything, on both shelves
-const piece = await server.bring(PIECE, 24); for (let k = 1; k <= 6; k++) await server.bring(`Invented filler ${k}`, 8);
+const piece = await server.bring(PIECE, 24), fillers = []; for (let k = 1; k <= 6; k++) fillers.push(await server.bring(`Invented filler ${k}`, 8));
 const was = await server.music(piece), versions = (await server.json(`/api/pieces/${piece}`)).current_version_id;
 adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"), "build:", sh("getprop ro.build.type"));
 sh("echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line");
 sh("settings put secure immersive_mode_confirmations confirmed");     // Android's own first-time notice would lie over the app and hold it still
-log(adb("install", "-r", apk).trim().split("\n").at(-1)); adb("reverse", `tcp:${port}`, `tcp:${port}`);
+const version = () => sh(`dumpsys package ${APP} | grep -E "versionName|versionCode"`).replace(/\s+/g, " ").trim();
+log(adb("install", "-r", from || apk).trim().split("\n").at(-1), version()); adb("reverse", `tcp:${port}`, `tcp:${port}`);
 await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
 await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(seen || base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
 await until("the library", `document.querySelectorAll("[data-piece]").length===7`); shot("library");
@@ -75,6 +82,10 @@ await go("settings", "Settings", `/Paper shape|Appearance/.test(document.body.in
 await until("everything to be here", `/Everything was here|Some of it could not be fetched/.test(document.body.innerText)`, 240000)   /* (the recordings are not on a test server) */;
 let held; for (let k = 0; k < 90; k++) { held = await ev(HELD); if (held.listed && held.file_copy >= held.listed + held.marks && held.meta && held.file_drawn >= held.meta) break; await sleep(2000); }
 check("everything is there twice", held.file_copy >= held.listed + held.marks && held.file_drawn >= held.meta, JSON.stringify(held));
+
+// ---- an old app's draft, of a version since followed by another: taken in only when Edit opens that version, so it lies there for good
+if (from) { const old = (await server.json(`/api/pieces/${fillers[0]}`)).current_version_id, op = { op: "move", part: "P1", measure: 1, notes: [1], steps: 1 };
+  await server.post(`/api/versions/${old}/edits`, { ops: [op], previous: old }); await ev(`localStorage.setItem("sheeets.draft.${old}",${JSON.stringify(JSON.stringify([[op], [{ ...op, notes: [2] }]]))});1`); log("a draft of an older app lies there"); }
 
 // ---- the cut, and what is said meanwhile
 adb("reverse", "--remove", `tcp:${port}`);
@@ -107,8 +118,13 @@ kill(); log(`made: ${last}, and killed; the app had ${Date.now() - said} ms at t
 // ---- the loss
 await sleep(800);
 log("before the loss:", sh(`du -s ${store}/IndexedDB "${store}/Local Storage"; find ${HOME} -path '*keep*' -type d`).replaceAll("\n", " | "));
-sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
-check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
+let before = null;
+if (from) {
+  killing = false; await start(); await until("the old app again", `document.querySelectorAll("[data-piece]").length`); await sleep(9000);   // (the old app writes its second copy of these 4 s late)
+  before = await ev(DEAR); log("lying there:", JSON.parse(before).map(([k, v]) => `${k} ${v.length}`).join(", "), "|", JSON.stringify(await ev(HELD))); shot("old-app-last"); kill(); await sleep(800);
+  const put = adb("install", "-r", apk).trim().split("\n").at(-1); check("the new app goes over the old one", /Success/.test(put), version()); }
+if (!keep) sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
+if (!keep) check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
 const t = Date.now(); await start();
 const ROWS = `document.querySelectorAll("[data-piece]").length`, state = async (what) => log(`     ${what}: ${await ev(ROWS)} rows; databases: ${await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))")}; it says: ${(await ev("document.body.innerText.slice(0,140)")).replaceAll("\n", " | ")}`);
 let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(ROWS); await sleep(200); }
@@ -123,6 +139,16 @@ check("the stroke is kept (and see the picture)", (await ev(`(async()=>{const d=
 const kept = await ev(`localStorage.getItem("sheeets.unsent.${piece}")`); check("the edit is kept", !!kept && JSON.parse(kept).history.done.flat().length === 1, kept?.slice(0, 160));
 check("the server knows nothing of it yet", (await server.json(`/api/pieces/${piece}`)).current_version_id === versions && !(await server.ink(piece)).length);
 
+if (from) {
+  check("the sign-in, the edit and the old draft are as they were", ...same(before, await ev(DEAR)));
+  await start_again(then); }
+async function start_again(ms) {
+  kill(); await sleep(400); await start(); await sleep(ms); const at = await ev(HELD), old = (await ev(`__TAURI_INTERNALS__.invoke("safe_heads",{space:"local"}).then(h=>JSON.stringify(h.map(x=>{try{return JSON.parse(x[1]).k}catch{return x[0]}})))`)), left = JSON.parse(old).filter((k) => /^sheeets\.(token|server|unsent|draft|marks)/.test(k));
+  log(`${ms} ms after a start of the new app:`, JSON.stringify(at), "dear ones still among the settings:", left.join(", ") || "none"); if (ms >= 10000) check("what is dear has moved", at.file_dear >= JSON.parse(before).length && !left.length);
+  kill(); await sleep(500); sh(`rm -rf ${store}/IndexedDB "${store}/Local Storage"`); const t = Date.now(); await start(); await until("rows after the second loss", `document.querySelectorAll("[data-piece]").length===7`, 30000).catch((e) => log(e.message.slice(0, 200)));
+  check(`both lost ${ms} ms after that start: the library is there with no server`, (await ev(`document.querySelectorAll("[data-piece]").length`)) === 7, `${Date.now() - t} ms`); await sleep(1500);
+  check("and the sign-in, the edit and the old draft", ...same(before, await ev(DEAR))); shot("after-the-second-loss"); }
+
 // ---- the way back
 adb("reverse", `tcp:${port}`, `tcp:${port}`); const back = Date.now(); let now;
 const look = async () => { const lists = (await server.json("/api/setlists")).filter((l) => l.name === LIST), full = lists[0] ? await server.json(`/api/setlists/${lists[0].id}`) : null;
@@ -133,31 +159,58 @@ check("each reached the server", whole(now), `${((Date.now() - back) / 1000).toF
 await sleep(15000); kill(); await start(); await sleep(20000); now = await look();
 check("and once: the same 35 s and another start later", whole(now), JSON.stringify(now));
 check("nothing waits and nothing was refused", await ev(`(async()=>{const h=await ${HELD};return h.queue===0&&!document.querySelector(".refused")&&!Object.keys(localStorage).some(k=>k.startsWith("sheeets.unsent."))})()`)); shot("end");
+if (from) { const drafts = (x) => JSON.stringify(JSON.parse(x).filter(([k]) => /draft|token|server/.test(k))); check("the old draft and the sign-in are still there at the end", ...same(drafts(before), drafts(await ev(DEAR)))); }
 }
 
-// ---- one edit, the app killed this long after it has it, storage lost or not: how long is an edit on no disk?
+// ---- one edit made with the server there, the app killed before it is sent (it waits 3 s), the storage lost or not; started with no server: is it there?
+// Then the way back: it has to arrive once; and killed again as soon as the server has it: not a second time.
 if (edits) {
-  const KEY = `sheeets.unsent.${piece}`, tally = {};
-  for (let round = 0; round < 3; round++) for (const wait of [200, 400, 600, 900, 1500]) for (const lose of [false, true]) {
-    const name = `${wait} ms, ${lose ? "databases deleted" : "nothing deleted"}`, seen = (tally[name] ??= []);
+  const KEY = `sheeets.unsent.${piece}`, lines = [], WAITS = [100, 200, 300, 400, 500, 600], WAYS = ["nothing", "the databases", "both stores"]; let lost = 0, made = 0, wrong = 0, left = 0;
+  for (let k = 0; k < edits + 8 && made < edits; k++) {
+    const wait = WAITS[k % 6], way = WAYS[(k + Math.floor(k / 6)) % 3], name = `${String(wait).padStart(3)} ms, ${way} deleted`;
     try {
-      kill(); await sleep(400); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length`, 20000);
-      await ev(`localStorage.removeItem(${JSON.stringify(KEY)});1`); await sleep(6500); kill(); await sleep(300); await start();
-      await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 40000); await sleep(1200);
+      kill(); adb("reverse", `tcp:${port}`, `tcp:${port}`); await sleep(400); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length===7&&!/Offline/.test(document.querySelector(".topbar")?.innerText??"Offline")`, 30000);
+      const then = await server.music(piece); await go(`piece/${piece}/edit`, "the editor", NOTES, 60000); await sleep(1500);
       await ev(`(()=>{const b=document.querySelector('[data-mode="select"]');if(b&&b.getAttribute("aria-pressed")!=="true")b.click();return 1})()`); await sleep(300);
-      await touch(await ev(`(()=>{const r=document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")[5].getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); await sleep(900);
+      await touch(await ev(`(()=>{const r=document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")[${3 + (k % 9)}].getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); await sleep(900);
       const had = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`); await key("ArrowUp", "ArrowUp", 38);
-      let has = null; for (let k = 0; k < 60 && !has; k++) { has = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`); if (!has) await sleep(15); }
-      const at = Date.now(); if (had || !has) { seen.push("not made"); continue; } await sleep(wait); kill(); const real = Date.now() - at;
-      await sleep(500); if (lose) sh(`rm -rf ${store}/IndexedDB`); await start(); await until("a start", `document.readyState==="complete"&&document.body.innerText.length>20`, 20000); await sleep(800);
-      seen.push(`${(await ev(`localStorage.getItem(${JSON.stringify(KEY)})`)) ? "kept" : "LOST"} ${real}`);
-    } catch (e) { seen.push("no answer"); log(name, e.message.slice(0, 120)); }
+      let has = null; for (let i = 0; i < 60 && !has; i++) { has = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`); if (!has) await sleep(10); }
+      const at = Date.now(); if (had || !has) { log(`${name}: no edit made${had ? " (one lay there)" : ""}`); continue; }
+      await sleep(wait); kill(); const real = Date.now() - at; adb("reverse", "--remove", `tcp:${port}`); made++;
+      const early = differ(then, await server.music(piece)); await sleep(400);
+      if (way !== "nothing") sh(`rm -rf ${store}/IndexedDB ${way === "both stores" ? `"${store}/Local Storage"` : ""}`);
+      await start(); let back = null; for (const t = Date.now(); Date.now() - t < 12000 && !back;) { back = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`).catch(() => null); if (ws?.readyState !== 1) await attach(); await sleep(150); }
+      const rows = await until("rows with no server", `document.querySelectorAll("[data-piece]").length`, 20000).catch(() => 0), signed = await ev(`!!localStorage.getItem("sheeets.token")`), steps = (x) => x && JSON.stringify(JSON.parse(x).history.done);
+      const kept = !!back && steps(back) === steps(has); if (!kept) { lost++; shot(`edit-${k}-lost`); }
+      adb("reverse", `tcp:${port}`, `tcp:${port}`); const t = Date.now(); let now = [], quick = k % 2 === 1;
+      while (Date.now() - t < 60000 && !(now = differ(then, await server.music(piece)))?.length) await sleep(quick ? 50 : 500);
+      const came = Date.now() - t; if (!quick) await sleep(4000); kill(); await sleep(400); await start(); await sleep(12000); now = differ(then, await server.music(piece)); const after = await ev(`localStorage.getItem(${JSON.stringify(KEY)})`);
+      const once = JSON.stringify(now) === "[1]"; if (kept && !once) { wrong++; shot(`edit-${k}-arrived`); } if (after) left++;
+      const line = `${name}, killed ${real} ms after it was made: ${kept ? "kept" : "LOST"}, ${rows} rows, ${signed ? "signed in" : "SIGNED OUT"}${early?.length ? ", it had been sent already" : ""}; ${once ? "once" : "NOT ONCE " + JSON.stringify(now)} on the server after ${(came / 1000).toFixed(1)} s${quick ? " and killed at once" : ""}${after ? "; STILL WAITING" : ""}`;
+      lines.push(line); log(line); if (!signed || rows !== 7) wrong++;
+    } catch (e) { log(name, "NOT RUN TO THE END:", e.message.slice(0, 200)); shot(`edit-${k}-error`); }
   }
-  for (const [name, seen] of Object.entries(tally)) log(`edit, killed after ${name}: ${seen.join(", ")}`); }
+  check("rounds run to the end", lines.length >= edits, `${lines.length} of ${edits}, ${made} edits made`); check("no edit was lost", !lost, `${lost} of ${made}`); check("each reached the server once, signed in and with the library", !wrong, `${wrong} of ${lines.length}`); check("none waits still", !left, `${left}`);
+  kill(); adb("reverse", "--remove", `tcp:${port}`); }
+
+// ---- the storage made to fail: a folder in the databases' place that the app may neither read nor take away, then its own files too
+if (refused) {
+  const NO = async () => ({ rows: await ev(`document.querySelectorAll("[data-piece]").length`), bar: await ev(`document.querySelector(".topbar")?.innerText.replaceAll("\n"," | ")`), says: (await ev(`document.body.innerText.slice(0,400)`)).replaceAll("\n", " | ") });
+  const block = () => sh(`rm -rf ${store}/IndexedDB; mkdir -p ${store}/IndexedDB/x; chmod 000 ${store}/IndexedDB`), free = () => sh(`rm -rf ${store}/IndexedDB`), KEEPS = sh(`find ${HOME} -type d -name keep`).split("\n")[0], owner = sh(`stat -c '%a' ${KEEPS}`);
+  log("the app's own files lie in", KEEPS, "mode", owner); const again = `[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))`;
+  kill(); await sleep(400); block(); await start(); await sleep(12000); let n = await NO(); check("databases refused: the library from the files", n.rows === 7, JSON.stringify(n)); shot("databases-refused");
+  await go("settings", "Settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`); await sleep(1500);
+  const told = await ev(`[...document.querySelectorAll('[role="alert"]')].map(e=>e.innerText).join(" / ")`); check("and Settings says so", !!told, told); await ev(`document.querySelector('[role="alert"]')?.scrollIntoView({block:"center"});1`); await sleep(500); shot("databases-refused-settings");
+  for (const mend of ["the files", "both"]) {
+    kill(); await sleep(400); await ev("1").catch(() => {}); block(); sh(`chmod 000 ${KEEPS}`); await start(); await sleep(15000); n = await NO(); log(`databases and files refused: ${JSON.stringify(n)}`); shot("both-refused");
+    check("with neither, it says what is wrong", n.rows === 0 && /could not be opened/.test(n.says) && !!(await ev(`!!${again}`)), n.says.slice(0, 200));
+    sh(`chmod ${owner} ${KEEPS}`); if (mend === "both") free(); await ev(`${again}?.click();1`).catch(() => {}); const t = Date.now(); let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(`document.querySelectorAll("[data-piece]").length`).catch(() => 0); await sleep(200); }
+    check(`${mend} readable again, and Try again pressed: the library is there`, rows === 7, `${rows} rows after ${Date.now() - t} ms`); shot("try-again"); }
+  free(); sh(`chmod ${owner} ${KEEPS}`); }
 
 // ---- the same loss many times over, with no server: is the library there each time?  (what a start does while the database is made anew is a race)
 if (again) {
-  if (last !== "none") adb("reverse", "--remove", `tcp:${port}`); const without = [], gone = [];
+  try { adb("reverse", "--remove", `tcp:${port}`); } catch { /* cut already */ } const without = [], gone = [];
   for (let k = 1; k <= again; k++) {
     kill(); await sleep(400); sh(`rm -rf ${store}/IndexedDB`); const t = Date.now(); let rows = 0, says = "", bases = "", tried = false;
     try { await start(); while (Date.now() - t < 25000 && !rows) { rows = await ev(`document.querySelectorAll("[data-piece]").length`); says = await ev("document.body.innerText.slice(0,120)"); if (!rows && Date.now() - t > 12000 && !tried) { tried = true; bases = await ev("indexedDB.databases().then(d=>d.map(x=>x.name).join(' '))"); await ev(`[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))?.click();1`); } await sleep(250); }
