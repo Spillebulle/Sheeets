@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from .. import decisions, instrument_doubts, many_bars, missing_bars, noteheads, review, share, texts
+from .. import decisions, edits, instrument_doubts, many_bars, missing_bars, noteheads, review, share, texts
 from .. import notes as notes_mod
 from ..transcribe import _describe
 from ..two_engines import FIRST, SECOND
@@ -59,24 +59,31 @@ def runs(bars: Sequence[int]) -> list[list[int]]:
     return out
 
 
-def said(rows: Iterable[share.Row], measures: Sequence[ET.Element]) -> list[dict]:
-    """The rows for the app; `bars` are places in the part as it is split, `from` and `to` the numbers printed there."""
+def _named_notes(part: ET.Element, doubt: Mapping) -> Iterable[tuple[list, ET.Element]]:
+    """Of the noteheads a doubt names, those whose notes are still there, each with its note."""
+    measures, divisions = part.findall("measure"), noteheads._divisions(part)
+    for at, pitch, onset in doubt.get("heads") or ():
+        found = (note for when, note in noteheads._staff_notes(measures[at], doubt.get("staff") or 1, divisions[at])
+                 if "".join(noteheads._line(note) or ()) == pitch and abs(float(when) - float(onset)) < 0.01) if 0 <= at < len(measures) else ()
+        if (note := next(iter(found), None)) is not None:
+            yield [at, pitch, onset], note
+
+
+def said(rows: Iterable[share.Row], part: ET.Element, doubts: Iterable[Mapping] = ()) -> list[dict]:
+    """The rows for the app; `bars` are places in the part as it is split, `from` and `to` the numbers printed there.
+
+    `odd`: of how many of a place's notes an open doubt says that the original prints another head.  A hi-hat read with
+    ordinary heads stands among the toms (a real kit part: 406 notes of them)."""
+    measures, odd = part.findall("measure"), Counter()
+    for doubt in doubts:
+        if doubt.get("kind") == noteheads.UNSURE and not doubt.get("resolved"):
+            for (at, _pitch, _onset), note in _named_notes(part, doubt):
+                odd[at, doubt.get("staff") or 1, edits._position(note), share._head(note)] += 1
     number = lambda k: measures[k].get("number") or str(k + 1)      # noqa: E731
     return [{"key": row.key, "name": name_of(row), "sure": row.instrument is not None, "known": bool(row.instrument or row.perhaps),
              "where": row.where, "under": row.under, "staff": row.staff, "place": row.place, "head": row.head, "lines": row.lines, "kit": row.kit,
-             "bars": runs(row.bars), "from": number(row.bars[0]), "to": number(row.bars[-1]), "notes": row.notes,
+             "bars": runs(row.bars), "from": number(row.bars[0]), "to": number(row.bars[-1]), "notes": row.notes, "odd": 0 if row.place is None else sum(odd[at, row.staff, row.place + 30, row.head] for at in row.bars),
              "missed": [{"bar": number(one["measure"]), "text": one["text"]} for one in row.missed]} for row in rows]
-
-
-def _heads_left(part: ET.Element, doubt: Mapping) -> list:
-    """Of the noteheads a doubt names, those whose notes are still there."""
-    measures, divisions = part.findall("measure"), noteheads._divisions(part)
-    out = []
-    for at, pitch, onset in doubt["heads"]:
-        if 0 <= at < len(measures) and any("".join(noteheads._line(note) or ()) == pitch and abs(float(when) - float(onset)) < 0.01
-                                           for when, note in noteheads._staff_notes(measures[at], doubt.get("staff") or 1, divisions[at])):
-            out.append([at, pitch, onset])
-    return out
 
 
 @dataclass
@@ -151,7 +158,7 @@ def doubts(own: dict, made: share.Made, part_id: str, undecided: Sequence[share.
     for at, doubt in enumerate(own.get("doubts") or []):
         one, bars = dict(doubt), many_bars.of(doubt)
         if one.get("heads"):
-            one["heads"] = _heads_left(part, one)
+            one["heads"] = [head for head, _note in _named_notes(part, one)]
             left = {h[0] for h in one["heads"]}
             if not left:
                 continue

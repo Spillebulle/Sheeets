@@ -23,6 +23,8 @@ export type Row = {
   /** Runs of bars, as places in the part from 0; `from` and `to` are the numbers printed there. */
   bars: [number, number][]; from: string; to: string; notes: number;
   missed: { bar: string; text: string }[];
+  /** Of how many of its notes a doubt says that the original prints another notehead. */
+  odd?: number;
 };
 export type Rows = { version: string; part: string; name: string; title: string; bars: number; rows: Row[] };
 export type Made = { piece: string; name: string; kept: number; left: number; rests: number; markings: number; at_rests: number; asked: number };
@@ -101,9 +103,10 @@ export function placeOf(row: Row): string {
   return [row.known ? row.where : "", row.under && !row.sure ? `under “${row.under}”` : ""].filter(Boolean).join(", ");
 }
 
-/** A change of instrument that may have been missed within a row. */
+/** What may make a row another instrument: a change that may have been missed within it, noteheads that may be others. */
 export function missedOf(rows: Row[]): string {
-  const all = rows.flatMap((r) => r.missed), one = all[0];
+  const all = rows.flatMap((r) => r.missed), one = all[0], odd = rows.reduce((sum, r) => sum + (r.odd ?? 0), 0);
+  if (odd) return `${count(odd, "note")} may have another notehead on the original, and be another instrument. Look at that in Check first.`;
   if (!one) return "";
   const more = new Set(all.map((m) => `${m.bar}/${m.text}`)).size - 1;
   return `“${one.text}” at bar ${one.bar} may name another instrument${more ? `, and so may ${count(more, "more word")}` : ""}.`;

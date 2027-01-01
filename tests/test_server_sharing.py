@@ -6,6 +6,8 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from sheeets import share
+from sheeets.server import sharing
 from tests.test_server_actions import finish
 from tests.test_server_api import client, settings, signed_in, upload, worker  # noqa: F401
 from tests.test_server_split import doubt, paper
@@ -142,6 +144,15 @@ def test_it_is_refused_where_it_would_not_be_what_was_chosen(signed_in, piece):
                        ({"leave": every[:1], "version": "an-older-one"}, 409)]:
         assert signed_in.post(f"/api/pieces/{piece[0]}/split", json={"part": "P1", **more}).status_code == code, more
     assert len(signed_in.get("/api/pieces").json()) == 1
+
+
+def test_a_place_says_of_how_many_of_its_notes_the_heads_are_in_doubt():
+    """On a real kit part 406 notes of the hi-hat were read with ordinary heads: they are listed as toms, beside 90 that have their crosses."""
+    tree = part(["q:t", "q:tx", "q:t", "q:s"], ["q:t", "q:tx", "h"])
+    odd = {"kind": "notehead-differs", "staff": 1, "heads": [[0, "G5", 0.0], [0, "G5", 2.0], [1, "G5", 0.0], [1, "G5", 3.0]]}
+    told = lambda *doubts: {(row["place"], row["head"]): row["odd"] for row in sharing.said(share.rows(tree, "P1"), tree.getroot().find("part"), doubts)}     # noqa: E731
+    assert told(odd) == {(9, "normal"): 3, (9, "x"): 0, (5, "normal"): 0}
+    assert set(told({**odd, "resolved": "written"}).values()) == {0}
 
 
 def test_an_odd_notehead_is_asked_about_only_where_its_notes_still_are(signed_in, worker):

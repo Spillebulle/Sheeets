@@ -23309,6 +23309,8 @@ kept, rests where only the others play (`share.py` makes the music, `server/shar
 - *Nothing is left out unsaid*: a named instrument goes when another is ticked; a guess waits ("not decided") and then stays in, with a doubt at all its
   bars.  The same name is never swept out with the others: with "Snare drum" ticked, "Snare drum?" elsewhere stays to be decided, and the other way round.
   The first version left it out with the rest, and "leave out the others" was the easiest way to lose your own notes.
+- *A hi-hat read with ordinary heads stands among the toms.*  On a real kit part 406 notes of it did, beside 90 with their crosses, and an open doubt asked about their heads.
+  Such a row says so and sends the player to that doubt first (`odd`).
 - *Kept and left out are counted* and must come to all there were, or nothing is made.
 - *Tried on every real part there is* (1,402 choices over 137 parts of two things or more): every note kept or counted as left out, each bar full or said to have a hole, and
   every kept note sounds as it did, but for one part on a bass clef: three lines under "Tambourine" are played as pitches there, and one of them alone is played as the

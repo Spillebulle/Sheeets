@@ -303,8 +303,7 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
         rows, made = [], papers.by_itself(tree, paper, several)
         if len(paper.parts) == 1:
             own, _came = report_of(report, tree, paper, name)
-            measures = made.getroot().find("part").findall("measure")
-            rows = sharing.said(share.rows(made, paper.parts[0], own["doubts"]), measures)
+            rows = sharing.said(share.rows(made, paper.parts[0], own["doubts"]), made.getroot().find("part"), own["doubts"])
         return {"version": row["id"], "part": paper.parts[0], "name": name, "title": piece["title"], "bars": paper.end - paper.first, "rows": rows}
 
     @app.post("/api/pieces/{piece_id}/split")

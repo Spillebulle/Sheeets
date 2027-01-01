@@ -68,6 +68,7 @@ it("says where a row is, and a change that may have been missed", () => {
   const said = { ...third, missed: [{ bar: "34", text: "Temple B." }] };
   expect(missedOf([said])).toBe("“Temple B.” at bar 34 may name another instrument.");
   expect(missedOf([said, { ...space, missed: [{ bar: "34", text: "Temple B." }, { bar: "60", text: "Tpl." }] }])).toContain("and so may 1 more word");
+  expect(missedOf([{ ...third, odd: 406 }, space])).toContain("406 notes may have another notehead on the original");
 });
 
 it("sends every row that is not played as left out or not decided, and the version it was chosen in", async () => {
