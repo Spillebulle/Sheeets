@@ -430,6 +430,22 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     const m = /a sign with (\d+) over it here, across bars (\d+)-(\d+)/.exec(d);
     return m ? { title: `A sign here repeats the last ${m[1]} bars.`, text: `It stands over bars ${m[2]} to ${m[3]} and means that the ${m[1]} bars before them are played again. The sign is in the reading; the notes are not written out.` } : {};
   },
+  "playing-order": (d, doubt) => {
+    const at = /\b(?:at|over) (bars? [\d, ]*\d)/.exec(d)?.[1] ?? "here", sign = /\b(segno|coda)\b/.exec(d)?.[1] ?? "sign";
+    if (/had been missed: written in/.test(d)) return { title: `A ${sign} sign was put in at ${at}.`, text: "It was found on the original by its shape. Playback goes by it.", ask: `Is there a ${sign} sign on the original?` };
+    if (/shape \(most often a number/.test(d)) return { title: `A ${sign} sign was taken out at ${at}.`, text: "What the original has there does not look like one. It is most often a number in a circle or over a rest.", ask: `Is it right that there is no ${sign} sign?` };
+    if (/has the shape of a/.test(d)) return { title: `Is this a ${sign} sign?`, text: `What is printed over ${at} looks like one, and nothing else in this part says to go there. It was not written.`, ask: `Is it right that there is no ${sign} sign in the reading?` };
+    if (/could not be found again/.test(d)) return { title: `Is there really a ${sign} sign at ${at}?`, text: "The reading has one. Where it stands on the original could not be found again." };
+    if (/not read surely enough/.test(d)) { const words = /“([^”]+)”/.exec(d)?.[1] ?? doubt.suggestions?.[0]?.match(/'(.+)'/)?.[1] ?? ""; return { title: `Does it say “${words}” here?`, text: "It says where the music goes on from, and it was not read surely enough to write. Until it is in the reading, playback goes straight on.", ask: "Is it right to leave it out?" }; }
+    if (/to go back to the sign/.test(d)) return { title: "Where is the segno sign this goes back to?", text: `The original says at ${at} to go back to the sign, and the reading has no such sign before it. Until it is written, playback goes back to the beginning.` };
+    if (/to go on to the coda/.test(d)) return { title: "Where does the coda begin?", text: `The original says at ${at} to go on to the coda, and the reading has no coda sign after it. Until it is written, playback goes straight on.` };
+    if (/^a (segno|coda) stands/.test(d)) return { title: `What sends the player to this ${sign} sign?`, text: `A ${sign} sign stands at ${at}, and nothing that was read says to go to it${sign === "segno" ? " (Dal Segno, D.S.)" : " (To Coda, D.S., D.C.)"}. Until that is written, playback goes straight on.` };
+    return {};
+  },
+  "nothing-read": (d) => {
+    const at = /nothing was read in (bars? [\d, and]*\d)/.exec(d)?.[1];
+    return at ? { title: `Nothing was read in ${at}.`, text: "The reading has neither notes nor a rest there. Look at each of them on the original: it may print music, a rest or nothing." } : {};
+  },
   "notehead-differs": (d, doubt) => {
     const bars = doubt.bars?.length ?? 0;
     if (bars > 1) {
@@ -483,6 +499,8 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
 // What stands where the detail has no shape known here: true of every doubt of
 // the kind.  Its line in the list is `KINDS`, in lib/doubts.ts.
 const PLAIN: Record<string, string> = {
+  "playing-order": "It decides in which order the bars are played.",
+  "nothing-read": "The reading has neither notes nor a rest there. Look at each of them on the original: it may print music, a rest or nothing.",
   "bar-length": "Look for a note or rest that is missing, too long or too short.",
   "readings-disagree": TWICE,
   "second-reading-differs": TWICE,
@@ -518,6 +536,15 @@ const ASKS: Record<string, string> = {
   "rest-and-notes": "Does the original print both the rest and the notes?",
   "voice-rests-alone": "Does the original print both the notes and the rest?",
   "bar-put-in": "Is this bar on the original?",
+  "nothing-read": "Are these bars empty on the original too?",
+};
+
+// One cause in many bars: what is said of a bar, said of them all.
+const ALL: Record<string, (n: number, d: string) => Said> = {
+  "bar-length": (n) => ({ title: `These ${n} bars do not add up to their time signature.`,
+    text: "They are all off by the same. Where so many are, the time signature itself was most often read wrong, or a change of it was missed.", ask: "Does the original print these bars as the reading has them?" }),
+  "voice-rests-alone": (n) => ({ title: `A whole-bar rest beside another voice's notes, in ${n} bars.`, ask: "Does the original print both the notes and the rest in them?" }),
+  "key-change-late": (n) => ({ title: `A new key may begin earlier than the reading has it, in ${n} places.`, ask: "Does the reading change key where the original does?" }),
 };
 
 // What was done by itself about a doubt of any kind, by how its `resolved` begins.
@@ -539,6 +566,11 @@ const ITS_OWN = new Set(["written-as-printed", "front-matter", "staff-text", "me
 export function about(doubt: Asked): About {
   let said: Said = {};
   try { said = SAY[doubt.kind]?.(doubt.detail ?? "", doubt) ?? {}; } catch { /* the kind's own sentences stand */ }
+  const bars = doubt.bars?.length ?? 0;
+  if (bars > 1 && doubt.kind !== "notehead-differs") {
+    const all = ALL[doubt.kind]?.(bars, doubt.detail ?? "");
+    said = all ?? { title: `${(KINDS[doubt.kind] ?? "Something to check.").replace(/[.?]$/, "")}, in ${bars} bars.`, text: join(said.text || PLAIN[doubt.kind] || "Compare these with the original.", "It is the same in all of them."), ask: "Does the reading match the original in these bars?" };
+  }
   const text = said.text || PLAIN[doubt.kind] || "Compare this with the original.";
   const done = doubt.resolved && !ITS_OWN.has(doubt.kind) ? DONE.find(([how]) => how.test(doubt.resolved))?.[1] ?? "" : "";
   return {

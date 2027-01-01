@@ -23,7 +23,7 @@
   import type { Writing } from "../lib/piece/checking.svelte";
 
   let { doubt, look, at = null, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null, why = "",
-    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite }: {
+    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, onwritehere, oncancelwrite }: {
     doubt: Doubt; look: Look | null;
     /** Another of the bars it is about than its first is looked at: where that is on the original, and the number of the bar the readings are drawn of. */
     at?: { page: number | null; box: [number, number, number, number] | null; drawn: string | null } | null;
@@ -41,6 +41,8 @@
     onfix?: (from: Choice | null) => void;
     /** Wait for the bar to be tapped, to write `text` there. */
     onwrite?: (text: string) => void;
+    /** Write it at the doubt's own bar. */
+    onwritehere?: (text: string) => void;
     oncancelwrite?: () => void;
   } = $props();
 
@@ -141,8 +143,12 @@
               <button class="btn outline" onclick={(e) => { e.stopPropagation(); oncancelwrite?.(); }} title="Do not write it. (Esc)"><X size={16} strokeWidth={1.5} />Cancel</button>
             </div>
           {:else}
+            {#if doubt.measure !== null && doubt.part && onwritehere}
+              <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwritehere(text); }} data-write-here
+                title="Write it in the reading at this bar. Playback follows it. The reading as it was is kept as an earlier version.">Write “{text}” here</button>
+            {/if}
             <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwrite(text); }}
-              title="Then tap the bar it belongs to. It is written as a change of instrument where it names one.">Write “{text}” at a bar…</button>
+              title={doubt.measure !== null ? "Then tap the bar it belongs to." : "Then tap the bar it belongs to. It is written as a change of instrument where it names one."}>Write “{text}” at {doubt.measure !== null ? "another" : "a"} bar…</button>
           {/if}
         {/each}
       </div>

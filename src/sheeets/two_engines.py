@@ -45,6 +45,7 @@ from .transcribe import (
     BAR_LENGTH,
     PAGE_FAILED,
     READINGS_DISAGREE,
+    SIGNATURE,
     Doubt,
     PageRead,
     Progress,
@@ -53,6 +54,7 @@ from .transcribe import (
     front_matter_of,
     _page_of,
     _preview,
+    _staves_in,
     number_doubts,
     staves_declared,
     transcribe,
@@ -363,7 +365,8 @@ def nothing_read(tree: ET.ElementTree, spans, doubts: list[Doubt],
 
 
 def own_readings(tree: ET.ElementTree, again: ET.ElementTree, spans,
-                 readings: str | Path) -> tuple[list[Doubt], int, int]:
+                 readings: str | Path, clefs: Mapping | None = None
+                 ) -> tuple[list[Doubt], int, int]:
     """Where no second engine was asked: the doubts on the bars the first
     engine read two ways, with its confidence in each, how many bars were read
     twice and how many the same both times."""
@@ -372,13 +375,13 @@ def own_readings(tree: ET.ElementTree, again: ET.ElementTree, spans,
         (mine[i].part, mine[i].number) for i, _j in match_staves(mine, twice)}
     bars = [(s.part, s.number, bar.source) for s in mine for bar in s.bars
             if (s.part, s.number) in matched]
-    found = reread_doubts(tree, again, bars, spans, asked=False)
+    found = reread_doubts(tree, again, bars, spans, asked=False, clefs=clefs)
     _rate(found, mine, spans, Path(readings), tree)
     return found, len(bars), len(bars) - len(found)
 
 
 def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
-                  spans, asked: bool = True) -> list[Doubt]:
+                  spans, asked: bool = True, clefs: Mapping | None = None) -> list[Doubt]:
     """A doubt on each bar no second engine checked that the first engine's
     own second reading (`read_again`) holds differently.
 
@@ -392,7 +395,9 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
     same; on the held-out hundred, run once, on 35 of 80, 24 of them wrong,
     against 8 of the 45.  Nothing is taken from it; its bar is the doubt's
     suggestion.  A second reading with other staves is matched as
-    `match_staves` matches.
+    `match_staves` matches.  `clefs` is the bars that stood under another
+    clef there, where the staff has no pitch (`read_again`): one that is the
+    same but for that is said, for the clef.
     """
     mine, twice = notes_mod.staves(tree), notes_mod.staves(again)
     if len(mine) == len(twice):
@@ -409,6 +414,7 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
     to = {i: j for i, j in notes_mod.pair_bars(a, b) if i is not None}
     out = []
     for s, (staff, _other) in enumerate(pairs):
+        beside: dict[int, list[Doubt]] = {}          # lines and spaces apart -> the doubts of the bars that are so
         for i, bar in enumerate(staff.bars):
             if (staff.part, staff.number, bar.source) not in wanted:
                 continue
@@ -417,6 +423,11 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
             want = Counter(e.key() for e in bar.notes)
             got = Counter(e.key() for e in there.notes) if there is not None else Counter()
             if want == got:
+                apart = (clefs or {}).get((staff.part, staff.number, bar.source))
+                if apart and bar.notes:
+                    said = _other_clef(apart)
+                    out.append(Doubt(REREAD_DIFFERS, said, page=_page_of(spans, bar.source), part=staff.part,
+                                     staff=staff.number, measure=bar.source, cause=said))
                 continue
             missing = [e for e in bar.notes if (want - got)[e.key()] > 0]
             extra = [e for e in there.notes if (got - want)[e.key()] > 0] if there else []
@@ -429,9 +440,89 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
                 page=_page_of(spans, bar.source), part=staff.part, staff=staff.number,
                 measure=bar.source,
                 suggestions=[f"{FIRST}'s second reading: {_describe(there.notes)}"]
-                if there is not None else []))
+                if there is not None else [], seen=[e.key() for e in there.notes] if there is not None else []))
+            apart = _lines_apart(bar, there) if there is not None else None
+            if apart:
+                beside.setdefault(apart, []).append(out[-1])
+        for apart, same in beside.items():
+            if len(same) >= ONE_CLEF:
+                for doubt in same:
+                    doubt.suggestions = []
+                    doubt.detail = doubt.cause = _other_clef(apart)
     number_doubts(tree, out)
     return out
+
+
+ONE_CLEF = 4            # bars all as many lines and spaces apart: a clef, not so many wrong notes (49 of 55 in one part)
+
+
+SAME_NOW = "the bar as it is written now is the second reading's too"
+BY_ITS_SIGN = "the original prints a repeat sign here, and the second reading read nothing at all"
+
+
+def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
+    """Answer, in place, the bars read two ways that no longer are: a later
+    step wrote the notes the second reading had (a bar written out from its
+    repeat sign, a head the drawing has), or the bar stands under a repeat sign
+    and the second reading is empty there, which is no reading of it.  On a
+    staff of one line a note's place is not asked.  Returns how many."""
+    from . import signs
+
+    staves = {(s.part, s.number): {bar.source: bar for bar in s.bars} for s in notes_mod.staves(tree)}
+    under, single = {}, {}
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        ones, longer = signs._signed(measures)
+        under[part.get("id")] = ones | {k for first, after, _many in longer for k in range(first, after)}
+        lines: dict[int, str] = {}
+        for k, measure in enumerate(measures):
+            for detail in measure.iterfind("attributes/staff-details"):
+                lines[int(detail.get("number") or 1)] = detail.findtext("staff-lines") or "5"
+            single[(part.get("id"), k)] = {n for n, text in lines.items() if text == "1"}
+    settled = 0
+    for doubt in doubts:
+        if doubt.kind != REREAD_DIFFERS or doubt.resolved or doubt.seen is None or doubt.cause:
+            continue
+        number = doubt.staff or 1
+        bar = staves.get((doubt.part, number), {}).get(doubt.measure)
+        if bar is None:
+            continue
+        keys = [e.key() for e in bar.notes]
+        theirs = list(doubt.seen)
+        if number in single.get((doubt.part, doubt.measure), ()):
+            keys, theirs = [key[:2] for key in keys], [key[:2] for key in theirs]
+        if Counter(keys) == Counter(theirs):
+            doubt.resolved = SAME_NOW
+        elif not theirs and doubt.measure in under.get(doubt.part, ()):
+            doubt.resolved = BY_ITS_SIGN
+        else:
+            continue
+        doubt.suggestions = []
+        settled += 1
+    return settled
+
+
+def _other_clef(apart: int) -> str:
+    return (f"{FIRST} read this twice, and the second time it took another clef: every note is the same, "
+            f"{abs(apart)} lines and spaces {'lower' if apart > 0 else 'higher'} than in this reading.  If the clef "
+            "in this reading is the original's, so are its notes")
+
+
+def _lines_apart(bar, there) -> int | None:
+    """How many lines and spaces higher every note of `bar` is than the same
+    note of `there`, where the two hold the same notes at the same times but
+    for that; None where they do not."""
+    def places(notes) -> list[tuple]:
+        return sorted((e.onset, e.duration, 7 * int(e.pitch[-1]) + "CDEFGAB".index(e.pitch.removeprefix("x:")[0])) for e in notes)
+
+    try:
+        mine, theirs = places(bar.notes), places(there.notes)
+    except (ValueError, IndexError):
+        return None
+    if not mine or [e[:2] for e in mine] != [e[:2] for e in theirs]:
+        return None
+    steps = {x[2] - y[2] for x, y in zip(mine, theirs)}
+    return steps.pop() if len(steps) == 1 else None
 
 
 def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
@@ -2378,7 +2469,9 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
                second: tuple | None = None, reading: str = "deskew",
                spans: list[PageRead] | None = None,
                warnings: list[str] | None = None,
-               pages: Sequence[PageRead] | None = None) -> ET.ElementTree | None:
+               pages: Sequence[PageRead] | None = None,
+               single: Mapping[int, int] | None = None,
+               clefs: dict | None = None) -> ET.ElementTree | None:
     """Read the pages once more with the first engine's other way of reading
     (`second_opinion()`: Copisteria's small detector), mark the bars the
     engines differ on with whether that reading differs too, and return it.
@@ -2397,7 +2490,9 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
     `spans` is filled with the pages of this reading, `warnings` with what
     the engine remarks on how it read them (`CopisteriaRecognizer.remarks`);
     `pages` are those of `tree`, where given, for the two to hold the same
-    parts (`same_parts`).
+    parts (`same_parts`).  `single` is the pages read with lines drawn round
+    their one line; where a staff has no pitch, `clefs` is filled with the
+    bars that stood under another clef (`same_clef.put_under`).
     """
     engine = first if isinstance(first, Recognizer) else get_recognizer(first)
     other_way = getattr(engine, "second_opinion", None)
@@ -2430,6 +2525,15 @@ def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequen
             pass
     if pages is not None:
         same_parts(tree, pages, again, reread.pages)
+        try:
+            from . import same_clef
+            on_one = {k for span in pages if span.page in (single or {})
+                      for k in range(span.first_measure, span.first_measure + span.measures)}
+            shifted = same_clef.put_under(tree, again, on_one)
+            if clefs is not None:
+                clefs.update({bar: by for bar, by in shifted.items() if bar[2] not in on_one})
+        except Exception:
+            pass
     second_reading_marks(tree, again, doubts)
     return again
 
@@ -2618,16 +2722,17 @@ def read_with_two_engines(
         unchecked: list[tuple[str, int, int]] = []   # bars no second engine compared
         again: ET.ElementTree | None = None          # the first engine's own second reading
         twice: list[PageRead] = []                   # and its pages
+        clefs: dict = {}                             # its bars that stood under another clef
         if not asked:
             try:
                 again = read_again(source, holder, first, tree, doubts, common, say,
                                    unchecked=True, reading=reading, spans=twice,
-                                   warnings=warnings, pages=main.pages)
+                                   warnings=warnings, pages=main.pages, single=drawn, clefs=clefs)
                 if again is not None:
                     tree, doubts = keys_set(tree, main.pages, holder, again, twice, doubts,
                                             signature, warnings, say, "its second reading")
                     found, compared, agreed = own_readings(
-                        tree, again, main.pages, holder / "first" / "xml")
+                        tree, again, main.pages, holder / "first" / "xml", clefs)
                     doubts.extend(found)
                 else:
                     warnings.append(f"{getattr(first, 'name', first)} has no second way of "
@@ -2646,9 +2751,9 @@ def read_with_two_engines(
             try:  # the first engine's own second reading is the only other witness
                 again = read_again(source, holder, first, tree, doubts, common, say,
                                    unchecked=bool(unchecked), reading=reading, spans=twice,
-                                   warnings=warnings, pages=main.pages)
+                                   warnings=warnings, pages=main.pages, single=drawn, clefs=clefs)
                 if again is not None:
-                    doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
+                    doubts.extend(reread_doubts(tree, again, unchecked, main.pages, clefs=clefs))
             except Exception as failed:
                 warnings.append(f"{getattr(first, 'name', first)} was not read again "
                                 f"({failed}); no bar it reads two ways is listed")
@@ -2709,9 +2814,10 @@ def read_with_two_engines(
             try:  # which of those bars to look at first; see `second_reading_marks`
                 again = read_again(source, holder, first, tree, doubts, common, say,
                                    unchecked=bool(unchecked), second=(other, check.pages),
-                                   reading=reading, spans=twice, warnings=warnings, pages=main.pages)
+                                   reading=reading, spans=twice, warnings=warnings, pages=main.pages,
+                                   single=drawn, clefs=clefs)
                 if again is not None and unchecked:
-                    doubts.extend(reread_doubts(tree, again, unchecked, main.pages))
+                    doubts.extend(reread_doubts(tree, again, unchecked, main.pages, clefs=clefs))
             except Exception as exc:
                 again = None
                 warnings.append(f"{getattr(first, 'name', first)} was not read again ({exc}); "
@@ -2853,6 +2959,9 @@ def read_with_two_engines(
                 keep_second_reading(again, twice, tree, holder, drawn, stretches)
             except Exception as exc:
                 warnings.append(f"{FIRST}'s second reading was not kept ({exc})")
+        if drawn:  # a staff of one line has no clef but its own, whatever was read at a line's head
+            doubts = [d for d in doubts if not (d.kind == SIGNATURE and d.page in drawn
+                                                and d.detail.startswith("the clef changes"))]
         if drawn or stretches:  # last: every check above was made on the staff as drawn
             from . import one_line
             try:
@@ -2875,6 +2984,8 @@ def read_with_two_engines(
         texts, text_block = staff_text_of(tree, main.pages, source, dpi, holder / "first",
                                           front_block, warnings, say)
         doubts.extend(texts)
+        from . import front_matter
+        front_matter.placed_since(doubts, front_block, (text_block or {}).get("items") or [])
         close_letters(tree, doubts)
         # After everything that lines the file up with a reading of the page:
         # a bar put in here is one no reading has.
@@ -2882,7 +2993,10 @@ def read_with_two_engines(
                                      text_block, warnings, say)
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
+        empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
+        end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
+        playing_order(tree, holder, main.pages, doubts, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
         try:  # a first bar the page counts, numbered 0
@@ -2898,12 +3012,18 @@ def read_with_two_engines(
         except Exception as exc:
             warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
 
+        main = lines_held(tree, holder, main, source, doubts, warnings, say, front_block, text_block)
+
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
         # Keep this last: each bar of the file as it is written held against the page.
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
                                                   warnings, say)
+        # And the doubts of one cause on many bars made one (`grouped`).
+        from . import grouped
+        reread_settled(tree, doubts)
+        doubts = grouped.together(tree, doubts)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,
@@ -3047,15 +3167,16 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
 
 
 def page_pictures(holder: Path, spans: Sequence[PageRead], source) -> tuple[dict, dict]:
-    """page -> (its reading with boxes, its picture), for every page, and for
-    the pages that are scanned, not drawn (a drawn page's repeat signs are its
-    drawing's, `drawn_bars`)."""
-    from . import drawn, noteheads, repeat_ink
+    """page -> (its reading with boxes, its picture), for every page, and the
+    same for the pages whose repeat signs are looked for in the ink.  Those
+    are all of them too: until 2027-01-01 a page that is drawn was left to its
+    drawing, and `drawn_bars` only puts in a bar the reading lacks: one the
+    reading has with nothing in it stayed empty (22 in one piece of three
+    parts, every one a clear sign)."""
+    from . import repeat_ink
 
-    readings, pages = holder / "first" / "xml", holder / "first" / "pages"
-    layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
-    every = repeat_ink.load(readings, pages, spans)
-    return every, {page: held for page, held in every.items() if page not in layers}
+    every = repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans)
+    return every, every
 
 
 def slashes_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], pictures: dict,
@@ -3292,6 +3413,103 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
     return main, notes_as_drawn(tree, main.pages, read, layers, seen, doubts, warnings, say)
 
 
+def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, source,
+               doubts: list[Doubt], warnings: list[str], say, front: dict | None = None,
+               text: dict | None = None) -> TranscribeResult:
+    """The numbers printed at the lines against the bars the reading ends with
+    (`line_numbers`, which has the rule): the older doubts they answer, and one
+    for each stretch that is still short or long.  Before that the bars the
+    original does not print are taken out, where its numbers count them
+    (`extra_bars.as_counted`)."""
+    from . import drawn, extra_bars, line_numbers, noteheads, ruled
+
+    try:
+        numbers, rows, end = main.line_numbers, main.line_rows, None
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, main.pages, noteheads.page_images(readings, pages, main.pages))
+        staves = [_staves_in(part) for part in tree.getroot().findall("part")]
+        if layers and len(layers) == len(main.pages):
+            drawn_numbers, drawn_rows, last = line_numbers.from_drawing(
+                ruled.lines_of(layers, seen_boxes(pages, main.pages), [span.page for span in main.pages]),
+                sum(staves))
+            if len(drawn_numbers) >= max(len(numbers), 2):
+                numbers, rows, end = drawn_numbers, drawn_rows, last
+        gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
+        if gone:
+            main = bars_taken_out(tree, main, gone, doubts, front, text)
+            say(f"{len(gone)} bar(s) the original does not print taken out: its numbers count without them")
+        found = line_numbers.held(tree, main.pages, numbers, rows, doubts, end)
+    except Exception as exc:
+        warnings.append(f"the reading's bars were not held against the numbers at the lines ({exc})")
+        return main
+    doubts.extend(Doubt(**fields) for fields in found)
+    if numbers:
+        say("the numbers printed at the lines: " + (
+            f"{len(found)} stretch(es) with more or fewer bars than they count" if found else
+            "the reading holds the bars they count"))
+    return main
+
+
+def bars_taken_out(tree: ET.ElementTree, main: TranscribeResult, gone: Sequence[tuple[int, int | None]],
+                   doubts: list[Doubt], front: dict | None, text: dict | None) -> TranscribeResult:
+    """The bars of `extra_bars.as_counted` taken out: every doubt, movement,
+    text and page keeps its bars, and one resolved doubt at each place says
+    which were taken out."""
+    from . import extra_bars, frame
+
+    trial = copy.deepcopy(tree)
+    part = trial.getroot().find("part")
+    was = [m.get("number") or "" for m in part.findall("measure")]
+    extra_bars.take_out(trial, gone)
+    now = [m.get("number") or "" for m in part.findall("measure")]
+    left = dict(gone)
+
+    def where(index: int) -> int:
+        """A bar taken out is the bar that holds its notes, or the next one."""
+        keep = left.get(index, index)
+        while keep is None:
+            index += 1
+            keep = left.get(index, index)
+        return min(keep - sum(1 for k in left if k < keep), len(now) - 1)
+
+    said: dict[int, list[int]] = {}
+    for index, keep in gone:
+        said.setdefault(where(index), []).append(index)
+    for doubt in doubts:
+        if doubt.measure in left and not doubt.resolved:
+            doubt.resolved = extra_bars.COUNTED
+        elif doubt.kind == extra_bars.SPLIT and not doubt.resolved and doubt.measure in left.values():
+            doubt.resolved = extra_bars.COUNTED
+    if len(set(was)) == len(was):
+        dropped_bars.retell(doubts, {number: now[where(k)] for k, number in enumerate(was) if k not in left})
+    for doubt in doubts:
+        if doubt.measure is not None and 0 <= doubt.measure < len(was):
+            index, doubt.measure = doubt.measure, where(doubt.measure)
+            if doubt.number == was[index]:
+                doubt.number = now[doubt.measure]
+    for entry in [*((front or {}).get("movements") or []), *((text or {}).get("items") or [])]:
+        if isinstance(entry.get("measure"), int):
+            entry["measure"] = where(entry["measure"])
+    spans, before = [], 0
+    for span in main.pages:
+        fewer = sum(1 for k in left if span.first_measure <= k < span.first_measure + span.measures)
+        spans.append(replace(span, first_measure=span.first_measure - before, measures=span.measures - fewer))
+        before += fewer
+    for at, indices in sorted(said.items()):
+        held = any(left[k] is not None for k in indices)
+        doubts.append(Doubt(
+            frame.KIND,
+            f"{len(indices)} bar(s) that the original does not print were taken out "
+            + ("here: this bar had been read in pieces, and one of them holds all its notes" if held else
+               "before this one: nothing was read in them")
+            + ".  The numbers printed at the lines before and after count the bars without them",
+            page=next((s.page for s in spans if s.first_measure <= at < s.first_measure + s.measures), None),
+            part=part.get("id"), measure=at, number=now[at], resolved=extra_bars.COUNTED))
+    tree._setroot(trial.getroot())
+    return replace(main, pages=spans, measures=main.measures - len(gone),
+                   parts=[{**entry, "measures": len(now)} for entry in main.parts])
+
+
 def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
                    doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
     """The clefs, note values, rests, tuplets and beams a drawn page draws
@@ -3371,7 +3589,7 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     (`rest_counts.as_printed`, which has the rule).  After everything that
     holds a bar by its index: bars are added, every doubt keeps its bar and
     the pages' spans grow.  Returns the result with those spans."""
-    from . import drawn, noteheads, rest_counts, rhythm, ruled
+    from . import drawn, dropped_bars, noteheads, rest_counts, rhythm, ruled
 
     try:
         readings = holder / "first" / "xml"
@@ -3414,12 +3632,11 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
             doubt.measure = where(index)
             if doubt.number == was[index]:
                 doubt.number = now[doubt.measure]
-        # and the bars a repeat sign's doubt names in its words
-        from . import repeat_signs
+        # and the bars they name in their words
         once = {number for number, many in Counter(was).items() if many == 1}
-        repeat_signs.renumber([d for d in doubts if d.part in (None, part.get("id"))],
-                              {number: now[where(index)] for index, number in enumerate(was)
-                               if number in once and number})
+        dropped_bars.retell([d for d in doubts if d.part in (None, part.get("id"))],
+                            {number: now[where(index)] for index, number in enumerate(was)
+                             if number in once and number})
         pages, before = [], 0
         for span in main.pages:
             more = sum(added for at, added in put
@@ -3484,6 +3701,69 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         say(f"{len(put)} rest(s) whose number was not read given the length the boxed bar "
             "numbers want")
     return main
+
+
+def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                          doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The bars that hold nothing at all, looked at on the picture again
+    (`empty_bars`, which has the rule).  After every step that puts bars in or
+    fills one.  On a copy: a failure leaves the file and the doubts."""
+    from . import empty_bars, rest_counts, rhythm
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+        found = empty_bars.as_printed(trial, spans, rhythm.load(readings, pages, spans),
+                                      rest_counts.images(readings, pages, spans), told)
+    except Exception as exc:
+        warnings.append(f"the bars nothing was read in were not looked at again ({exc})")
+        return
+    if not found:
+        return
+    tree._setroot(trial.getroot())
+    doubts[:] = told
+    doubts.extend(Doubt(**fields) for fields in found)
+    say(f"bars nothing was read in: {len(found)} doubt(s)")
+
+
+def end_lines_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                         doubts: list[Doubt], warnings: list[str], say) -> None:
+    """A final barline that is a double or a plain one by its ink written as
+    that (`end_lines`).  On a copy: a failure leaves the file."""
+    from . import end_lines, repeat_ink
+
+    try:
+        trial = copy.deepcopy(tree)
+        found = end_lines.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+    except Exception as exc:
+        warnings.append(f"the final barlines were not held against the original ({exc})")
+        return
+    if found:
+        tree._setroot(trial.getroot())
+        doubts.extend(Doubt(**fields) for fields in found)
+        say("final barlines the original does not draw were written as it draws them")
+
+
+def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                  doubts: list[Doubt], warnings: list[str], say) -> None:
+    """Segno and coda held against their shapes on the picture, and what sends
+    a player nowhere said (`jumps`).  After the words are written and every bar
+    is in its place.  On a copy: a failure leaves the file."""
+    from . import jumps, repeat_ink
+
+    try:
+        trial = copy.deepcopy(tree)
+        found, asked = jumps.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+        found += jumps.unanswered(trial, lambda index: next(
+            (span.page for span in spans if span.first_measure <= index < span.first_measure + span.measures), None),
+            asked)
+    except Exception as exc:
+        warnings.append(f"the segno and coda signs were not held against the original ({exc})")
+        return
+    tree._setroot(trial.getroot())
+    doubts.extend(Doubt(**fields) for fields in found)
+    if found:
+        say(f"segno, coda and the words that go with them: {len(found)} doubt(s)")
 
 
 def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,

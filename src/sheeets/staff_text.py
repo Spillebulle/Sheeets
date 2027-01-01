@@ -40,12 +40,13 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import front_matter, instruments, witness
+from . import front_matter, instruments, marks, vector, witness
 from .recognize.engines import opens_line, systems_from_reading
 
 KIND = "staff-text"
@@ -107,6 +108,9 @@ _TO_AN_INSTRUMENT = re.compile(r"^\(?\s*(to|take|change to|muta in|switch to|pic
                                r"prendre|nimmt)\b", re.I)
 _FOOT = re.compile(r"©|\(c\)|copyright|rights reserved|www\.|https?:|@"
                    r"|\bis[mbs]n\b|\border\s*(?:no|num|nr)|\bordren", re.I)
+# The same under a page's last staff, where a line is the music's or the page's
+# own small print: a web address, an order number, a year a copyist signs with.
+_SMALL_PRINT = re.compile(_FOOT.pattern + r"|all rights|\.(?:com|no|net|org|de|dk)\b|\b(?:19|20)\d\d\b", re.I)
 _ABOUT = re.compile(rf"^\s*(?:(?:c|ca|circa|approx)\.?\s*)?{NOTE}", re.I)
 # How the beats of a bar are grouped, printed over it: "2+2+3" over a 7/8
 # (2026-12-08, the owner's second part, four bars, all left out as digits).
@@ -143,6 +147,8 @@ class Printed:
     unsure: str = ""                      # why it is only offered; "" for what may be written
     plain_words: bool = False             # surely read, and no word of it is a tempo's
     mark: bool = False                    # a number that is a rehearsal mark (`numbers_marked`)
+    round: bool = False                   # its frame is a circle
+    listed: bool = False                  # a name of the part's own list of instruments, in a frame
 
 
 @dataclass
@@ -186,6 +192,35 @@ def _is_music(font: str) -> bool:
     return any(name in low for name in _MUSIC_FONTS)
 
 
+#: Of a font's characters on a page, as many are letters or digits where it is
+#: one for words: 0.5 the least of the owner's drawn pieces (a font used for
+#: numbers in brackets), 0.16 the most of one for music (2027-01-01).
+LETTERED = 0.35
+_SIGN_LETTERS = "œŒƒ"           # letters that stand for heads and rests in the older music fonts
+
+
+def named_as_music(spans: Sequence[Mapping]) -> list[Mapping]:
+    """A page's spans with a music font that goes by another name called one.
+
+    A publisher's own ("Leonardo") is in no list of names, and its noteheads
+    came out as 112 words over two parts ("œœœ‹").  What it is for shows in
+    what it is used for: hardly a letter in it.  A font with code points of
+    its own (U+F0xx) has no letters to show and is left to what reads those."""
+    held: dict[str, Counter] = {}
+    for span in spans:
+        held.setdefault(span.get("font", ""), Counter()).update(
+            c for c in span.get("text", "") if not c.isspace())
+    signs = set()
+    for font, count in held.items():
+        many = sum(count.values())
+        own = sum(n for c, n in count.items() if "\ue000" <= c <= "\uf8ff" or c == "\ufffd")
+        letters = sum(n for c, n in count.items() if c.isalnum() and c not in _SIGN_LETTERS)
+        if many >= 8 and 2 * own < many and letters < LETTERED * many and not _is_music(font):
+            signs.add(font)
+    return [{**span, "font": f"{span.get('font', '')} musicalsymbols"} if span.get("font", "") in signs else span
+            for span in spans] if signs else list(spans)
+
+
 def _is_bold(span: Mapping) -> bool:
     low = span.get("font", "").casefold()
     return bool(span.get("flags", 0) & 16) or any(w in low for w in ("bold", "black", "heavy"))
@@ -197,7 +232,8 @@ def _is_italic(span: Mapping) -> bool:
 
 
 def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
-             frames: Sequence[Sequence[float]] = ()) -> list[Printed]:
+             frames: Sequence[Sequence[float]] = (),
+             rings: Sequence[Sequence[float]] = ()) -> list[Printed]:
     """A page's spans of text (pymupdf's: `text`, `font`, `size`, `flags`,
     `bbox`) gathered into the lines that were set as one.
 
@@ -295,7 +331,7 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
         left["x1"], left["y1"] = right["x1"], max(left["y1"], right["y1"])
         pieces.remove(right)
     # The lines inside one drawn frame are one text.
-    for frame in frames:
+    for frame in [*frames, *rings]:
         inside = [p for p in pieces if frame[0] <= p["x0"] + 0.5 and frame[1] <= p["y0"] + 0.5
                   and frame[2] >= p["x1"] - 0.5 and frame[3] >= p["y1"] - 0.5]
         if not inside or frame[3] - frame[1] > (len(inside) + 1.5) * 1.6 * inside[0]["size"] \
@@ -308,6 +344,7 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
         first["x1"] = max(p["x1"] for p in inside)
         first["y1"] = max(p["y1"] for p in inside)
         first["framed"] = True
+        first["round"] = frame in rings
         for other in inside[1:]:
             pieces.remove(other)
     out = []
@@ -324,7 +361,8 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
         box = (p["x0"], p["y0"], p["x1"], p["y1"])
         framed = bool(p.get("framed"))
         out.append(Printed(text, tuple(v * scale for v in box), p["size"] * scale,
-                           p["bold"], p["italic"], framed, p["unit"], p["dotted"]))
+                           p["bold"], p["italic"], framed, p["unit"], p["dotted"],
+                           round=bool(p.get("round"))))
     out.sort(key=lambda line: (line.box[1], line.box[0]))
     kept: list[Printed] = []
     for line in out:                    # a shadowed heading is the same words twice
@@ -351,10 +389,14 @@ def read_pdf(source, index: int, dpi: float) -> list[Printed] | None:
                 return None
         spans = [span for block in sheet.get_text("dict").get("blocks", [])
                  for row in block.get("lines", []) if not sideways(row, sheet) for span in row.get("spans", [])]
-        frames = []
+        spans = named_as_music(spans)
+        frames, rings = [], []
         for drawing in sheet.get_drawings():
             rect = drawing.get("rect")
             if rect is None or drawing.get("fill") and not drawing.get("color"):
+                continue
+            if 4 < rect.height < 60 and vector.ring(drawing.get("items", []), rect):
+                rings.append((rect.x0, rect.y0, rect.x1, rect.y1))
                 continue
             if 4 < rect.width < 0.6 * sheet.rect.width and 4 < rect.height < 60 and any(
                     item[0] in ("re", "qu") for item in drawing.get("items", [])) or (
@@ -363,7 +405,7 @@ def read_pdf(source, index: int, dpi: float) -> list[Printed] | None:
                 frames.append((rect.x0, rect.y0, rect.x1, rect.y1))
     except Exception:
         return None
-    lines = lines_of(spans, dpi / 72.0, frames)
+    lines = lines_of(spans, dpi / 72.0, frames, rings)
     return lines if any(any(c.isalpha() for c in line.text) for line in lines) else None
 
 
@@ -408,7 +450,9 @@ def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> s
     if sum(c.isalpha() for c in text) < 1 and not line.unit:
         return None
     if _REHEARSAL.match(text) and (line.boxed or line.bold):
-        return "rehearsal"
+        # "BD", "SD" in a frame: a change of instrument (`marks.shaped`)
+        return "rehearsal" if marks.shaped(text) else (
+            "instrument" if line.listed or instruments.is_change(text) else "expression")
     if len(_letters(text)) < 2 and not line.unit:
         return None
     if _CHORD.match(text) and not text.islower() and len(text) <= 9 and not line.unit \
@@ -734,7 +778,7 @@ def direction(line: Printed, kind: str, above: bool, staff: int | None = None,
     made = ET.Element("direction", placement="above" if above else "below")
     if kind == "rehearsal":
         mark = ET.SubElement(ET.SubElement(made, "direction-type"), "rehearsal")
-        mark.set("enclosure", "rectangle" if line.boxed else "none")
+        mark.set("enclosure", "circle" if line.round else "rectangle" if line.boxed else "none")
         mark.text = line.text
     for part in ([line] if kind != "rehearsal" else []) + (
             [line.under] if line.under is not None and kind != "rehearsal" else []):
@@ -886,16 +930,16 @@ def numbers_marked(tree: ET.ElementTree, pages: Sequence[tuple[Sequence[Printed]
     # the numbers at the line heads are in one type, and the marks in another
     usual = min(sizes, key=lambda size: (-sum(abs(size - s) < 0.04 * size for s in sizes), size))
     plain = not all(h.bold for h in heads if abs(h.size - usual) < 0.04 * usual)
-    marks = [(line, number) for line, number in others
+    found = [(line, number) for line, number in others
              if line.boxed or line.size > 1.08 * usual or line.bold and plain and line.size > 0.95 * usual]
-    known = [(int(line.text), number) for line, number in marks if number is not None]
+    known = [(int(line.text), number) for line, number in found if number is not None]
     right = sum(said == number for said, number in known)
     if right < 3 or right < 0.6 * len(known):
         return 0
-    for line, number in marks:
+    for line, number in found:
         # a bar or two out is the file short of bars; further is another number
         line.mark = number is None or abs(int(line.text) - number) <= 4
-    return sum(line.mark for line, _ in marks)
+    return sum(line.mark for line, _ in found)
 
 
 def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
@@ -1011,6 +1055,42 @@ def lyrics(placed: Sequence[Placed], bars: Sequence[Bar]) -> list[Placed]:
     return out
 
 
+def small_print(pages: Mapping[int, Sequence[Printed] | None], staves_of) -> dict[int, list[Printed]]:
+    """page -> its lines that are the page's own and not the music's:
+
+    - at the foot, under the last staff: a line of rights, an address or a
+      year, and every line from there down that is clear of the staff;
+    - four words or more that stand on another page too, in the same place: a
+      stamp or a running line.
+
+    On the user's pieces 22 such lines were written into the music, over the
+    bar they happened to stand under, and others were asked about on every
+    page (2027-01-01).  `staves_of(page)` gives (top line, bottom line)."""
+    out: dict[int, list[Printed]] = {}
+    places: dict[str, list[tuple[int, Printed]]] = {}
+    for page, lines in pages.items():
+        for line in lines or ():
+            if len(line.text.split()) >= 4:
+                places.setdefault(_letters(line.text), []).append((page, line))
+        staves = staves_of(page)
+        if not staves or not lines:
+            continue
+        bottom = max(low for _top, low in staves)
+        space = (staves[-1][1] - staves[-1][0]) / 4
+        under = [line for line in lines if line.box[1] > bottom + space]
+        first = min((line.box[1] - 1.5 * line.size for line in under if _SMALL_PRINT.search(line.text)),
+                    default=None)
+        if first is not None:
+            out[page] = [line for line in under if _SMALL_PRINT.search(line.text)
+                         or line.box[1] >= max(first, bottom + 2.5 * space)]
+    for same in places.values():
+        for page, line in same:
+            if any(other != page and all(abs(a - b) <= line.size for a, b in zip(line.box, there.box))
+                   for other, there in same) and not any(line is x for x in out.get(page, ())):
+                out.setdefault(page, []).append(line)
+    return out
+
+
 def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping],
           pages: Mapping[int, Sequence[Printed] | None], known: Sequence[str] = (),
           instrument=None, lines_at: Mapping[int, Sequence[tuple[float, float]]] | None = None
@@ -1026,7 +1106,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     dictionaries, the sidecar's `staff_text` block).  One resolved doubt a
     page for what was written, one open doubt a page for what was not.
     """
-    from . import instrument_doubts       # which knows the texts of a file, as this module is known to them
+    from . import instrument_doubts, jumps       # which knows the texts of a file, as this module is known to them
 
     staves = witness._staves(tree)
     taken = {_letters(text) for text in known if _letters(text)}
@@ -1054,6 +1134,22 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
             return sorted(lines_at[page])
         return sorted({(round(b.box[1], 1), round(b.box[3], 1)) for b in seen_bars[page]})
 
+    apart = small_print({page: lines for page, lines in pages.items() if lines and seen_bars.get(page)}, staves_of)
+    pages = {page: lines and [line for line in lines if not any(line is x for x in apart.get(page, ()))]
+             for page, lines in pages.items()}
+    for page, lines in sorted(apart.items()):
+        unsaid = [line for line in lines if not skip(line) and not _SMALL_PRINT.search(line.text)]
+        if unsaid:
+            doubts.append({
+                "kind": KIND, "page": page, "part": None, "measure": None,
+                "detail": f"{len(unsaid)} line(s) of the original's own small print, left out of the music: "
+                          + "; ".join(repr(shown(line)) for line in unsaid),
+                "suggestions": [], "resolved": "left out: not the music's"})
+    texts = [line for lines in pages.values() for line in lines or () if line.boxed or line.bold]
+    series = marks.lettered(line.text.strip() for line in texts)
+    for line in texts:
+        line.mark = line.mark or line.text.strip() in series
+        line.listed = line.boxed and _letters(line.text) in listed
     numbers_marked(tree, [(pages[page], staves_of(page), found)
                           for page, found in seen_bars.items() if found])
     for span in spans:
@@ -1108,10 +1204,18 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 entry["why"] = "already in the reading"
                 seen["already"] += 1
                 continue
+            if line.unsure and jumps.cleaned(line.text):
+                # One of the few lines that say where to go on, letter for letter.
+                line.text, line.unsure = jumps.cleaned(line.text), ""
+                entry["text"] = line.text
             if line.unsure:
                 # What it seems to say, and where: a person's to confirm.
                 entry["why"], entry["offered"] = line.unsure, True
                 seen["offered"] += 1
+                if jumps.speaks_of(line.text):
+                    entry["asked"] = True
+                    doubts.append(jumps.unread(span.page, part, item.measure, shown(line), "above" if item.above else "below"))
+                    continue
                 if instrument_doubts.names_one(shown(line)) and instrument_doubts.percussion(tree, part):
                     entry["asked"] = True
                     doubts.append(instrument_doubts.unread(
@@ -1230,13 +1334,6 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     return doubts, block
 
 
-def _mark_shaped(text: str) -> bool:
-    """A rehearsal mark's shape: a number, one capital letter, or one capital
-    letter two or three times (AA, BBB)."""
-    return text.isascii() and (text.isdigit() or text.isalpha() and text.isupper()
-                               and len(text) <= 3 and len(set(text)) == 1)
-
-
 def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
                        on: Sequence, lines: Sequence[Printed] = ()) -> list[str]:
     """Take out of a page's bars the rehearsal letters that are not where the
@@ -1263,7 +1360,7 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
     """
     printed = {p.printed.text.strip(): p for p in placed if p.kind == "rehearsal"}
     boxed = {text for line in lines if line.boxed
-             for text in [line.text.strip()] if _mark_shaped(text)}
+             for text in [line.text.strip()] if line.mark or marks.shaped(text)}
     if not printed or not on:
         return []
     part = on[0][0]

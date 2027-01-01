@@ -184,6 +184,8 @@ class Layer:
     curves: list[Curve] = field(default_factory=list)
     shapes: list[Box] = field(default_factory=list)    # round each other filled shape
     marks: list[Glyph] = field(default_factory=list)
+    rings: list[Box] = field(default_factory=list)     # the box round each drawn circle
+    lettered: set[str] = field(default_factory=set)    # the piece's marks such as A1, B2 (`marks.lettered`)
 
 
 NUMBERED = 0x110000        # added to a shape's number where it has no code of its own
@@ -237,6 +239,11 @@ def _rounded(items: Sequence) -> bool:
         a != b for a, b in zip(kinds[:8], kinds[1:8])) and all(
         min(abs(item[2].x - item[1].x), abs(item[2].y - item[1].y)) < 0.1
         for item in items if item[0] == "l")
+
+
+def ring(items: Sequence, rect) -> bool:
+    """Whether a path is one circle: four curves, as wide as it is high."""
+    return [item[0] for item in items] == ["c"] * 4 and abs(rect.width - rect.height) < 0.1 * rect.height
 
 
 def _blank(text: str) -> bool:
@@ -452,6 +459,11 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                 r = path_drawn["rect"]
                 layer.boxes.append(Box((r.x0 - left) * scale, (r.y0 - top) * scale,
                                        (r.x1 - left) * scale, (r.y1 - top) * scale, filled))
+                continue
+            if not filled and ring(items, path_drawn["rect"]):
+                r = path_drawn["rect"]
+                layer.rings.append(Box((r.x0 - left) * scale, (r.y0 - top) * scale,
+                                       (r.x1 - left) * scale, (r.y1 - top) * scale))
                 continue
             for item in path_drawn.get("items", []):
                 if item[0] == "l":

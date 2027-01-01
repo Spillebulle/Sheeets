@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import (decisions, dropped_bars, edits, instrument_doubts, instruments, many_bars, noteheads, page_spans,
+from .. import (decisions, dropped_bars, edits, instrument_doubts, instruments, jumps, many_bars, noteheads, page_spans,
                 record, repeat_signs)
 
 # The second engine's reading, kept beside a version so that a person can take
@@ -74,9 +74,11 @@ _LEFT_OUT = "write in "
 def writable(doubt: dict) -> list[str]:
     """The texts a doubt about words beside the staff left out because no bar
     of the reading was known for them (`staff_text`'s "write in 'Xyloph.'"),
-    which a person can write at a bar they pick on the reading.  [] for any
-    other doubt, one that names its bar, and one settled or taken."""
-    if doubt.get("kind") != "staff-text" or doubt.get("measure") is not None or doubt.get("resolved"):
+    which a person can write at a bar they pick on the reading; or the words of a
+    Dal Segno and its like not read surely (`jumps.unread`), whose bar is known.
+    [] for any other doubt, and one settled or taken."""
+    if doubt.get("resolved") or not (doubt.get("kind") == jumps.KIND
+                                     or doubt.get("kind") == "staff-text" and doubt.get("measure") is None):
         return []
     said = next((s for s in doubt.get("suggestions") or [] if isinstance(s, str) and s.startswith(_LEFT_OUT)), None)
     if said is None:
@@ -103,14 +105,14 @@ def chosen_text(doubt: dict, text: str | None) -> str:
                             + ", ".join(f"\u201c{w}\u201d" for w in words) + ".")
 
 
-def write_text(tree: ET.ElementTree, part: str | None, measure: int | None, text: str) -> str:
+def write_text(tree: ET.ElementTree, part: str | None, measure: int | None, text: str, placement: str | None = None) -> str:
     """Write `text` over bar `measure` of `part` as the editor writes a text:
     a change of instrument where the words name one (its sound with it where
     they name exactly one), otherwise words on how to play."""
     if not isinstance(measure, int) or isinstance(measure, bool):
         raise decisions.Refused("Say which bar to write it at.")
     named = instruments.in_text(text)
-    op = {"op": "text", "part": part, "measure": measure, "text": text, "placement": "above",
+    op = {"op": "text", "part": part, "measure": measure, "text": text, "placement": "below" if placement == "below" else "above",
           "kind": "instrument" if named or instrument_doubts.names_one(text) else "expression"}
     if len(named) == 1:
         op["instrument"] = named[0]
@@ -260,7 +262,7 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
     doubt = doubts[index]
     if action == WRITE:
         part, measure, text = at or (None, None, None)
-        return write_text(tree, part, measure, chosen_text(doubt, text)), None
+        return write_text(tree, part, measure, chosen_text(doubt, text), doubt.get("placement")), None
     part, measure = doubt["part"], int(doubt["measure"])
     if action in ("second-engine-bar", "second-reading-bar"):
         decisions.bar_of(tree, part, measure, doubt.get("number"))

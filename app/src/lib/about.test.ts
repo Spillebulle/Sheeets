@@ -150,3 +150,29 @@ describe("what a doubt is about, in words", () => {
       .toEqual(["No music was found on page 1.", "The second engine was not run"]);
   });
 });
+
+describe("one cause in many bars, and where the music goes on", () => {
+  const ask = (kind: string, detail: string, more = {}) => about({ kind, detail, resolved: "", suggestions: [], ...more });
+  it("says how many bars it is, and asks once of all", () => {
+    const heads = [0, 1, 2, 3, 4].map((k) => [k, "G5", 1] as [number, string, number]);
+    expect(ask("notehead-differs", "the original prints crosses.  Bars: 1-4.", { bars: [0, 1, 2, 3], heads, shape: "x" }).title).toBe("Do 5 notes in 4 bars have a cross for a head?");
+    expect(ask("notehead-differs", "", { bars: [0, 1, 2, 3], heads, shape: null }).title).toBe("Do 5 notes in 4 bars have special noteheads?");
+    expect(ask("bar-length", "these bars all add up to 1/2 of a whole note where the metre asks for 3/4.  Bars: 1-4.", { bars: [0, 1, 2, 3] }).title).toBe("These 4 bars do not add up to their time signature.");
+    const other = ask("second-reading-differs", "another clef.  Bars: 1-4.", { bars: [0, 1, 2, 3] });
+    expect([other.title, other.ask]).toEqual(["Two readings of this bar differ, in 4 bars.", "Does the reading match the original in these bars?"]);
+  });
+  it("says what is missing of a Dal Segno", () => {
+    const said = (d: string) => ask("playing-order", d).title;
+    expect([
+      said("the original has \u201cDal Segno\u201d, or nearly that, above the staff here: it says where to go on from, and it was not read surely enough to write"),
+      said("the original says at bar 40 to go back to the sign (segno), and the reading has no such sign before it: until it is written, this is played from the beginning"),
+      said("the original says at bar 40 to go on to the coda, and the reading has no coda sign after it: until it is written, the music is played straight on"),
+      said("a coda stands at bar 60, and nothing that was read says to go to it (To Coda, D.S., D.C.): the music is played straight on"),
+      said("a segno the original has at bar 7 had been missed: written in by its shape"),
+      said("a coda was read at bar 7, and what the original has there does not have that sign's shape (most often a number, in a circle or over a rest): taken out"),
+      said("what the original has over bar 7 has the shape of a segno, and nothing else in this part says to go there: it was not written"),
+    ]).toEqual(["Does it say \u201cDal Segno\u201d here?", "Where is the segno sign this goes back to?", "Where does the coda begin?", "What sends the player to this coda sign?",
+      "A segno sign was put in at bar 7.", "A coda sign was taken out at bar 7.", "Is this a segno sign?"]);
+    expect(ask("nothing-read", "nothing was read in bars 4, 9, no note and no rest: what the original prints there is not known").title).toBe("Nothing was read in bars 4, 9.");
+  });
+});

@@ -98,6 +98,8 @@ export const KINDS: Record<string, string> = {
   "second-reading-differs": "Two readings of this bar differ.",
   "one-line-staff": "These staves have one line instead of five.",
   "recorded": "A bar of a recorded take could be written two ways.",
+  "playing-order": "Where the music goes back or on: a sign or words are missing or unsure.",
+  "nothing-read": "Nothing was read in these bars.",
 };
 
 export function groupLabel(kind: string): string {
@@ -160,6 +162,7 @@ const DONE: Record<string, string> = {
   "bar-put-in": "Bar taken out",
   "repeat-sign-unread": "Bar before repeated",
   "staff-text": "Written at the bar chosen",
+  "playing-order": "Written in",
   "recorded": "Written the other way",
   "notehead-differs": "Printed notehead written",
 };

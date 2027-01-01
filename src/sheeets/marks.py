@@ -19,13 +19,36 @@ character at a time, which is a far easier question than reading a whole page.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
 import numpy as np
+
+
+def shaped(text: str) -> bool:
+    """A rehearsal mark's shape: a number, one capital letter, or one letter
+    two or three times (AA, BBB, Aa).  "BD", "SD", "LC" in a box are a change
+    of instrument (2027-01-01: 29 of them written as rehearsal marks in one
+    book of parts; over every drawn piece of two sets no box held two
+    different letters that was a mark)."""
+    return text.isascii() and (text.isdigit() or text.isalpha() and text[:1].isupper()
+                               and len(text) <= 3 and len(set(text.casefold())) == 1)
+
+
+_LETTERED = re.compile(r"^[A-Z]\d$")
+
+
+def lettered(texts: Iterable[str]) -> set[str]:
+    """The marks that are a letter and a digit (A1, A2, B1): only where the
+    piece has at least two different ones.  "A2" alone, six times over in one
+    part, was an instrument of its list."""
+    found = {text for text in texts if _LETTERED.match(text)}
+    return found if len(found) >= 2 else set()
 
 
 @dataclass

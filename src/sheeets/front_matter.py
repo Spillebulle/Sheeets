@@ -40,7 +40,7 @@ Pure functions over a tree; imports nothing of the readers.
 from __future__ import annotations
 
 import re
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 FRONT = "front-matter"          # the kind of every doubt this makes
@@ -502,6 +502,30 @@ def _field(obj: Any, name: str, default: Any = None) -> Any:
     return obj.get(name, default) if isinstance(obj, dict) else getattr(obj, name, default)
 
 
+_NOT_PLACED = "words at the head of the original that were not placed: "
+
+
+def _others_said(others: Sequence[Mapping]) -> str:
+    return "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "") for o in others)
+
+
+def placed_since(doubts: list, block: Mapping | None, items: Sequence[Mapping]) -> None:
+    """The words at the head of a page that have since been written at their
+    bars as words of the music (`staff_text`: "Hi-Hat" over the first line)
+    are no longer asked about, in place: the doubt names the others, or goes."""
+    others = (block or {}).get("others") or []
+    done = {(i.get("page"), " ".join(str(i.get("text")).split())) for i in items if i.get("written")}
+    left = [o for o in others if (o.get("page"), " ".join(str(o["text"]).split())) not in done]
+    if len(left) == len(others):
+        return
+    block["others"][:] = left
+    for doubt in [d for d in doubts if d.detail.startswith(_NOT_PLACED) and not d.resolved]:
+        if left:
+            doubt.detail = _NOT_PLACED + _others_said(left)
+        else:
+            doubts.remove(doubt)
+
+
 def place(tree: ET.ElementTree, spans: Sequence[Any], page: int, system: int,
           systems_on_page: int | None) -> int | None:
     """The index of the bar that begins system `system` of page `page`, or
@@ -634,9 +658,7 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         doubt(f"{other['text']!r} under the composer's name is the year it was written, kept with the piece",
               page=other["page"], resolved="written as the original prints it")
     if block["others"]:
-        said = "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "")
-                         for o in block["others"])
-        doubt(f"words at the head of the original that were not placed: {said}",
+        doubt(_NOT_PLACED + _others_said(block["others"]),
               page=block["others"][0]["page"],
               suggestions=["say what each is in the piece's details, if it should be kept"])
 

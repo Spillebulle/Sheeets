@@ -427,6 +427,29 @@ def _picture(image) -> np.ndarray:
         return np.asarray(picture.convert("L"))
 
 
+def named(shape: str) -> str:
+    """The head the ink shows, in words."""
+    return {ROUND: "an ordinary head", OTHER: "a black head that is neither ordinary nor a cross"}.get(
+        shape) or f"a {_SAID[shape]} notehead"
+
+
+def unsure_said(seen: Sequence[tuple]) -> tuple[str, list[str]]:
+    """What a doubt says of the heads (shape, pitch, onset) the page shows and
+    the file does not, and what it offers."""
+    at = {head: [(onset, pitch) for shape, pitch, onset in seen if shape == head] for head in (*SHAPES, ROUND, OTHER)}
+    said, offered = [], []
+    for head in (CROSS, ROUND, *SHAPES[1:], OTHER):
+        if not at[head]:
+            continue
+        where = ", ".join(f"{pitch}@{float(onset):g}" for onset, pitch in at[head])
+        said.append(f"the original prints {named(head)} " + (
+            "where the reading has a cross " if head == ROUND else "" if head == OTHER
+            else "that nothing else here confirms ") + f"at {where}")
+        if head != OTHER:
+            offered.append(f"{head} at {where}")
+    return "; ".join(said) + "; the reading was not changed", offered
+
+
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                images: Mapping[int, object], other: ET.ElementTree | None = None
                ) -> list[dict]:
@@ -569,24 +592,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                       "the second engine, the staff's other notes on that "
                                       "line or the original again and again on that line "
                                       f"having {' and '.join(names)} too")})
-        said, offered = [], []
-        if unsure[CROSS]:
-            said.append("the original prints a cross notehead that nothing else here "
-                        f"confirms at {_say(unsure[CROSS])}")
-            offered.append(f"x at {_say(unsure[CROSS])}")
-        if unsure[ROUND]:
-            said.append("the original prints an ordinary head where the reading has a cross "
-                        f"at {_say(unsure[ROUND])}")
-            offered.append(f"normal at {_say(unsure[ROUND])}")
-        for head in SHAPES[1:]:
-            if unsure[head]:
-                said.append(f"the original prints a {_SAID[head]} notehead that nothing "
-                            f"else here confirms at {_say(unsure[head])}")
-                offered.append(f"{head} at {_say(unsure[head])}")
-        if unsure[OTHER]:
-            said.append("the original prints a black head that is neither ordinary nor a "
-                        f"cross at {_say(unsure[OTHER])}")
-        if said:
-            out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "",
-                        "detail": "; ".join(said) + "; the reading was not changed"})
+        seen_ = [(head, "".join(line), onset) for head, found in unsure.items() for onset, line in found]
+        if seen_:
+            detail, offered = unsure_said(seen_)
+            out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "", "detail": detail, "seen": seen_})
     return out

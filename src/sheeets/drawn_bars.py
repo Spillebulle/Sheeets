@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -46,6 +46,7 @@ from . import drawn, frame, missing_bars, repeat_signs, rhythm, ruled, vector, w
 
 KIND = frame.KIND
 COUNTED = "rest count written as the original draws it"
+NUMBER_READ = "a rest, as the original draws it: the notes were its number"
 PUT_IN = "put in as the original draws it"
 SIGN_PUT_IN = "put in as the original draws it: a bar-repeat sign, written out as the bar before"
 SIGN_WRITTEN = "written out as the bar before: the original draws a bar-repeat sign in it"
@@ -326,11 +327,39 @@ def _give(line: ruled.Line, row: int, indices: Sequence[int], bars: Mapping[int,
     return out
 
 
+def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mapping[int, Sequence[dict]],
+           classes: Mapping[ruled.Key, str], part: ET.Element) -> tuple[ruled.Line, list[Placed] | None]:
+    """A drawn line with the file's bars `group` given to its printed ones.
+
+    The line's count has to be proved.  The numbers printed at the lines do
+    that (`Line.checked`).  Where the page prints none, the file does, if it
+    holds exactly the bars drawn on the line, each with its own heads inside
+    its own barlines: two readers that know nothing of each other.  A page
+    that numbers its bars only in frames over the staff proved nothing before
+    (2027-01-01: a part with a head missing in ten of its chords, each of them
+    drawn, and the drawing not asked)."""
+    if not group:
+        return line, None
+    if line.checked:
+        return line, _give(line, row, group, bars, classes)
+    if len(line.bars) != len(group) or any(bar.count != 1 for bar in line.bars):
+        return line, None
+    placed = _give(line, row, group, bars, classes)
+    if placed is None or any(one.index is None or one.cut for one in placed):
+        return line, None
+    number = part.findall("measure")[group[0]].get("number") or ""
+    first = int(number) if number.isdigit() else group[0] + 1
+    known = replace(line, first=first)
+    for one in placed:
+        one.line = known
+    return known, placed
+
+
 def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str]
           ) -> list[tuple[ruled.Line, list[Placed] | None]]:
     """Every drawn line with its printed bars given to the file's bars, or
-    None for one whose bars are not given: the page's count was not proved,
+    None for one whose bars are not given: the page's count was not proved (`_given`),
     the page's reading does not line up with the file, or there is more than
     one way."""
     staves = witness._staves(tree)
@@ -351,8 +380,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         if len(held) == 1 < len(mine):
             groups = _by_where(printed, bars, mine, classes)
             if groups is not None:
-                page = [(line, _give(line, k, group, bars, classes)
-                         if group and line.checked else None)
+                page = [_given(line, k, group, bars, classes, parts[0])
                         for k, (line, group) in enumerate(zip(mine, groups))]
                 out += _nothing_read(page, parts[0], span, printed, bars)
                 continue
@@ -366,8 +394,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         page = []
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
-            page.append((line, _give(line, k, group, bars, classes)
-                         if group and line.checked else None))
+            page.append(_given(line, k, group, bars, classes, parts[0]))
         out += _nothing_read(page, parts[0], span, printed, bars)
     return out
 
@@ -1057,7 +1084,7 @@ def _marks_to_bars(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Plac
                         had.remove(direction)
             spot = 1 + max((k for k, child in enumerate(target) if child.tag in ("print", "attributes")),
                            default=-1)
-            target.insert(spot, drawn._rehearsal(mark.text))
+            target.insert(spot, drawn._rehearsal(mark.text, mark.round))
             where[mark.text] = target
             moved.add((page, mark.text))
             out.append(_bar_fields(
@@ -1374,6 +1401,16 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     f"{held - one.bar.count} bar(s) of rest taken out.  The bar numbers the original "
                     "prints add up with it", COUNTED))
                 held = one.bar.count
+            if one.bar.count > 1 and one.bar.line and not notes and held == 1 and not _silent(measure) \
+                    and ticks is not None:
+                # The number over the rest, touching the staff, read as a chord.
+                was = rhythm._say(rhythm._as_written(measure, 1, step))
+                _to_rest(measure, ticks)
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    f"the original draws a rest of {one.bar.count} bars here, in {where}, and no note; "
+                    f"the reading held {was}, read where the rest's number stands.  The bar numbers "
+                    "the original prints add up with the rest", NUMBER_READ))
             if one.bar.count > 1 and not notes and _silent(measure) and ticks is not None:
                 if held < one.bar.count and (held > 1 or len(measure.findall("note")) <= 1):
                     if held == 1:
@@ -1466,6 +1503,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 + (", with a gap where a head is drawn that no reading holds" if gap else "")
                 + (f" ({small} of them small heads: grace notes)" if small else "")
                 + f".  The reading held {was}", VALUED))
+    whole -= _still_short(part, given, of_bar)
     _small_heads(alike)
     repeats_again = _repeat_again(given, of_bar, renewed, classes)
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
@@ -1564,6 +1602,35 @@ def _repeat_again(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
     return out
 
 
+def _still_short(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Placed] | None]],
+                 of_bar: Mapping[int, ET.Element]) -> set[int]:
+    """The pages where the file, as it now stands, does not hold as many bars
+    from one printed bar to the next as the drawing counts.
+
+    Every printed bar having a bar of the file is not enough: a rest of three
+    whose number the engine read as notes was one bar with everything of the
+    page "there", and four parts of one piece were called settled 2 to 4 bars
+    short (2027-01-01)."""
+    now = part.findall("measure")
+    at = {id(measure): k for k, measure in enumerate(now)}
+    short = set()
+    along = [(line, one, at.get(id(of_bar.get(id(one.bar))))) for line, placed in given for one in placed or ()]
+    for (line, one, here), (_line, after, there) in zip(along, along[1:]):
+        if None in (here, there) or one.bar.count is None \
+                or one.line.first is None or after.line.first is None:
+            continue
+        # two lines with one between them that was not given say nothing here
+        if after.line is not one.line and after.line.first != one.line.first + sum(
+                bar.count or 0 for bar in one.line.bars):
+            continue
+        if there - here != one.bar.count:
+            short.add(line.page)
+    if along and along[-1][2] is not None and given[-1][1] is not None \
+            and len(now) - along[-1][2] != (along[-1][1].bar.count or 1):
+        short.add(along[-1][0].page)
+    return short
+
+
 def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,
                placed: Sequence[Placed], layers: Mapping[int, vector.Layer]) -> None:
     """The first printed bar of a line, put in: it takes the line's break.
@@ -1623,9 +1690,8 @@ def move(doubts: Sequence, put_in: Sequence[tuple[int, int, int]], was: Sequence
     told = {}
     if len(set(was)) == len(was) and all(number.isdigit() for number in was):
         told = {number: now[shifted(k, put_in)] for k, number in enumerate(was)}
+    dropped_bars.retell(doubts, told)
     for doubt in doubts:
-        doubt.detail = dropped_bars._retell(doubt.detail, told)
-        doubt.suggestions = [dropped_bars._retell(fix, told) for fix in doubt.suggestions]
         if doubt.measure is None or not 0 <= doubt.measure < len(was):
             continue
         index, doubt.measure = doubt.measure, shifted(doubt.measure, put_in)
@@ -2014,6 +2080,9 @@ def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
         first = at[id(bars[0])]
         if [at[id(bar)] for bar in bars] != list(range(first, first + count)) or first < count:
             continue
+        if any(node.get("type") == "start" and (node.text or "").strip() == str(count)
+               for node in bars[0].iter("measure-repeat")):
+            continue                                       # marked, and said, by its ink (`sign_bars`)
         repeated = now[first - count:first]
         # One of them may hold the first engine's copy of the bar it repeats.
         # It stays: it is what that bar sounds, and a proofreader passed it.

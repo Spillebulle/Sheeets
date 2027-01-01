@@ -449,3 +449,15 @@ def test_a_movement_that_begins_inside_a_line_stands_where_its_tempo_does():
     assert [(m["measure"], m["title"]) for m in front_matter.movements(tree)] == [(1, "Scherzo (for Ida)")]
     words = ["".join(w.text for w in d.iter("words")) for d in bars[1].findall("direction")]
     assert sorted(words) == ["Presto", "Scherzo (for Ida)"] and not bars[0].findall("direction")
+
+
+def test_words_written_over_their_bar_since_are_not_asked_about_at_the_head():
+    """"Hi-Hat" over the first line stood at the right margin under the
+    composer, and was asked about though it stood in the music."""
+    doubt = lambda words: SimpleNamespace(detail=front_matter._NOT_PLACED + words, resolved="")  # noqa: E731
+    block = {"others": [{"text": "Hi-Hat", "page": 1, "why": "at the right"}, {"text": "Second set", "page": 1}]}
+    doubts = [doubt("'Hi-Hat' (at the right); 'Second set'")]
+    front_matter.placed_since(doubts, block, [{"text": "Hi-Hat", "page": 1, "written": True}])
+    assert [d.detail for d in doubts] == [front_matter._NOT_PLACED + "'Second set'"]
+    front_matter.placed_since(doubts, block, [{"text": "Second set", "page": 1, "written": True}])
+    assert doubts == [] and block["others"] == []

@@ -348,6 +348,12 @@ export class Checking {
     this.writing = { doubt: d.index, text };
   }
   cancelWrite(): void { this.writing = null; }
+  /** A text whose bar is known, written at it. */
+  async writeHere(d: Doubt, text: string): Promise<void> {
+    if (d.measure === null || d.part === null) return;
+    this.startWrite(d, text);
+    await this.writeAt(d.part, d.measure);
+  }
 
   /** The waiting text written at bar `measure` of `part`: a new version, as a
    *  choice taken is, and undone the same way. */

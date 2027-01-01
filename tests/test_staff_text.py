@@ -9,7 +9,7 @@ a bar 200 px wide throughout.
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from sheeets import staff_text
+from sheeets import marks, staff_text
 from sheeets.staff_text import NOTE, Printed
 
 TOP, BOTTOM = 200.0, 240.0          # the one staff's top and bottom line
@@ -338,8 +338,30 @@ def test_a_framed_instrument_name_taken_for_a_mark_is_still_taken_out():
                                _line("BD", 290, 5000, bold=True, boxed=True)], tree=tree)
     assert [d.findtext("direction-type/rehearsal") for _n, d in _directions(tree)] == ["A"]
     assert any("'BD' taken out of bar 4" in d["detail"] for d in doubts)
-    assert [staff_text._mark_shaped(t) for t in ("18", "R", "BB", "BD", "A2", "a")] == [
+    assert [marks.shaped(t) for t in ("18", "R", "BB", "BD", "A2", "a")] == [
         True, True, True, False, False, False]
+
+
+def test_a_boxed_instrument_is_a_change_of_instrument_and_not_a_mark():
+    """2027-01-01: 29 boxed BD, SD, LC and A2 of one book of parts were written
+    as rehearsal marks.  A2 was in the part's own list of instruments; A1 and
+    A2 in one piece are marks."""
+    tree, _d, _b = _write([_line("BD", 290, 190, boxed=True), _line("A2", 520, 190, boxed=True)],
+                          known=["Timpani, BD, A2"])
+    assert [d.find("direction-type/rehearsal") for _n, d in _directions(tree)] == [None, None]
+    assert [(d.findtext("direction-type/words"), d.get("id").split("-")[-2]) for _n, d in _directions(tree)] == [
+        ("BD", "instrument"), ("A2", "instrument")]
+    tree, _d, _b = _write([_line("A1", 290, 190, boxed=True), _line("A2", 520, 190, boxed=True)])
+    assert [d.findtext("direction-type/rehearsal") for _n, d in _directions(tree)] == ["A1", "A2"]
+
+
+def test_a_number_in_a_circle_is_one_framed_text():
+    span = {"text": "13", "font": "Times", "size": 12.0, "flags": 0, "bbox": (104.0, 103.0, 116.0, 117.0)}
+    ring = (100.0, 100.0, 121.0, 121.0)
+    [line] = staff_text.lines_of([span], 1.0, [], [ring])
+    assert line.boxed and line.round
+    line.mark = True
+    assert staff_text.direction(line, "rehearsal", True).find("direction-type/rehearsal").get("enclosure") == "circle"
 
 
 def test_rehearsal_letters_are_left_alone_where_the_page_s_text_carries_none():
@@ -492,3 +514,32 @@ def test_a_line_running_up_the_edge_of_the_page_is_not_the_music_s():
     assert not staff_text.sideways({"dir": (1.0, 0.0)}, upright)
     assert not staff_text.sideways({}, upright)
     assert not staff_text.sideways({"dir": (0.0, -1.0)}, turned)     # a page scanned on its side
+
+
+def test_a_music_font_no_list_names_is_known_by_what_it_is_used_for():
+    """A publisher's own font came out as 112 words such as "œœœ‹" on two parts (2027-01-01)."""
+    signs = [{"text": "œœœ‹ œ>œœ‹", "font": "ABCDEF+Leonardo"}, {"text": "j", "font": "ABCDEF+Leonardo"}]
+    words = [{"text": "(41) (57-58) 2", "font": "Times-Bold"}, {"text": "Cœur de bœuf", "font": "Garamond"},
+             {"text": "\uf0cf\uf071\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf", "font": "TT226t00"}]
+    told = staff_text.named_as_music(signs + words)
+    assert [staff_text._is_music(s["font"]) for s in told] == [True, True, False, False, False]
+
+
+def test_small_print_at_the_foot_of_a_page_is_not_the_music_s():
+    """A line of rights stood over bar 51 of three parts, and the lines beside
+    it were asked about on each (2027-01-01)."""
+    _tree, doubts, block = _write([
+        _line("Copyright © 1987 A PUBLISHER, INC.", 300, BOTTOM + 42), _line("Audio Demo", 700, BOTTOM + 46, bold=True),
+        _line("All Rights Administered by A PUBLISHER", 300, BOTTOM + 64), _line("Somewhere.com", 700, BOTTOM + 64, bold=True),
+        _line("Choke", 610, BOTTOM + 12)])
+    assert [item["text"] for item in block["items"] if item["written"]] == ["Choke"]
+    (left,) = [d for d in doubts if "small print" in d["detail"]]
+    assert left["resolved"] and "'Audio Demo'" in left["detail"] and "1 line(s)" in left["detail"]
+    assert not [d for d in doubts if not d["resolved"]]
+
+
+def test_the_same_line_at_the_same_place_on_two_pages_is_a_stamp():
+    stamp = lambda page: _line("For use in the exam of June only.", 320, TOP - 42)  # noqa: E731
+    other = _line("hold for the next player here", 320, TOP - 42)
+    apart = staff_text.small_print({1: [stamp(1)], 2: [stamp(2), other]}, lambda page: [(TOP, BOTTOM)])
+    assert [len(apart[1]), [line.text for line in apart[2]]] == [1, ["For use in the exam of June only."]]

@@ -147,7 +147,7 @@ def test_each_printed_part_is_read_on_its_own_and_they_stand_under_one_another(b
     assert [(s["page"], s["part"], s["first_measure"]) for s in sidecar["pages"]] == \
         [(1, "P1", 0), (2, "P1", 2), (3, "P2", 0)]
     kinds = [(d["kind"], d["part"], d["page"]) for d in sidecar["doubts"]]
-    assert kinds == [("several-parts", None, 1), ("bar", "P1", 2), ("bar", "P2", 3)]
+    assert kinds == [("several-parts", None, 1), ("bar", "P1", 2), ("bar", "P2", 3), ("bar-count", "P2", 3)]
     said = sidecar["doubts"][0]
     assert "Timpani (pages 1 to 2, 4 bars); Percussion 1 (page 3, 2 bars)" in said["detail"]
     assert "filled with empty bars" in said["detail"] and said["resolved"]
@@ -344,3 +344,39 @@ def test_a_doubt_of_one_part_that_names_none_is_that_parts():
     of its own, a part would otherwise be handed all 55 of them."""
     doubt = several_parts.Doubt("text", "the titles and names read")
     assert several_parts._moved(doubt, {"P1": "P7", "P2": "P8"}, 0, 0).part == "P7"
+
+
+def _lengths(*parts):
+    from sheeets.printed_parts import Part
+    from sheeets.transcribe import TranscribeResult
+
+    read = [(Part([k], [name], title), TranscribeResult("", "", "", "", None, [], bars, [], [], []))
+            for k, (name, title, bars) in enumerate(parts)]
+    return several_parts.length_doubts(read, [bars for _n, _t, bars in parts], [None] * len(parts),
+                                       [f"P{k + 1}" for k in range(len(parts))])
+
+
+def test_parts_of_one_movement_that_end_at_different_bars_are_said():
+    found = _lengths(("One", "Morning", 73), ("Two", "Morning", 86), ("Three", "Morning", 84), ("Four", "Morning", 84),
+                     ("Five", "Evening", 12))
+    assert [d.part for d in found] == ["P1", "P3", "P4"] and not any(d.resolved for d in found)
+    found = _lengths(("One", "Morning", 84), ("Two", "Morning", 84), ("Three", "Morning", 86))
+    assert [d.part for d in found] == ["P3"]
+    assert _lengths(("One", "Morning", 84), ("Two", "Morning", 84), ("Four", "Evening", 12)) == []
+
+
+def test_a_count_of_barlines_is_answered_where_every_part_is_equally_long():
+    """"About 5 bars of this page may be missing" stood on a part as long as its two neighbours."""
+    from sheeets.printed_parts import Part
+    from sheeets.transcribe import TranscribeResult
+
+    def left(*bars, more=()):
+        read = [(Part([k], [str(k)], "Morning"), TranscribeResult("", "", "", "", None, [], n, [], [], []))
+                for k, n in enumerate(bars)]
+        said = [several_parts.Doubt("missing-bars", "about 5 bars of this page may be missing", page=2, part="P2"), *more]
+        several_parts.settle_lengths(read, bars, [None] * len(bars), ["P1", "P2", "P3"], said)
+        return said[0].resolved
+
+    assert left(55, 55, 55) == several_parts.EQUALLY_LONG
+    assert left(55, 50, 55) == "" and left(55) == ""
+    assert left(55, 55, 55, more=[several_parts.Doubt("bar-count", "2 bars missing", part="P2")]) == ""

@@ -269,7 +269,7 @@
             why={about(d).text}
             onchoose={(c) => void checking.choose(c)} onstate={(state) => checking.answer(d, state)} oninstrument={(key) => void checking.take(d.index, key)}
             onlarger={() => (larger = true)} onfix={editing ? undefined : (from) => onfix(d, from)}
-            onwrite={(text) => checking.startWrite(d, text)} oncancelwrite={() => checking.cancelWrite()} />
+            onwrite={(text) => checking.startWrite(d, text)} onwritehere={(text) => void checking.writeHere(d, text)} oncancelwrite={() => checking.cancelWrite()} />
         </div>
         {#if picked && feedback}
           <div class="pad said">

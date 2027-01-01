@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Collection, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn_lines, places, vector, witness
+from . import drawn_lines, marks as marks_mod, places, vector, witness
 
 KIND = "written-as-printed"
 MARKS = "rehearsal-marks"
@@ -87,6 +87,9 @@ def layers(source, spans: Sequence, images: Mapping[int, object]) -> dict[int, v
         if layer is not None and vector.registered(layer, image < 128):
             out[span.page] = layer
     vector.same_signs(out)
+    series = marks_mod.lettered(text for layer in out.values() for _box, text, _round in _framed(layer))
+    for layer in out.values():
+        layer.lettered = series
     return out
 
 
@@ -99,14 +102,16 @@ class Mark:
     y: float
     width: float
     height: float
+    round: bool = False        # in a circle
 
 
-def rehearsal_marks(layer: vector.Layer) -> list[Mark]:
-    """The boxed marks a page draws, in reading order left to right: an
-    outlined rectangle no wider than three times its height that holds one
-    to three characters, all letters or digits, and nothing else."""
+def _framed(layer: vector.Layer) -> list[tuple[vector.Box, str, bool]]:
+    """Each frame that holds one to three letters or digits and nothing
+    else, what it holds and whether it is a circle: an outlined rectangle no
+    wider than three times its height, or a circle."""
     out = []
-    for box in layer.boxes:
+    rings = {id(box) for box in layer.rings}
+    for box in [*layer.boxes, *layer.rings]:
         width, height = box.x1 - box.x0, box.y1 - box.y0
         if box.filled or height < _pt(layer, 6) or height > _pt(layer, 30) \
                 or width > 3 * height or width < 0.4 * height:
@@ -116,7 +121,25 @@ def rehearsal_marks(layer: vector.Layer) -> list[Mark]:
                         key=lambda g: g.x)
         text = "".join(g.text for g in inside)
         if 1 <= len(text) <= 3 and text.isalnum() and text.isascii():
-            out.append(Mark(text, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, width, height))
+            out.append((box, text, id(box) in rings))
+    return out
+
+
+def rehearsal_marks(layer: vector.Layer) -> list[Mark]:
+    """The framed marks a page draws (`_framed`), in reading order left to
+    right.  A box holds what has the shape of a mark (`marks.shaped`; a boxed
+    "BD" is a change of instrument).  A circle holds a number: on four pieces
+    of two sets, one publisher's, every circled text was a bar's number, and
+    none was written or said before 2027-01-01."""
+    out: list[Mark] = []
+    for box, text, ring in _framed(layer):
+        if not (text.isdigit() if ring else marks_mod.shaped(text) or text in layer.lettered):
+            continue
+        mark = Mark(text, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2,
+                    box.x1 - box.x0, box.y1 - box.y0, ring)
+        if not (ring and any(m.round and m.text == text and abs(m.x - mark.x) + abs(m.y - mark.y)
+                             < 0.2 * mark.width for m in out)):     # a circle drawn twice
+            out.append(mark)
     return out
 
 
@@ -268,10 +291,10 @@ def hairpins(drawn: Mapping[int, vector.Layer], order=None) -> list[Hairpin]:
     return out
 
 
-def _rehearsal(text: str) -> ET.Element:
+def _rehearsal(text: str, round: bool = False) -> ET.Element:
     direction = ET.Element("direction", {"placement": "above"})
     kind = ET.SubElement(direction, "direction-type")
-    ET.SubElement(kind, "rehearsal", {"enclosure": "rectangle"}).text = text
+    ET.SubElement(kind, "rehearsal", {"enclosure": "circle" if round else "rectangle"}).text = text
     return direction
 
 
@@ -348,7 +371,7 @@ def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mappi
             for k, child in enumerate(measure):
                 if child.tag in ("print", "attributes"):
                     at = k + 1
-            measure.insert(at, _rehearsal(mark.text))
+            measure.insert(at, _rehearsal(mark.text, mark.round))
         before = sum(len(v) for v in had.values())
         detail = (f"the original draws {len(marks)} rehearsal mark(s) ({said}); {len(known)} put on "
                   f"the bar each is drawn over.  The reading had {before} on this page, placed "
@@ -1297,8 +1320,6 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
     bars (`places`).  One part of one staff only: above a staff of a system
     there is another staff.
     """
-    from . import marks as marks_mod
-
     if len(tree.getroot().findall("part")) != 1 or len(witness._staves(tree)) != 1:
         return {}
     found: list[tuple[int, Mark]] = []

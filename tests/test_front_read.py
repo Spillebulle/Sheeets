@@ -184,6 +184,19 @@ def test_numbered_headings_start_movements_and_the_first_is_not_a_boundary():
     assert found.best("subtitle") is None       # the first heading is not the subtitle
 
 
+@pytest.mark.parametrize("words", ["1.", "2.", "18.", "1. Opt. Repeat", "1. Pl. Marimba", "I"])
+def test_an_ending_a_player_s_number_or_a_page_s_is_no_movement(words):
+    """Four such starts were written into pieces and five asked about."""
+    found = read([centred("Elegy", 165, 80), centred(words, 1120, 30, wide=160, region="gap", system=2)])
+    assert found.movements == []
+
+
+def test_a_number_alone_is_a_movement_s_where_the_page_is_laid_out_for_one():
+    found = read([centred("Elegy", 165, 80), centred("2.", 1280, 40, wide=60, region="gap", system=2)],
+                 tops=(600, 900, 1400, 1700, 2000), indents=(2,))
+    assert [(m.system, m.number) for m in found.movements] == [(2, "2")]
+
+
 def test_a_tempo_over_a_system_that_starts_nothing_is_left_to_the_engines():
     found = read([centred("Elegy", 165, 80),
                   line("Allegro", 130, 840, 300, 875, region="gap", system=1)])

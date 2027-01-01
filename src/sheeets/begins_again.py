@@ -125,6 +125,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
                 for rest in _padding(measures[start]):
                     measures[start].remove(rest)
             _closed(measures[start - 1])
+    if len(set(was)) == len(was):
+        dropped_bars.retell(doubts, {old: m.get("number") for old, m in zip(was, parts[0].findall("measure"))})
     for doubt in doubts:
         if doubt.measure is not None and begins and doubt.measure >= begins[0][0]:
             start, first = max(b for b in begins if b[0] <= doubt.measure)
@@ -184,6 +186,7 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
             measure.set("number", str(k + 1))
             if not short:
                 measure.attrib.pop("implicit", None)
+    dropped_bars.retell(doubts, {str(k): str(k + 1) for k in range(len(measures))})
     for doubt in doubts:
         if doubt.measure is not None and doubt.number == str(doubt.measure):
             doubt.number = str(doubt.measure + 1)

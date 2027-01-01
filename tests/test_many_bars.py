@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets import feedback, many_bars
+from sheeets import feedback, jumps, many_bars
 from sheeets.server import offers
 from tests.test_papers import marked
 from tests.test_part_maps import bar, file_of
@@ -116,3 +116,21 @@ def test_split_off_it_counts_from_its_own_part_s_first_bar():
     doubt = {"bars": [12, 15], "heads": [[12, "G5", 0], [15, "G5", 2]], "measure": 2, "number": "13"}
     assert many_bars.moved(doubt, lambda b: b - 10)
     assert doubt["bars"] == [2, 5] and doubt["heads"] == [[2, "G5", 0], [5, "G5", 2]] and doubt["measure"] == 2
+
+
+def test_words_not_read_surely_are_written_at_their_own_bar_and_played(signed_in, worker):
+    """A Dal Segno the reading was not sure of: its bar is known, so one press writes it there."""
+    made = upload(signed_in, title="Invented").json()["piece"]["id"]
+    tree, _ = odd_heads()
+    jumps._put_in(tree.getroot().find("part")[4], "segno")
+    version = finish(signed_in, worker, tree, [jumps.unread(1, tree.getroot().find("part"), 7, "Dal Segno", "below")])
+    doubt = now(signed_in, made)[1]
+    assert doubt["write"] == ["Dal Segno"] and doubt["measure"] == 7
+    taken = signed_in.post(f"/api/versions/{version}/doubts/0/take", json={"part": "P1", "measure": 7, "text": "Dal Segno"})
+    assert taken.status_code == 200, taken.text
+    fresh, doubt = now(signed_in, made)
+    assert doubt["state"] == "taken" and doubt["write"] == []
+    played = [b[0] for b in signed_in.get(f"/api/versions/{fresh}/sound").json()["bars"]]
+    assert played == [*range(8), *range(4, BARS)]
+    music = ET.fromstring(signed_in.get(f"/api/versions/{fresh}/files/score.musicxml").content)
+    assert [d.get("placement") for d in list(music.iter("measure"))[7].iter("direction")] == ["below"]
