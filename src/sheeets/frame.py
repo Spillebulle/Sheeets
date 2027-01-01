@@ -954,9 +954,12 @@ def _page_clefs(row: int, staves: Sequence, first_part: ET.Element, spans: Seque
             page[index] = held
             if mid and held is not None:
                 turned[index] = tokens
+            drums = any(token.get("drums") for token in tokens)
             if after:
                 held, mid = _any_clef_seen(after[-1]), True
-            elif any(token.get("drums") for token in tokens):
+                if drums and witness._detected(after[-1]) == "clef_perc":
+                    held = PERCUSSION           # boxed without being sure, and of its shape
+            elif drums:
                 held, mid = PERCUSSION, True        # by its shape (`drum_clef`)
     return page, page_of, aside, turned
 

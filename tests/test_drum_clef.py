@@ -48,6 +48,16 @@ def test_two_short_thick_bars_before_a_barline_are_a_percussion_clef():
     assert found(clef(gray, 282)) == ["1"]
 
 
+def test_a_clef_printed_smaller_where_it_changes_inside_a_line_is_found():
+    """1.6 spaces tall: 32 of 45 clefs of real parts were missed for it, and
+    the notes after them got the pitches of the clef before, with no question."""
+    gray = page()
+    stroke(gray, 300, 2)
+    for x in (282, 289):
+        stroke(gray, x, 4, 1.2, 2.8)
+    assert found(gray) == ["1"]
+
+
 def test_a_clef_the_engine_boxed_as_the_barline_is_still_one():
     gray = clef(page(), 290)
     boxes = [BARLINES[0], (290, TOP + SPACE, 301, TOP + 3 * SPACE), BARLINES[2]]

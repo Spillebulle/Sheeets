@@ -1,7 +1,12 @@
 """A percussion clef printed at the end of a bar, found by its shape.
 
 The clef is two thick upright bars as tall as the two middle spaces, close
-together.  At a line's head the first engine reads it; printed small before a
+together; where the clef changes inside a line most are smaller, 1.6 spaces
+(0.85 to 0.89 of 1.7 spaces is ink, and 0.9 was asked for: 13 of 47 found).
+Measured over the middle 1.4 spaces it finds 45 of 47 in the owner's parts,
+drawn and scanned, and nothing else on 302 pages.  The detector was sure of
+none of the 18 that are drawn, and boxed 11 of them as a barline.
+At a line's head the first engine reads it; printed small before a
 barline, where a player goes from the glockenspiel back to the cymbals, it
 gave one of two nothing at all and the other 0.48 (2027-01-01).  With the
 treble clef before it now set as printed (`frame.clefs_as_printed`), missing
@@ -43,7 +48,7 @@ def before(page: np.ndarray, x0: float, x1: float, top: float, space: float) -> 
         y0, y1 = int(round(top + p * space)), int(round(top + q * space))
         return page[max(0, y0):max(0, y1), a:b] < INK
 
-    inside, over, under = rows(1.15, 2.85), rows(0.2, 0.8), rows(3.2, 3.8)
+    inside, over, under = rows(1.3, 2.7), rows(0.2, 0.8), rows(3.2, 3.8)
     if min(len(inside), len(over), len(under)) < 3:
         return False
     bars = _runs(inside.mean(axis=0) >= 0.9)

@@ -8,6 +8,8 @@ shaped the way Copisteria writes them.  Every count in a docstring is from
 
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from sheeets import frame
 from sheeets.transcribe import PageRead
 
@@ -685,6 +687,18 @@ def test_from_a_pitched_instrument_to_drums_the_notes_lose_their_pitches():
     assert last.find(".//accidental") is None and last.find(".//pitch") is None
 
 
+@pytest.mark.parametrize("shape", [True, False])
+def test_a_percussion_clef_boxed_without_being_sure_counts_where_it_has_the_shape(shape):
+    """0.75 between two bars of a timpani part, and the cymbal after it was
+    a B with no question at it (2027-01-01)."""
+    tree = _score([(_clef("G", 2), TREBLE), TREBLE, _p("B", 4) * 4])
+    barline = {**_mark("barLine_single"), **({"drums": True} if shape else {})}
+    clef = _at(_mark("clef_perc", det=0.75), 380, 440, left=360)
+    reading = _reading([[_mark("clef_G2")] + Q, [_at(_mark("mRest_measure"), 400, 410), clef, barline], Q])
+    frame.as_printed(tree, _one_page(3), {1: reading})
+    assert _pitches(tree, 2) == ([] if shape else ["B4"] * 4)
+
+
 def test_a_clef_standing_on_another_line_of_the_page_is_not_this_staffs():
     """A piano system cut from a page with the top of the next system in the
     picture (6621051_p7-s1, the 2026-11-13 test hundred): the detector saw the
@@ -802,7 +816,6 @@ def test_a_clef_with_an_octave_figure_is_listed_once_for_its_staff_and_not_chang
 import json  # noqa: E402
 
 import numpy as np  # noqa: E402
-import pytest  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from sheeets import two_engines as two  # noqa: E402
