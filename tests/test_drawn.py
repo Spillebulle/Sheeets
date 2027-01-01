@@ -542,7 +542,7 @@ def _fermata_page(bars=3):
     for token in reading["tokens"].values():
         if token["cls"]["v"].startswith("note_"):
             token["cls"] = {"v": "rest_whole", "det": "rest_whole"}
-    boxes = [[LEFT + n * BAR + 180, TOP - 50, LEFT + n * BAR + 220, TOP - 20] for n in range(bars)]
+    boxes = [[LEFT + n * BAR + 30, TOP - 50, LEFT + n * BAR + 70, TOP - 20] for n in range(bars)]
     layer = _layer()
     layer.glyphs.extend(vector.Glyph("Opus", 0x55, box[0] + 2, box[3] - 2, 20.0) for box in boxes)
     return reading, layer, [("fermata", box) for box in boxes]
@@ -571,20 +571,33 @@ def test_a_fermata_the_file_has_is_not_written_twice():
     assert [d["measure"] for d in found] == [0, 2]
 
 
-def test_a_fermata_only_the_detector_saw_on_a_scan_is_a_doubt_and_not_written():
-    """One reader's box is not a witness, and below nine in ten is not a
-    sighting either: on the engraved pieces 22 boxes for 20 fermatas
-    printed, the two others (0.51, 0.69) the 2 over a rest of two bars."""
+def test_a_fermata_only_the_detector_saw_on_a_scan_is_written_over_its_note():
+    """Below nine in ten a box is no sighting: on the engraved pieces 22 boxes
+    for 20 fermatas printed, the two others (0.51, 0.69) the 2 over a rest of
+    two bars.  Over it, all 71 on 56 real scans were fermatas (2027-01-02);
+    until then each was a question."""
     assert drawn.sure_of("fermata") == 0.9 and drawn.sure_of("hairpin_cres") == 0.5
     reading, _layer_, boxes = _fermata_page()
     tree = _score(REST, REST, REST)
     found = drawn.fermatas(tree, _spans(3), {1: reading}, {}, {1: boxes[:1]})
-    assert _fermatas(tree) == [0, 0, 0]
+    assert _fermatas(tree) == [1, 0, 0]
     assert [(d["kind"], d["measure"], d["resolved"], d["suggestions"]) for d in found] == [
-        (drawn.SEEN_NOT_WRITTEN, 0, "", ["a fermata in this bar"])]
+        (drawn.KIND, 0, drawn.FERMATA_SEEN_THERE, [])]
     again = drawn.as_printed(_score(REST, REST, REST), _spans(3), {1: reading}, {},
                              {1: boxes[:1]})
     assert again == (found, set())
+
+
+def test_a_fermata_over_a_barline_or_a_rest_of_several_bars_is_a_question():
+    over_the_barline = [("fermata", [LEFT + BAR - 20, TOP - 50, LEFT + BAR + 16, TOP - 20])]
+    over_a_rest = [("fermata", [LEFT + 30, TOP - 50, LEFT + 70, TOP - 20])]
+    several = REST.replace("<note>", "<attributes><measure-style><multiple-rest>3</multiple-rest></measure-style>"
+                                     "</attributes><note>", 1)
+    for bars, boxes, printed in (((REST, REST, REST), over_the_barline, 3), ((several, REST, REST), over_a_rest, 1)):
+        tree, (reading, _layer_, _boxes) = _score(*bars), _fermata_page(printed)
+        (doubt,) = drawn.fermatas(tree, _spans(3), {1: reading}, {}, {1: boxes})
+        assert _fermatas(tree) == [0, 0, 0]
+        assert (doubt["kind"], doubt["resolved"]) == (drawn.SEEN_NOT_WRITTEN, "")
 
 
 # ------------------------------------------------------------ double barlines

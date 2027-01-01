@@ -926,6 +926,7 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
 # ---------------------------------------------------------------- fermatas
 
 FERMATA_DRAWN = "fermata written as the original draws it"
+FERMATA_SEEN_THERE = "fermata written where the original prints it"
 # How sure the detector has to be of a box for it to count as seen: a half,
 # and nine in ten for a fermata.
 SEEN, FERMATA_SEEN = 0.5, 0.9
@@ -1009,16 +1010,31 @@ def _rest_under(measure: ET.Element, number: int, bar: places.Bar, x: float,
     return min(zip(drawn, sounds), key=lambda pair: abs(pair[0] - x))[1]
 
 
+def _stands_over(measure: ET.Element, bar: places.Bar, x: float) -> bool:
+    """A fermata boxed at `x` stands over a note or rest of the bar and not
+    over a barline, which three of 71 on real scans do, or over a rest of
+    several bars."""
+    if measure.find("attributes/measure-style/multiple-rest") is not None:
+        return False
+    signs = _signs(bar) or [(t["box"][0] + t["box"][2]) / 2 for t in bar.tokens if "box" in t
+                            and str(witness._value(t, "cls") or "").startswith("mRest")]
+    nearest = min((abs(sign - x) for sign in signs), default=None)
+    if nearest is not None and nearest <= 0.6 * bar.space:
+        return True
+    return bar.x0 + bar.space < x < bar.x1 - bar.space and (
+        nearest is not None and nearest <= (1.5 if len(signs) > 1 else 6) * bar.space)
+
+
 def _has_fermata(note: ET.Element) -> bool:
     return note.find("notations/fermata") is not None
 
 
-def _add_fermata(note: ET.Element) -> None:
+def _add_fermata(note: ET.Element, below: bool = False) -> None:
     notations = note.find("notations")
     if notations is None:
         notations = ET.Element("notations")
         note.insert(sum(1 for child in note if child.tag in _BEFORE_NOTATIONS), notations)
-    ET.SubElement(notations, "fermata", {"type": "upright"})
+    ET.SubElement(notations, "fermata", {"type": "inverted" if below else "upright"})
 
 
 def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -1032,9 +1048,12 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
     the note or rest it stands over) where a character of the drawing stands
     there that the detector's boxes make a fermata (`vector.glyph_classes`):
     a resolved doubt on its bar.  Anywhere else -- a scan, or a character
-    the boxes do not name -- the detector's box alone is one reader's word,
-    and is an open doubt on the bar that offers it, if the detector was
-    nine in ten sure (`sure_of`).  On 44 engraved pieces that is 20 boxes
+    the boxes do not name -- the detector's box is believed where it was nine
+    in ten sure (`sure_of`) and a note or rest stands under it
+    (`_stands_over`): all 32 such boxes looked at on seven drawn parts and all
+    71 on 56 real scans are fermatas (2027-01-02); until then each was a
+    question.  One over a barline, or over no note that can be told, still is.
+      On 44 engraved pieces that is 20 boxes
     for 20 printed, and the file already had all 20, over notes; on eight
     real parts one doubt, a fermata over a double barline that is there.
     """
@@ -1080,10 +1099,16 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                      "staff": number if several else None, "measure": bar.index,
                      "number": measure.get("number")}
             if certain and note is not None:
-                _add_fermata(note)
+                _add_fermata(note, below=y > bar.bottom)
                 what = "rest" if note.find("rest") is not None else "note"
                 out.append({**where, "kind": KIND, "resolved": FERMATA_DRAWN, "suggestions": [],
                             "detail": f"the original draws a fermata over a {what} of this bar and "
+                                      "the reading had none: written on it"})
+            elif note is not None and _stands_over(measure, bar, x):
+                _add_fermata(note, below=y > bar.bottom)
+                what = "rest" if note.find("rest") is not None else "note"
+                out.append({**where, "kind": KIND, "resolved": FERMATA_SEEN_THERE, "suggestions": [],
+                            "detail": f"copisteria's detector saw a fermata over a {what} of this bar and "
                                       "the reading had none: written on it"})
             else:
                 why = ("the original draws a fermata in this bar" if certain else
