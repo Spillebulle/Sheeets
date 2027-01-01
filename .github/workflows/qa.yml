@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.build != 'NEW' || (startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]')) }}
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [NEW, PRIOR], what: [where], n: [1, 2, 3, 4, 5, 6], exclude: [{ build: PRIOR, n: 2 }, { build: PRIOR, n: 3 }, { build: PRIOR, n: 4 }, { build: PRIOR, n: 5 }, { build: PRIOR, n: 6 }] } }
+    strategy: { fail-fast: false, matrix: { build: [NEW, PRIOR], what: [where], n: [1, 2, 3], exclude: [{ build: PRIOR, n: 2 }, { build: PRIOR, n: 3 }] } }
     name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5

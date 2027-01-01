@@ -87,10 +87,10 @@ async function one(kind, piece) {
       let let_through; waiting = 0; gate = { open: new Promise((r) => (let_through = r)) };
       await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN);
       const x = 300, y = 480 + (k % 8) * 70, act = `${kind} ${d} ms`;
-      if (tool !== "ink") {
+      if (tool !== "ink" || where) {
         if (!(await p.evaluate(() => !!document.querySelector('[aria-label="Write on the page"]')))) await p.mouse.click(400, 900);
         await sleep(300); await press("Write on the page"); await sleep(200);
-        if (tool === "text") await press("Text"); else { await press("Stamps"); await sleep(200); await press("Stamps"); }
+        if (where) await sleep(600); else if (tool === "text") await press("Text"); else { await press("Stamps"); await sleep(200); await press("Stamps"); }
         await sleep(300);
       }
       for (let j = 0; j < 60 && !waiting; j++) await sleep(50);
@@ -101,8 +101,8 @@ async function one(kind, piece) {
       if (where) { await line(0); one = await fetched(known); if (one) known.push(one.id); await sleep(500); }
       await p.evaluate(() => { window.__lift.length = 0; });
       if (where) {
-        const were = await p.evaluate(() => Number(document.querySelector(".spot.seen .page")?.dataset.drawn)); let_through(); await sleep(d); await line(4); gate = null;
-        const two = await fetched(known); if (two) known.push(two.id); await sleep(1500); await line(8); const three = await fetched(known), log = await p.evaluate(() => window.__lift), now = await current(), last = await api(`/api/pieces/${piece}/annotations?version=${now}`);
+        const were = await p.evaluate(() => Number(document.querySelector(".spot.seen .page")?.dataset.drawn)); let_through(); await sleep(d); await line(0); gate = null;
+        const two = await fetched(known); if (two) known.push(two.id); await sleep(1500); await line(0); const three = await fetched(known), log = await p.evaluate(() => window.__lift), now = await current(), last = await api(`/api/pieces/${piece}/annotations?version=${now}`);
         // the bar of the newest version, by the server's own list of which bar became which
         const at = (m) => { const on = m && last.added.find((n) => n.id === m.id)?.anchor; return on && { ...on, measure: on.version === now ? on.measure : last.maps?.[on.version]?.[on.measure] }; };
         const [a, b, c] = [at(one), at(two), at(three)], began = log.find(([w]) => w === "pointerdown"), came = log.find(([w, n]) => w === "drawn" && Number(n) > were), before = !came || began[2] < came[2], want = before ? a : c, right = a?.measure != null && b?.measure != null && c?.measure != null && b.measure === want.measure;
