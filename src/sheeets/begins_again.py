@@ -20,6 +20,7 @@ a final one where the file has a plain one.  Two bars of one part may then have
 one number, which the app has to bear first: it is done only where
 `SHEEETS_MOVEMENT_NUMBERS` is set.
 
+`not_counted` is for a whole first bar the page does not count.
 `first_bar` is the other way round and always on: the first engine calls a
 first bar it read too short a pickup and numbers it 0, and a part whose lines
 print 5 and 12 was numbered 4 and 11 from end to end (a bar of four slashes
@@ -195,6 +196,42 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
                        "number printed"
                        + ("" if short else ".  It is shorter than its time signature, so something in it "
                                            "may not have been read")}]
+
+
+def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, int], int], opening: int,
+                doubts: list, say: Callable[[str], None]) -> list[dict]:
+    """A whole first bar the page does not count: bar 0.
+
+    One book of parts has a bar before bar 1 in eight of its movements, as long
+    as any other: a rest of 4 opens the part and the next line is numbered 4.
+    Every bar of 19 parts had one number too many, and a doubt said that a bar of
+    the first line was not printed (2027-01-01).  Two lines or more have to be
+    numbered so and none as if that bar counted; and `opening`, the bars the
+    page's own drawing has on its first line, has to be what the reading holds
+    there, or it is the reading that has a bar too many."""
+    parts = tree.getroot().findall("part")
+    measures = parts[0].findall("measure") if parts else []
+    if not measures or any(m.get("number") != str(k + 1) for k, m in enumerate(measures)):
+        return []
+    lines = lines_of(parts[0], spans)
+    starts = sorted(at for at in lines.values() if at)
+    printed = [(lines[key], value) for key, value in numbers.items() if lines.get(key)]
+    if not starts or starts[0] != opening or sum(at == value for at, value in printed) < LINES \
+            or any(at + 1 == value for at, value in printed):
+        return []
+    for part in parts:
+        for k, measure in enumerate(part.findall("measure")):
+            measure.set("number", str(k))
+        part.find("measure").set("implicit", "yes")
+    dropped_bars.retell(doubts, {str(k + 1): str(k) for k in range(len(measures))})
+    for doubt in doubts:
+        if doubt.measure is not None and doubt.number == str(doubt.measure + 1):
+            doubt.number = str(doubt.measure)
+    say("the first bar is not counted, as the numbers printed at the lines do not")
+    return [{"kind": "written-as-printed", "page": spans[0].page if spans else None, "part": parts[0].get("id"),
+             "measure": 0, "number": "0", "resolved": "not counted: bar 0", "suggestions": [],
+             "detail": "the original does not count its first bar: the numbers it prints at its lines run from the "
+                       "bar after it, which is bar 1, and every bar has the number printed"}]
 
 
 def _closed(measure: ET.Element) -> None:

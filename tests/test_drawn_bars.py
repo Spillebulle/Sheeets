@@ -781,6 +781,27 @@ def test_a_bar_repeat_sign_the_file_has_no_bar_for_is_put_in_written_out_as_the_
             for d in said(written, drawn_bars.SIGN_PUT_IN)] == ["bar 2 ", "bar 3 ", "bar 4 "]
 
 
+@pytest.mark.parametrize("short", [False, True])
+def test_a_bar_an_earlier_step_put_in_is_not_put_in_again(short):
+    """2027-01-01: a repeat sign found by its ink gets its bar before the
+    drawing is asked, and the drawing put it in once more, for a bar put in
+    has nothing read in it: a part of 95 bars came to 107.  Where the earlier
+    step put in only some of them the line is left: which are there is not
+    known."""
+    page = Page()
+    page.line(0, [4, 0, 0, 4], first=(4, 4), unread=(1, 2))
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    for k in (1, 2):
+        _signed(page, 0, k)
+    tree = score([FOUR, FOUR, FOUR] if short else [FOUR] * 4, [FOUR], [FOUR])
+    for k in (1,) if short else (1, 2):
+        measures(tree)[k].set("id", f"{witness.PUT_IN}{k}")
+    written = write(page, tree)
+    assert len(measures(tree)) == (5 if short else 6)
+    assert not written.put_in
+
+
 def _picture(*bars):
     """The page's picture: the first line's staff with four slashes in each of `bars`."""
     page = np.full((int(TOP + 4 * DOWN), int(LEFT + 8 * WIDE)), 255, dtype=np.uint8)
