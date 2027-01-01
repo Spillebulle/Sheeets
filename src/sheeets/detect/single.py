@@ -234,7 +234,7 @@ def find(page: np.ndarray, threshold: int = 160) -> Found:
     measured = [line.head for line in alone if line.head is not None]
     head = float(np.median(measured)) if measured else None
     found = Found(staves=len(staves), head=head)
-    printed = _lines_with_a_clef(ink) if not staves else []
+    printed = _lines_with_a_clef(ink, pale_ink(page)) if not staves else []
     if head is None:
         return _by_their_clefs(found, printed, middle)
     heavy = line_candidates(ink, min_width_frac=0.04, max_thickness=12.0, run_frac=0.03)
@@ -429,6 +429,26 @@ def clefs(ink: np.ndarray) -> list[tuple[int, int, float, float]]:
     return out
 
 
+# How far from the paper's grey to the ink's a line begins, for one followed
+# from its clef.
+PALE = 0.3
+
+
+def pale_ink(page: np.ndarray) -> np.ndarray:
+    """The ink of a grey page with its palest lines.
+
+    The cut everything else here is found at is 160; the staff lines of one
+    print lie at 155 to 165, so that two of its five lines broke into pieces a
+    few pixels long and one into halves (2027-01-01: that line got no staff,
+    the page counted four lines for five, and a rest came back as 79 bars)."""
+    some = page[::3, ::3]
+    inked = some[some < 160]        # a page with one line on it is darker by its grain than by its ink
+    if not inked.size:
+        return page < 160
+    paper = float(np.median(some))
+    return page < max(160.0, paper - PALE * (paper - float(np.median(inked))))
+
+
 def _followed(ink: np.ndarray, clef) -> SingleLine | None:
     """The line a clef stands on, followed along its ink both ways: through
     heads, barlines and the thick bars of rests, to where the ink stops."""
@@ -468,21 +488,27 @@ def _followed(ink: np.ndarray, clef) -> SingleLine | None:
                       thickness=float(np.median(thick)), width=end - (start if start >= 0 else left) + 1)
 
 
-def _lines_with_a_clef(ink: np.ndarray, known: list[Stretch] = ()) -> list[Stretch]:
+def _lines_with_a_clef(ink: np.ndarray, pale: np.ndarray, known: list[Stretch] = ()) -> list[Stretch]:
     """The one-line staves of a page by the clef each prints: the line it
     stands on runs on over a quarter of the page, and no other lines run
-    beside it where a staff's would.  Not those in `known`."""
+    beside it where a staff's would.  Not those in `known`.  `pale`: the page's
+    ink with its palest lines (`pale_ink`), which a broken line is followed in."""
     width = ink.shape[1]
     found = []
     for clef in clefs(ink):
-        line = _followed(ink, clef)
+        line, further = _followed(ink, clef), _followed(pale, clef)
+        # the paler cut only where the line breaks at the other: it moves a
+        # line by a part of a pixel, and the page drawn round it reads otherwise
+        if further is not None and (line is None or max(further.x1 - line.x1,
+                                                        line.x0 - further.x0) > 2 * clef[3]):
+            line = further
         if line is None or line.x1 - clef[1] < CLEF_RUN * width or clef[0] - line.x0 > 6 * clef[3]:
             continue
         space = clef[3]
         if any(abs(s.y_at(clef[0]) - clef[2]) < space and s.x0 <= clef[1] + 2 * space
                and s.x1 >= clef[0] for s in known):
             continue
-        beside = _beside(_thin_rows(ink, space), line, space)
+        beside = _beside(_thin_rows(pale, space), line, space)
         if (beside >= 1).mean() > 0.35:
             continue
         found.append((line, space))
@@ -585,7 +611,7 @@ def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
     # the long lines at all; its clef finds it.  It begins where the page's
     # staves do (a pedal's line after a boxed letter, a trill's, do not), in
     # their size, and is no line found above seen again from its clef on.
-    out += [line for line in _lines_with_a_clef(ink, out)
+    out += [line for line in _lines_with_a_clef(ink, pale_ink(page), out)
             if abs(line.x0 - left) <= space and abs(line.space - space) <= 0.25 * space
             and not any(abs(line.y_at(s.x0) - s.y_at(s.x0)) < space for s in out)]
     out.sort(key=lambda s: (s.y_at(middle), s.x0))

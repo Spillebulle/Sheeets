@@ -120,6 +120,40 @@ def test_a_note_under_two_signs_that_overlap_goes_back_twice():
     assert _octaves(tree) == ["4", "4"] and tree.getroot().find(".//octave-shift") is None
 
 
+def test_a_sign_between_two_lines_of_music_is_over_the_notes_of_its_own():
+    """A trill's wave over bar 264 of a timpani part, read as an 8va, stood
+    within nine spaces of the line above too: its notes were looked for in
+    bar 255, whose note is over the same place, and the reading went on
+    sounding an octave off."""
+    page = _page()
+    above = [_head(page, x, 0) for x in (200, 400)]
+    above = [[x0, y0 - 13 * GAP, x1, y1 - 13 * GAP] for x0, y0, x1, y1 in above]
+    heads = [_head(page, x, 0) for x in (200, 400)]
+    y = TOP - 5 * GAP
+    sign = _ped(page, 190, y, 430)
+    tree = _score(_note(0) + _note(0), _shift("down") + _note(0, 1) + _note(0, 1) + _shift("stop"))
+    reading = _reading([("note_half", b, 0) for b in above],
+                       [("octave_8a", sign, 0)] + [("note_half", b, 0) for b in heads])
+    found = _read(page, tree, reading, 2)
+    assert _octaves(tree) == ["4"] * 4 and tree.getroot().find(".//octave-shift") is None
+    assert [(d["measure"], d["resolved"]) for d in found] == [(1, octave_ink.UNDONE)]
+
+
+def test_a_sign_the_engine_filed_under_a_bar_of_another_line_is_still_its_own_lines():
+    """Ten pedals of sv-071 stood in the engine's list under bars lines away."""
+    page = _page()
+    above = [_head(page, x, 0) for x in (200, 400)]
+    above = [[x0, y0 - 13 * GAP, x1, y1 - 13 * GAP] for x0, y0, x1, y1 in above]
+    heads = [_head(page, x, 0) for x in (200, 400)]
+    sign = _ped(page, 190, TOP - 7 * GAP, 430)          # under the upper line
+    tree = _score(_shift("up") + _note(0, -1) + _note(0, -1) + _shift("stop"), _note(0) + _note(0))
+    reading = _reading([("note_half", b, 0) for b in above],
+                       [("octave_8b", sign, 0)] + [("note_half", b, 0) for b in heads])
+    found = _read(page, tree, reading, 2)
+    assert _octaves(tree) == ["4"] * 4
+    assert [(d["measure"], d["resolved"]) for d in found] == [(0, octave_ink.UNDONE)]
+
+
 def test_a_page_that_cannot_be_lined_up_is_put_right_by_the_files_own_line():
     page = _page()
     tree, reading = _two_bars(page, _ped(page, 190, UNDER, 430))

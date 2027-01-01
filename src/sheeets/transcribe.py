@@ -1364,8 +1364,16 @@ def _rasterise(source, indices: list[int], folder: Path, dpi: float,
     return out
 
 
+def _under(im, most_pixels: int):
+    """The picture made small enough to hold no more than `most_pixels`."""
+    from PIL import Image
+
+    factor = (0.97 * most_pixels / (im.width * im.height)) ** 0.5
+    return im.resize((int(im.width * factor), int(im.height * factor)), Image.LANCZOS)
+
+
 def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = None,
-              widths: list[int] | None = None) -> Path:
+              widths: list[int] | None = None, kept: Path | None = None) -> Path:
     """The same page prepared another way (`sheeets.render`), for another opinion.
 
     `most_pixels` is the largest image the engine will accept.  Audiveris
@@ -1374,25 +1382,47 @@ def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = No
     is twenty-six million, so an enlargement that reads best on one page reads
     *nothing* on a bigger one.  The page is brought back under the limit here,
     where every rendering passes, rather than in each of them.
+
+    A page with staves drawn in (`oneline`) is drawn anew each time: which
+    lines get a staff is a reading, and a better one must not go on being
+    given the picture, and the engine's reading of it (in `kept`), of an older
+    one.  (2027-01-01: of nine one-line staves seven were drawn in by the code
+    before; the code after found all nine and read the old seven, 67 bars for
+    79.)
     """
     import numpy as np
     from PIL import Image
 
     path = image if name == "plain" else folder / f"{image.stem}-{name}.png"
-    if not path.exists():
+    fitted = folder / f"{path.stem}-capped.png"
+    drawn_in = "oneline" in name.split("-")
+    if most_pixels and not drawn_in and fitted.exists():
+        path = fitted
+    elif drawn_in or not path.exists():
         with Image.open(image) as im:
             page = np.asarray(im.convert("L"))
-        Image.fromarray(render.get(name)(page)).save(path)
-    if most_pixels:
+        made = render.get(name)(page)
+        if path.exists():
+            with Image.open(path) as im:
+                same = np.array_equal(np.asarray(im.convert("L")), made)
+            for old in [] if same else [*folder.glob(f"{path.stem}*"),
+                                        *(kept.glob(f"{path.stem}*") if kept else ())]:
+                if old.is_file():
+                    old.unlink()
+        if most_pixels and made.size > most_pixels and not drawn_in:
+            # Brought under the limit before it is written: a page of small
+            # print enlarged came to 242 million pixels, which the picture
+            # library refuses to open again, and the whole second engine was
+            # lost to that one page (2027-01-01).
+            _under(Image.fromarray(made), most_pixels).save(fitted)
+            path = fitted
+        elif not path.exists():
+            Image.fromarray(made).save(path)
+    if most_pixels and path != fitted:
         with Image.open(path) as im:
-            pixels = im.width * im.height
-            if pixels > most_pixels:
-                factor = (0.97 * most_pixels / pixels) ** 0.5
-                fitted = folder / f"{path.stem}-capped.png"
+            if im.width * im.height > most_pixels:
                 if not fitted.exists():
-                    im.convert("L").resize(
-                        (int(im.width * factor), int(im.height * factor)),
-                        Image.LANCZOS).save(fitted)
+                    _under(im.convert("L"), most_pixels).save(fitted)
                 path = fitted
     # Two readings at the same size are one reading paid for twice.  It
     # happens when the limit above flattens two enlargements onto each other,
@@ -1499,6 +1529,7 @@ def transcribe(
              if piece.startswith("fit") and piece[3:].replace(".", "", 1).isdigit()]
     images = _rasterise(src, indices, holder / "pages", dpi,
                         want_space=max(sizes, default=0.0), most_pixels=most_pixels)
+    xml_folder = holder / getattr(recognizer, "cache_folder", "xml")
     labels: list[str] = []
     jobs_list: list[tuple[int, Path, str]] = []
     widths: dict[int, list[int]] = {index: [] for index, _path in images}
@@ -1507,12 +1538,10 @@ def transcribe(
         labels.append(label)
         for index, path in images:
             jobs_list.append((index, _rendered(
-                path, name, holder / "pages", most_pixels, widths[index]), label))
+                path, name, holder / "pages", most_pixels, widths[index], xml_folder), label))
     readings = len(wanted)
     say(f"reading {len(images)} page(s) with {recognizer.name}"
         + (f", {readings} ways each ({', '.join(wanted)})" if readings > 1 else ""))
-
-    xml_folder = holder / getattr(recognizer, "cache_folder", "xml")
 
     def read_one(job: tuple[int, Path, str]) -> Path:
         _index, image, _label = job

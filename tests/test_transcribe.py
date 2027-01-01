@@ -784,3 +784,51 @@ def test_what_an_engine_remarks_on_a_page_is_among_the_reading_s_warnings(two_pa
                            workdir=tmp_path / "work", preview=False, readings=["plain"])
     assert [line for line in result.warnings if "processor" in line] == [
         "page 2 (plain reading): read on the processor"]
+
+
+def test_a_page_with_staves_drawn_in_is_drawn_anew_and_an_older_pictures_reading_goes(tmp_path, monkeypatch):
+    """A kept work folder held a page with seven of its nine one-line staves
+    drawn in; the better finder's picture was never made, since the file was
+    there, and the page came back 12 bars short (2027-01-01)."""
+    pages, xml = tmp_path / "pages", tmp_path / "xml"
+    pages.mkdir(), xml.mkdir()
+    image = pages / "page001.png"
+    Image.fromarray(np.full((40, 40), 255, dtype=np.uint8)).save(image)
+
+    def drawing(value):
+        monkeypatch.setitem(tr.render._REGISTRY, "oneline",
+                            lambda page: np.full_like(page, value))
+
+    def read():
+        (xml / "page001-oneline.musicxml").write_text("old")
+        (pages / "page001-oneline.dets_v7_40.json").write_text("old")
+
+    drawing(10)
+    path = tr._rendered(image, "oneline", pages, kept=xml)
+    read()
+    tr._rendered(image, "oneline", pages, kept=xml)
+    assert len(list(xml.iterdir())) == 1                    # the same picture: its reading is kept
+    drawing(20)
+    assert tr._rendered(image, "oneline", pages, kept=xml) == path
+    assert np.asarray(Image.open(path)).max() == 20
+    assert not list(xml.iterdir()) and sorted(p.name for p in pages.iterdir()) == [
+        "page001-oneline.png", "page001.png"]
+
+
+def test_a_page_enlarged_past_what_can_be_opened_again_is_brought_under_the_limit(tmp_path, monkeypatch):
+    # a page of small print came to 242 million pixels; the picture library
+    # refuses to open that, and the whole second engine was lost to one page
+    import numpy as np
+    from PIL import Image
+
+    image = tmp_path / "page001.png"
+    Image.fromarray(np.full((100, 80), 255, np.uint8)).save(image)
+    monkeypatch.setattr(tr.render, "get",
+                        lambda _name: lambda page: np.repeat(np.repeat(page, 10, 0), 10, 1))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 200_000)    # twice this is refused
+    path = tr._rendered(image, "levels-fit30", tmp_path, most_pixels=100_000)
+    with Image.open(path) as im:
+        assert im.width * im.height <= 100_000 and im.height > im.width
+    kept = path.stat().st_mtime_ns
+    assert tr._rendered(image, "levels-fit30", tmp_path, most_pixels=100_000) == path
+    assert path.stat().st_mtime_ns == kept

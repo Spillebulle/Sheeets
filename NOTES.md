@@ -23007,9 +23007,25 @@ last line says. Words over the rest go with it by their place on the page; a
 rehearsal mark whose side is not known stays with the music and the doubt says
 so. A bar whose heads are not the printed ones is not cut, and said.
 
-**On a page that leans** the thick line leaves the rows it is looked for in: a
-fifth of a degree over 25 spaces. `rest_cells.levelled` pulls one line straight
-by the tops of its barlines first (three parts of one print, a rest of 9 each).
+A boxed letter stands most of all where a long rest ends, and letters are put on
+their bars before this step has made the bar. They are asked for again here: one
+over a barline of a bar taken apart goes to the bar that begins there
+(`_put_marks`; four letters on three server scans were refused before).
+
+**On a page that leans or curls** the thick line leaves the rows it is looked
+for in: a fifth of a degree over 25 spaces. `rest_cells.followed` follows it
+column by column (three parts of one print, a rest of 9 each). Pulling the staff
+straight by its barlines was tried first and failed: the paper curls.
+
+**Signs with no place on the page.** The reader can keep a sign that no box of
+the detector's answers for. A double barline without one left the next bar
+beginning a bar too early, with the thick line of the rest before it inside, and
+the whole note in it had no place either: a cymbal was written over as a rest of
+2 (sv-149), in a bar that had been right. A bar whose barline has no place ends
+after the last thing read in it (`rest_cells.end_of`), and a note without a
+place is music all the same wherever a cell shows no thick line. *Tried and
+failed:* refusing any bar with such a note lost three right rests, whose number
+was the note.
 
 **A count nobody could read, and boxed bar numbers** (`rest_by_marks`). Where a
 part boxes the bar's own number, every one after an unread rest is off by the
@@ -23066,6 +23082,19 @@ in a part that prints slashes, and a note over the bar is kept. About 270 whole
 bars on 13 pieces and 85 bars with slashes among notes. A stemmed slash loses
 its stem.
 
+**A bar the reading has no bar for** (2027-01-01). A bar of nothing but slashes
+is often no bar at all in the reading, and every later number is then too low.
+Where the drawing shows the bar and the numbers prove it, its slashes are counted
+in the picture and it is put in (`drawn_bars._slashes_in`), and the one-bar signs
+after it repeat it instead of the bar before. Four such bars on three of ten
+pieces, all printed so; no note lost. One more is left and said: its last two
+strokes are printed touching.
+
+Nine of the fourteen bars still missing on those pieces stood under a sign over
+two bars. It was only written where the bars it repeats are on its own line; a
+sign that opens a line now repeats the single bars before it on the line above
+(`drawn_bars._repeats`).
+
 ## Pedal marks read as octave lines (2027-01-01)
 
 Copisteria boxes "Ped." with its bracket as `octave_8b`: 44 times on 155
@@ -23077,6 +23106,14 @@ back where they are printed, and a pedal line written where it is a pedal;
 what it cannot tell is an open `octave-line-unsure` doubt. Notes put right:
 sv-071 64, sv-054 66, sv-063 55, and 43 bars of sv-052 and sv-053.
 
+A sign stands between two lines of music and can be within reach of both. It
+belongs to the nearer, an 8va measured from over its staff and an 8vb from under
+it (`_line_of`): on the fleet's timpani part a trill's wave, read as an 8va over
+bar 264, was looked for over the note above it in bar 255, and four notes went on
+sounding an octave high with a doubt at the wrong bar. The bar the engine files
+the sign under is no guide (tried: on sv-071 it is often lines away, and four
+pedals that had been settled came open again).
+
 ## Clefs after a bar's rest, and a clef taken for a barline (2027-01-01)
 
 Copisteria drops a clef change whose line begins with a bar of rest, and the
@@ -23085,6 +23122,78 @@ pieces, 34 of 34 real when looked at. The percussion clef's two strokes are
 boxed as a double barline; `drum_clef` knows them by shape (two upright strokes
 over the middle two spaces, clear beside them). 32 found over all the allowed
 pieces, all printed, 3 of them known to the engine.
+
+## A kept picture with staves drawn in (2027-01-01)
+
+A page's prepared picture was made only where no file of its name was there, and
+the engine's reading of it is kept under the same name. For `oneline` the picture
+depends on which lines are taken for one-line staves. A work folder kept from
+older code went on reading the seven staves it had drawn in where the newer code
+finds all nine: sv-016's second part ended at bar 67 for 79, in every run over
+that cache, so the before and after of one-line staves looked smaller than it is.
+Such a picture is now drawn each time, and where it differs the kept reading of
+it goes (`transcribe._rendered`).
+
+## What the kept pictures hid: one-line staves read afresh (2027-01-01)
+
+Seventeen server pieces with one-line staves, read again with their pictures
+drawn anew. Before it every run had read the base's pictures, so neither the
+gain nor the faults of the clef-based finder had been seen. Checked against the
+bar number printed at the head of each line.
+
+- **A long rest's end strokes were drawn as tall as barlines**
+  (`render._barlines_to_the_staff`). Each gave an empty bar beside the rest: +4 on
+  the first line of sv-021, +1 on sv-027, and sv-065 lost two bars to the
+  correction that followed. They are left as printed now (`render._long_rests`
+  says where the thick bars are). sv-021, 022, 027, 032, 065: every line of page 1
+  then begins at its printed number (sv-021 had 15 20 25 ... for 50 64 69 before
+  any of this). sv-122 too, whose page counts its first bar 0.
+- **A boxed letter between two lines made them one system**
+  (`recognize/one_staff.opens_both`). Copisteria looks for the line that opens a
+  system in the white between two staves at their left end; 40 to 85 per cent ink
+  is left to a learned guess. The frame of a C filled 47 per cent, the page came
+  back as two parts and no lines, and because the parts differed Audiveris was
+  called, which reads nothing on one line (sv-032: 148 bars twice for 153). The
+  ink has to come from staff to staff now, with no hole over a third.
+- **A pale line got no staff** (`detect.single.pale_ink`). The cut is 160, this
+  print's lines are 155 to 165. One line of five was missed, the page's numbers
+  were matched to four, and a rest was written as 79 bars (sv-128). The paler cut
+  is used only where the line breaks at 160: on a clean page it moved the drawn
+  lines by a pixel, and that alone lost a rest of 3 on sv-092.
+  The ink's grey is taken from the dark points, not from the page's darkest
+  hundredth: on a page with one line that hundredth is the paper's grain. On
+  1,175 kept pages it changes three: this print twice, and a line that now runs to its end.
+- **A staff found twice 1.6 spaces apart** (`one_staff.OVER`): the limit was 1.5.
+  Two staves over each other from end to end are one up to three spaces; of
+  1,173 pages it changes one (18 staves to the 15 printed).
+- **A page enlarged past 179 million pixels lost the whole second engine**
+  (`transcribe._rendered`): the picture library refuses to open it again. It is
+  brought under the engine's limit before it is written. Any page of small print
+  could do this, not only one-line staves (sv-155: 242 million).
+
+Left: Copisteria cuts the first bar of three lines of sv-057 in three (a
+`split-bar` doubt each, never merged). On sv-155 six rest counts are not read.
+
+## The last read of all of it (2027-01-01)
+
+Everything from "Several printed parts in one file" to here, read before (2df6540)
+and after on one machine. Frozen scorer, the PDF's own drawing as the key; the
+files now cut into parts are left out of the sums, which know one part only.
+
+| set | agreeing bars | differing | not lined up | open doubts |
+|---|---|---|---|---|
+| PDFs with a drawing, 44 | 3,883 -> 3,954 | 33 -> 35 | 293 -> 292 | 737 -> 690 |
+| clean pictures of them, 45 | 3,610 -> 3,885 | 238 -> 211 | 583 -> 381 | 1,513 -> 1,391 |
+| with scan damage, 45 | 3,439 -> 3,771 | 226 -> 204 | 647 -> 440 | 1,551 -> 1,433 |
+
+No piece lost more than one agreeing bar in any of the three. Real scans (55, no
+key): bars 6,351 -> 6,852, bars short of the printed numbers 668 -> 600. The
+server's 154 pieces: notes 72,189 -> 73,086, open doubts 8,220 -> 6,571.
+
+A three-stave score whose page had one staff found twice went from 505 open
+doubts to 127: with a staff too many the engines' parts differ, and every bar of
+the piece is then said unchecked. Look at the part count first when a piece has
+hundreds of doubts.
 
 ## A staff found twice, and parts a later page is the first to print (2027-01-01)
 
@@ -23096,9 +23205,33 @@ is loaded by `docker/copisteria-safe.py` and has to be installed beside it. A
 part that only a later page prints used to be left out of the file, since the
 first page decided how many there are (`transcribe._widen`).
 
+Three things followed from it, found by reading every server piece with the code
+before and after:
+
+- A staff boxed only at its two ends was still two, since a wide gap could be
+  the margin between two pages on one sheet. It is a hole in one line where most
+  of the page's staves run across it. Most, not any: a sheet with two pages side
+  by side has a false staff across its margin (sv-019).
+- Once the file had a part more than the second engine's, nothing of it was
+  compared (960 bars of sv-147 and 204 of sv-076), and every rule that pairs
+  staves by position stood down. The second engine's file is now given the later
+  page's parts, resting (`two_engines.rest_beside`); only the added part is
+  unchecked, on the pages that print it.
+- The same the other way round: a false staff on the last page of the first
+  engine's second reading gave *it* a part too many, and six gaps of sv-112 were
+  not filled from it (`two_engines.same_parts`).
+
 ## Bar numbers that begin again at a movement (2027-01-01, switched off)
 
 Some parts number each movement from 1. `begins_again` finds the place by two
 or more of the lines' own numbers after a printed heading (one page prints 22,
-30 and after "II." 5, 9, 13) and writes them so. Off unless
+30 and after "II." 5, 9, 13) and writes them so. A movement that opens with a
+pickup is counted from the bar after it, and the hidden rest the engine fills a
+pickup up with is not printed. Right on the three pieces that have it. Off unless
 `SHEEETS_MOVEMENT_NUMBERS=1`, until the app bears two bars of one number.
+
+The other way round, and not behind the switch: the first engine calls an
+opening bar it read short a pickup and numbers it 0. Of 13 such pieces the
+numbers at the lines count that bar on four (two a full bar of slashes read one
+short, two a real pickup the page does count), which were one too low from end
+to end (`begins_again.first_bar`).

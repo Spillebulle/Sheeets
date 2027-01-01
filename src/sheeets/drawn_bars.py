@@ -97,7 +97,9 @@ class Written:
     (as they now stand) the page draws with no note in them, `repeated` those
     under a sign that repeats several bars which hold nothing or the very bar
     they repeat, `signed` those that hold a one-bar sign written out here,
-    `marked` (page, text) of each rehearsal mark put on a bar made here."""
+    `marked` (page, text) of each rehearsal mark put on a bar made here,
+    `renewed` those under a one-bar sign written out again from a bar of
+    slashes put in before them."""
 
     doubts: list[dict] = field(default_factory=list)
     put_in: list[tuple[int, int, int]] = field(default_factory=list)
@@ -108,6 +110,7 @@ class Written:
     named: set[int] = field(default_factory=set)
     signed: set[int] = field(default_factory=set)
     marked: set[tuple[int, str]] = field(default_factory=set)
+    renewed: set[int] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -879,9 +882,14 @@ def _repeats(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
     """(N, its printed bars) of each sign that repeats the last N bars, N two
     or more: a sign the first engine's detector calls one (`multiRpt`), with
     N over it, across the middle of N printed bars with no note or rest
-    drawn in them, after at least N bars of the same line."""
+    drawn in them, after at least N bars of the same line or, where the sign
+    opens its line, N single bars before it on that line and the ones before
+    (2027-01-01: three server pieces open seven lines so, and each bar of
+    them the reading lacked moved every later bar's number)."""
     out = []
+    past: list[Placed] = []                               # the printed bars before this line
     for line, placed in given:
+        behind, past = past, [*past, *placed] if placed else []
         layer, reading = layers.get(line.page), readings.get(line.page)
         if not placed or layer is None or not reading:
             continue
@@ -907,8 +915,12 @@ def _repeats(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
             else:
                 ends = [k for k, p in enumerate(placed) if abs(p.bar.x1 - x) <= 1.5 * line.space]
                 first = ends[0] + 1 - count // 2 if ends else None
-            if first is None or first < count or first + count > len(mids):
+            if first is None or first < 0 or first + count > len(mids):
                 continue
+            if first < count:
+                again = [*behind, *placed[:first]][-count:]
+                if len(again) < count or any(p.bar.count != 1 for p in again):
+                    continue
             mine = placed[first:first + count]
             if any(p.bar.count != 1 or any(
                     classes.get(g.key, "").startswith(("note", "rest", "mRest"))
@@ -1061,11 +1073,13 @@ def _marks_to_bars(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Plac
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                layers: Mapping[int, vector.Layer],
-               boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
-               ) -> Written:
+               boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+               pictures: Mapping[int, object] | None = None) -> Written:
     """Write what the pages draw and the file has not (see the module) into
-    `tree`, in place."""
-    from . import dropped_bars
+    `tree`, in place.  `pictures`, the pages the boxes are on, are looked at
+    for the slashes of a bar the file has not."""
+    from . import dropped_bars, slashes
+    from . import notes as notes_mod
 
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
@@ -1081,6 +1095,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     metres = _metres(given)
     repeats = _repeats(given, readings, digits, classes, layers)
     measures = part.findall("measure")
+    clefs = {bar.source: bar.clef for staff in notes_mod.staves(tree) for bar in staff.bars}
+    renewed: list[ET.Element] = []                        # bars of slashes put in, and their repeats
     broke = _break_lines(part, measures, spans, given, unbroken)
     old = {id(m): k for k, m in enumerate(measures)}
     divisions = frame._divisions([part])[0]
@@ -1139,7 +1155,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             # A bar put in stands behind the one before it, in its divisions.
             near = max(one.before - 1, 0) if index is None else index
             step = divisions[near]
-            ticks = _ticks_of(metre or in_force[near] or (4, 4), step)
+            metre_here = metre or in_force[near]
+            ticks = _ticks_of(metre_here or (4, 4), step)
             notes = _notes_drawn(one.bar, classes)
             rests = [g for g in one.bar.glyphs
                      if classes.get(g.key, "").startswith(("rest", "mRest"))]
@@ -1176,6 +1193,30 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "it", SIGN_PUT_IN))
                     doubts[-1]["bars"] = [source]
                     continue
+                beats = 0 if notes or rests or repeated or not metre_here or count != 1 else \
+                    _slashes_in(one, boxes.get(line.page) or (), (pictures or {}).get(line.page))
+                value = Fraction(4 * metre_here[0], metre_here[1] * beats) if beats else None
+                if value in slashes._VALUES:
+                    beside = one.before if any(p.index == one.before for p in placed) else near
+                    fresh_bar = _rest_bar(ticks)
+                    if slashes._written(fresh_bar, beats, value, step, clefs.get(beside)):
+                        mark(fresh_bar)
+                        if metre:
+                            want[id(fresh_bar)] = metre
+                        if one.bar.metre:
+                            shown.add(id(fresh_bar))
+                        if k == 0:
+                            _line_head(measures, one, fresh_bar, placed, layers)
+                        put([fresh_bar], one.before)
+                        of_bar[id(one.bar)] = fresh_bar
+                        renewed.append(fresh_bar)
+                        doubts.append(_bar_fields(
+                            line.page, part, fresh_bar, KIND,
+                            f"the original prints {beats} rhythm slashes and nothing else (keep playing, "
+                            f"a beat each) in bar {number} as it counts, in {where}, and the reading had "
+                            "no bar there; put in.  The barlines are drawn in the original, and the bar "
+                            "numbers the original prints add up with it", PUT_IN))
+                        continue
                 if notes or ticks is None or not (one.bar.line or count > 1 or empty or repeated):
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
@@ -1426,6 +1467,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 + (f" ({small} of them small heads: grace notes)" if small else "")
                 + f".  The reading held {was}", VALUED))
     _small_heads(alike)
+    repeats_again = _repeat_again(given, of_bar, renewed, classes)
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
     _mark_repeats(part, repeats, of_bar, doubts, divisions, want)
     _mark_signs(part, signed)
@@ -1469,7 +1511,57 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     named = {span.page for span in spans if span.page in layers and span.page not in unsaid
              and any(line.page == span.page for line in lines)} - whole
     return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
-                   named, {at[id(m)] for m in now if id(m) in signed}, moved)
+                   named, {at[id(m)] for m in now if id(m) in signed}, moved,
+                   {at[id(m)] for m in repeats_again})
+
+
+def _slashes_in(one: Placed, boxes: Sequence[tuple[str, Sequence[float]]], picture) -> int:
+    """How many rhythm slashes a printed bar holds and nothing else
+    (`slashes.beats`), looked for after the clef, key, time and repeat at its
+    head; 0 where it holds anything else, or there is no picture."""
+    from . import noteheads, slashes
+
+    if picture is None:
+        return 0
+    line, left, right = one.line, one.bar.x0, one.bar.x1
+    on = sorted((box for cls, box in boxes
+                 if cls.startswith((*slashes._OPENING, "barLine", "repeat"))
+                 and line.top - line.space < (box[1] + box[3]) / 2 < line.bottom + line.space
+                 and one.bar.x0 - line.space < (box[0] + box[2]) / 2 < one.bar.x1 + line.space),
+                key=lambda box: box[0])
+    for box in on:
+        if box[0] <= left + 3 * line.space and box[2] < (one.bar.x0 + one.bar.x1) / 2 + line.space:
+            left = max(left, box[2])
+    for box in reversed(on):
+        if box[2] >= right - 2 * line.space and box[0] > left + 3 * line.space:
+            right = min(right, box[0])
+    return len(slashes.beats(noteheads._picture(picture), left, right, line.top, line.bottom))
+
+
+def _repeat_again(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
+                  of_bar: Mapping[int, ET.Element], fresh: Sequence[ET.Element],
+                  classes: Mapping[ruled.Key, str]) -> list[ET.Element]:
+    """The bars under one-bar signs that follow a bar of slashes put in
+    (`fresh`), written out from it: they held the bar before it, which was the
+    nearest the reading had.  Returns them."""
+    changed, out, last = {id(m) for m in fresh}, [], None
+    for _line, placed in given:
+        if placed is None:
+            last = None
+            continue
+        for one in placed:
+            measure = of_bar.get(id(one.bar))
+            if measure is None:
+                last = None
+                continue
+            if last is not None and id(last) in changed and id(measure) not in changed \
+                    and _one_bar_sign(one, classes) \
+                    and measure.find("attributes/measure-style/multiple-rest") is None:
+                repeat_signs._copy_bar(measure, last)
+                changed.add(id(measure))
+                out.append(measure)
+            last = measure
+    return out
 
 
 def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,
@@ -1545,6 +1637,8 @@ def settle(doubts: Sequence, written: Written) -> None:
     """Mark the doubts the drawing has answered: what was said of missing
     bars, unread counts and time signatures on a page that now holds every
     bar and every metre it draws, and of an empty bar the page draws empty."""
+    from . import slashes
+
     for doubt in doubts:
         if doubt.resolved:
             continue
@@ -1574,6 +1668,9 @@ def settle(doubts: Sequence, written: Written) -> None:
         elif doubt.measure in written.silent and doubt.kind == "two-bar-repeat" and any(
                 fields["kind"] == REPEAT for fields in written.doubts):
             doubt.resolved = "the sign is marked over every bar it is drawn over"
+        elif doubt.measure in written.renewed and doubt.kind in slashes._OF_NOTES:
+            doubt.resolved = "the bar is under a sign that repeats the bar before, and that is slashes"
+            doubt.suggestions = []
         elif doubt.measure in written.repeated and doubt.kind in (
                 "engines-differ", "second-reading-differs") and any(
                 fields["kind"] == REPEAT for fields in written.doubts):

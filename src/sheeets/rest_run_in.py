@@ -59,6 +59,7 @@ class Found:
     signs: tuple[frozenset, ...]    # per cell, which of time, key, clef stand in it
     ends: tuple[str, ...]           # per cell, the barline it ends with, as the engine calls it
     edges: tuple[float, ...]        # the x of each cell's two sides, one more than cells
+    staff: tuple[float, float] = (0.0, 0.0)     # top line and space, as it stands there
 
 
 def _cls(token: dict) -> str:
@@ -168,8 +169,9 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                     if ink else None
                 if one:
                     out.append(Found(span.page, number, index, one["before"], one["after"],
-                                     one["heads"], one["music"], one["signs"], one["ends"], one["edges"]))
-                left = max([left, *rest_cells.barlines(tokens, space, top)])
+                                     one["heads"], one["music"], one["signs"], one["ends"], one["edges"],
+                                     (top, space)))
+                left = rest_cells.end_of(tokens, left, rest_cells.barlines(tokens, space, top))
     return out
 
 
@@ -327,19 +329,79 @@ def _sort_directions(one: Found, music: ET.Element, before: ET.Element | None,
     return known
 
 
+def over_an_edge(mark, one: Found) -> int | None:
+    """Which cell of a bar taken apart a boxed letter stands over the start
+    of, as `drawn.bar_under` measures it; None where over none, or where the
+    letter is another line's."""
+    top, space = one.staff
+    if not top - 12 * space < mark.y < top + space:
+        return None
+    reach = 2 * space + mark.width / 2
+    near = min(range(len(one.edges) - 1), key=lambda k: abs(one.edges[k] - mark.x))
+    return near if abs(one.edges[near] - mark.x) <= reach else None
+
+
+def _letters(measure: ET.Element) -> list[tuple[ET.Element, str]]:
+    return [(d, _word(d)) for d in measure.findall("direction")
+            if d.find("direction-type/rehearsal") is not None]
+
+
+def _own_marks(measure: ET.Element, marks: Sequence) -> list:
+    held = {text for _d, text in _letters(measure)}
+    found = [mark for mark in marks if mark.text in held]
+    return found if len(found) == len(held) else [SimpleNamespace(x=0.0, y=-1e9, width=0.0)]
+
+
+def _put_marks(now: Sequence[ET.Element], cells: Sequence[tuple[Found, list[ET.Element]]],
+               marks: Mapping[int, Sequence]) -> None:
+    """Each boxed letter that stands over the start of a bar taken apart, on
+    that bar: letters were put on their bars before there was a bar there
+    (four letters of three server scans, refused as standing over no known
+    bar; a mark stands most of all where a long rest ends).  Nothing where
+    the letters would not then ascend through the piece."""
+    from . import drawn
+
+    want: dict[str, ET.Element] = {}
+    for one, bars in cells:
+        for mark in marks.get(one.page) or ():
+            at = over_an_edge(mark, one)
+            if at is not None:
+                want[mark.text] = bars[at]
+    held = {text: (measure, d) for measure in now for d, text in _letters(measure)}
+    order = {id(m): k for k, m in enumerate(now)}
+    after = {text: order[id(measure)] for text, (measure, _d) in held.items()}
+    after.update((text, order[id(bar)]) for text, bar in want.items())
+    ranked = sorted(after, key=drawn._rank)
+    if any(after[b] <= after[a] for a, b in zip(ranked, ranked[1:])):
+        return
+    for text, bar in want.items():
+        was, direction = held.get(text, (None, None))
+        if was is bar:
+            continue
+        if was is not None:
+            was.remove(direction)
+        at = max((k + 1 for k, n in enumerate(bar) if n.tag in ("print", "attributes")), default=0)
+        bar.insert(at, drawn._rehearsal(text))
+
+
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                pictures: Mapping, read: Callable | None = None, leave: Sequence[int] = (),
-               items: Sequence[dict] = ()) -> tuple[list[dict], list[tuple[int, int, int]], list[Found]]:
+               items: Sequence[dict] = (), marks: Callable[[], Mapping[int, Sequence]] | None = None
+               ) -> tuple[list[dict], list[tuple[int, int, int]], list[Found]]:
     """Put the rests in beside their bars.  Returns the doubts (their
     `measure` as the file now stands), (index of the measure the bars went
     before, how many, page) for each side that was given some, as
     `drawn_bars.Written.put_in`, and what was written.  `items`, the words
-    beside the staff, are moved here."""
+    beside the staff, are moved here.  `marks`: the boxed letters found in the
+    pictures, page by page (`drawn.letters_in_picture`); each that stands over
+    the start of one of the bars taken apart is put on it.  Asked for only
+    where there is such a bar."""
     from . import drawn_bars, dropped_bars
 
     seen = found(tree, spans, readings, pictures, read or rest_counts.count_over, leave)
     if not seen:
         return [], [], []
+    boxed = marks() if marks is not None else {}
     part = tree.getroot().find("part")
     measures = part.findall("measure")
     durations = rest_counts._bar_durations(part)
@@ -348,6 +410,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     done: list[Found] = []
     said: list[tuple[Found, ET.Element, str]] = []      # (what, the measure it is said of, how)
     moved_words: list[tuple[dict, ET.Element]] = []     # words that went to a rest with their bar
+    cells: list[tuple[Found, list[ET.Element]]] = []    # the bar that begins at each of its edges
     serial = 1
 
     def ours(index: int) -> bool:
@@ -421,6 +484,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             put.append((follows, len(bars), one.page))
         known = _sort_directions(one, measure, first, last, items, moved_words)
         done.append(one)
+        sides = [side for _head, _count, side in rests]
+        if len(rests) == len(one.edges) - 2 and sides.count("after") == at:
+            heads = [head for head, _count, _side in rests]
+            cells.append((one, [*heads[:at], measure, *heads[at:]]))
+            known = known or all(over_an_edge(mark, one) is not None
+                                 for mark in _own_marks(measure, boxed.get(one.page) or ()))
         for head, count, side in rests:
             # the reading has no bar for it: whoever lines the two up steps over it
             head.set("id", f"{witness.PUT_IN}beside-{serial}")
@@ -428,6 +497,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             said.append((one, head, f"{count or 0}:{side}:{'' if known else 'mark'}"))
     now = part.findall("measure")
     order = {id(m): k for k, m in enumerate(now)}
+    _put_marks(now, cells, boxed)
     if fresh:
         dropped_bars._renumber(now, {order[id(m)] for m in fresh})
         for item in items:

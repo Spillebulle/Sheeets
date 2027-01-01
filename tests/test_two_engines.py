@@ -2106,6 +2106,47 @@ def test_bars_on_a_page_the_second_engine_could_not_read_are_counted_as_unchecke
     assert [d.page for d in found if d.kind == two.ENGINES_DIFFER] == [2]
 
 
+def test_a_part_a_later_page_adds_does_not_stop_the_others_being_compared():
+    tree = page([_tune(0), _tune(1), _tune(2)], [note(rest=True) * 4, note(rest=True) * 4, _tune(3)])
+    tree.getroot().find("part").findall("measure")[2].insert(0, ET.fromstring('<print new-page="yes"/>'))
+    other = page([_tune(0), _tune(1), _tune(0)])
+    spans = _spans(2, 1)
+    spans[1].parts = 2
+    added = two.rest_beside(tree, spans, other)
+    assert added == {"P2"} and len(other.getroot().findall("part")) == 2
+    found, compared, agreed, unchecked = two.compare_staves(tree, other, spans, added=added)
+    assert (compared, agreed, unchecked) == (3, 2, [("P2", 1, 2)])     # not its resting bars
+    assert [(d.kind, d.part, d.measure) for d in found] == [
+        (two.ENGINES_DIFFER, "P1", 2), (two.NOT_CHECKED, "P2", 2)]
+
+
+def test_a_staff_only_a_later_page_of_the_second_reading_has_is_left_out_of_it():
+    tree = page([_tune(0), _tune(1), _tune(2)])
+    again = page([_tune(0), _tune(1), _tune(2)], [note(rest=True) * 4, note(rest=True) * 4, _tune(3)])
+    twice = _spans(2, 1)
+    twice[1].parts = 2
+    assert two.same_parts(tree, _spans(2, 1), again, twice) == set()
+    assert [p.get("id") for p in again.getroot().findall("part")] == ["P1"]
+
+
+def test_a_part_the_second_reading_has_nothing_of_is_not_read_differently_by_it():
+    tree = page([_tune(0), _tune(1)], [note(rest=True) * 4, _tune(3)])
+    spans = _spans(1, 1)
+    spans[1].parts = 2
+    again = page([_tune(0), _tune(2)])
+    two.same_parts(tree, spans, again, _spans(1, 1))
+    found = two.reread_doubts(tree, again, [("P1", 1, 1), ("P2", 1, 1)], spans)
+    assert [(d.part, d.measure) for d in found] == [("P1", 1)]
+
+
+def test_files_that_differ_from_their_first_page_on_are_given_no_part():
+    tree, other = page([BAR], [BAR]), page([BAR])
+    spans = _spans(1)
+    spans[0].parts = 2
+    assert two.rest_beside(tree, spans, other) == set()
+    assert len(other.getroot().findall("part")) == 1
+
+
 def test_a_line_nothing_checked_is_one_doubt_naming_its_bars():
     tree = page([BAR, BAR, BAR, BAR])
     tree.getroot().find("part").findall("measure")[2].insert(0, ET.fromstring('<print new-system="yes"/>'))

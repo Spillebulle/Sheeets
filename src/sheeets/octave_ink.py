@@ -333,6 +333,8 @@ def lines_as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[in
             mine = {i: tokens for (r, i), tokens in bars.items() if r == row}
             lines = [(i, t) for i, tokens in sorted(mine.items()) for t in tokens
                      if _octaves(t) and "box" in t]
+            for _begun, token in lines:
+                token["line"] = _line_of(token, mine, space)
             for begun, token in lines:
                 out += _one(token, begun, lines, mine, part, number, divisions[id(part)],
                             page, space, span, sum(1 for p, _n in staves if p is part) > 1)
@@ -454,10 +456,27 @@ def _said(part, number, several, measures, index, page, count, pedal) -> dict:
                       + f", and {count} note(s) are back in the octave they are printed in"}
 
 
+def _line_of(token: dict, bars: Mapping[int, list], space: float) -> float | None:
+    """The bottom line of the staff an octave sign belongs to: of those with a
+    note at the sign's place across the page, the nearest, a sign of an octave
+    up (and a trill's wave) measured from over its staff, one of an octave down
+    (and a pedal) from under it.  Between two lines of music set close a sign
+    is within reach of both (2027-01-01: a wave over bar 264 took in the note
+    above it in bar 255).  The bar the engine filed it under is no guide: it
+    can be lines away."""
+    y = (token["box"][1] + token["box"][3]) / 2
+    feet = [waved._foot(h, space) for tokens in bars.values()
+            for h in waved._heads({"tokens": dict(enumerate(tokens))}) if _covers(token, h, space)]
+    up = _octaves(token) > 0
+    return min(feet, key=lambda foot: abs(foot - (4 * space if up else 0) - y), default=None)
+
+
 def _level(head: dict, token: dict, space: float) -> bool:
-    """A head of the line of music the sign belongs to: within nine spaces
-    of its staff (the next line of the page is further)."""
+    """A head of the line of music the sign belongs to (`_line_of`); where
+    that is not known, one within nine spaces of the sign."""
     foot = waved._foot(head, space)
+    if token.get("line") is not None:
+        return abs(foot - token["line"]) <= 4 * space
     y = (token["box"][1] + token["box"][3]) / 2
     return foot - 13 * space <= y <= foot + 9 * space
 

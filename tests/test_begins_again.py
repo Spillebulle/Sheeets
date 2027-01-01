@@ -50,3 +50,46 @@ def test_numbers_that_do_not_say_what_the_bars_say_change_nothing(monkeypatch):
 
 def test_it_waits_for_the_app(monkeypatch):
     assert run(monkeypatch, {1: 10, 2: 22, 4: 5, 5: 9}, on="")[1] == []
+
+
+def lengths(tree, short):
+    """Every bar four quarters of 4/4, those in `short` two."""
+    for k, measure in enumerate(tree.getroot().iter("measure")):
+        if k == 0:
+            measure.insert(0, ET.fromstring(
+                "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+                "</attributes>"))
+        ET.SubElement(measure.find("note"), "duration").text = "2" if k in short else "4"
+
+
+def test_a_movement_that_opens_with_a_pickup_is_counted_from_the_bar_after_it(monkeypatch):
+    """Two quarters before the first barline, and the next lines print 5 and 9 one bar on."""
+    monkeypatch.setenv(begins_again.SWITCH, "1")
+    monkeypatch.setattr(begins_again, "printed_numbers", lambda _s, _p: {(1, 1): 10, (1, 4): 4, (1, 5): 8})
+    for short, want in (({31}, ["31", "0", "1", "2"]), (set(), ["31", "32", "33", "34"])):
+        tree = part(45, HEADS)
+        lengths(tree, short)
+        begins_again.as_printed(tree, SPANS, FRONT, "x.pdf", [], lambda _line: None)
+        assert [m.get("number") for m in tree.getroot().iter("measure")][30:34] == want
+
+
+def test_a_first_bar_the_page_counts_is_bar_1():
+    """Four slashes read as three: called a pickup, numbered 0, and the part one too low."""
+    def opening(numbers, long=3):
+        tree = part(45, HEADS)
+        lengths(tree, ())
+        tree.getroot().find("part/measure/note/duration").text = str(long)
+        for k, measure in enumerate(tree.getroot().iter("measure")):
+            measure.set("number", str(k))
+        tree.getroot().find("part/measure").set("implicit", "yes")
+        doubts = [Doubt("bar-length", "too long", part="P1", measure=36, number="36")]
+        found = begins_again.first_bar(tree, SPANS, None, doubts, lambda _line: None, numbers)
+        first = tree.getroot().find("part/measure")
+        return first.get("number"), first.get("implicit"), len(found), doubts[0].number
+
+    assert opening({(1, 1): 10, (1, 2): 22}) == ("1", None, 1, "37")
+    assert opening({(1, 1): 9, (1, 2): 21}) == ("0", "yes", 0, "36")        # a pickup, as printed
+    assert opening({(1, 1): 10, (1, 2): 22, (1, 3): 31}) == ("0", "yes", 0, "36")  # they disagree
+    assert opening({(1, 1): 10}) == ("0", "yes", 0, "36")                   # one line is not enough
+    # a pickup this original counts: bar 1, and still as long as it is
+    assert opening({(1, 1): 10, (1, 2): 22}, long=1) == ("1", "yes", 1, "37")

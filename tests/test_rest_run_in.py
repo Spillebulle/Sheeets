@@ -8,9 +8,10 @@ the rest was in no bar and no doubt (2027-01-01).
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
-from sheeets import rest_cells, rest_counts, rest_run_in, witness
-from sheeets.transcribe import PageRead
+from sheeets import drawn, rest_cells, rest_counts, rest_run_in, witness
+from sheeets.transcribe import Doubt, PageRead
 from tests.test_rest_cells import (DOUBLE, NOTE, REST, SPACE, TOP, barline, head, numbers, picture,
                                    reading, score, token)
 
@@ -121,6 +122,38 @@ def test_words_over_the_rest_go_with_it_and_every_other_words_bar_moves():
     assert [w.text for w in now[0].iter("words")] == ["Broad"]
     assert [w.text for w in now[5].iter("words")] == ["solo"]
     assert [item["measure"] for item in items] == [0, 5, 6]
+
+
+def _marked(tree):
+    return [(m.get("number"), r.text) for m in tree.getroot().iter("measure") for r in m.iter("rehearsal")]
+
+
+def test_a_letter_over_the_barline_between_rest_and_music_goes_to_the_bar_of_music():
+    """B of a timpani part, over the end of a rest of 4: it was looked for
+    before the reading had a bar there, and refused."""
+    tree = score(NOTE, NOTE)
+    bars = [(10, 600, [barline(300), head(450)]), (600, 990, [head(800)])]
+    box = drawn.Mark("B", 306, TOP - 4 * SPACE, 30, 30)
+    put(tree, bars, picture((60, 260)), {1: 8, 2: 8}, marks=lambda: {1: [box]})
+    assert _marked(tree) == [("9", "B")]
+    told = [Doubt(page=1, part="P1", staff=None, measure=None, number=None, kind=drawn.MARKS,
+                  detail=f"rehearsal letter(s) {letters} stand on this page; not written",
+                  suggestions=[drawn.NOT_WRITTEN + letters]) for letters in ("B", "B F")]
+    drawn.letters_now_in(tree, told)
+    assert told[0].resolved and not told[1].resolved
+    assert told[1].suggestions == [drawn.NOT_WRITTEN + "F"] and "letter(s) F stand" in told[1].detail
+
+
+@pytest.mark.parametrize("x, bar", [(10, "2"), (450, "10")])
+def test_a_letter_the_bar_had_goes_to_the_rest_it_is_printed_over(x, bar):
+    letter = '<direction><direction-type><rehearsal>C</rehearsal></direction-type></direction>'
+    tree = score(NOTE, letter + NOTE)
+    bars = [(10, 20, [head(15)]), (20, 600, [barline(300), head(450)])]
+    box = drawn.Mark("C", x + 10, TOP - 4 * SPACE, 30, 30)
+    _now, doubts, _moved, _done = put(tree, bars, picture((60, 260)), {1: 8, 2: 8}, marks=lambda: {1: [box]})
+    assert _marked(tree) == [(bar, "C")]
+    # where it stands over neither barline a person is asked which it is
+    assert ("look which of the two" in doubts[0]["detail"]) == (x == 450)
 
 
 def test_a_bar_of_music_between_two_strokes_of_nothing_is_left():

@@ -184,3 +184,24 @@ def test_the_upper_lines_are_not_drawn_through_the_count_over_a_rest_of_several_
     assert (drawn[top - 2: top + 3, 1080:1120] < 128).any(axis=0).all()     # drawn beside it
     low = middle + 2 * SPACE
     assert (drawn[low - 2: low + 3, 1170:1230] < 128).any(axis=0).all()     # and under it
+
+
+def test_the_uprights_that_end_a_rest_of_several_bars_are_not_drawn_taller():
+    """As tall as a barline on one line and as thin: drawn on to the outer
+    lines each read as one, and the first line of a part that had been right
+    came back with four empty bars too many."""
+    from PIL import Image, ImageDraw
+
+    image = Image.fromarray(mixed_page((3, LEFT, RIGHT, LEFT + 20)))
+    middle = int(tops()[3] + 2 * SPACE)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([1000, middle - 60, 1400, middle + 60], fill=255)
+    draw.line([(1000, middle), (1400, middle)], fill=0, width=2)
+    draw.rectangle([1040, middle - 7, 1360, middle + 7], fill=0)            # the thick bar
+    for x in (1038, 1361, 1390):                                # its two ends, and a barline
+        draw.rectangle([x, middle - SPACE, x + 1, middle + SPACE], fill=0)
+    drawn = render.staff_round_single_lines(np.asarray(image))
+
+    def tall(x):
+        return bool((drawn[middle + SPACE + 3: middle + 2 * SPACE - 3, x: x + 2] < 128).any())
+    assert [tall(x) for x in (1038, 1361, 1390)] == [False, False, True]

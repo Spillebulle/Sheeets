@@ -186,3 +186,42 @@ def test_a_line_of_rests_among_five_line_staves_is_found():
     page[3230:] = 255
     line_of_rests(page, 3400, x0=begins + 4 * SPACE)      # a trill's line, a pedal's
     assert single.stretches(page) == []
+
+
+def _pale(page, y):
+    """The thin line at `y` printed pale: some columns of it under the cut of 160, most over."""
+    thin = (page[y - 2] > 128) & (page[y] < 128)
+    grey = np.where(np.arange(page.shape[1]) % 40 < 12, 150, 168).astype(np.uint8)
+    for row in (y - 1, y, y + 1):
+        page[row, thin] = grey[thin]
+
+
+def test_a_pale_line_is_followed_from_its_clef_to_its_end():
+    # one line of five got no staff, and the numbers printed over the page's
+    # lines were matched to the wrong ones: a rest came back as 79 bars
+    page = paper()
+    for y in (600, 900, 1200):
+        line_of_rests(page, y)
+    _pale(page, 900)
+    found = single.find(page)
+    assert [round(line.y_at(1200)) for line in found.lines] == [600, 900, 1200]
+    assert all(line.x0 <= 205 and line.x1 >= 2190 for line in found.lines)
+
+
+def test_a_pale_five_line_staff_is_not_taken_for_one_line():
+    page = paper()
+    for y in (600, 900, 1200):
+        line_of_rests(page, y, five=True)
+        for k in (-2, -1, 1, 2):
+            _pale(page, y + k * SPACE)
+    assert not single.find(page).one_line_page
+
+
+def test_a_line_alone_on_a_grey_and_grainy_page_is_still_found():
+    # one line on a scan's last page: one per cent of it is darker than 220 by its grain
+    rng = np.random.default_rng(1)
+    page = paper()
+    line_of_rests(page, 500)
+    page = np.clip(page.astype(float) * 0.9 + rng.normal(4, 5, page.shape), 0, 255).astype(np.uint8)
+    (line,) = single.find(page).lines
+    assert abs(line.x0 - 200) <= 5 and abs(line.x1 - 2200) <= 5

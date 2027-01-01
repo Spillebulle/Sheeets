@@ -502,6 +502,10 @@ read differently, while all 90 bars they agreed on were right. So:
   false doubts). Held-out 3's five one-line pieces: 1 -> 849 of 1,333 notes
   clean, 1 -> 858 photocopied; the other 15 pieces byte-identical; no false
   page among 584. Engraved only: no real one-line staff has been read.
+  (Read on seventeen real parts on 2027-01-01, `NOTES.md`, "What the kept
+  pictures hid". The picture is drawn anew each time; a long rest's end
+  strokes are not barlines; `recognize/one_staff.py` keeps a letter's frame
+  from joining two lines and has to be copied beside `copisteria-safe.py`.)
 - **One-line stretches on a page that has five-line staves too** (2026-12-01;
   `NOTES.md`, "One-line staves on a real part"). A real part changes between
   five lines and one between systems and inside one, and `single.find` takes
@@ -1571,7 +1575,7 @@ actually writes one.
 | `test_notes.py` | 19 | MusicXML as notes and the comparison: a wrong pitch, a wrong length, a missing bar and a multi-bar rest each counted as what it is, and a missing bar not shifting every bar after it into an error. |
 | `test_render.py` | 15 | Page preparations: the registry and chained names (`levels-fit25`), a fitted page landing on the staff size asked for, and uneven lighting divided out without the ink going with it. |
 | `test_transcribe.py` | 60 | The transcribe wiring with a canned recogniser: every part kept, pages joined part by part, the vote and its refusal to vote, the metre correction, the per-page fallback when a reading fails, and every doubt reaching the sidecar. |
-| `test_two_engines.py` | 139 | One engine writes, the other checks: agreed bars unlisted, differing bars listed with both versions, nothing swapped, either engine failing, noteheads crossing over, Copisteria's system breaks (from its own `.reading.json` first, barlines otherwise; a mid-line clef and a `:||:` are not breaks; stale breaks cleared), where its multi-bar rests sit, a page the second engine could not read said once, time and key signatures held against what the page prints, each differing bar's confidence for the review order, and rests taken together when the two readings count them differently. |
+| `test_two_engines.py` | 155 | One engine writes, the other checks: agreed bars unlisted, differing bars listed with both versions, nothing swapped, either engine failing, noteheads crossing over, Copisteria's system breaks (from its own `.reading.json` first, barlines otherwise; a mid-line clef and a `:||:` are not breaks; stale breaks cleared), where its multi-bar rests sit, a page the second engine could not read said once, time and key signatures held against what the page prints, each differing bar's confidence for the review order, rests taken together when the two readings count them differently, and a part only a later page has not stopping the others being compared. |
 | `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
 | `test_decisions.py` | 8 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
 | `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
@@ -1601,17 +1605,17 @@ actually writes one.
 | `test_server_split.py` | 11 | A printed part made a piece of its own with its pages, doubts and markings, once however often it is sent, and the piece it came from untouched. |
 | `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
-| `test_rest_cells.py` | 12 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said. |
+| `test_rest_cells.py` | 15 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said, also of a note the page has no place for. |
 | `test_rest_signs.py` | 10 | The old rest signs counted by what they are, on worn copies too. |
-| `test_rest_run_in.py` | 11 | A long rest the engine ran into the bar of music beside it put in as its own, the notes kept; not where the heads differ or the drawing was there first; words go with their bar; a leaning line. |
+| `test_rest_run_in.py` | 15 | A long rest the engine ran into the bar of music beside it put in as its own, the notes kept; not where the heads differ or the drawing was there first; words go with their bar, a boxed letter to the bar it stands over the start of; a leaning line. |
 | `test_rest_by_marks.py` | 5 | An unread rest's length from three or more boxed bar numbers after it, and every reason not to. |
 | `test_waved.py` | 8 | A roll or trill drawn as a wavy line written on the notes it stands over. |
 | `test_digits.py` | 26 | A music font's digits told by shape, the second witness for a count. |
 | `test_repeat_shape.py` | 12 | The one-bar repeat sign and the signs on a barline known by their ink. |
 | `test_sign_bars.py` | 9 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
 | `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
-| `test_octave_ink.py` | 7 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb. |
-| `test_one_staff.py` | 5 | A staff the engine found twice is one. |
+| `test_octave_ink.py` | 10 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's. |
+| `test_one_staff.py` | 7 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
 | `test_drum_clef.py` | 3 | A percussion clef known by its shape, boxed as a barline. |
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |
 | `test_begins_again.py` | 4 | Bar numbers beginning again at a headed movement, only behind the switch. |
@@ -1627,7 +1631,7 @@ actually writes one.
 | `test_drawn_lines.py` | 16 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_ruled.py` | 15 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
-| `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
+| `test_drawn_bars.py` | 52 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a sign over two or four bars marked, also where it opens its line, a bar of slashes put in; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
 | `test_drawn_notes.py` | 19 | The notes of a drawn page at what its drawing says (`stems`, `drawn_notes`): a rest beside a rest, a fermata over it, five under a 5 and nothing where digit and heads disagree, two brackets, a head no reading holds written only where the bar is whole with it, a beam over a barline, none left open, a bar with an unnamed sign left alone, a clef in the middle of a line with the key and the accidentals. |
 | `test_drawn_signs.py` | 26 | Small signs of a drawn page on the notes they are drawn at: accents, dots, ties (a half over a line end, none from a grace note), a grace note's slash and flag, a rolled chord's arrow, words at a barline, and the dashed line after "rit." to where it ends, with nothing done in a bar whose notes are not the heads drawn. |
 | `test_confirm.py` | 39 | A bar held against its drawing: confirmed only when every sign is accounted for, each single error contradicted in words, a nameless sign or a headless stem not checked; which doubts that settles, over every staff and bar they mean, and the bars no longer counted as ones to check. |
