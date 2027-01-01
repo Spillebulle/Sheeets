@@ -23262,3 +23262,18 @@ over bar 5 stood in the middle over the first line, so it was the piece's subtit
 every other "BD" of the page was left out as a copy of it: the bass drum of three bars
 stayed timpani (sv-116, page 54). A line that only names an instrument and stands within
 five spaces of the first line is never a subtitle. Two other pieces had one so.
+
+**The last read of all of it** (code ee7465a on the laptop; before = the code before this
+section). The server's 155 pieces: open doubts 6,576 -> 4,390, notes 73,118 -> 74,399, bars 27,028 ->
+27,495; a doubled bar fault that ba0b107 had in 14 pieces is gone. Of 17 pieces known right, 15 are
+the same; of the other two one (sv-012) says its lines are wrong and one has one bar changed.
+
+| set | bars that agree with the drawing | that differ | not lined up | open doubts |
+|---|---|---|---|---|
+| drawn, 44 pieces | 3,954 -> 3,961 | 34 -> 43 | 293 -> 272 | 690 -> 332 |
+| the same as clean pictures | 3,729 -> 3,740 | 200 -> 198 | 340 -> 336 | 1,154 -> 740 |
+| the same as damaged pictures | 3,608 -> 3,627 | 194 -> 190 | 403 -> 379 | 1,186 -> 837 |
+| real scans, 55 pieces | | | | 2,510 -> 2,309 |
+
+On the scans 600 bars were short of the printed numbers and none is now. Not looked at yet: the
+nine more that differ on drawn pages (bk-056 five, bk-102 two, bk-054 and bk-119 one each).
