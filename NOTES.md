@@ -22951,7 +22951,9 @@ bar number printed at the head of each line.
   ink has to come from staff to staff now, with no hole over a third.
 - **A pale line got no staff** (`detect.single.pale_ink`). The cut is 160, this
   print's lines are 155 to 165. One line of five was missed, the page's numbers
-  were matched to four, and a rest was written as 79 bars (sv-128).
+  were matched to four, and a rest was written as 79 bars (sv-128). The paler cut
+  is used only where the line breaks at 160: on a clean page it moved the drawn
+  lines by a pixel, and that alone lost a rest of 3 on sv-092.
 - **A page enlarged past 179 million pixels lost the whole second engine**
   (`transcribe._rendered`): the picture library refuses to open it again. It is
   brought under the engine's limit before it is written. Any page of small print

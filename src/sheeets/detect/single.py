@@ -488,11 +488,16 @@ def _lines_with_a_clef(ink: np.ndarray, pale: np.ndarray, known: list[Stretch] =
     """The one-line staves of a page by the clef each prints: the line it
     stands on runs on over a quarter of the page, and no other lines run
     beside it where a staff's would.  Not those in `known`.  `pale`: the page's
-    ink with its palest lines (`pale_ink`), which the line is followed in."""
+    ink with its palest lines (`pale_ink`), which a broken line is followed in."""
     width = ink.shape[1]
     found = []
     for clef in clefs(ink):
-        line = _followed(pale, clef)
+        line, further = _followed(ink, clef), _followed(pale, clef)
+        # the paler cut only where the line breaks at the other: it moves a
+        # line by a part of a pixel, and the page drawn round it reads otherwise
+        if further is not None and (line is None or max(further.x1 - line.x1,
+                                                        line.x0 - further.x0) > 2 * clef[3]):
+            line = further
         if line is None or line.x1 - clef[1] < CLEF_RUN * width or clef[0] - line.x0 > 6 * clef[3]:
             continue
         space = clef[3]
