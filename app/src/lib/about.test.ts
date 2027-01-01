@@ -137,6 +137,9 @@ describe("what a doubt is about, in words", () => {
     const now = of("drawing-differs", "this bar was read from the original's own drawing and the reading has another: the original draws 1 rest(s) in this bar and the reading has 2");
     expect(now).toEqual(old);
     expect(now.text).toBe("The original has 1 rest in this bar and the reading has 2.");
+    const hand = "the number over this long rest is written by hand, or in a type only one of the two number readers knows, and such a 3 is easily read as a 5: hold the rest's length against the original";
+    expect(of("rest-count-differs", `the reading has a rest of 5 bars here: ${hand}`)).toMatchObject({ title: "Is this rest 5 bars long?", ask: "Does the original print 5, as the reading has?" });
+    expect(about({ kind: "rest-count-differs", detail: hand, resolved: "", suggestions: [], bars: [3, 9, 20, 31] }).title).toBe("Are these 4 rests the right length?");
     expect(of("rest-count-differs", "the reading has a rest of 4 bars here and the number over it on the original reads 1; the reading is unchanged").ask)
       .toBe("Does the original print 4, as the reading has?");
     expect(of("metre", "", "the reading says 3/4 from this bar").title).toBe("The time signature was set to 3/4.");

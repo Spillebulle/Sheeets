@@ -258,6 +258,8 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     };
   },
   "rest-count-differs": (d) => {
+    const by = /has a rest of (\d+) bars? here: the number over this long rest is written by hand/.exec(d);
+    if (by) return { title: `Is this rest ${many(by[1], "bar")} long?`, text: HAND, ask: `Does the original print ${by[1]}, as the reading has?` };
     const m = /has a rest of (\d+) bars? here and the number over it on the (?:page|original) reads (\d+)/.exec(d);
     return m ? {
       title: `Is this rest ${m[1]} or ${many(m[2], "bar")} long?`,
@@ -563,10 +565,13 @@ const ASKS: Record<string, string> = {
 };
 
 // One cause in many bars: what is said of a bar, said of them all.
+const HAND = "The number over it is written by hand, or in a type that is hard to read, and such a 3 is easily read as a 5.";
 const ALL: Record<string, (n: number, d: string) => Said> = {
   "bar-length": (n) => ({ title: `These ${n} bars do not add up to their time signature.`,
     text: "They are all off by the same. Where so many are, the time signature itself was most often read wrong, or a change of it was missed.", ask: "Does the original print these bars as the reading has them?" }),
   "voice-rests-alone": (n) => ({ title: `A whole-bar rest beside another voice's notes, in ${n} bars.`, ask: "Does the original print both the notes and the rest in them?" }),
+  "rest-count-differs": (n, d) => (/written by hand/.test(d) ? { title: `Are these ${n} rests the right length?`, text: HAND.replace("The number over it is", "The numbers over them are"),
+    ask: "Does the original print the same numbers as the reading?" } : { title: `Are these ${n} rests the right length?` }),
   "key-change-late": (n) => ({ title: `A new key may begin earlier than the reading has it, in ${n} places.`, ask: "Does the reading change key where the original does?" }),
 };
 
