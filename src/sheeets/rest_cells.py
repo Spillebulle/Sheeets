@@ -95,8 +95,10 @@ def followed(gray, left: float, right: float, top: float, space: float,
     that leans a fifth of a degree, or is curled, leaves them within a few
     spaces (three parts of one print, each opening with a rest of 9, the line
     five pixels down and up again: 2027-01-01).  Here a column is part of it
-    where the dark run nearest the middle is thicker than a staff line and no
-    thicker than a space, white above and below, and the line may only drift."""
+    where the dark run nearest the middle is half again as thick as the page's
+    own staff lines and no thicker than a space, white above and below, and the
+    line may only drift.  (A bold print's staff lines are a third of a space:
+    a repeat sign's bar and a coda sign were taken for rests.)"""
     import numpy as np
 
     lo, hi = int(round(top + 0.9 * space)), int(round(top + 3.1 * space))
@@ -104,6 +106,9 @@ def followed(gray, left: float, right: float, top: float, space: float,
     if lo < 0 or hi > gray.shape[0] or b - a < LONG * space:
         return []
     ink = gray[lo:hi, a:b] < threshold
+    thin = _line_width(gray[max(0, int(top - 0.5 * space)):int(top + 4.5 * space), a:b]
+                       < threshold, space)
+    least = max(0.3 * space, 1.5 * thin, thin + 2)
     out: list[tuple[int, int, float]] = []
     run: list[tuple[int, float]] = []
 
@@ -118,7 +123,7 @@ def followed(gray, left: float, right: float, top: float, space: float,
         edges = np.flatnonzero(np.diff(column))
         best = None
         for start, stop in zip(edges[::2], edges[1::2]):
-            if 0.3 * space <= stop - start <= 1.1 * space:
+            if least <= stop - start <= 1.1 * space:
                 y = (start + stop - 1) / 2
                 near = run[-1][1] if run else 1.1 * space
                 if abs(y - near) <= (0.15 * space if run else 0.9 * space) \
@@ -130,6 +135,18 @@ def followed(gray, left: float, right: float, top: float, space: float,
             close()
     close()
     return out
+
+
+def _line_width(ink, space: float) -> float:
+    """How thick the staff lines in this band are: the middle one of every
+    short dark run in it."""
+    import numpy as np
+
+    padded = np.pad(ink.astype(np.int8), ((1, 1), (0, 0))).T
+    change = np.diff(padded, axis=1)
+    runs = np.nonzero(change == -1)[1] - np.nonzero(change == 1)[1]
+    runs = runs[runs < 0.6 * space]
+    return float(np.median(runs)) if runs.size else 0.0
 
 
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
