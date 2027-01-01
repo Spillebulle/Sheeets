@@ -22956,7 +22956,7 @@ bar number printed at the head of each line.
   lines by a pixel, and that alone lost a rest of 3 on sv-092.
   The ink's grey is taken from the dark points, not from the page's darkest
   hundredth: on a page with one line that hundredth is the paper's grain. On
-  1,175 kept pages it changes two, both this print.
+  1,175 kept pages it changes three: this print twice, and a line that now runs to its end.
 - **A staff found twice 1.6 spaces apart** (`one_staff.OVER`): the limit was 1.5.
   Two staves over each other from end to end are one up to three spaces; of
   1,173 pages it changes one (18 staves to the 15 printed).
