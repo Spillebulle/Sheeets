@@ -216,6 +216,10 @@ class CopisteriaRecognizer:
     smaller of its two detectors.
     """
 
+    #: It writes the file, so a part a later page is the first to print is a
+    #: part of the file (`transcribe.join_pages`, `widen`).
+    writes_every_staff = True
+
     def __init__(self, detector: str = "") -> None:
         self.detector = detector
 

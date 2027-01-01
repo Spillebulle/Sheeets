@@ -13,10 +13,15 @@ On a GPU its source also changes arithmetic, from float32 to bfloat16, and
 that changes what it reads (NOTES.md, "Copisteria on a GPU").  Every figure
 in this project was measured on float32, so a GPU is held to float32 here
 unless COPISTERIA_PRECISION=bfloat16 asks for its own.
+
+Its front end can find one staff twice; `one_staff.py`, which has to lie
+beside this file (`src/sheeets/recognize/one_staff.py` of this project), has
+it put the two together.
 """
 import os
 import runpy
 import sys
+from pathlib import Path
 
 import torch
 
@@ -54,6 +59,14 @@ elif precision == "float32":
 
     _basis = EvidenceNet.basis
     EvidenceNet.basis = staticmethod(lambda b, dtype: _basis(b, torch.float32))
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import one_staff  # noqa: E402
+
+from copisteria import front  # noqa: E402
+
+one_staff.patch(front)
+sys.path.pop(0)
 
 argv = sys.argv[1:]
 if "--device" not in argv:

@@ -1,0 +1,61 @@
+"""One staff of the page is one staff of copisteria's layout.
+
+Its front end chains the detector's measure boxes into staves and takes five
+long lines in the ink for one, and either can find a staff twice: cut where a
+clef stands in the middle of a line, or as two rows of boxes that lie on each
+other, with the barlines and beams in one and the notes in the other.  Every
+staff under it then goes to the wrong part of the system and the page gets a
+part too many (2027-01-01: 3 pages of a three-stave score and one of a
+two-stave one, about 300 bars).
+
+`joined` puts such a pair together; `patch` wraps the two functions staves
+come from.  Loaded by `copisteria-safe.py`, before copisteria runs.
+"""
+
+from __future__ import annotations
+
+#: How near each other, in staff spaces, the middles of one staff's two halves are.
+LEVEL = 1.5
+#: The widest gap between the two: two pages side by side on one sheet have a
+#: margin between them.
+APART = 4.0
+
+
+def joined(syms: list, staves: list) -> list:
+    """`staves` with those of one height that meet or overlap as one."""
+    out: list = []
+    for staff in sorted(staves, key=lambda st: st.mid):
+        twin = next((st for st in out if abs(st.mid - staff.mid) < LEVEL * min(st.sp, staff.sp)
+                     and max(st.x0, staff.x0) - min(st.x1, staff.x1) <= APART * st.sp), None)
+        if twin is None:
+            out.append(staff)
+            continue
+        more, less = (twin, staff) if twin.x1 - twin.x0 >= staff.x1 - staff.x0 else (staff, twin)
+        bars: list[int] = []
+        for i in sorted({*twin.bars, *staff.bars}, key=lambda i: syms[i].cx):
+            if bars:
+                a, b = syms[bars[-1]], syms[i]
+                over = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
+                if over > 0.5 * min(a.box[2] - a.box[0], b.box[2] - b.box[0]):
+                    if b.p > a.p:
+                        bars[-1] = i
+                    continue
+            bars.append(i)
+        more.bars = bars
+        more.x0, more.x1 = min(more.x0, less.x0), max(more.x1, less.x1)
+        out[out.index(twin)] = more
+    return sorted(out, key=lambda st: st.mid)
+
+
+def patch(front) -> None:
+    """Have copisteria's `front` put such pairs together as it finds staves."""
+    boxes, ink = front._staves, front._ink_staves
+
+    def _staves(syms):
+        return joined(syms, boxes(syms))
+
+    def _ink_staves(gray, syms):
+        found = ink(gray, syms)
+        return joined(syms, found) if found else found
+
+    front._staves, front._ink_staves = _staves, _ink_staves
