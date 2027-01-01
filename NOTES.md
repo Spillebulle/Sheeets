@@ -23256,3 +23256,9 @@ line near each end of the bar and the number between. The engine reads two half 
 and the 8 as a chord. A block is 1.1 spaces tall and ends on the bottom line, a half
 rest at most 0.7. Said, once for the part, not changed: no reader knows these digits
 (16 rests of sv-132, half of them said by nothing before).
+
+**A boxed instrument taken for the subtitle** (`front_read.classify`). "BD" in a frame
+over bar 5 stood in the middle over the first line, so it was the piece's subtitle, and
+every other "BD" of the page was left out as a copy of it: the bass drum of three bars
+stayed timpani (sv-116, page 54). A line that only names an instrument and stands within
+five spaces of the first line is never a subtitle. Two other pieces had one so.
