@@ -73,6 +73,8 @@ class Part:
     title: str = ""
     size: float = 0.0             # of its title where it began with a title block, in staff spaces
     at: int | None = None         # the page number its last page prints or, printing none, has
+    corner: str = ""              # what stands where a name does, where none there is known as one
+    opens: bool = True            # whether its first page here is its page 1: the one with a title
 
     @property
     def name(self) -> str:
@@ -81,7 +83,7 @@ class Part:
         first = self.names[:1]
         if first and (numbers(first[0]) or instruments.is_any(first[0])):
             return first[0].strip(" ,;:")
-        return ", ".join(name.strip(" ,;:") for name in self.names)
+        return ", ".join(name.strip(" ,;:") for name in self.names) or self.corner.strip(" ,;:")
 
 
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6}
@@ -169,6 +171,18 @@ def names_of(head: Head) -> list[str]:
     return [line.text for line in running[:1]]
 
 
+def corner_of(head: Head) -> str:
+    """The line at a titled page's top left corner, over the title, where the
+    part's name stands: what to call a part by whose name is no known
+    instrument's.  It names a part and never tells two apart."""
+    title, _size = title_of(head)
+    over = [line.up for line in head.lines if line.text == title]
+    at = [line for line in head.lines if over and line.up > max(over) and line.height < TITLE
+          and abs(line.left - head.margin) <= MARGIN and line.right < 0.4
+          and sum(c.isalpha() for c in line.text) >= 2 and not front_read.tempo_in(line.text)]
+    return max(at, key=lambda l: l.up).text if at else ""
+
+
 def title_of(head: Head) -> tuple[str, float]:
     """(the large line in the middle of a page's head, its size where a
     composer or an arranger stands at its right as on a first page, else 0)."""
@@ -197,6 +211,12 @@ def page_number(head: Head) -> int | None:
     return None
 
 
+def _opens(title: str, number: int | None) -> bool:
+    """Whether a part's first page in the file is its own first page.  A later
+    page repeats the name small and prints no title, or a page number."""
+    return bool(title) and number in (None, 1)
+
+
 def split(heads: Sequence[Head]) -> list[Part]:
     """The printed parts of a file, in order, each with its pages.  One part
     where nothing says otherwise."""
@@ -210,7 +230,8 @@ def split(heads: Sequence[Head]) -> list[Part]:
         title, full = title_of(head)
         number = page_number(head)
         if not parts:
-            parts.append(Part([*waiting, head.page], names, title, full, number or 1))
+            parts.append(Part([*waiting, head.page], names, title, full, number or 1,
+                              corner_of(head), number in (None, 1)))
             continue
         now = parts[-1]
         same = same_name(now.names, names)
@@ -228,7 +249,8 @@ def split(heads: Sequence[Head]) -> list[Part]:
         else:
             begins = False
         if begins:
-            parts.append(Part([head.page], names, title, full, number or (1 if title else None)))
+            parts.append(Part([head.page], names, title, full, number or (1 if title else None),
+                              corner_of(head), _opens(title, number)))
             continue
         now.at = number or (now.at + 1 if now.at else None)
         now.pages.append(head.page)

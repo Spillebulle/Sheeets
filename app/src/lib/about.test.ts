@@ -50,6 +50,13 @@ describe("what a doubt is about, in words", () => {
     expect(of("sheet-cut", "this sheet holds two facing pages, read left, then right", "read apart").text).toContain("left one first");
   });
 
+  it("a part whose first page was not added says where it begins", () => {
+    const later = of("part-begins-later", "Percussion 2 begins at bar 60 in the original: the page its first 59 bar(s) are on is not in this file, and they are not in the reading");
+    expect(later.title).toBe("Percussion 2 begins at bar 60.");
+    expect(later.ask).toContain("the number 60");
+    expect(of("part-begins-later", "Percussion 2 begins on a later page of its own in the original, and no number was read over its first bar; it is numbered from 1").ask).toContain("bar 1");
+  });
+
   it("a bar that does not add up says how long it is and which way to look", () => {
     const long = of("bar-length", "adds up to 5/4 of a whole note where the metre asks for 3/4");
     expect(long.title).toBe("Too many beats in this bar.");

@@ -123,15 +123,20 @@ def laid(tree: ET.ElementTree, other: ET.ElementTree | None) -> list[ET.Element]
     return out
 
 
-def joined(each: Sequence[Sequence[ET.Element]], tree: ET.ElementTree) -> ET.ElementTree:
+def joined(each: Sequence[Sequence[ET.Element]], tree: ET.ElementTree,
+           leads: Sequence[int] = ()) -> ET.ElementTree:
     """The parts of every printed part under one another, under the ids and in
-    the length the file has them."""
+    the length the file has them; `leads`, how many of the file's bars stand
+    before each printed part's first."""
     root = ET.Element("score-partwise", version="4.0")
     listing = tree.getroot().find("part-list")
     root.append(copy.deepcopy(listing) if listing is not None else ET.Element("part-list"))
     ours = tree.getroot().findall("part")
-    for part, mine in zip([p for parts in each for p in parts], ours):
+    before = [lead for parts, lead in zip(each, leads or [0] * len(each)) for _ in parts]
+    for part, mine, lead in zip([p for parts in each for p in parts], ours, before):
         part.set("id", mine.get("id", ""))
+        for at, like in enumerate(mine.findall("measure")[:lead]):
+            part.insert(at, _empty(like, _stated(like) if at == 0 else ()))
         for like in mine.findall("measure")[len(part.findall("measure")):]:
             part.append(_empty(like, ()))
         root.append(part)
