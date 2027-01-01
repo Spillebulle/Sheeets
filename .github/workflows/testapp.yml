@@ -89,12 +89,12 @@ jobs:
           for i in $(seq 120); do gh run download "$APPS" -n testapp-${{ matrix.which }} -D apk 2>/dev/null && break; sleep 20; done; ls -la apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); keytool -genkeypair -keystore k.jks -storepass throwaway -keypass throwaway -alias k -keyalg RSA -keysize 2048 -validity 30 -dname CN=test 2>/dev/null
           "$tools/zipalign" -p -f 4 apk/*.apk al.apk; "$tools/apksigner" sign --ks k.jks --ks-pass pass:throwaway --out app.apk al.apk; "$tools/aapt2" dump badging app.apk | grep -E "^package|application-label:"
-          pip install -q ".[server]" "verovio==6.4.1"; export PYTHONPATH=src; python tools/testapp/account.py data; (nohup python -m sheeets.cli serve --data data --port 8153 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8153/api/health && break; sleep 1; done
-          node tools/testapp/measure.mjs seed data
+          pip install -q ".[server]" "verovio==6.4.1"; export PYTHONPATH=src; pip install -q pytest; python tools/testapp/seed.py . data; (nohup python tools/testapp/serve.py data 8153 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8153/api/health && break; sleep 1; done
+          node tools/testapp/measure.mjs seed data; npm i --silent --prefix pw playwright-core; CHANNEL=chrome node tools/testapp/prepare.mjs pw data
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 40
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "adb shell settings put secure immersive_mode_confirmations confirmed; EMULATOR=1 ADB=adb SHEEETS_TABLET=emulator-5554 node tools/testapp/measure.mjs run ${{ matrix.which }} app.apk data ${{ matrix.which }}.json --rounds 1" }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "adb shell settings put secure immersive_mode_confirmations confirmed; EMULATOR=1 ADB=adb SHEEETS_TABLET=emulator-5554 node tools/testapp/measure.mjs run ${{ matrix.which }} app.apk data ${{ matrix.which }}.json --rounds 1 ${{ contains(github.event.head_commit.message, 'dialog alone') && '--only-dialog' || '' }}" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "try-${{ matrix.which }}", path: "*.json\n*.png\nserve.log", retention-days: 3, if-no-files-found: ignore }

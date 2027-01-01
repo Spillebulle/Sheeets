@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const argv = process.argv.slice(2), opt = (n, d) => (argv.includes(n) ? +argv.splice(argv.indexOf(n), 2)[1] : d), flag = (n) => argv.includes(n) && !!argv.splice(argv.indexOf(n), 1);
-const rounds = opt("--rounds", 3), noEdit = flag("--no-edit"), [what] = argv, PORT = 8153, CDP = 9243, base = `http://127.0.0.1:${PORT}`, PKG = "io.github.spillebulle.sheeets.test", HERE = dirname(fileURLToPath(import.meta.url));
+const rounds = opt("--rounds", 3), noEdit = flag("--no-edit"), onlyDialog = flag("--only-dialog"), [what] = argv, PORT = 8153, CDP = 9243, base = `http://127.0.0.1:${PORT}`, PKG = "io.github.spillebulle.sheeets.test", HERE = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), STEPS = "CDEFGAB", T0 = Date.now(), log = (...a) => console.log(`${String(Math.round((Date.now() - T0) / 1000)).padStart(4)} s `, ...a);
 const invented = (title, bars) => `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0"><work><work-title>${title}</work-title></work><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list><part id="P1">${Array.from({ length: bars }, (_, m) => `<measure number="${m + 1}">${m ? "" : "<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"}${Array.from({ length: 8 }, (_, k) => { const n = (m * 3 + k * 2) % 10; return `<note><pitch><step>${STEPS[n % 7]}</step><octave>${4 + Math.floor(n / 7)}</octave></pitch><duration>1</duration><type>eighth</type></note>`; }).join("")}</measure>`).join("")}</part></score-partwise>`;
@@ -75,7 +75,7 @@ async function pressed(name, sel, turn) {
   await ev(`Object.assign(__m, { on: true, down: undefined, second: undefined, click: undefined, page: 0, marks: 0, stand: 0, first: undefined, at: undefined, turned: 0, cover: 0 }); 1`);
   sh(`input swipe ${at} ${at} 80${turn ? `; input tap ${px(w * turn, h * 0.5)}` : ""}`);
   if (turn) { await sleep(700); if (!(await answers())) { (all.press[name] ??= []).push({ heard: "library" }); return; } }
-  await until(turn ? "__m.turned" : "__m.page && __m.stand", 25000).catch(() => {}); await sleep(1500);
+  await until(turn ? "__m.turned" : "__m.page && __m.stand", turn ? 6000 : 25000).catch(() => {}); await sleep(1500);
   const g = await ev(`(() => { const m = __m, r = (t, from = m.click) => (t ? Math.round(t - from) : null); m.on = false; return { down: r(m.down), page: r(m.page), marks: r(m.marks), stand: r(m.stand), cover: !!m.cover, at: m.at, ...(m.turned ? { tap: r(m.second), turned: Math.round(m.turned - m.second) } : {}) }; })()`);
   (all.press[name] ??= []).push(g); log(label, name, JSON.stringify(g));
 }
@@ -114,6 +114,7 @@ try {
   const count = () => ev(`(async () => { const n = []; for (const d of await indexedDB.databases()) { if (!/^sheeets/.test(d.name)) continue; const db = await new Promise((ok, no) => { const q = indexedDB.open(d.name); q.onsuccess = () => ok(q.result); q.onerror = no; }); for (const s of db.objectStoreNames) n.push(s + " " + await new Promise((ok) => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => ok(q.result); })); db.close(); } return n.join(", "); })()`);
   let had = "", still = Date.now(), now; const began = Date.now(); while (Date.now() - began < 240000) { now = await count().catch(() => had); if (now !== had) { had = now; still = Date.now(); } if (Date.now() - still > 8000 && Date.now() - began > 40000) break; await sleep(1000); } log(label, "on the device:", had); await home();
 
+  if (!onlyDialog) {
   await press("on the device, never opened: 4 pages", row(ids.four)); await home(); await press("on the device, never opened: 40 pages", row(ids.forty)); memory("a piece of 40 pages open"); await home(6000); memory("the library, at rest");
   for (let k = 0; k < rounds; k++) {
     for (const [what, id] of [["4 pages", ids.four], ["40 pages", ids.forty]]) { await press(`opened before: ${what}`, row(id)); await home(); }
@@ -132,6 +133,7 @@ try {
   for (let k = 0; k < rounds; k++) { await roll(); await sleep(1500); }
   memory("the library, flicked through");
   if (!noEdit) { ws.close(); try { all.edit = execFileSync(process.execPath, [join(HERE, "edit-time.mjs"), ids.edit, "4"], { encoding: "utf8", timeout: 240000, env: { ...process.env, SHEEETS_PKG: PKG, SHEEETS_TABLET: S, SHEEETS_TABLET_CDP: "9244", MSYS_NO_PATHCONV: "1" } }); } catch (e) { all.edit = `FAILED ${e.message.slice(0, 300)} ${String(e.stdout ?? "").slice(-1500)}`; } log(label, "Edit:\n" + all.edit); }
+  }
   // the presses of "Only some of its instruments"; 0.9.3 has not got it: there More alone, the old button to compare with
   if (existsSync(join(data, "ids.json"))) { await attach(); try { all.dialog = execFileSync(process.execPath, [join(HERE, "dialog.mjs"), data, String(rounds), `${out}.dialog.json`, "--app", String(CDP)], { encoding: "utf8", timeout: 420000, env: { ...process.env, ...(label === "old" ? { ONLY: "More" } : {}) } }); } catch (e) { all.dialog = `FAILED ${e.message.slice(0, 300)} ${String(e.stdout ?? "").slice(-3000)}`; } log(label, "the dialog:\n" + all.dialog); }
 } catch (e) { all.failed = e.message; log("FAILED", e.stack?.slice(0, 500)); process.exitCode = 1; try { writeFileSync(`${out}.png`, execFileSync(ADB, ["-s", S, "exec-out", "screencap", "-p"], { maxBuffer: 3e7 })); } catch { /* no picture */ } }
