@@ -312,6 +312,9 @@ def test_a_part_whose_first_page_is_not_here_begins_at_the_bar_it_prints(tmp_pat
         {"parts": ["P1"], "pages": [1, 2], "first": 0, "bars": 4, "number": 1},
         {"parts": ["P2"], "pages": [3], "first": 3, "bars": 2, "number": 4}]
     assert json.loads(result.report.read_text())["printed_parts"] == result.printed_parts
+    (field,) = ET.parse(result.musicxml).getroot().findall("identification/miscellaneous/miscellaneous-field")
+    assert field.get("name") == "sheeets-printed-parts" and json.loads(field.text) == [
+        {"parts": ["P1"], "title": "The Glass Harbour", "number": 1}, {"parts": ["P2"], "title": "", "number": 4}]
     later = [d for d in result.doubts if d.kind == "part-begins-later"]
     assert [(d.part, d.measure, d.number, d.resolved) for d in later] == [("P2", 3, "4", "")]
     (said,) = [d for d in result.doubts if d.kind == "bar" and d.part == "P2"]

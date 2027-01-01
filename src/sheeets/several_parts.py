@@ -42,6 +42,7 @@ LATER = "part-begins-later"
 # long as the longest begins with this: it is no bar of that part, and nothing
 # was read there.  Agreed with the app, which draws and counts none of them.
 FILLED = "filled-"
+IN_FILE = "sheeets-printed-parts"
 
 # What an engine calls a part it was told no name of.
 _NO_NAME = re.compile(r"^\W*(?:part|voice|music|instrument|staff|p)?\W*\d*\W*$", re.I)
@@ -668,6 +669,7 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
              "pages": [sheet(p) for p in part.pages], "first": lead, "bars": count,
              "number": number or 1}
             for (part, _), ids, lead, count, (number, _sure) in zip(read, groups, leads, bars, begins)]
+        _say_in_file(tree.getroot(), made.printed_parts)
         named = [entry["name"] for entry in made.parts]
         said = "; ".join(
             f"{part.name or 'a part whose name could not be read'} "
@@ -709,6 +711,25 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
     if len(read) > 1:
         say(made.summary())
     return made
+
+
+def _say_in_file(root: ET.Element, groups: Sequence[Mapping]) -> None:
+    """The same grouping in the MusicXML, where it goes along through edits and
+    copies: the app's drawing and its editor see the file and no sidecar."""
+    identification = root.find("identification")
+    if identification is None:
+        identification = ET.Element("identification")
+        before = ("work", "movement-number", "movement-title")
+        root.insert(next((k for k, node in enumerate(root) if node.tag not in before), len(root)),
+                    identification)
+    held = identification.find("miscellaneous")
+    if held is None:
+        held = ET.SubElement(identification, "miscellaneous")       # the last it may hold
+    for old in held.findall("miscellaneous-field"):
+        if old.get("name") == IN_FILE:
+            held.remove(old)
+    ET.SubElement(held, "miscellaneous-field", name=IN_FILE).text = json.dumps(
+        [{key: one[key] for key in ("parts", "title", "number")} for one in groups], ensure_ascii=False)
 
 
 def _printed(tree: ET.ElementTree, counts: Sequence[int]) -> list[list[str]]:
