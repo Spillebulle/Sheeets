@@ -22917,6 +22917,17 @@ boxed as a double barline; `drum_clef` knows them by shape (two upright strokes
 over the middle two spaces, clear beside them). 32 found over all the allowed
 pieces, all printed, 3 of them known to the engine.
 
+## A kept picture with staves drawn in (2027-01-01)
+
+A page's prepared picture was made only where no file of its name was there, and
+the engine's reading of it is kept under the same name. For `oneline` the picture
+depends on which lines are taken for one-line staves. A work folder kept from
+older code went on reading the seven staves it had drawn in where the newer code
+finds all nine: sv-016's second part ended at bar 67 for 79, in every run over
+that cache, so the before and after of one-line staves looked smaller than it is.
+Such a picture is now drawn each time, and where it differs the kept reading of
+it goes (`transcribe._rendered`).
+
 ## A staff found twice, and parts a later page is the first to print (2027-01-01)
 
 Copisteria's front end can find one staff twice: cut where a clef stands in the
