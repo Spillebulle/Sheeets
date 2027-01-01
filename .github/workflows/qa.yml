@@ -77,10 +77,10 @@ jobs:
         run: |
           export PYTHONPATH=t/NEW/src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8442 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8442/api/health && break; sleep 1; done
           for k in 1 2; do node t/NEW/app/tools/seed-doubts.mjs http://127.0.0.1:8442 token worker --doubts 60 --pieces 2 | tail -1 >> ids; done; cat ids
-          node tools/qa/places_seed.mjs http://127.0.0.1:8442 token in out move check offline early other upgrade > walk.txt; node tools/qa/places_seed.mjs http://127.0.0.1:8442 token in out move > prior.txt; cat walk.txt prior.txt
+          node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker in out move check offline other upgrade > walk.txt; node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker in out move > prior.txt; cat walk.txt prior.txt
       - name: app's walk on the new build
         if: always()
-        run: W=src/sheeets/server/web; cd t/NEW/app; OLD=$GITHUB_WORKSPACE/t/OLD/$W timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/walk $(cat ../../../walk.txt)
+        run: W=src/sheeets/server/web; cd t/NEW/app; OLD=$GITHUB_WORKSPACE/t/OLD/$W NEW= timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/walk $(cat ../../../walk.txt)
       - name: The same on the build before, which has to find the fault
         if: always()
         run: W=src/sheeets/server/web; cp t/NEW/app/tools/save-places-walk.mjs t/PRIOR/app/tools/; cd t/PRIOR/app; if timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/prior $(cat ../../../prior.txt) > ../../../prior.log 2>&1; then cat ../../../prior.log; echo "BAD the walk finds nothing wrong with the build before"; exit 1; fi; cat ../../../prior.log
