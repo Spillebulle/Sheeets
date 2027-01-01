@@ -23,8 +23,8 @@
   import { describe, type Action, type Hint } from "../../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../../lib/ink";
   import {
-    anchorAt, barRect, barUnder, bounds, clampSize, drawnFor, foldAt, movedTo, newId, scaledBy,
-    spanBetween, topAt, unitOf, type Marking, type Placed, type Rect, type Text, type View,
+    barRect, barUnder, bounds, clampSize, drawnFor, foldAt, newId, scaledBy,
+    topAt, type Marking, type Placed, type Put, type Rect, type Text, type View,
   } from "../../lib/marks";
   import { off, offer, until } from "../../lib/measure.svelte";
   import { step as timed } from "../../lib/timing";
@@ -43,6 +43,7 @@
   import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
+  import { nowhere, press, put as putOn, settle as settleLoose, type Pressed } from "../../lib/piece/putting";
   import { keepOut } from "../../lib/piece/pastlayer";
   import { feels, type Felt } from "../../lib/piece/felt";
   import Listen from "../edit/Listen.svelte";
@@ -112,8 +113,8 @@
   let live = $state.raw<Live | null>(null);
   let ghost = $state.raw<Placed[]>([]);
   let hide = $state.raw<Set<string> | null>(null);
-  let writing = $state<{ leaf: number; page: number; entry: number; x: number; y: number; left: number; top: number; px: number;
-                         value: string; replaces: Marking | null } | null>(null);
+  // (`on`, `replaces`: asked for, so that they stay the very objects they are)
+  let writing = $state<{ on: () => Loc; replaces: () => Text | null; x: number; y: number; left: number; top: number; px: number; value: string } | null>(null);
 
   $effect(() => { saveSettings($state.snapshot(settings)); });
 
@@ -189,11 +190,26 @@
     const near = [screen - 1, screen, screen + 1].flatMap((s) => list[s] ?? []);
     untrack(() => later(() => near.forEach(measureLeaf)));
   });
-  function itemsOf(l: Leaf): Placed[] {
-    if (l.kind !== "page") return [];
-    const e = pieces[l.entry];
-    return e ? layoutOf(e).pages.get(l.page) ?? [] : [];
+  function itemsOf(l: Leaf | undefined): Placed[] {
+    const e = l?.kind === "page" ? pieces[l.entry] : null;
+    if (!e || l?.kind !== "page") return [];
+    const list = layoutOf(e).pages.get(l.page) ?? [];
+    return e.surface === "score" && e.marks.loose.length ? withLoose(e, l.page, list) : list;
   }
+  /** With what was drawn before it was known which bars the page holds (`Markings.loose`): where it was drawn. */
+  function withLoose(e: Entry, page: number, list: Placed[]): Placed[] {
+    const on = e.marks.loose.filter((one) => one.page === page && !e.hidden.includes(one.m.layer)), gone = new Set(e.marks.loose.flatMap((one) => one.removed));
+    return same(`l${e.key}|${page}`, [...list.filter((p) => !gone.has(p.m.id)), ...on], (a, b) => a.length === b.length && a.every((p, k) => p === b[k]));
+  }
+  // And put in its bar as soon as that is known: the page measured, or the bars put in on it saved.
+  $effect(() => {
+    void places.rev;
+    for (const e of pieces) {
+      if (e.rev < 0 || !e.marks.loose.length || !e.drawing) continue;
+      void e.drawing.shown;
+      untrack(() => later(() => { if (!gone && settleLoose(places, e)) syncSoon(e.key); }));
+    }
+  });
   // Play's bar, kept once it has been made and moved aside while it is not seen.
   const barShown = $derived(chrome && tool === "none");
   const barAway = $derived(!barShown || !active);
@@ -475,6 +491,7 @@
   export function leave() {
     settleTurn();
     if (writing) commitText();
+    keepInHand();
     cancelWork();
     // A pinch cut short by the change leaves the page whole.
     if (pinch || zoom.z < 1.08) whole();
@@ -804,8 +821,19 @@
   function stopAnnotating() {
     if (writing) commitText();
     holdRoom();
+    keepInHand();
     tool = "none"; selected = null; panel = null; overTools = false; cancelWork(); whole();
     syncAll();
+  }
+  /** What a pen or a mouse had drawn when the stroke was cut short, by the system or by the screen going: it was seen on
+   *  the page, so it is kept.  (A finger's is not: a hand laid on the glass is cut short just so.) */
+  function keepInHand() {
+    const was = drag, at = ghost[0];
+    if (!was || was.kind === "gesture" || !was.loc.kept) return;
+    drag = null; penDown = false;
+    if (was.kind === "ink") putInk(was);
+    else if (at && was.kind === "stamp") putStamp(was.loc, at.x, at.y);
+    else if (at && was.kind === "span") putSpan(was.loc, at.x, at.y, at.x2, at.y2);
   }
   function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
 
@@ -814,13 +842,27 @@
    *  that cannot be told), and can be undone here or on another device. */
   function act(entryIndex: number, added: Marking[], removed: Marking[], hint?: Hint, page: number | null = leaf?.kind === "page" ? leaf.page : null) {
     const e = pieces[entryIndex];
-    if (!e) return;
+    if (e) actOn(e, added, removed, hint, page);
+  }
+  function actOn(e: Entry, added: Marking[], removed: Marking[], hint: Hint | undefined, page: number | null) {
     told = "";
     e.marks.act({ added, removed }, { ...describe(added, removed, hint, page), surface: e.surface, page: hint === "unplaced" ? null : page });
     syncSoon(e.key);
   }
 
-  type Loc = { leaf: number; entry: number; page: number; rect: DOMRect; view: View };
+  /** A place on a page, and the page as it was at the press (`putting.ts`).  `kept`: a stroke cut short is kept (`keepInHand`). */
+  type Loc = Pressed & { leaf: number; rect: DOMRect; kept: boolean };
+  function locOf(i: number, el: HTMLElement): Loc | null {
+    const l = all[i], e = l?.kind === "page" ? pieces[l.entry] : null;
+    if (!e || l?.kind !== "page") return null;
+    const at = press(places, e, l.page, stack?.sheet(i), (on, got) => later(() => { if (!gone && !places.has(on)) places.keep(on, got); }));
+    return { ...at, leaf: i, rect: el.getBoundingClientRect(), kept: false };
+  }
+  function put(loc: Loc, one: Omit<Put, "page">, removed: Marking[] = [], hint?: Hint) {
+    told = "";
+    putOn(places, loc, stack?.sheet(loc.leaf), one, removed, hint);
+    syncSoon(loc.e.key);
+  }
   function locate(clientX: number, clientY: number, only = -1): Loc | null {
     let best: { el: HTMLElement; i: number; d: number } | null = null;
     for (const i of shown) {
@@ -833,12 +875,7 @@
       if (!best || d < best.d) best = { el, i, d };
     }
     if (!best || (only < 0 && best.d > 0)) return null;
-    const l = all[best.i];
-    const e = l?.kind === "page" ? pieces[l.entry] : null;
-    if (e && l?.kind === "page") measureLeaf(best.i);
-    const view = e && l?.kind === "page" ? viewOf(e, l.page) : null;
-    if (!l || l.kind !== "page" || !e || !view) return null;
-    return { leaf: best.i, entry: l.entry, page: l.page, rect: best.el.getBoundingClientRect(), view };
+    return locOf(best.i, best.el);
   }
   const px = (loc: Loc, e: PointerEvent) => (e.clientX - loc.rect.left) / loc.rect.width;
   const py = (loc: Loc, e: PointerEvent) => (e.clientY - loc.rect.top) / loc.rect.width;
@@ -938,6 +975,7 @@
       return;
     }
     if (e.pointerType === "pen") penDown = true;
+    loc.kept = e.pointerType !== "touch";
     e.preventDefault();
     workLeaf = loc.leaf;
     const x = px(loc, e), y = py(loc, e);
@@ -975,7 +1013,7 @@
   function drawLive() {
     if (drag?.kind !== "ink") return;
     const K = 1000;
-    const width = (drag.highlighter ? HIGHLIGHT_WIDTH : inkWidth()) * unitOf(drag.loc.view) * K;
+    const width = (drag.highlighter ? HIGHLIGHT_WIDTH : inkWidth()) * drag.loc.unit * K;
     const drawn = strokePath(drag.points.map(([x, y, p]) => [x * K, y * K, p]), width);
     live = { ...drawn, width, highlighter: drag.highlighter,
              colour: inkColour(drag.highlighter ? settings.highlight : settings.colour, night, drag.highlighter) };
@@ -1099,69 +1137,35 @@
       }
       return;
     }
-    const loc = done.loc, x = px(loc, e), y = py(loc, e), unit = unitOf(loc.view);
-    if (e.type === "pointercancel") { cancelWork(); return; }
-    if (done.kind === "ink") {
-      const points = simplify(done.points, 0.5 / loc.rect.width);
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const [a, b] of points) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      const anchor = anchorAt(loc.view, loc.page, cx, cy);
-      if (anchor) {
-        // The stroke is kept relative to where the anchor really is, so it
-        // comes back exactly where it was drawn.
-        act(loc.entry, [{
-          id: newId(), kind: "ink", layer: settings.layer, anchor, tool: done.highlighter ? "highlighter" : "pen",
-          colour: done.highlighter ? settings.highlight : settings.colour,
-          width: done.highlighter ? HIGHLIGHT_WIDTH : inkWidth(),
-          points: flat(points.map(([a, b, p]) => [(a - cx) / unit, (b - cy) / unit, p])),
-        }], []);
-      }
-    } else if (done.kind === "erase") {
-      if (done.gone.size) act(loc.entry, [], [...done.gone.values()], "erase", loc.page);
-    } else if (done.kind === "stamp") {
-      const anchor = anchorAt(loc.view, loc.page, x, y);
-      if (anchor) {
-        const made: Marking = { id: newId(), kind: "stamp", layer: settings.layer, colour: settings.colour, anchor,
-          stamp: settings.stamp, size: settings.stampSize };
-        act(loc.entry, [made], []);
-        selected = made.id;
-        settings.recent = used(settings.recent, settings.stamp);
-      }
-    } else if (done.kind === "span") {
+    const loc = done.loc, x = px(loc, e), y = py(loc, e);
+    if (e.type === "pointercancel") { drag = done; keepInHand(); cancelWork(); return; }
+    if (done.kind === "ink") putInk(done);
+    else if (done.kind === "erase") {
+      if (done.gone.size) actOn(loc.e, [], [...done.gone.values()], "erase", loc.page);
+    } else if (done.kind === "stamp") putStamp(loc, x, y);
+    else if (done.kind === "span") {
       // A tap with no drag still leaves something to take by its ends.
       const short = Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 10;
-      const made = spanBetween(loc.view, loc.page, done.x0, done.y0, short ? done.x0 + 3 * unit : x, short ? done.y0 : y,
-        { stamp: settings.stamp, size: clampSize(0.8 * settings.stampSize), colour: settings.colour, layer: settings.layer });
-      if (made) {
-        act(loc.entry, [made], []);
-        selected = made.id;
-        settings.recent = used(settings.recent, settings.stamp);
-      }
+      putSpan(loc, done.x0, done.y0, short ? done.x0 + 3 * loc.unit : x, short ? done.y0 : y);
     } else if (done.kind === "move") {
       if (done.far) {
-        const dx = x - done.x0, dy = y - done.y0, p = done.p;
-        let made: Marking | null = null;
-        if (p.m.kind === "span") made = spanBetween(loc.view, loc.page, p.x + dx, p.y + dy, p.x2 + dx, p.y2 + dy, p.m);
-        else {
-          const anchor = anchorAt(loc.view, loc.page, p.x + dx, p.y + dy);
-          made = anchor ? movedTo(p.m, anchor) : null;
-        }
-        if (made) { act(loc.entry, [made], [p.m], "move", loc.page); selected = made.id; }
+        const dx = x - done.x0, dy = y - done.y0, p = done.p, id = newId();
+        put(loc, { ...p, m: { ...p.m, id }, x: p.x + dx, y: p.y + dy, x2: p.x2 + dx, y2: p.y2 + dy }, [p.m], "move");
+        selected = id;
       } else selected = done.p.m.id;
     } else if (done.kind === "size") {
       const factor = Math.hypot(x - done.p.x2, y - done.p.y2) / done.d0;
       if (Math.abs(factor - 1) > 0.03) {
         const made = scaledBy(done.p.m, factor);
-        act(loc.entry, [made], [done.p.m], "size", loc.page);
+        actOn(loc.e, [made], [done.p.m], "size", loc.page);
         selected = made.id;
       }
     } else if (done.kind === "end") {
       const p = done.p;
       if (p.m.kind === "span") {
-        const made = done.which === "start" ? spanBetween(loc.view, loc.page, x, y, p.x2, p.y2, p.m)
-                                            : spanBetween(loc.view, loc.page, p.x, p.y, x, y, p.m);
-        if (made) { act(loc.entry, [made], [p.m], "end", loc.page); selected = made.id; }
+        const id = newId();
+        put(loc, { ...p, m: { ...p.m, id }, ...(done.which === "start" ? { x, y } : { x2: x, y2: y }) }, [p.m], "end");
+        selected = id;
       }
     } else if (done.kind === "text") {
       if (Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 12) {
@@ -1171,6 +1175,34 @@
       }
     }
     live = null; ghost = []; hide = null; workLeaf = -1;
+  }
+  function putInk({ loc, points: drawn, highlighter }: Extract<Drag, { kind: "ink" }>) {
+    const points = simplify(drawn, 0.5 / loc.rect.width), unit = loc.unit;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [a, b] of points) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+    // The stroke is kept relative to where the anchor really is, so it
+    // comes back exactly where it was drawn.
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+    put(loc, { x, y, x2: x, y2: y, unit, m: {
+      id: newId(), kind: "ink", layer: settings.layer, anchor: nowhere(loc, x, y), tool: highlighter ? "highlighter" : "pen",
+      colour: highlighter ? settings.highlight : settings.colour,
+      width: highlighter ? HIGHLIGHT_WIDTH : inkWidth(),
+      points: flat(points.map(([a, b, p]) => [(a - x) / unit, (b - y) / unit, p])),
+    } });
+  }
+  function putStamp(loc: Loc, x: number, y: number) {
+    const id = newId();
+    put(loc, { x, y, x2: x, y2: y, unit: loc.unit, m: { id, kind: "stamp", layer: settings.layer, colour: settings.colour, anchor: nowhere(loc, x, y),
+      stamp: settings.stamp, size: settings.stampSize } });
+    selected = id;
+    settings.recent = used(settings.recent, settings.stamp);
+  }
+  function putSpan(loc: Loc, x: number, y: number, x2: number, y2: number) {
+    const id = newId();
+    put(loc, { x, y, x2, y2, unit: loc.unit, m: { id, kind: "span", stamp: settings.stamp, size: clampSize(0.8 * settings.stampSize), colour: settings.colour,
+      layer: settings.layer, anchor: nowhere(loc, x, y), to: nowhere(loc, x2, y2), d: [0, 0] } });
+    selected = id;
+    settings.recent = used(settings.recent, settings.stamp);
   }
 
   // The page box is PageStack's: the stand listens on it.
@@ -1219,9 +1251,9 @@
   const TEXT_SIZE = 0.8;
   function beginText(loc: Loc, x: number, y: number, replaces: Text | null) {
     const box = stage!.getBoundingClientRect();
-    const size = (replaces?.size ?? TEXT_SIZE * settings.stampSize) * unitOf(loc.view) * loc.rect.width;
-    writing = { leaf: loc.leaf, page: loc.page, entry: loc.entry, x, y, left: loc.rect.left - box.left + x * loc.rect.width,
-                top: loc.rect.top - box.top + y * loc.rect.width, px: Math.max(size, 14), value: replaces?.text ?? "", replaces };
+    const size = (replaces?.size ?? TEXT_SIZE * settings.stampSize) * loc.unit * loc.rect.width;
+    writing = { on: () => loc, x, y, left: loc.rect.left - box.left + x * loc.rect.width,
+                top: loc.rect.top - box.top + y * loc.rect.width, px: Math.max(size, 14), value: replaces?.text ?? "", replaces: () => replaces };
     selected = null;
   }
   let typingBox: HTMLTextAreaElement | undefined = $state();
@@ -1231,26 +1263,20 @@
     writing = null;
     if (!w) return;
     const text = w.value.replace(/\s+$/g, "");
-    const e = pieces[w.entry], view = e ? viewOf(e, w.page) : null;
-    if (!view) return;
-    const old = w.replaces as Text | null;
-    if (!text) { if (old) act(w.entry, [], [old], "remove", w.page); return; }
+    const loc = w.on(), at = { x: w.x, y: w.y, x2: w.x, y2: w.y, unit: loc.unit };
+    const old = w.replaces();
+    if (!text) { if (old) actOn(loc.e, [], [old], "remove", loc.page); return; }
     if (old && old.text === text) return;
-    const anchor = old ? old.anchor : anchorAt(view, w.page, w.x, w.y);
-    if (!anchor) return;
     const made: Text = { id: newId(), kind: "text", layer: old?.layer ?? settings.layer, colour: old?.colour ?? settings.colour,
-      anchor, text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
-    act(w.entry, [made], old ? [old] : [], old ? "edit" : undefined, w.page);
+      anchor: old?.anchor ?? nowhere(loc, w.x, w.y), text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
+    if (old) actOn(loc.e, [made], [old], "edit", loc.page); else put(loc, { ...at, m: made });
     selected = made.id;
   }
   function editSelectedText() {
     const found = selectedPlaced();
     if (!found || found.p.m.kind !== "text" || !stage) return;
-    const el = paperOf(found.leaf);
-    const e = pieces[all[found.leaf].entry], view = e ? viewOf(e, found.p.page) : null;
-    if (!el || !view) return;
-    beginText({ leaf: found.leaf, entry: all[found.leaf].entry, page: found.p.page, rect: el.getBoundingClientRect(), view },
-      found.p.x, found.p.y, found.p.m);
+    const el = paperOf(found.leaf), loc = el ? locOf(found.leaf, el) : null;
+    if (loc) beginText(loc, found.p.x, found.p.y, found.p.m);
   }
 
   function selectedPlaced(): { p: Placed; leaf: number } | null {
@@ -1272,7 +1298,7 @@
   }
 
   const openDoubts = $derived(entry?.doubts.length ?? 0);
-  const waiting = $derived(pieces.reduce((n, e) => n + (e.rev >= 0 ? e.marks.pending.length : 0), 0));
+  const waiting = $derived(pieces.reduce((n, e) => n + (e.rev >= 0 ? e.marks.pending.length + e.marks.loose.length : 0), 0));
   const trouble = $derived(pieces.map((e) => (e.rev >= 0 ? e.marks.trouble : "")).find(Boolean) ?? "");
   const where = $derived.by(() => {
     if (!leaf || !entry) return "";
