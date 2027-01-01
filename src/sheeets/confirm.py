@@ -457,7 +457,8 @@ def _smufl(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
 # in every font that has them (2027-01-01).
 _SONATA = {
     0x23: "accid_sharp", 0x62: "accid_flat", 0x6E: "accid_natural",
-    0x26: "clef_G2", 0x3F: "clef_F4", 0x2F: "clef_perc",
+    0x26: "clef_G2", 0x3F: "clef_F4", 0x2F: "clef_perc", 0xD6: "clef_perc",
+    0x43: "time", 0x63: "time", 0xC7: "changes",
     0xCF: "black", 0xFA: "half", 0x77: "whole", 0xC0: "black",
     0xB7: "rest_whole", 0xEE: "rest_half", 0xCE: "rest_quarter", 0xE4: "rest_eighth", 0xC5: "rest_16th",
     0x2E: "dot", 0xD4: "again", 0x3E: "harmless", 0x55: "harmless",
@@ -2444,7 +2445,7 @@ def _tied(one: "Printed", before: "Printed | None", layer: vector.Layer) -> None
         for head in event.heads:
             held = next((h for h in last.heads if h.place == head.place and h.clef == head.clef), None)
             if held is None or head.accidental is not None or not any(
-                    -2.5 * space <= c.x1 - head.mark.x <= 0.8 * space and abs(c.y1 - head.mark.y) <= 1.6 * space
+                    -2.5 * space <= c.x1 - head.mark.x <= max(0.8 * space, head.mark.right - head.mark.x) and abs(c.y1 - head.mark.y) <= 1.6 * space
                     and c.x0 < head.mark.x - space for c in layer.curves):
                 continue
             head.alter, tied = held.alter, True
@@ -2533,7 +2534,7 @@ _BARS = re.compile(r"this file has (\d+) bars of rest here")
 _BEFORE = re.compile(r" has \d+ bar\(s\) just before this one")
 # A bar of notes cut out of the rest the reading ran it into (`transcribe._cut_doubts`):
 # what it says is lost from the bar, the drawing answers where it confirms the bar.
-_CUT_FROM_REST = re.compile(r"were read in the bar of the rest before it")
+_CUT_FROM_REST = re.compile(r"were read in the bar of the rest (?:before|after) it")
 
 
 def _answers(kind: str, detail: str) -> bool:

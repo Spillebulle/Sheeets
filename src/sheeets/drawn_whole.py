@@ -554,7 +554,9 @@ def _spelled(height: int, alter: int) -> str:
 
 
 # Why a bar could not be held against the drawing, where writing it may settle that.
-_MAY_BE = ("a voice of rest", "the voices could not", "does not fill", "are not the same", "explains",
+# Not a tied note whose sharp or flat stands in an earlier bar: written as the
+# signs in its own bar have it, four of five were made wrong (2027-01-01).
+_MAY_BE = ("a voice of rest", "the voices could not", "does not fill", "are not the same",
            "as long as its own value", "chord of two values", "counts no tuplet", "does not number")
 
 

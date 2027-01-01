@@ -181,11 +181,21 @@ def _one_line_staves(layer: vector.Layer, page: int, rows: Sequence[Sequence[flo
     if not reach:
         return []
     space = sorted(reach.values())[len(reach) // 2] / 2
+    # Sibelius draws it a space either side.  The heads and rests standing on
+    # the lines tell: a music font's size is four spaces (2027-01-01: two
+    # pages taken at half their size, a rest's bar not seen for what it is
+    # and two bars too many on every line that has one).
+    whole = sum(1 for g in layer.glyphs if abs(g.size - 8 * space) <= 0.8 * space and any(
+        abs(g.y - y) <= 0.3 * space for y in reach))
+    half = sum(1 for g in layer.glyphs if abs(g.size - 4 * space) <= 0.8 * space and any(
+        abs(g.y - y) <= 0.3 * space for y in reach))
+    if whole > half:
+        space *= 2
     if space > 12 * pt:
         return []
     out: list[Line] = []
     for y, a, b in long:
-        if y in reach and abs(reach[y] - 2 * space) <= 0.25 * space \
+        if y in reach and abs(reach[y] - (1 if whole > half else 2) * space) <= 0.25 * space \
                 and all(abs(y - line.y) > 4 * space for line in out):
             out.append(Line(page, y, space, a, b))
     return out
@@ -607,7 +617,14 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
                 round_[id(nearest)].append(g)
     for line in rows:
         left, opening = line.x0, None
+        heads = [g for g in round_[id(line)] if classes.get(g.key, "").startswith("note")
+                 and min(abs(g.y - line.top), abs(g.y - line.bottom)) <= 0.7 * line.space]
         for a, b in ends[line.y]:
+            # A head on the top line with its stem down to the bottom one: in a
+            # font whose stems are as thick as its barlines, three bars too
+            # many on a line (2027-01-01).
+            if a == b and any(g.x - 0.15 * line.space <= a <= g.right + 0.15 * line.space for g in heads):
+                continue
             if a - left > 2 * line.space:
                 bar = Bar(left, a)
                 bar.glyphs = [g for g in round_[id(line)]
@@ -626,6 +643,14 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
                     opening = bar
                     continue
                 _metre(bar, line, known, sounds, classes)
+                # A time signature alone between a double barline and the sign that
+                # opens a repeat is the next bar's as well (2027-01-01: one bar
+                # too many at two such places, in the drawing and the reading).
+                staffed = [g for g in bar.glyphs if abs(g.y - line.y) <= 2.5 * line.space]
+                if line.bars and not bar.line and bar.metre is not None and a - left < 8 * line.space \
+                        and all(classes.get(g.key, "").startswith("meterSig") or g.key in known for g in staffed):
+                    left, opening = b, bar
+                    continue
                 if opening is not None and bar.metre is None and not bar.unread:
                     bar.metre, bar.unread = opening.metre, opening.unread
                 opening = None

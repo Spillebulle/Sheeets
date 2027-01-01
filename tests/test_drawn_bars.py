@@ -571,11 +571,13 @@ def test_a_whole_rest_that_fills_its_metre_at_its_value_is_cut_as_it_was_before(
     assert "drawn in its own bar" not in said(written, drawn_bars.CUT)[0]["detail"]
 
 
-def test_a_rest_run_into_a_bar_whose_heads_the_file_has_not_all_read_is_not_cut():
+def test_a_rest_run_into_a_bar_whose_heads_the_file_has_not_all_read_is_cut_off_and_the_bar_of_notes_asked():
     """Six of the ten such places on the finding side: a head of the bar of
     notes no reading holds (or the drawing has no name for), so the notes
-    could not be given to their bars one for one.  Nothing is cut, and the
-    doubt says the bars after it are numbered too low."""
+    could not be given to their bars one for one.  Until 2027 nothing was
+    cut and every bar after it was numbered too low, in one piece up to 12 at
+    each of six places.  The rest is certain: it is cut off with its count,
+    and the bar of notes is a question."""
     page = Page()
     page.line(0, [4, ["quarter", "quarter", "?half"], ("thick", 3), 4], first=(4, 4))
     page.line(1, [4], number=7)
@@ -583,8 +585,36 @@ def test_a_rest_run_into_a_bar_whose_heads_the_file_has_not_all_read_is_not_cut(
     _run_together(page, 2)
     tree = score([FOUR, note() * 2 + hidden_rest(6) + CLOSED, FOUR], [FOUR], [FOUR])
     written = write(page, tree)
-    assert len(measures(tree)) == 5 and not said(written, drawn_bars.CUT)
-    assert any("not cut" in d["detail"] for d in written.doubts)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 9)]
+    assert values(now[1]) == ["quarter"] * 2 and now[1].findtext("forward/duration") == str(2 * DIVISIONS)
+    assert now[2].findtext("attributes/measure-style/multiple-rest") == "3" and written.put_in == [(2, 3, 1)]
+    assert now[1].find("barline") is None and now[4].find("barline") is not None
+    (asked,) = [d for d in written.doubts if d["kind"] == "bar-count" and not d["resolved"]]
+    assert asked["measure"] == 1 and "draws 3 head(s) in this bar and the reading had 2" in asked["detail"]
+    assert len(said(written, drawn_bars.CUT)) == 1
+
+
+def test_a_rest_run_into_the_bar_of_notes_after_it_is_cut_off_before_it():
+    """A rest of several bars read as one whole rest, and over its last beat
+    the one note read of the next bar.  What was asked of the merged bar
+    stays with the notes, and what opens the line goes to the rest."""
+    page = Page()
+    page.line(0, [("thick", 6), ["quarter", "?half", "quarter"], 4], first=(4, 4))
+    page.line(1, [4], number=9)
+    page.line(2, [4], number=10)
+    _run_together(page, 1)
+    beat = f"<backup><duration>{DIVISIONS}</duration></backup>"
+    tree = score([rest() + beat + note(), FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 11)]
+    assert now[0].findtext("attributes/measure-style/multiple-rest") == "6"
+    assert now[0].findtext("attributes/divisions") == str(DIVISIONS) and now[6].find("attributes") is None
+    assert values(now[6]) == ["quarter"] and now[6].findtext("forward/duration") == str(3 * DIVISIONS)
+    assert written.put_in == [(0, 6, 1)]
+    (asked,) = [d for d in written.doubts if d["kind"] == "bar-count" and not d["resolved"]]
+    assert asked["measure"] == 6 and "the bar of the rest before it" in asked["detail"]
 
 
 def test_a_bar_is_written_at_its_printed_values_under_the_metre_drawn():

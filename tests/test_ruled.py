@@ -424,3 +424,39 @@ def test_a_tempo_over_a_rest_is_not_the_bars_it_stands_for():
 
 def test_a_range_and_a_number_that_disagree_are_neither_believed():
     assert _ranged("(28-30)", 4.5, 3)[1] == 3 and _ranged("(28-30)", 4.5, 5)[1] is None
+
+
+def test_a_page_of_one_line_staves_with_barlines_a_space_either_side_has_its_true_size():
+    """Sibelius: the heads' font is four spaces high, so a barline that
+    reaches a space either side is not two small ones."""
+    page = Page()
+    for row in range(3):
+        y = TOP + row * DOWN
+        page.staff(y, LEFT, LEFT + 3 * WIDE, lines=1)
+        for k in range(1, 4):
+            page.upright(LEFT + k * WIDE, y - SPACE, y + SPACE)
+            page.head(LEFT + (k - 1) * WIDE + 80, y)
+    found = ruled.staves(page.layer)
+    assert len(found) == 3 and all(abs(line.space - SPACE) < 0.5 for line in found)
+    assert [len(ruled.barlines(page.layer, line)) for line in found] == [3, 3, 3]
+
+
+def test_a_stem_from_the_top_line_to_the_bottom_one_is_no_barline_however_thick():
+    """A font whose stems are as thick as its barlines: a head on the top
+    line, its stem down, put three bars too many on a line."""
+    page = Page()
+    y = page.line(0, [4, 4, 4])
+    page.head(LEFT + WIDE + 150, y - 2 * SPACE)
+    page.upright(LEFT + WIDE + 150, y - 2 * SPACE, y + 2 * SPACE)
+    assert [len(line.bars) for line in lines(page)] == [3]
+
+
+def test_a_time_signature_alone_before_a_repeats_start_is_the_next_bars():
+    """3/4, a double barline, 4/4 and the sign that opens a repeat: read as a
+    bar of its own, with nothing in it."""
+    page = Page()
+    y = page.line(0, [4, 4, 4], first=(3, 4))
+    page.metre(LEFT + WIDE + 20, y, 4, 4)
+    page.upright(LEFT + WIDE + 20 + 4 * SPACE, y - 2 * SPACE, y + 2 * SPACE)
+    (found,) = lines(page)
+    assert [bar.metre for bar in found.bars] == [(3, 4), (4, 4), None]

@@ -1544,6 +1544,45 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 drawn_whole = False
                 if cut is None and _sure_of(tree, spans, layers, boxes, over, metres, drawing):
                     cut, drawn_whole = _cut(measure, over, metres, divisions[index], classes, timed=False), True
+                aside = _rests_aside(measure, over, metres, divisions[index], classes) if cut is None else None
+                if aside is not None:
+                    # The rests are certain though the bar of notes is not.
+                    at_notes, groups_of = aside
+                    shown.discard(id(measure))
+                    for p, mine in zip(over, groups_of):
+                        for m in mine:
+                            if m is not measure:
+                                mark(m)
+                            want[id(m)] = metres[id(p.bar)]
+                        of_bar[id(p.bar)] = mine[0]
+                        if p.bar.metre:
+                            shown.add(id(mine[0]))
+                        if mine[0] is not measure:
+                            short[id(mine[0])] = mine
+                    lead = [m for mine in groups_of[:at_notes] for m in mine]
+                    tail = [m for mine in groups_of[at_notes + 1:] for m in mine]
+                    if lead and over[0] is placed[0]:
+                        _marks_to_head(measure, lead[0], line, placed, layers.get(line.page))
+                    put(lead, index)
+                    put(tail, index + 1)
+                    counts = " and ".join(f"a rest of {p.bar.count} bars" if p.bar.count > 1 else "a bar of rest"
+                                          for k, p in enumerate(over) if k != at_notes)
+                    doubts.append(_bar_fields(
+                        line.page, part, groups_of[0 if lead else -1][0], KIND,
+                        f"the original draws {counts} here, in {where}, and the reading had run it into the "
+                        f"bar of notes {'after' if lead else 'before'} it: cut where the barline is drawn, and "
+                        "written with the count drawn over it.  The bar numbers the original prints add up "
+                        "with it", CUT))
+                    here = over[at_notes]
+                    drawn_heads, read_heads = len(_notes_drawn(here.bar, classes)), sum(
+                        1 for n in measure.findall("note") if n.find("rest") is None)
+                    doubts.append(_bar_fields(
+                        line.page, part, measure, "bar-count",
+                        f"this bar's notes were read in the bar of the rest {'before' if lead else 'after'} it "
+                        f"({where}): the original draws {drawn_heads} head(s) in this bar and the reading had "
+                        f"{read_heads} of them, put here at the beat they were read at",
+                        suggestions=["enter the notes of this bar from the original"]))
+                    continue
                 if cut is None:
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
@@ -2160,6 +2199,90 @@ def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple
         out.append((mine, resting[k]))
     out[-1][0][-1].extend(closing)
     return out
+
+
+def _rests_aside(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple[int, int]],
+                 divisions: int, classes: Mapping[ruled.Key, str]
+                 ) -> tuple[int, list[list[ET.Element]]] | None:
+    """The rests cut off a bar of notes the first engine ran them into, where
+    the notes cannot be told one for one (`_cut` refused): every printed bar
+    but one is a rest and nothing else, so what the file's measure holds can
+    only be of that one.  The measure stays the bar of notes, each at the beat
+    it was read at, its time otherwise empty.  (Which of the printed bars it
+    is, the measures of each); None, and nothing changed, where it is more.
+
+    Refused, the whole rest was missing: six places in one piece of four
+    parts, up to 12 bars each, and every bar after them numbered too low
+    (2027-01-01)."""
+    of_notes = [k for k, placed in enumerate(over) if not _rest_only(placed, classes)]
+    ticks = [_ticks_of(metres[id(p.bar)], divisions) if id(p.bar) in metres else None for p in over]
+    if len(of_notes) != 1 or len(over) < 2 or None in ticks \
+            or not _notes_drawn(over[of_notes[0]].bar, classes):
+        return None
+    which, length = of_notes[0], ticks[of_notes[0]]
+    at = last = 0
+    sounding: list[tuple[int, int, list[ET.Element]]] = []     # from, to, what stood before it and its notes
+    waiting: list[ET.Element] = []
+    opening: list[ET.Element] = []
+    for child in list(measure):
+        ticks_here = int(float(child.findtext("duration") or 0))
+        if child.tag in ("print", "attributes") or child.tag == "barline" and child.get("location") == "left":
+            if sounding:
+                return None
+            opening.append(child)
+        elif child.tag == "backup":
+            at -= ticks_here
+        elif child.tag == "forward":
+            at += ticks_here
+        elif child.tag == "note" and child.find("rest") is None:
+            if child.find("chord") is not None and sounding:
+                sounding[-1][2].append(child)
+                continue
+            last, at = at, at + ticks_here
+            sounding.append((last, at, [*waiting, child]))
+            waiting = []
+        elif child.tag == "note":
+            at += ticks_here
+        elif child.tag != "barline":
+            waiting.append(child)
+    sounding.sort(key=lambda one: one[0])
+    off = sounding[0][0] // length * length if sounding else 0       # notes after the rest, a bar on
+    if any(a[1] > b[0] for a, b in zip(sounding, sounding[1:])) or sounding and sounding[-1][1] - off > length:
+        return None
+    closing = [c for c in measure if c.tag == "barline" and c.get("location") != "left"]
+    for child in list(measure):
+        measure.remove(child)
+
+    def gap(ticks_empty: int) -> None:
+        if ticks_empty > 0:
+            ET.SubElement(ET.SubElement(measure, "forward"), "duration").text = str(ticks_empty)
+
+    groups = []
+    for k, placed in enumerate(over):
+        if k == which:
+            groups.append([measure])
+            continue
+        mine = [_rest_bar(ticks[k]) for _ in range(placed.bar.count)]
+        if placed.bar.count > 1:
+            _set_count(mine[0], placed.bar.count)
+        groups.append(mine)
+    for k, node in enumerate(opening):
+        target = groups[0][0]
+        if node.tag == "attributes" and target.find("attributes") is not None:
+            held = target.find("attributes")
+            for j, child in enumerate(node):
+                held.insert(j, child)
+        else:
+            target.insert(k, node)
+    here = off
+    for begins, ends, nodes in sounding:
+        gap(begins - here)
+        measure.extend(nodes)
+        here = ends
+    gap(off + length - here)
+    measure.extend(waiting)
+    groups[-1][-1].extend(closing)
+    return which, groups
 
 
 def _rest_fermatas(measure: ET.Element, columns: Sequence[Event], placed: Placed,
