@@ -23679,6 +23679,11 @@ only moves it in, and the piece's screen is built under it.
 - What is pressed on the page while the screen is built is kept and given to the stand, in order, once its page is
   there with its markings: a turn, a tap, a pen's stroke, also one that is under way at the change.
 
+- From the press on nothing reaches the screen it was pressed on (`leave`). Presses used to be kept only once the page
+  was shown: a tap sent right after "Open", to turn the page, came down on the bin of a row and the library asked whether to
+  delete a piece (an emulator, 200 ms from the press to the page; in 0.9.3 the same gap lies between the press and the
+  change of screen). A tap's `click` comes by itself and has to be stopped as well as its pointer events.
+
 Figures, PC at x6, from the lift of the finger to the page with its markings (`cover.mjs`, 420 pen strokes):
 
 | | before | now |
