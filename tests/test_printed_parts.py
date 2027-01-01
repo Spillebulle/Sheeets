@@ -138,3 +138,37 @@ def test_a_part_whose_name_is_no_known_instrument_is_called_what_stands_in_its_c
 def test_a_part_that_begins_without_its_title_is_not_on_its_first_page():
     parts = split([first(0, "Percussion 1"), Head(1, (running("Percussion 2"),))])
     assert [p.opens for p in parts] == [True, False]
+
+
+DEDICATION = Line("Written for the Harbour Band, 2023", 1.15, 0.30, 0.70, 24.0)
+
+
+def small(page, *names, title=1.47):
+    return Head(page, (Line("The Glass Harbour", title, 0.35, 0.65, 14.0), COMPOSER, DEDICATION,
+                       *(name(n, 17.0, 1.1) for n in names)))
+
+
+def test_the_same_lines_at_the_same_places_begin_another_part_however_small_the_title_is():
+    """A set of four: the title's letters 1.56 spaces tall on the first page
+    and 1.47 on the third, and "Percussion 1" was read on behind the drum kit."""
+    parts = split([small(0, "Drum Kit", title=1.56), Head(1, (running("Drum Kit"),)), small(2, "Percussion 1")])
+    assert pages(parts) == [[0, 1], [2]]
+    assert parts[1].name == "Percussion 1" and parts[1].opens
+
+
+def test_a_title_written_by_hand_and_not_read_does_not_hide_that_a_part_begins():
+    """A set of two in a handwritten face: of the heads only the composer, the
+    arranger and something at the left margin were read, the names wrong."""
+    arranger = Line("Arr: Ben Sample", 1.25, 0.80, 0.93, 11.0)
+    parts = split([Head(0, (COMPOSER, arranger, name("SNA2e DouM", 25.0))),
+                   Head(1, (running("The Glass Harbour - SNA"),)),
+                   Head(2, (COMPOSER, arranger, name("Base Deum, L.C.", 25.0)))])
+    assert pages(parts) == [[0, 1], [2]]
+    assert parts[1].name == "Base Deum, L.C."
+
+
+def test_a_page_that_repeats_the_whole_head_with_the_name_goes_on_with_the_part():
+    assert pages(split([small(0, "Drum Kit"), small(1, "Drum Kit")])) == [[0, 1]]
+    assert pages(split([small(0), small(1)])) == [[0, 1]]
+    other = Head(1, (Line("Another Song", 1.47, 0.40, 0.60, 14.0), COMPOSER, name("Drum Klt", 17.0)))
+    assert pages(split([small(0, "Drum Kit"), other])) == [[0, 1]]

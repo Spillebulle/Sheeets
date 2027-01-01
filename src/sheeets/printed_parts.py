@@ -14,6 +14,9 @@ the middle or at the margin.  So a page begins another part when
 * it has the title block the part before began with once more, title and
   composer at the same size, and not the very same name (one that cannot be
   read is not the same: a part prints its title block once); or
+* it has two lines or more of the part's first page at the same places and of
+  the same size (title, dedication, arranger), whatever size that is, and
+  another name or another line where the name stands; or
 * it has no title and a name that cannot be the same part's: the same word
   with another number ("Percussion 1", "Percussion 2"); or
 * it has no title, another name, and a page number that does not follow: a
@@ -75,6 +78,7 @@ class Part:
     at: int | None = None         # the page number its last page prints or, printing none, has
     corner: str = ""              # what stands where a name does, where none there is known as one
     opens: bool = True            # whether its first page here is its page 1: the one with a title
+    first: Head | None = None     # what its first page prints over the music
 
     @property
     def name(self) -> str:
@@ -198,6 +202,43 @@ def title_of(head: Head) -> tuple[str, float]:
     return title.text, title.height if beside else 0.0
 
 
+PLACE = 0.015         # of the page's width: a line printed again stands within this of where it stood
+SIZE = 0.12           # and its letters are as tall, but for this share
+
+
+def _leftmost(head: Head) -> str:
+    """The highest line at a page's left margin that is no tempo: a name, known or not."""
+    at = [line for line in head.lines if line.up >= CLEAR and abs(line.left - head.margin) <= MARGIN
+          and line.right < 0.4 and sum(c.isalpha() for c in line.text) >= 4
+          and not front_read.tempo_in(line.text)]
+    return max(at, key=lambda l: l.up).text if at else ""
+
+
+def block_again(first: Head | None, head: Head) -> bool:
+    """Whether a page prints the title block of a part's first page once more
+    over another name.  By where its lines stand and not by how large they
+    are: in a set of four the title's letters came to 1.56 spaces on one page
+    and 1.47 on the next, under what a title's are (`TITLE`), and in a set of
+    two the title was written by hand and not read at all; each time two
+    players' parts were read as one (2027-01-01)."""
+    if first is None:
+        return False
+    one, two = _leftmost(first), _leftmost(head)
+    if not one or not two or _identical([one], [two]):
+        return False
+
+    def block(of: Head, name: str) -> list[Line]:
+        return [line for line in of.lines if line.up >= CLEAR and line.text != name and not is_name(line.text)
+                and sum(c.isalpha() for c in line.text) >= 6 and not front_read.tempo_in(line.text)]
+
+    mine, there = block(first, one), block(head, two)
+    again = {k for k, line in enumerate(mine) for other in there
+             if abs(line.left - other.left) <= PLACE and abs(line.right - other.right) <= PLACE
+             and abs(line.height - other.height) <= SIZE * line.height
+             and difflib.SequenceMatcher(None, _plain(line.text), _plain(other.text)).ratio() >= 0.9}
+    return len(again) >= 2
+
+
 _RUNNING = re.compile(r"[^\W\d_]\W+[-–—]\s*(\d{1,2})\s*[-–—]?\s*$|^\s*[-–—]\s*(\d{1,2})\s*[-–—]\s*$")
 
 
@@ -231,13 +272,15 @@ def split(heads: Sequence[Head]) -> list[Part]:
         number = page_number(head)
         if not parts:
             parts.append(Part([*waiting, head.page], names, title, full, number or 1,
-                              corner_of(head), number in (None, 1)))
+                              corner_of(head), number in (None, 1), head))
             continue
         now = parts[-1]
-        same = same_name(now.names, names)
+        same, block = same_name(now.names, names), False
         if full and now.size and _same_text(title, now.title) and \
                 abs(full - now.size) <= 0.2 * now.size:
             begins = not _identical(now.names, names)
+        elif block_again(now.first, head) and same is not True:
+            begins = block = True
         elif title and same is False:
             begins = True
         elif title and full and not names:
@@ -250,7 +293,8 @@ def split(heads: Sequence[Head]) -> list[Part]:
             begins = False
         if begins:
             parts.append(Part([head.page], names, title, full, number or (1 if title else None),
-                              corner_of(head), _opens(title, number)))
+                              corner_of(head) or (_leftmost(head) if block else ""),
+                              _opens(title, number) or block and number in (None, 1), head))
             continue
         now.at = number or (now.at + 1 if now.at else None)
         now.pages.append(head.page)
