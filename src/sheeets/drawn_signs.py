@@ -1114,6 +1114,14 @@ def _height(item: Mapping) -> float:
     return item["box"][3] - item["box"][1]
 
 
+def _said_by_another(measure: ET.Element, node: ET.Element) -> bool:
+    """The bar has these very words already."""
+    def text(of: ET.Element) -> str:
+        return " ".join(" ".join(w.text or "" for w in of.iter("words")).split()).lower()
+
+    return bool(text(node)) and any(text(other) == text(node) for other in measure.findall("direction"))
+
+
 def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
                         items: Sequence[dict]) -> list[dict]:
     """Move a text that was given the bar before the one it is printed at, or,
@@ -1189,8 +1197,19 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
         first = next((k for k, child in enumerate(target)
                       if child.tag in ("note", "forward", "backup")), len(target))
         measures[was].remove(node)
-        target.insert(min([*places, first]), node)
         item["measure"] = row[to].index
+        if _said_by_another(target, node):
+            continue                       # a tempo the head of the original gave the bar
+        # Under the note the words start at, as they would have been written
+        # (2027-01-01: two instruments of one bar both stood at its first beat,
+        # for notes at the second and the fourth).
+        timed = staff_text._timed(target, 1, staff_text._divisions(part, row[to].index))
+        under = None if item.get("kind") == "tempo" else staff_text.onset_under(
+            staff_text.Printed(item["text"], tuple(item["box"]), _height(item)), found, timed)
+        if under is not None and timed and under is not timed[0][1]:
+            target.insert(list(target).index(under), node)
+        else:
+            target.insert(min([*places, first]), node)
         said[item["page"]].append(f"“{item['text']}” from bar "
                                   f"{measures[was].get('number')} to {target.get('number')}")
     if said:
