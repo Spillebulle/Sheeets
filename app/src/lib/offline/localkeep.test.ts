@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { followLocal, localBack } from "./localkeep";
+import { keepList, leftOf } from "../listkeep";
 import { losses, memorySafe, nameOf, type Head } from "./safe";
 
 const proto = Object.getPrototypeOf(localStorage) as Storage, own = { setItem: proto.setItem, removeItem: proto.removeItem };
@@ -68,6 +69,17 @@ it("an edit is in the files at once, and is there after a kill localStorage did 
   expect(localStorage.getItem(KEY)).toBe(edits(2));
   expect(losses()).toEqual([]);                            // nothing of the system's was lost
   expect(await localBack(safe)).toBe(false);
+});
+
+it("so is what was done to a set list (`listkeep.ts`)", async () => {
+  const safe = memorySafe();
+  await localBack(safe); followLocal(safe);
+  const disk = all(), was = { id: "s1", name: "Friday", created: 0, updated: 0, revision: 1, items: [] };
+  keepList(was, { ...was, name: "Sunday" });
+  await settle();
+  killed(disk);
+  await localBack(safe);
+  expect(leftOf("s1")?.mine.name).toBe("Sunday");
 });
 
 it("edits sent just before a kill are not there again to be sent twice", async () => {

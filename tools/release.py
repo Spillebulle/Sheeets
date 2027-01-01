@@ -17,6 +17,13 @@ read-only) and refuses if a table or column went or a table lost rows, and
 after the deploy opens the same pieces again and refuses to call it done if
 a piece is missing or one that opened before does not.
 
+After a deploy that passed, and only then, it takes away what the release
+replaced, on both servers: every unnamed Sheeets image nothing uses stays no
+longer than that, and only the running image and `:previous` are left
+(`tools/leftovers.py`).  What is left behind all the same is a warning in the
+table at the end.  A test image (`--tag`) goes once it has passed; `--keep`
+leaves it.
+
 It asks nothing and pushes nothing: no git push, no tag, no GitHub release.
 Deploying (Portainer stack 60) happens only for the tag the stack runs,
 `sheeets:latest` on pancake, after the smoke test said every test ran and
@@ -75,6 +82,8 @@ PASSED = "smoke: all checks passed"
 # Where the running server keeps things, and what is copied for a rollback.
 API, GPU_WORKER, VOLUME = "sheeets-api-1", "sheeets-gpu-worker-1", "sheeets_sheeets-data"
 PREVIOUS, GPU_PREVIOUS = "sheeets:previous", "sheeets:gpu-previous"
+# Names no test image may have when it is taken away.
+STANDING = {LIVE_TAG, GPU_TAG, PREVIOUS, GPU_PREVIOUS, "sheeets-camp:cpu", "sheeets-camp:gpu"}
 PYTHON = "/opt/sheeets/bin/python"                 # not on PATH in the image
 SNAPSHOT = ROOT / "src/sheeets/server/snapshot.py"
 # The owner's pieces nothing may change (CLAUDE.md, "Production"): opened, never written.
@@ -247,12 +256,37 @@ def aim(target: dict) -> None:
     PREVIOUS = LIVE_TAG.rpartition(":")[0] + ":previous"
 
 
+def tidy(host: int, **what) -> None:
+    """Take away what this release left behind on a host.  It comes after the
+    checks and never fails a release that passed them: it warns."""
+    began = time.time()
+    try:
+        left = remote.tidy(host, say=lambda text: say(f"[tidy] {text}"), **what)
+        result = "ok" if not left else (f"WARNING: {len(left)} unnamed Sheeets image(s) left on environment "
+                                        f"{host}: python docker/remote.py tidy {host}")
+    except Exception as error:  # noqa: BLE001 -- the release is live and checked
+        result = f"WARNING: not tidied ({type(error).__name__}: {str(error)[:120]}): python docker/remote.py tidy {host}"
+    if result != "ok":
+        say(f"[tidy] {result}")
+    with lock:
+        times.append((f"tidy {host}", time.time() - began, result))
+
+
+def spares(host: int, *containers: str) -> list[str]:
+    """The empty unnamed volumes the containers about to be made anew leave behind."""
+    try:
+        return [name for container in containers for name in remote.spare_volumes(host, container)]
+    except Exception as error:  # noqa: BLE001 -- no reason not to deploy
+        say(f"[tidy] the containers' unnamed volumes were not looked at ({error})")
+        return []
+
+
 def server_half(args, logs: Path, deploy: bool) -> dict:
     py = sys.executable
     if args.no_build:
         say(f"[image] not built: {args.tag} as it is (a --target test)")
         return finish(args, logs, deploy)
-    step("image", [py, "docker/remote.py", "build", str(args.host), args.tag, *args.build_arg], logs,
+    step("image", [py, "docker/remote.py", "build", str(args.host), args.tag, "--keep", *args.build_arg], logs,
          show=lambda line: re.match(r"context |built in|\d+ steps taken|ERROR", line) is not None)
     out = step("smoke", [py, "docker/remote.py", "run", str(args.host), args.tag, "--", "sheeets-smoke"], logs,
                show=lambda line: re.search(r"^(== |MISSING|FAILED|unit tests:|smoke:|\(\d+ processes)|\d+ passed", line)
@@ -266,11 +300,13 @@ def server_half(args, logs: Path, deploy: bool) -> dict:
 def finish(args, logs: Path, deploy: bool) -> dict:
     if not deploy:
         say("[deploy] skipped: this tag or host is not what the live stack runs, or --no-deploy")
+        tidy(args.host, names=[] if args.keep or args.tag in STANDING else [args.tag])
         return {}
     version = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/sheeets/__init__.py").read_text()).group(1)
     idle()
     held = before_deploy(args.tag, version)
     idle()
+    unnamed = spares(LIVE_HOST, API, API.replace("-api-", "-worker-"))
     step("deploy", homelab("stack-up", str(STACK)), logs, show=lambda line: True)
     began = time.time()
     want = assets((ROOT / "src/sheeets/server/web/index.html").read_text(encoding="utf-8"))
@@ -289,6 +325,7 @@ def finish(args, logs: Path, deploy: bool) -> dict:
             f"{LIVE} serves version {live.get('version')} (want {version}) and "
             f"{len(seen & want)} of this build's {len(want)} assets")
     after_deploy(held)
+    tidy(LIVE_HOST, names=[PREVIOUS.replace(":previous", ":rolled-back")], volumes=unnamed)
     return held
 
 
@@ -418,7 +455,7 @@ def after_deploy(held: dict) -> None:
 
 def gpu_half(logs: Path, moved: bool) -> None:
     py = sys.executable
-    build = [py, "docker/remote.py", "build", str(GPU_HOST), GPU_TAG, *GPU_ARGS]
+    build = [py, "docker/remote.py", "build", str(GPU_HOST), GPU_TAG, "--keep", *GPU_ARGS]
     show = lambda line: re.match(r"context |built in|\d+ steps taken|ERROR", line) is not None
     try:
         step("gpu image", build, logs, show=show)
@@ -436,8 +473,10 @@ def gpu_half(logs: Path, moved: bool) -> None:
     if moved:
         remote.tag(GPU_HOST, remote.image_of(GPU_HOST, GPU_WORKER), GPU_PREVIOUS)
         say(f"[gpu previous] {GPU_PREVIOUS} is the worker's image before this release")
+    unnamed = spares(GPU_HOST, GPU_WORKER)
     step("gpu deploy", homelab("stack-up", str(GPU_STACK)), logs, show=lambda line: True)
     gpu_card()
+    tidy(GPU_HOST, names=[GPU_PREVIOUS.replace(":gpu-previous", ":gpu-rolled-back")], volumes=unnamed)
 
 
 def gpu_card() -> None:
@@ -480,6 +519,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-deploy", action="store_true", help="build and test the image, change nothing live")
     parser.add_argument("--no-web", action="store_true", help="use the web interface as last built")
     parser.add_argument("--no-gpu", action="store_true", help="leave the GPU worker on fridge as it is")
+    parser.add_argument("--keep", action="store_true", help="leave a test image (--tag) on the server once it has passed")
     parser.add_argument("--rollback", action="store_true",
                         help="put back the images the last release replaced (sheeets:previous, sheeets:gpu-previous)")
     parser.add_argument("--target", metavar="FILE.json",
@@ -549,10 +589,12 @@ def main(argv: list[str]) -> int:
     except Failed as error:
         failed.append(str(error))
     finally:
+        warnings = sum(result.startswith("WARNING") for _, _, result in times)
+        warned = f", with {warnings} warning(s) above" if warnings else ""
         print("\nstep                       time    result")
         for name, seconds, result in times:
             print(f"{name[:26]:26} {seconds:6.0f} s  {result}")
-        print(f"{'whole':26} {time.time() - started:6.0f} s  {'FAILED: ' + failed[0] if failed else 'ok'}")
+        print(f"{'whole':26} {time.time() - started:6.0f} s  {'FAILED: ' + failed[0] if failed else 'ok' + warned}")
     return 1 if failed else 0
 
 

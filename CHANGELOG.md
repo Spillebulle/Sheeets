@@ -7,7 +7,7 @@ are the releases of the apps; what changed in the reading itself is in
 ## 0.9.3
 
 - What the app keeps on the device is kept twice. If the system empties the app's storage, as an Android tablet did once, the library, set lists, markings and edits not sent yet come back from the app's own files, also with no network.
-- An edit is safe on the device the moment you see it. Before, one made less than a second before the app was killed or the battery died could be lost.
+- An edit is safe on the device the moment you see it. Before, one made less than a second before the app was killed or the battery died could be lost. The same now holds for a change to a set list and for the viewer's settings.
 - The app starts with your library even where its storage has trouble, and Settings says so. "Try again" on the start screen now looks for the copy on the device again too.
 - Edits sent just before the app was killed are no longer sent a second time.
 - When the server's reader loses its graphics card it says so, gives the piece back and restarts to get the card again. The top bar shows "No graphics card" or "Fast reader away" until it is back.

@@ -8,7 +8,8 @@
   import { PATIENCE } from "../lib/offline/local";
   import { byline } from "../lib/details";
   import { arrange, listed } from "../lib/library";
-  import { bare, byName, dropIndex, entryFor, merged, moved, summary, type Entry, type Setlist } from "../lib/setlists";
+  import { byName, dropIndex, entryFor, merged, moved, summary, type Entry, type Setlist } from "../lib/setlists";
+  import { dropList, holdList, inTurn, keepList, leftOf, putList, sentList, withLeft } from "../lib/listkeep";
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
@@ -56,6 +57,7 @@
           list = got.value;
           if (got.kept) behind(got.value, got.later, here);
         }
+        left(id);
         loaded = true;
         const all = await deviceFirst<Piece[]>(api, "/api/pieces");
         if (!here()) return;
@@ -64,23 +66,23 @@
       } else {
         const got = await deviceFirst<Setlist[]>(api, "/api/setlists");
         if (!here()) return;
-        lists = got.value;
+        lists = withLeft(got.value);
         const at = touched;
         got.later.then(async (now) => {
           if (!now || !here()) return;
           // (one made, copied or deleted here since it was asked)
           const all = at === touched ? now : await api.get<Setlist[]>("/api/setlists");
-          if (here()) lists = all;
+          if (here()) lists = withLeft(all);
         }).catch(() => {});
       }
     } catch (e) { if (here()) error = (e as Error).message; }
     if (here()) loaded = true;
   }
   function behind(shown: Setlist, asked: Promise<Setlist | null>, here: () => boolean) {
-    const was = $state.snapshot(shown) as Setlist;
+    const was = leftOf(shown.id)?.was ?? $state.snapshot(shown) as Setlist;
     const now = asked.catch((e) => {
       if ((e as { status?: number }).status === 404 && here()) {
-        list = null; dirty = false; clearTimeout(timer);
+        list = null; dirty = false; clearTimeout(timer); dropList(shown.id);
         error = "This set list has been deleted on another device.";
       }
       return null;
@@ -93,7 +95,20 @@
       list = edited ? merged(was, $state.snapshot(list) as Setlist, theirs) : theirs;
     });
   }
-  $effect(() => { const id = setlistId; untrack(() => { void load(id); }); return () => { clearTimeout(timer); if (dirty) save(); }; });
+  // What was done to it and not sent, by an app that was killed or with the
+  // server away: shown, and sent as a change made now.
+  function left(id: string) {
+    const l = leftOf(id);
+    if (!l || !list) return;
+    list = merged(l.was, l.mine, $state.snapshot(list) as Setlist);
+    change = l.n;
+    soon();
+  }
+  $effect(() => {
+    const id = setlistId, letGo = id ? holdList(id) : () => {};
+    untrack(() => { void load(id); });
+    return () => { clearTimeout(timer); void (dirty ? save() : inTurn(async () => {})).then(letGo); };
+  });
 
   // The set list on the screen, or those listed, are what is played next: got ready while they are looked at.
   const likely = $derived((list ? [list] : lists).flatMap((l) => l.items.filter((i) => !i.missing).map((i) => i.piece_id)).join());
@@ -121,16 +136,24 @@
     error = "";
     try {
       await api.del(`/api/setlists/${which.id}`);
+      if (list) { dirty = false; clearTimeout(timer); }
+      dropList(which.id);
       touched++;
       if (list) go("setlists"); lists = lists.filter((l) => l.id !== which.id);
     } catch (e) { error = (e as Error).message; }
   }
 
-  // Every change is sent as the whole list a moment after it is made.
-  let dirty = false;
+  // Every change is on the device as it is made (`listkeep.ts`), and sent as
+  // the whole list a moment after.
+  let dirty = false, change = "";
   function changed(next: Partial<Setlist>) {
     if (!list) return;
+    const was = $state.snapshot(list) as Setlist;
     list = { ...list, ...next };
+    change = keepList(was, $state.snapshot(list) as Setlist);
+    soon();
+  }
+  function soon() {
     dirty = edited = true; saved = "saving";
     clearTimeout(timer);
     timer = setTimeout(save, 600);
@@ -138,7 +161,7 @@
   async function save() {
     if (!list || !dirty) return;
     let sending = $state.snapshot(list) as Setlist;
-    const c = check;
+    const c = check, n = change;
     dirty = false;
     if (c && !c.settled) {
       // Not over what another device did to it: its answer first, or as long
@@ -147,10 +170,13 @@
       if (theirs) sending = merged(c.was, sending, theirs);
     }
     try {
-      await api.put(`/api/setlists/${sending.id}`, { name: sending.name.trim() || "Untitled", items: bare(sending.items) });
-      if (!dirty) saved = "saved";
+      await inTurn(() => putList(api, sending));
+      if (sentList(sending.id, n, sending) && !dirty) saved = "saved";
       error = "";
-    } catch (e) { dirty = true; saved = ""; error = `Not saved: ${(e as Error).message}`; }
+    } catch (e) {
+      // (deleted on another device: there is nothing to send it to)
+      if ((e as { status?: number }).status === 404) dropList(sending.id);
+      dirty = true; saved = ""; error = `Not saved: ${(e as Error).message}`; }
   }
 
   function add(piece: Piece) { if (list) changed({ items: [...list.items, entryFor(piece)] }); }
