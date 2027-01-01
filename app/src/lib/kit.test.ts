@@ -16,6 +16,9 @@ describe("a place on a drum staff", () => {
     expect([drumAt(1, "normal"), drumAt(5, "normal"), drumAt(5, "x"), drumAt(9, "x"), drumAt(8, "x"), drumAt(10, "x")])
       .toEqual(["Bass drum", "Snare drum", "Cross-stick", "Hi-hat", "Ride cymbal", "Crash cymbal"]);
   });
+  it("is the rim with a ring round the head", () => {
+    expect([drumAt(5, "circled"), drumAt(7, "circled")]).toEqual(["Rim", "Rim"]);
+  });
   it("gets a cross where a cymbal is, unless a head was chosen, and only on drums", () => {
     expect(headAt(drums, 1, 39, "normal")).toBe("x");       // G5, the hi-hat
     expect(headAt(drums, 1, 35, "normal")).toBe("normal");

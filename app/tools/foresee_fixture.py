@@ -154,6 +154,40 @@ def over_graces():
     return out
 
 
+def ringed():
+    """A ring put round a head and taken off, and ringed notes moved, made
+    longer, given a dot, a sign and a second head: stems both ways.  And a
+    quarter with a hollow diamond (`filled="no"`) moved."""
+    rng, out = random.Random(11), []
+    for tree in (edits.begin(t) for k, t in enumerate(pieces()) if k in (0, 1, 4)):     # (the others have no notes)
+        for turn in range(9):
+            bar = rng.choice([b for b in edits.model(tree) if any(not e["rest"] and not e["grace"] for e in b["events"])][:9])
+            i, m = rng.choice([e for e in bar["events"] if not e["rest"] and not e["grace"]])["i"], bar["measure"]
+            at, old = {"part": bar["part"], "measure": m}, copy.deepcopy(tree)
+            ring = {"op": "head", **at, "notes": [i], "head": "circled"}
+            op = [ring, {**ring, "head": "normal"}, {"op": "move", **at, "notes": [i], "steps": rng.choice([-2, 2])},
+                  {"op": "duration", **at, "notes": [i], "type": "eighth", "dots": 1}, {"op": "duration", **at, "notes": [i], "type": "half", "dots": 0},
+                  {"op": "accidental", **at, "notes": [i], "alter": 1}, {"op": "insert", **at, "after": i, "chord": True, "step": rng.choice(STEPS), "octave": 5}, ring, {"op": "move", **at, "notes": [i], "steps": 1}][turn]
+            try:
+                if turn and op is not ring:
+                    edits.apply(old, ring if turn < 8 else {**ring, "head": "diamond"})
+                if turn == 8:
+                    note = old.getroot().findall("part")[bar["p"]].findall("measure")[m].findall("note")[i]
+                    note.find("notehead").set("filled", "no")
+                new = copy.deepcopy(old)
+                done = edits.apply(new, op)
+            except edits.Refused:
+                continue
+            before, after = ({b["id"]: b for b in edits.model(t)} for t in (old, new))
+            was = drawn(old)
+            out.append({"bar": before[bar["id"]], "op": op, "after": after[bar["id"]], "select": [edits.note_id(bar["p"], a, n) for _, a, n in done.select], "voices": {},
+                        "beside": [next((b for b in before.values() if b["part"] == bar["part"] and b["measure"] == m + by), None) for by in (-1, 1)],
+                        "row": sum(b["staves"] for b in before.values() if b["measure"] == m and b["p"] < bar["p"]),
+                        "others": [b for b in before.values() if b["measure"] == m and b["p"] != bar["p"]],
+                        "line": [(m + by) in was and was[m + by][0] == was[m][0] for by in (-1, 1)], "was": text(was[m][1]), "now": text(drawn(new)[m][1])})
+    return out
+
+
 def main(to):
     ET.register_namespace("", SVG[1:-1])
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -190,7 +224,7 @@ def main(to):
             cases.append(case)
         if rng.random() < 0.6:
             trees[k] = new
-    cases += over_graces()
+    cases += over_graces() + ringed()
     over = ties_over()
     # Fields every note or bar has alike are written once.
     events = [e for c in (*cases, *over) for b in (c["bar"], c["after"], *c["beside"], *c.get("others", [])) if b for e in b["events"]]

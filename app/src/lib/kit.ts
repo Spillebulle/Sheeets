@@ -30,6 +30,7 @@ export function overBottom(bar: Bar, staff: number, position: number): number {
 
 /** The drum a head at a place on five lines is (`sounding._kit`). */
 export function drumAt(steps: number, head: string): string {
+  if (head === "circled") return "Rim";             // a ring round the head, wherever the drum stands
   if (CROSSED.has(head)) {
     if (head === "circle-x" && steps >= 7) return "Open hi-hat";
     if (head === "diamond" && steps === 8) return "Ride bell";

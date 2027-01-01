@@ -327,6 +327,8 @@ def _played(what: str, ways: tuple[str, ...]) -> str:
 
 # A drum kit by where the head is on five lines (steps over the bottom line).
 def _kit(position: int, head: str) -> str:
+    if head == "circled":                   # a ring round the head is the drum's rim, wherever the drum stands
+        return "kitcross"
     if head in ("x", "circle-x", "cross", "diamond", "triangle", "slash"):
         if head == "circle-x" and position >= 7:
             return "openhat"
@@ -355,7 +357,7 @@ def _among(named: tuple[str, ...], position: int, head: str) -> str:
     lowest, the snare in the middle, what is of metal at the top or crossed."""
     kind = _kit(position, head)
     drums = [d for d in named if d not in _CYMBALS]
-    if head != "normal" or kind in ("kithightom",):
+    if head not in ("normal", "circled") or kind in ("kithightom",):
         light = [d for d in named if d in _CYMBALS] or [d for d in named if d in ("triangle", "tambourine", "wood", "cowbell")]
         if light:
             return light[0]
@@ -541,7 +543,7 @@ def _stroke(named: tuple[str, ...], position: int, head: str, lines: int, marks:
         named = tuple(d for d in named if d != "kit") or named
         what = named[0] if len(named) == 1 or lines < 5 else _among(named, position, head)
     up = position - middle
-    if what == "tom" and head == "x":
+    if what == "tom" and head in ("x", "circled"):
         return "cross", 0
     if "stopped" in marks:
         ways = (*ways, "shut")
@@ -552,7 +554,7 @@ def _stroke(named: tuple[str, ...], position: int, head: str, lines: int, marks:
         what = _one_of(what, position, middle, used)
     elif what == "cowbell":
         shift = max(-5, min(5, up))
-    elif what in ("snare", "snareoff", "field", "piccolosnare") and head == "x":
+    elif what in ("snare", "snareoff", "field", "piccolosnare") and head in ("x", "circled"):
         what = "cross"
     return what, shift
 

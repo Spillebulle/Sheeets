@@ -1221,13 +1221,20 @@ def with_cue_rolls(svg: str, rolls: dict[str, int]) -> str:
 # measured on every head the editor offers: `triangle` as an ordinary head,
 # `inverted triangle` as a slash, `square` as an ordinary head.  None of its
 # fonts has a triangle head at all; Leipzig has the square (black, white).
-_ODD_HEAD = re.compile(r"<notehead\b[^>]*>\s*(?:triangle|inverted triangle|square)\s*<")
+# `circled` (an ordinary head in a ring: a stroke on the rim) is drawn as an
+# ordinary head with no ring.
+_ODD_HEAD = re.compile(r"<notehead\b[^>]*>\s*(?:triangle|inverted triangle|square|circled)\s*<")
 _SQUARE = {True: "E0B9", False: "E0B8"}
 # The ordinary heads Verovio draws in their place: filled or not, and their
 # width in Leipzig's units (`_glyph`; the device has no font files).
 _ORDINARY = {"E0A4": (True, 314.0), "E0A3": (False, 314.0), "E0A2": (False, 405.0)}
 _TRIANGLE_HALF_HEIGHT = 133.0       # as high as the ordinary head, Leipzig's E0A4
 _TRIANGLE_LINE = 36.0               # the stroke of a hollow one, about a half note's
+# The ring, measured on two printed drum parts (2027-01-01): a true circle
+# 1.56 spaces wide round a head in its middle, its line about as thin as a
+# stem, and the stem tangent on its outside, not going in to the head.
+_HEAD_RING = (195.0, 177.0)              # out to its outside and its inside, 250 to a space
+_HEAD_RING_WHOLE = (238.0, 220.0)        # round a whole note, which is wider (none was printed)
 
 
 def odd_heads(musicxml: str) -> tuple[str, dict[str, str]]:
@@ -1250,7 +1257,7 @@ def _odd_heads(root: ET.Element) -> dict[str, str]:
     for number, note in enumerate(root.iter("note")):
         head = note.find("notehead")
         shape = (head.text or "").strip() if head is not None else ""
-        if shape not in ("triangle", "inverted triangle", "square"):
+        if shape not in ("triangle", "inverted triangle", "square", "circled"):
             continue
         head.text = "normal"            # its parentheses and filling stay
         note.set("id", note.get("id") or f"odd-head-{number}")
@@ -1279,6 +1286,49 @@ def _triangle(width: float, up: bool, filled: bool) -> str:
     return outline(corners) + outline(inside)
 
 
+def _head_ring(outer: float, inner: float) -> str:
+    """A ring round the font's zero point: two circles, the inside cut out."""
+    def circle(r: float) -> str:
+        r, k = round(r, 1), round(r * 0.5523, 1)
+        return (f"M{r:g} 0C{r:g} {k:g} {k:g} {r:g} 0 {r:g}C{-k:g} {r:g} {-r:g} {k:g} {-r:g} 0"
+                f"C{-r:g} {-k:g} {-k:g} {-r:g} 0 {-r:g}C{k:g} {-r:g} {r:g} {-k:g} {r:g} 0Z")
+
+    return circle(outer) + circle(inner)
+
+
+def _put_rings(holder: ET.Element, ringed: list[tuple[ET.Element, ET.Element]]) -> None:
+    """A ring round the heads `ringed` of a note or a chord.  The stem stays
+    where its beam and flag are and each head moves in, so that its ring
+    stands against the stem; the dots and the signs beside the heads make
+    room for the ring."""
+    stem = next((g for g in holder.iter(f"{_SVG}g") if g.get("class") == "stem"), None)
+    path = stem.find(f"{_SVG}path") if stem is not None else None
+    line = _line(path) if path is not None else None
+    left = right = 0.0
+    for group, drawn in ringed:
+        width = _ORDINARY[(drawn.get("{http://www.w3.org/1999/xlink}href") or drawn.get("href"))[1:5]][1]
+        x, y, scale = (float(v) for v in _PLACED.search(drawn.get("transform")).groups())
+        outer, inner = _HEAD_RING_WHOLE if width > 314 else _HEAD_RING
+        over = outer - width / 2
+        # (with no stem, or one of no length, the ring grows to both sides)
+        side = 0 if line is None or line[1] == line[3] else -1 if x + width / 2 * scale < line[0] else 1
+        left, right = max(left, (over - side * over) * scale), max(right, (over + side * over) * scale)
+        x += side * over * scale
+        drawn.set("transform", f"translate({x:g}, {y:g}) scale({scale:g}, {scale:g})")
+        group.append(ET.Element(f"{_SVG}path", {
+            "class": "ring", "d": _head_ring(outer, inner), "style": "fill-rule:evenodd",
+            "transform": f"translate({x + width / 2 * scale:g} {y:g}) scale({scale:g} {-scale:g})"}))
+    for group in holder.iter(f"{_SVG}g"):
+        if group.get("class") == "dots":
+            for dot in group:
+                if dot.get("cx"):
+                    dot.set("cx", f"{float(dot.get('cx')) + right:g}")
+        elif group.get("class") == "accid":
+            for sign in group:
+                sign.set("transform", re.sub(r"translate\((-?[\d.]+)", lambda m: f"translate({float(m[1]) - left:g}",
+                                             sign.get("transform", ""), count=1))
+
+
 def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
     """Each head `odd_heads` wrote ordinary drawn as the shape the file has,
     over the ordinary head Verovio drew and as wide.  A triangle's stem
@@ -1292,6 +1342,8 @@ def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     root = ET.fromstring(svg)
     notes = {g.get("id"): g for g in root.iter(f"{_SVG}g") if g.get("id") in heads}
+    chords = {id(note): g for g in root.iter(f"{_SVG}g") if g.get("class") == "chord" for note in g}
+    rings: dict[int, tuple[ET.Element, list]] = {}
     changed = False
     for name in mine:
         note = notes.get(name)
@@ -1306,6 +1358,10 @@ def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
         filled, width = _ORDINARY[(drawn.get("{http://www.w3.org/1999/xlink}href") or drawn.get("href"))[1:5]]
         x, y, scale = (float(v) for v in place.groups())
         shape = heads[name]
+        if shape == "circled":
+            holder = chords.get(id(note), note)
+            rings.setdefault(id(holder), (holder, []))[1].append((group, drawn))
+            continue
         if shape == "square":
             outline, wide = _glyph(_SQUARE[filled])
             x += (width - wide) / 2 * scale
@@ -1326,6 +1382,9 @@ def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
         at = list(group).index(drawn)
         group.remove(drawn)
         group.insert(at, ET.Element(f"{_SVG}path", attrs))
+        changed = True
+    for holder, ringed in rings.values():
+        _put_rings(holder, ringed)
         changed = True
     return ET.tostring(root, encoding="unicode") if changed else svg
 

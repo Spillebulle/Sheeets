@@ -114,6 +114,8 @@ export const TABS: Tab[] = [
     { label: "Notehead", tools: [
       ...([["normal", "Normal", "E0A4"], ["x", "Cross (X)", "E0A9"], ["circle-x", "Circled cross", "E0B3"], ["diamond", "Diamond", "E0DB"], ["cross", "Plus", "E0AF"], ["slash", "Slash", "E101"]] as const)
         .map(([head, label, code]) => tool(`head-${head}`, `${label} notehead`, { do: "head", head }, art([glyph(code, 1.1)]), "writing")),
+      tool("head-circled", "Ordinary notehead in a ring (a rim stroke)", { do: "head", head: "circled" },
+        art([glyph("E0A4", 0.85, -0.125), line("M0.17 0 C0.17 0.094 0.094 0.17 0 0.17 C-0.094 0.17 -0.17 0.094 -0.17 0 C-0.17 -0.094 -0.094 -0.17 0 -0.17 C0.094 -0.17 0.17 -0.094 0.17 0 Z", 0.025)]), "writing"),
       tool("head-triangle", "Triangle notehead", { do: "head", head: "triangle" }, art([line("M-0.18 0.13 L0.18 0.13 L0 -0.15 Z", 0.05)]), "writing"),
       tool("head-inverted", "Triangle notehead, point down", { do: "head", head: "inverted triangle" }, art([line("M-0.18 -0.13 L0.18 -0.13 L0 0.15 Z", 0.05)]), "writing"),
       tool("head-square", "Square notehead", { do: "head", head: "square" }, art([solid("M-0.16 -0.12 L0.16 -0.12 L0.16 0.12 L-0.16 0.12 Z")]), "writing"),

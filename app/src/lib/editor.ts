@@ -297,7 +297,7 @@ export const LENGTHS = [
 
 export const HEADS = [
   { head: "normal", label: "Normal" }, { head: "x", label: "Cross (x)" },
-  { head: "circle-x", label: "Circled cross" }, { head: "triangle", label: "Triangle" },
+  { head: "circle-x", label: "Circled cross" }, { head: "circled", label: "In a ring" }, { head: "triangle", label: "Triangle" },
   { head: "inverted triangle", label: "Triangle, point down" },
   { head: "diamond", label: "Diamond" }, { head: "slash", label: "Slash" },
   { head: "square", label: "Square" }, { head: "cross", label: "Plus" },

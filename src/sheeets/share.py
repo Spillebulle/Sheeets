@@ -38,7 +38,7 @@ from . import edits, front_matter, instruments, signs, sounding, streams, texts
 ZERO = Fraction(0)
 _CROSSED = ("x", "circle-x", "cross")
 _HEADS = {"x": "crossed heads", "diamond": "diamond heads", "triangle": "triangular heads", "inverted triangle": "triangular heads, point down",
-          "slash": "slashes", "normal": ""}
+          "slash": "slashes", "circled": "heads in a ring", "normal": ""}
 # A recording `sounding` plays a stroke with, and whose it is.
 _WHOSE = {**{one: key for key, those in sounding._SETS.items() for one in those}, "kitsnare": "snare", "kitcross": "snare", "cross": "snare", "rim": "snare",
           "kitrim": "snare", "snareoff": "snare", "softsnare": "snare", "kick": "bass", "kitfloor": "tom", "kittom": "tom", "kitmidtom": "tom", "kithightom": "tom",

@@ -179,7 +179,8 @@ def test_a_transposing_instrument_sounds_where_it_sounds():
 
 @pytest.mark.parametrize("pitch, head, drum", [
     ("x:F4", None, "kick"), ("x:C5", None, "kitsnare"), ("x:G5", "x", "hat"), ("x:F5", "x", "ride"), ("x:A5", "x", "crash"),
-    ("x:D4", "x", "pedal"), ("x:A4", None, "kitfloor"), ("x:E5", None, "kithightom"), ("x:C5", "x", "kitcross"), ("x:G5", "circle-x", "openhat")])
+    ("x:D4", "x", "pedal"), ("x:A4", None, "kitfloor"), ("x:E5", None, "kithightom"), ("x:C5", "x", "kitcross"), ("x:G5", "circle-x", "openhat"),
+    ("x:C5", "circled", "kitcross"), ("x:E5", "circled", "kitcross")])
 def test_a_drum_kit_is_told_by_place_and_head(pitch, head, drum):
     tree = score(note(pitch, "whole", 16, head=head), clef="percussion")
     named(tree, "Drum Set")
@@ -250,6 +251,18 @@ def test_several_instruments_on_one_staff_are_told_by_place():
     tree = score(note("x:F4", "half", 8) + note("x:C5", "half", 8), note("x:G5", "whole", 16, head="x"), clef="percussion")
     named(tree, "Snare Drum, Bass Drum, Cymbals")
     assert [s[1] for s in heard(tree, "strokes")] == ["bass", "snare", "clash"]
+
+
+@pytest.mark.parametrize("name", ["Snare Drum", "Snare Drum, Bass Drum, Cymbals", "Field Drum", "Percussion 1"])
+def test_a_ringed_head_is_the_rim_even_where_no_word_says_so(name):
+    """Two printed drum parts (2027-01-01): "on rim" stands over the first
+    ringed head, "(hihat/rim)" on the other, and the rings go on for sixteen
+    bars with no word near.  A cross beside a cymbal's name is the cymbal; a
+    ring is still the drum."""
+    tree = score(note("x:C5", "half", 8) + note("x:C5", "half", 8, head="circled"), note("x:F4", "whole", 16), clef="percussion")
+    named(tree, name)
+    plain, ring, _ = [s[1] for s in heard(tree, "strokes")]
+    assert ring == "cross" and plain != "cross"
 
 
 def test_a_set_goes_up_with_the_staff():

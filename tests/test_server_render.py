@@ -597,6 +597,67 @@ def test_a_square_notehead_from_the_editor_is_drawn_square():
     assert len(outline) == 1 and outline[0].get("d") == render._glyph("E0B9")[0]
 
 
+def _ringed(notes):
+    """The page of a bar of notes, each (step, octave, head, stem, more), and
+    its notes by id as (head's x, its scale, ring's middle, ring's reach)."""
+    svgns = "{http://www.w3.org/2000/svg}"
+    text = "".join(
+        f'<note id="n{k}">{"<chord/>" if "chord" in more else ""}<pitch><step>{step}</step><octave>{octave}</octave></pitch>'
+        f'<duration>{6 if "dot" in more else 4}</duration><voice>1</voice><type>quarter</type>{"<dot/>" if "dot" in more else ""}'
+        f'{"<accidental>natural</accidental>" if "sign" in more else ""}<stem>{stem}</stem><notehead>{head}</notehead></note>'
+        for k, (step, octave, head, stem, *more) in enumerate(notes))
+    root = ET.fromstring(render.draw_pages(_score_text(_one_bar(text)))[0])
+    out = {}
+    for note in root.iter(f"{svgns}g"):
+        if note.get("class") == "note":
+            head = next(g for g in note if g.get("class") == "notehead")
+            black, *ring = list(head)
+            x, _y, scale = (float(v) for v in render._PLACED.search(black.get("transform")).groups())
+            if ring:
+                points, (middle, _, size) = _corners(ring[0])
+                out[note.get("id")] = (x, scale, middle, max(px for px, _ in points) * size)
+            else:
+                out[note.get("id")] = (x, scale, None, None)
+    return root, out
+
+
+@pytest.mark.parametrize("stem", ["up", "down"])
+def test_a_ringed_head_is_an_ordinary_head_in_a_ring_that_stands_against_its_stem(stem):
+    """Measured on two printed drum parts: a true circle 1.56 spaces wide, the
+    black head in its middle, the stem tangent on the ring's outside and not
+    going in to the head.  Verovio draws `circled` as an ordinary head."""
+    pytest.importorskip("verovio")
+    root, drawn = _ringed([("C", 5, "circled", stem), ("C", 5, "normal", stem)])
+    x, scale, middle, reach = drawn["n0"]
+    assert 2 * reach == pytest.approx(1.56 * 250 * scale, rel=0.01)
+    assert middle == pytest.approx(x + 314 / 2 * scale, abs=0.5)
+    path = next(g for g in root.iter("{http://www.w3.org/2000/svg}g") if g.get("class") == "stem")[0]
+    at = render._line(path)[0]
+    half = float(path.get("stroke-width") or 18) / 2
+    assert (middle + reach if stem == "up" else middle - reach) == pytest.approx(at + (half if stem == "up" else -half), abs=3)
+    assert drawn["n1"][2] is None
+
+
+def test_the_rings_of_a_chord_stand_against_its_one_stem():
+    pytest.importorskip("verovio")
+    _, drawn = _ringed([("F", 4, "normal", "up"), ("C", 5, "circled", "up", "chord"), ("G", 5, "circled", "up", "chord")])
+    assert drawn["n0"][2] is None
+    assert drawn["n1"][2] == drawn["n2"][2] and drawn["n1"][0] < drawn["n0"][0]
+
+
+def test_the_dot_and_the_sign_beside_a_ringed_head_make_room_for_the_ring():
+    pytest.importorskip("verovio")
+    svgns = "{http://www.w3.org/2000/svg}"
+    for stem in ("up", "down"):
+        root, drawn = _ringed([("C", 5, "circled", stem, "dot", "sign"), ("C", 5, "normal", stem)])
+        _x, scale, middle, reach = drawn["n0"]
+        dot = next(e for g in root.iter(f"{svgns}g") if g.get("class") == "dots" for e in g)
+        sign = next(e for g in root.iter(f"{svgns}g") if g.get("class") == "accid" for e in g)
+        assert float(dot.get("cx")) - float(dot.get("rx")) > middle + reach
+        left = float(render._PLACED.search(sign.get("transform"))[1])
+        assert left + 158 * scale < middle - reach + 3             # Leipzig's natural is 158 wide
+
+
 @pytest.mark.parametrize("head, code", [("normal", "E0A4"), ("x", "E0A9"), ("circle-x", "E0B3"),
                                         ("cross", "E0AF"), ("diamond", "E0DB"), ("slash", "E101")])
 def test_the_other_noteheads_of_the_editor_are_left_to_verovio(head, code):

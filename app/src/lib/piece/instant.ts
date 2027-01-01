@@ -34,7 +34,7 @@ const DOWN = 9, FLIP = 208;
 
 /** A notehead: its glyph (or outline) with the note filled, a half and a
  *  whole; how wide it is, and how far from its middle a stem begins. */
-type Head = { black: string; half: string; whole: string; w: number; ww?: number; from: number; hollow?: number; path?: boolean };
+type Head = { black: string; half: string; whole: string; w: number; ww?: number; from: number; hollow?: number; path?: boolean; ring?: boolean };
 const outline = (w: number, up: 1 | -1, hole = ""): string => `M0 ${-133 * up}L${w} ${-133 * up}L${w / 2} ${133 * up}Z${hole}`;
 const HEADS: Record<string, Head> = {
   normal: { black: "E0A4", half: "E0A3", whole: "E0A2", w: 226, ww: 292, from: 28, hollow: 25 },
@@ -46,6 +46,12 @@ const HEADS: Record<string, Head> = {
   diamond: { black: "E0DB", half: "E0D9", whole: "E0D9", w: 226, from: 0 },
   slash: { black: "E101", half: "E103", whole: "E102", w: 331, from: 180 },
 };
+HEADS.circled = { ...HEADS.normal, ring: true };
+/** The ring round a head (`render._put_rings`): out to its outside and its inside, in the font's units, by how wide the
+ *  head is; and how far it sticks out of the head on either side, which the head moves in so that it stands against the stem. */
+const ringOf = (wide: number): [number, number] => (wide > 226 ? [238, 220] : [195, 177]);
+const pastRing = (wide: number): number => ringOf(wide)[0] * SCALE - (wide > 226 ? 405 : 314) * SCALE / 2;
+const circle = (r: number): string => { const k = Math.round(r * 5.523) / 10; return `M${r} 0C${r} ${k} ${k} ${r} 0 ${r}C${-k} ${r} ${-r} ${k} ${-r} 0C${-r} ${-k} ${-k} ${-r} 0 ${-r}C${k} ${-r} ${r} ${-k} ${r} 0Z`; };
 const ACCIDENTAL: Record<string, [string, number]> = { "flat-flat": ["E264", 324], flat: ["E260", 187], natural: ["E261", 158], sharp: ["E262", 186], "double-sharp": ["E263", 230] };
 const REST: Record<string, string> = { breve: "E4E2", whole: "E4E3", half: "E4E4", quarter: "E4E5", eighth: "E4E6", "16th": "E4E7", "32nd": "E4E8", "64th": "E4E9" };
 /** How wide a rest is, for the place of its dots and to stand whole bars' rests in the middle. */
@@ -96,7 +102,7 @@ function stand(el: Element, dx: number, dy: number): void {
 }
 /** What an element is: its name and its class, but for the page's own marks. */
 const kindOf = (el: Element): string => `${el.localName} ${[...el.classList].filter((c) => c !== "sel" && c !== "waiting" && c !== "fading").join(" ")}`;
-const headAt = (note: Element | undefined): Element | null => (note && child(note, "notehead")?.firstElementChild) ?? null;
+const headAt = (note: Element | undefined): Element | null => [...((note && child(note, "notehead"))?.children ?? [])].find((c) => !c.classList.contains("ring")) ?? null;
 const make = (name: string, set: Record<string, string | number> = {}, ...inside: (Element | null)[]): SVGElement => {
   const el = document.createElementNS(NS, name);
   for (const key in set) el.setAttribute(key, String(set[key]));
@@ -215,7 +221,8 @@ function stands(measure: Element, old: Bar, first: number): Stood | null {
     const heads = slot.events.map((e) => at(headAt(byId.get(e.id)))), stem = ends(child(slot.el, "stem")?.firstElementChild ?? null);
     if (heads.some((h) => !h)) return null;
     slot.up = stem && stem[1] !== stem[3] ? stem[3] < stem[1] : null;
-    const xs = heads.map((h) => h!.x);
+    // (a ringed head stands aside for its ring: its place is where the engraver had it)
+    const xs = heads.map((h, k) => h!.x - (slot.events[k].head === "circled" && slot.up !== null ? Math.sign(h!.x + 113 - stem![0]) * pastRing(226) : 0));
     slot.x = slot.up === false ? Math.max(...xs) : Math.min(...xs);
     if (!/scale\(0\.72[,\s)]/.test(placed(headAt(head)))) return null;    // a small staff or a cue
   }
@@ -398,6 +405,14 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   const boxes = new Map<string, Box>();
   const dot = (x: number, y: number) => make("ellipse", { cx: x, cy: y, rx: 36, ry: 36 });
   const headOf = (e: Ev) => HEADS[e.head] ?? HEADS.normal;
+  /** A head the file says is hollow, or filled, against its length (`filled="no"`; the bar as it is known here does not say
+   *  so) stays as it was drawn while its shape is the same. */
+  const headDrawn = (s: Slot, e: Ev): string => {
+    const h = headOf(e), usual = e.type === "half" ? h.half : h.black, i = s.from[s.events.indexOf(e)], old = i === null ? undefined : was.events.find((o) => o.i === i);
+    if (!old || old.head !== e.head || h.half === h.black || (old.type === "half") !== (e.type === "half")) return usual;
+    const el = headAt(byId.get(old.id)), had = h.path ? el?.getAttribute("d") : /E[0-9A-F]{3}/.exec(el?.getAttribute("data-glyph") ?? el?.getAttribute("href") ?? el?.getAttribute("xlink:href") ?? "")?.[0];
+    return had === h.half || had === h.black ? had : usual;
+  };
   const long = (e: Ev) => e.type === "whole" || e.type === "breve";
   /** A stem the file itself turns is turned the same way after: told by its not going as the notes say. */
   const wayOf = (s: Slot, run: Slot[] | null): boolean => {
@@ -432,6 +447,10 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     order.forEach((e, k) => { if (k && Math.abs(e.position! - order[k - 1].position!) < 2 && !aside.has(order[k - 1])) aside.add(e); });
     const xAt = (e: Ev) => x + (aside.has(e) ? (side ? FLIP : -FLIP) : 0);
     const right = Math.max(...notes.map(xAt)), left = Math.min(...notes.map(xAt));
+    // A ring stands against the stem, its head in the middle of it; signs and dots make room.
+    const ringed = notes.filter((e) => headOf(e).ring), past = ringed.length ? pastRing(stemless ? 292 : 226) : 0;
+    const way = (e: Ev) => (stemless ? 0 : up !== aside.has(e) ? -1 : 1);
+    const roomLeft = Math.max(0, ...ringed.map((e) => past * (1 - way(e)))), roomRight = Math.max(0, ...ringed.map((e) => past * (1 + way(e))));
     // Accidentals from the top and the bottom inwards, each as near as it goes.
     const signs = new Map<Ev, number>(), marked = [...notes].reverse().filter((e) => e.accidental && ACCIDENTAL[e.accidental]);
     const outside = locs[0] <= -2 || locs[locs.length - 1] >= row.lines * 2;
@@ -445,6 +464,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       }
       signs.set(e, to - ACCIDENTAL[e.accidental!][1]);
     }
+    if (roomLeft) for (const [e, x] of signs) signs.set(e, x - roomLeft);
     const near = up ? notes[notes.length - 1] : notes[0], far = up ? notes[0] : notes[notes.length - 1];
     const level = end === null ? FLAGS[ev.type ?? ""] ?? 0 : 0, sx = beamX(s, up);
     const stop = stemless ? 0 : end ?? over(row, stemEnd(locs, up, level, row.lines));
@@ -452,10 +472,12 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     const stem = stemless ? null : make("g", { class: "stem" }, straight(sx, height(row, locOf(s, far)) + (shape.path ? -shape.from : up ? -begin : begin), stop),
       level ? make("g", { class: "flag" }, glyph(`E24${(level - 1) * 2 + (up ? 0 : 1)}`, sx - DOWN, stop)) : null);
     const heads = notes.map((e) => {
-      const h = headOf(e), y = height(row, locOf(s, e)), code = stemless ? h.whole : e.type === "half" ? h.half : h.black;
+      const h = headOf(e), y = height(row, locOf(s, e)), code = stemless ? h.whole : headDrawn(s, e);
       boxes.set(e.id, { x: xAt(e), y: y - HALF, w: stemless ? h.ww ?? h.w : h.w, h: 2 * HALF });
-      const shapeOf = h.path ? make("path", { d: code, style: "fill-rule:evenodd", transform: `translate(${xAt(e)} ${y}) scale(${SCALE} ${-SCALE})` }) : glyph(code, xAt(e), y);
-      return make("g", { id: e.id, class: "note" }, make("g", { class: "notehead" }, shapeOf),
+      const shapeOf = h.path ? make("path", { d: code, style: "fill-rule:evenodd", transform: `translate(${xAt(e)} ${y}) scale(${SCALE} ${-SCALE})` }) : glyph(code, xAt(e) + (h.ring ? way(e) * past : 0), y);
+      const [outer, inner] = ringOf(stemless ? 292 : 226), ring = !h.ring ? null : make("path", { class: "ring", d: circle(outer) + circle(inner), style: "fill-rule:evenodd",
+        transform: `translate(${xAt(e) + way(e) * past + (stemless ? 405 : 314) * SCALE / 2} ${y}) scale(${SCALE} ${-SCALE})` });
+      return make("g", { id: e.id, class: "note" }, make("g", { class: "notehead" }, shapeOf, ring),
         signs.has(e) ? make("g", { class: "accid" }, glyph(ACCIDENTAL[e.accidental!][0], signs.get(e)!, y)) : null);
     });
     const dots: Element[] = [];
@@ -465,7 +487,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       for (const to of dotLocs(locs, up || !together, mate ? { locs: mate.events.map((e) => locOf(mate, e)).sort((a, b) => a - b), up: wayOf(mate, null) } : null, !mate || ev.layer < mate.events[0].layer)) {
         // (a flag up beside a note on a line stands where its dot would)
         const by = level && up && !chord && tall - (level === 1 ? 500 : 561) - 56 - (to - locs[0]) * HALF < 0 ? 158 : 0;
-        for (let k = 0; k < ev.dots; k++) dots.push(dot(right + (stemless ? 382 : ev.head === "x" ? 298 : 316) + by + k * 135, height(row, to)));
+        for (let k = 0; k < ev.dots; k++) dots.push(dot(right + roomRight + (stemless ? 382 : ev.head === "x" ? 298 : 316) + by + k * 135, height(row, to)));
       }
     }
     const group = dots.length ? make("g", { class: "dots" }, ...dots) : null;

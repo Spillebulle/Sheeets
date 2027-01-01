@@ -23720,6 +23720,27 @@ start; what is hidden hears of a choice a frame later. PC at x6, the handler's l
 "Leave out the others" was 28, now 8, for another reason: the button goes as it is pressed, and **an element that is taken away, or
 given `hidden`, while it has the focus makes the browser work out the whole page's style at once**. Gone by a class it does not.
 
+## A head in a ring (2027-01-02)
+
+`<notehead>circled</notehead>`: an ordinary head in a ring, a stroke on the rim. 113 of them stand on one real drum part and a
+few on another. Verovio 6.4.1 draws it as an ordinary head with nothing round it.
+
+- *As printed* (measured on both parts): a true circle 1.56 spaces wide, its line 0.06 of a space, the black head in its
+  middle; the stem stands against the outside of the ring, not through it. Only eighths and sixteenths were printed so; the
+  ring of a whole note (1.9 spaces) is a guess.
+- *Drawn* (`render._put_rings`): the stem, its beam and its flag stay where Verovio put them and the **head moves in**, 0.15 of a
+  space, so that the ring ends at the stem. Moving the stem out instead would have needed every beam longer. Dots to the
+  right and signs to the left make room. The line is 0.07 of a space.
+- *In Edit* (`instant.ts`): the same in the press's own frame, held to the server's drawing by 24 more cases of
+  `foresee_fixture.py` (a ring put on and off, moved, longer, a dot, a sign, a chord; stems both ways). A slot's place is where
+  the *engraver* had the head, so the shift is taken off again when it is read. The ring has the class `ring`: without it, taking
+  a ring off turned the ring's path into the new head.
+- *Heard*: the rim, wherever on the staff the drum stands (`sounding._kit`), and also where no word says so: "on rim" is printed
+  once and the rings go on for sixteen bars. Beside a cymbal's name ("Snare Drum, Bass Drum, Cymbals") a cross is the cymbal and
+  a ring is still the drum.
+- A head the file calls hollow against its length (`filled="no"` on a quarter's diamond) was drawn black for the moment between
+  a press and the server's drawing; it now stays as it was (3 cases).
+
 ## Right bars, not fewer questions (2027-01-01, evening)
 
 The owner's words for this round: the goal is to be more correct, not to ask less.  The

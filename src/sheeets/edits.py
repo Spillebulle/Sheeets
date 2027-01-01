@@ -55,7 +55,7 @@ TYPES = {"breve": Fraction(8), "whole": Fraction(4), "half": Fraction(2), "quart
 _FLAGS = {"eighth": 1, "16th": 2, "32nd": 3, "64th": 4}
 # The notehead shapes MusicXML names that the editor offers.
 HEADS = ("normal", "x", "circle-x", "cross", "triangle", "inverted triangle", "diamond",
-         "slash", "square", "none")
+         "slash", "square", "circled", "none")
 ACCIDENTALS = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
 _NORMAL = {2: 3, 3: 2, 4: 3, 5: 4, 6: 4, 7: 4, 9: 8}
 # The order MusicXML wants a note's children in; a file out of order is one

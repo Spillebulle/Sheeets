@@ -32,10 +32,10 @@ function read(measure: Element, c: Case, bar: Bar) {
   const notes = bar.events.map((e) => {
     const el = [...measure.querySelectorAll('[id^="n-"]')].filter((n) => n.id === e.id), top = tops[e.staff - 1];
     if (el.length !== 1) return { drawn: el.length };
-    const head = glyph(inside(el[0], "notehead")?.firstElementChild ?? el[0].querySelector("use, [data-glyph]"))!;
+    const head = glyph([...(inside(el[0], "notehead")?.children ?? [])].find((c) => !c.classList.contains("ring")) ?? el[0].querySelector("use, [data-glyph]"))!;
     const holder = el[0].parentElement!.classList.contains("chord") ? el[0].parentElement! : el[0], stem = inside(holder, "stem");
     const line = numbers(stem?.querySelector("path")?.getAttribute("d")), flag = glyph(stem?.querySelector(".flag use, .flag [data-glyph]")), sign = glyph(inside(el[0], "accid")?.querySelector("use, [data-glyph]"));
-    return { is: head.is, y: Math.round(head.y - top), sign: sign?.is ?? null, flag: flag ? [flag.is, Math.round((flag.x - head.x) / 10)] : null,
+    return { is: head.is, ring: !!el[0].querySelector(".notehead .ring"), y: Math.round(head.y - top), sign: sign?.is ?? null, flag: flag ? [flag.is, Math.round((flag.x - head.x) / 10)] : null,
       stem: line.length && line[1] !== line[3] ? { x: Math.round((line[0] - head.x) / 4), from: line[1] - top, to: line[3] - top } : null,
       dots: [...(inside(holder, "dots")?.children ?? [])].map((d) => Math.round((Number(d.getAttribute("cy")) - top) / 4)).sort((a, b) => a - b) };
   });
@@ -52,6 +52,7 @@ describe("a bar drawn in the press's own frame", () => {
 
   it("has every note, stem, flag, beam, dot, sign and rest the engraver draws, at its height", () => {
     expect(all.length).toBeGreaterThan(20);
+    expect(all.filter((o) => o.now!.bar.events.some((e) => e.head === "circled")).length).toBeGreaterThan(10);
     for (const { c, now } of all) {
       const measure = group(c.was!);
       expect(draw(c, now!, measure), said(c)).not.toBeNull();

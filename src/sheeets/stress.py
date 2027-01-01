@@ -82,7 +82,7 @@ ARTICULATIONS = ["accent", "strong-accent", "staccato", "tenuto", "detached-lega
 ORNAMENTS = ["trill-mark", "turn", "inverted-turn", "mordent", "inverted-mordent", "schleifer", "shake"]
 TECHNICAL = ["up-bow", "down-bow", "open-string", "stopped", "snap-pizzicato", "harmonic",
              "thumb-position", "double-tongue", "triple-tongue", "open", "half-muted"]
-HEADS = ["x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "none"]
+HEADS = ["x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "circled", "none"]
 DYNAMICS = ["pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fp", "sfp"]
 WORDS = ["dolce", "espressivo", "cresc.", "dim.", "subito", "sempre", "poco a poco", "marcato"]
 # ("with sticks": "sticks" alone over a drum is played as the instrument

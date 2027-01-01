@@ -33,7 +33,7 @@ export type Foreseen = {
 const TYPES = ["breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th"];
 export const FLAGS: Record<string, number> = { eighth: 1, "16th": 2, "32nd": 3, "64th": 4 };
 export const ACCIDENTALS: Record<number, string> = { [-2]: "flat-flat", [-1]: "flat", 0: "natural", 1: "sharp", 2: "double-sharp" };
-const HEADS = new Set(["normal", "x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "none"]);
+const HEADS = new Set(["normal", "x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "circled", "none"]);
 const STEPS = "CDEFGAB";
 
 /** A note of the bar being made, and which it was. */
