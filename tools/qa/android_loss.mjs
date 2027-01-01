@@ -73,21 +73,24 @@ adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u")
 sh("echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line");
 sh("settings put secure immersive_mode_confirmations confirmed");     // Android's own first-time notice would lie over the app and hold it still
 // Google's Play services die now and then on a fresh emulator, and Android then ends every app that has asked them for a font (DEPENDENCY DIED): not this app's doing
-log("Play services:", sh("pm disable-user --user 0 com.google.android.gms")); await sleep(5000);
+log("Play services:", sh("pm disable-user --user 0 com.google.android.gms")); sh("settings put global heads_up_notifications_enabled 0");   // (and no word of it over the app)
+ await sleep(5000);
 const version = () => sh(`dumpsys package ${APP} | grep -E "versionName|versionCode"`).replace(/\s+/g, " ").trim();
 log(adb("install", "-r", from || apk).trim().split("\n").at(-1), version()); adb("reverse", `tcp:${port}`, `tcp:${port}`);
 await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
 await ev(`localStorage.setItem("sheeets.server",${JSON.stringify(seen || base)});localStorage.setItem("sheeets.token",${JSON.stringify(token)});setTimeout(()=>location.reload(),50);1`); await sleep(2500);
 await until("the library", `document.querySelectorAll("[data-piece]").length===7`); shot("library");
 await go(`piece/${piece}/play`, "the first page", DRAWN); await go(`piece/${piece}/edit`, "the editor", `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(3000);
-await go("settings", "Settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`);
+await go("settings", "Settings", `/Paper shape|Appearance/i.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`);
+for (let k = 0; k < 6 && !(await until("the copy", `/Without a network/i.test(document.body.innerText)`, 6000).catch(() => 0)); k++) { check("the app has its offline copy", !!from, `start ${k + 1} without`); kill(); await sleep(500); await start(); await sleep(2000);
+  await go("settings", "Settings", `/Paper shape|Appearance/i.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`); }   // (0.9.2 and the betas start without it now and then)
 await until("everything to be here", `/Everything was here|Some of it could not be fetched/.test(document.body.innerText)`, 240000)   /* (the recordings are not on a test server) */;
 let held; for (let k = 0; k < 90; k++) { held = await ev(HELD); if (held.listed && held.file_copy >= held.listed + held.marks && held.meta && held.file_drawn >= held.meta) break; await sleep(2000); }
 check("everything is there twice", held.file_copy >= held.listed + held.marks && held.file_drawn >= held.meta, JSON.stringify(held));
 
 // ---- an old app's draft, of a version since followed by another: taken in only when Edit opens that version, so it lies there for good
 if (from) { const old = (await server.json(`/api/pieces/${fillers[0]}`)).current_version_id, op = { op: "move", part: "P1", measure: 1, notes: [1], steps: 1 };
-  await server.post(`/api/versions/${old}/edits`, { ops: [op], previous: old }); await ev(`localStorage.setItem("sheeets.draft.${old}",${JSON.stringify(JSON.stringify([[op], [{ ...op, notes: [2] }]]))});1`); log("a draft of an older app lies there"); }
+  await server.post(`/api/versions/${old}/edits`, { ops: [op], previous: old }); await ev(`localStorage.setItem("sheeets.draft.${old}",${JSON.stringify(JSON.stringify([[op], [{ ...op, notes: [2] }]]))});1`); await sleep(6000); log("a draft of an older app lies there"); }
 
 // ---- the cut, and what is said meanwhile
 adb("reverse", "--remove", `tcp:${port}`);
@@ -112,8 +115,9 @@ const acts = {
     await go("setlists", "the set lists", `!!document.querySelector('input[placeholder="Name of a new set list"]')`); await sleep(500);
     await ev(`document.querySelector('input[placeholder="Name of a new set list"]').focus();1`); await send("Input.insertText", { text: LIST }); await key("Enter", "Enter", 13);
     await until("the new set list", `/setlists\\/.+/.test(location.hash)`, 15000); await press("button", "Add pieces from the library"); await sleep(600);
-    await press(".pick", PIECE); await until("the piece in the list", INLIST, 10000); } };
+    await press(".pick", PIECE); await until("the piece in the list", INLIST, 4000).catch(async () => { log("     a press on the piece did nothing: once more"); await press(".pick", PIECE); await until("the piece in the list", INLIST, 10000); }); } };
 for (const name of ["edit", "stroke", "list"].filter((n) => n !== last)) { await acts[name](); await sleep(1500); shot(name); log("made:", name); }
+log("     before the last, twice:", JSON.stringify(await ev(HELD)));
 await acts[last](); const said = Date.now(); if (after) await sleep(after);
 kill(); log(`made: ${last}, and killed; the app had ${Date.now() - said} ms at the most`);
 
@@ -123,7 +127,7 @@ log("before the loss:", sh(`du -s ${store}/IndexedDB "${store}/Local Storage"; f
 let before = null;
 if (from) {
   killing = false; await start(); await until("the old app again", `document.querySelectorAll("[data-piece]").length`); await sleep(9000);   // (the old app writes its second copy of these 4 s late)
-  before = await ev(DEAR); log("lying there:", JSON.parse(before).map(([k, v]) => `${k} ${v.length}`).join(", "), "|", JSON.stringify(await ev(HELD))); shot("old-app-last"); kill(); await sleep(800);
+  before = await ev(DEAR); log("lying there:", JSON.parse(before).map(([k, v]) => `${k} ${v.length}`).join(", "), "|", JSON.stringify(await ev(HELD))); check("with the old draft", before.includes("sheeets.draft.")); shot("old-app-last"); kill(); await sleep(800);
   const put = adb("install", "-r", apk).trim().split("\n").at(-1); check("the new app goes over the old one", /Success/.test(put), version()); }
 if (!keep) sh(`rm -rf ${store}/IndexedDB ${both ? `"${store}/Local Storage"` : ""}`);
 if (!keep) check("the storage is gone", sh(`ls -d ${store}/IndexedDB 2>/dev/null`) === "" && (!both || sh(`ls -d "${store}/Local Storage" 2>/dev/null`) === ""));
@@ -138,6 +142,7 @@ log("top bar:", await ev(`document.querySelector(".topbar .badge")?.getAttribute
 check("the set list is there with its piece", await go("setlists", "set lists", `document.body.innerText.includes(${JSON.stringify(LIST)})`, 15000).then(() => true, (e) => (log(e.message), false))); shot("list-after");
 await go(`piece/${piece}/play`, "the page after the loss", DRAWN, 60000).catch((e) => check("the piece opens", false, e.message)); await sleep(2500);
 check("the stroke is kept (and see the picture)", (await ev(`(async()=>{const d=await new Promise((a,b)=>{const q=indexedDB.open("sheeets");q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)});const v=await new Promise(a=>{const q=d.transaction("pending").objectStore("pending").get(${JSON.stringify(piece)});q.onsuccess=()=>a(q.result)});d.close();return (v?.pending??[]).filter(o=>JSON.stringify(o).includes('"ink"')).length})()`)) >= 1); shot("stroke-after");
+{ const t = Date.now(); log("     after the loss, twice:", JSON.stringify(await ev(HELD))); check("another piece opens as well", await go(`piece/${fillers[3]}/play`, "another piece", DRAWN, 60000).then(() => true, (e) => (log(e.message.slice(0, 300)), false)), `${Date.now() - t} ms`); }
 const kept = await ev(`localStorage.getItem("sheeets.unsent.${piece}")`); check("the edit is kept", !!kept && JSON.parse(kept).history.done.flat().length === 1, kept?.slice(0, 160));
 check("the server knows nothing of it yet", (await server.json(`/api/pieces/${piece}`)).current_version_id === versions && !(await server.ink(piece)).length);
 
@@ -200,11 +205,12 @@ if (refused) {
   const NO = async () => ({ rows: await ev(`document.querySelectorAll("[data-piece]").length`), bar: await ev(`document.querySelector(".topbar")?.innerText.replaceAll("\\n"," | ")`), says: (await ev(`document.body.innerText.slice(0,400)`)).replaceAll("\n", " | ") });
   const block = () => sh(`rm -rf ${store}/IndexedDB; mkdir -p ${store}/IndexedDB/x; chmod 000 ${store}/IndexedDB`), free = () => sh(`rm -rf ${store}/IndexedDB`), KEEPS = sh(`find ${HOME} -type d -name keep`).split("\n")[0], owner = sh(`stat -c '%a' ${KEEPS}`);
   log("the app's own files lie in", KEEPS, "mode", owner); const again = `[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))`;
-  kill(); await sleep(400); block(); await start(); await sleep(12000); let n = await NO(); check("databases refused: the library from the files", n.rows === 7, JSON.stringify(n)); shot("databases-refused");
-  await go("settings", "Settings", `/Paper shape|Appearance/.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`); await sleep(1500);
+  kill(); await sleep(400); block(); const t0 = Date.now(); await start(); let n, was = ""; while (Date.now() - t0 < 90000) { n = await NO().catch(() => n); const now = `${n?.rows} rows, ${n?.says.slice(0, 160)}`; if (now !== was) log(`     ${Date.now() - t0} ms: ${was = now}`); if (n?.rows === 7) break; await sleep(300); }
+  check("databases refused: the library from the files", n.rows === 7, `${Date.now() - t0} ms; ${n.bar}`); shot("databases-refused");
+  await go("settings", "Settings", `/Paper shape|Appearance/i.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="This device")?.click();1`); await sleep(1500);
   const told = await ev(`[...document.querySelectorAll('[role="alert"]')].map(e=>e.innerText).join(" / ")`); check("and Settings says so", !!told, told); await ev(`document.querySelector('[role="alert"]')?.scrollIntoView({block:"center"});1`); await sleep(500); shot("databases-refused-settings");
   for (const mend of ["the files", "both"]) {
-    kill(); await sleep(400); await ev("1").catch(() => {}); block(); sh(`chmod 000 ${KEEPS}`); await start(); await sleep(15000); n = await NO(); log(`databases and files refused: ${JSON.stringify(n)}`); shot("both-refused");
+    kill(); await sleep(400); await ev("1").catch(() => {}); block(); sh(`chmod 000 ${KEEPS}`); await start(); const t1 = Date.now(); let once = ""; while (Date.now() - t1 < 45000) { n = await NO().catch(() => n); const now = n.says.slice(0, 200); if (now !== once) log(`     ${Date.now() - t1} ms: ${once = now}`); if (/could not be opened/.test(now)) break; await sleep(300); } log(`databases and files refused: ${JSON.stringify(n)}`); shot("both-refused");
     check("with neither, it says what is wrong", n.rows === 0 && /could not be opened/.test(n.says) && !!(await ev(`!!${again}`)), n.says.slice(0, 200));
     sh(`chmod ${owner} ${KEEPS}`); if (mend === "both") free(); await ev(`${again}?.click();1`).catch(() => {}); const t = Date.now(); let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(`document.querySelectorAll("[data-piece]").length`).catch(() => 0); await sleep(200); }
     check(`${mend} readable again, and Try again pressed: the library is there`, rows === 7, `${rows} rows after ${Date.now() - t} ms`); shot("try-again"); }

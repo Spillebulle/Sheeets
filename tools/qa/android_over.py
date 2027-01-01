@@ -30,10 +30,12 @@ def check(what, ok, more=""):
 adb("root"); time.sleep(3); adb("wait-for-device")
 adb("shell", "echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
 adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
-adb("shell", "pm disable-user --user 0 com.google.android.gms"); time.sleep(5)   # (they die on a fresh emulator, and Android ends the app with them)
+adb("shell", "pm disable-user --user 0 com.google.android.gms; settings put global heads_up_notifications_enabled 0"); time.sleep(5)   # (they die on a fresh emulator, and Android ends the app with them)
 adb("uninstall", APP); print(adb("install", "-r", old).strip())
 sign_in(seen, name, password); press(r"^Settings$"); press(r"^This device$"); time.sleep(5)
-if not any(s.upper() == "WITHOUT A NETWORK" for s, _, _ in screen()): print("0.9.2 started without its offline copy, as it does now and then: started again"); start(); press(r"^Settings$"); press(r"^This device$")
+for k in range(8):
+    if any(s.upper() == "WITHOUT A NETWORK" for s, _, _ in screen()): break
+    print("the old app started without its offline copy, as it does now and then: started again", flush=True); start(); time.sleep(6); press(r"^Settings$"); press(r"^This device$"); time.sleep(5)
 find(r"Everything was here|Some of it could not be fetched", wait=600)   # (a test server has no recordings); shot("old-all-here")
 before = strokes(url, token)
 adb("reverse", "--remove", f"tcp:{port}"); start(); find(r"^Offline", wait=60); press(r"^Open$"); time.sleep(8)
