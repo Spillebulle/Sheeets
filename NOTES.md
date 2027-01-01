@@ -23157,3 +23157,36 @@ signs put in, also where more stood there than were asked for (`sign_bars._each_
 **One doubt for many bars** (`grouped`). One cause on every bar is one doubt with its
 bars listed, kept apart where the offers differ: 406 heads in one piece were 406
 doubts. The app shows it at each bar and one answer holds for all.
+
+**A publisher that does not count the first bar** (`begins_again.not_counted`). On
+about 18 of sv-116's 56 parts every number came one too high: a whole first bar is
+printed, and the number at the second line counts from the bar after it. Such a bar is
+bar 0 (`implicit="yes"`), as a pickup is, where two lines or more are numbered so,
+none the other way, and the drawing's first line holds just the reading's bars.
+
+**A bar put in twice** (`drawn_bars._put_in_since`), this round's own fault. A repeat
+sign found by its ink gets its bar, and that bar has nothing read in it, so the step
+that works from the drawing found it missing and put it in again: a part of 95 bars
+came to 107. Bars put in now count between the bars beside them; where they are fewer
+or more than drawn there, the line is left.
+
+**A last bar with no barline after it** (`line_numbers.from_drawing`). The drawing's
+last bar was then the one before, and three parts were said to hold a bar too many. A
+staff that goes on more than two spaces past its last barline names no last bar.
+
+**Counts that one reader alone vouches for** (`barnum.ByOne`). tesseract reads a
+copyist's 3 as 5 and is as sure of it as of a right one, and the shapes of free fonts
+know no hand. Such a count is still written, and asked about, unless the numbers at the
+lines prove the stretch (sv-063: bars 1 and 126, one open doubt).
+
+**A worn rest line in pieces** (`rest_cells._whole`). The thick line of a rest of 8 was
+white for a space's width and became two rests with no number; of a rest of 11 three
+quarters were left and its number was looked for beside where it stands. Pieces inside
+one boxed sign, no more than four spaces apart, are one line, as long as the sign; all
+sixteen counts of sv-145 are then the printed ones.
+
+**Smaller ones.** A frame drawn close round its number was taken for a line of text of
+its own (`staff_text.FRAMED`, mark 90 of sv-021). A bar boxed at half its height lost
+what stood over it (`places._as_high`). A dynamic between two lines stands near some
+note of either where one is a run of sixteenths: what counts is how near for notes that
+far apart (`dynamics._by_chance`).
