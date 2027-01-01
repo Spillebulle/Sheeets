@@ -101,6 +101,12 @@ describe("what was said with no network", () => {
     expect(await (await guarded(memoryShelf(), safe)).shelf.get("pending", "p")).toEqual({ pending: all, refused: [] });
     expect(writes).toBeLessThan(4);
   });
+  it("brings back what lies on a page whose bar is not known yet, and the saves made here", async () => {
+    const safe = memorySafe(), kept = { pending: [], refused: [], loose: [{ m: { id: "ink" }, page: 2 }], links: [{ is: "v2", of: "v1", runs: [[0, 0, 3]] }] };
+    await (await guarded(memoryShelf(), safe)).shelf.put("pending", "p", kept);
+    await settle();
+    expect(await (await guarded(memoryShelf(), safe)).shelf.get("pending", "p")).toEqual(kept);
+  });
   it("is gone from both when somebody signs out, also what this start never saw", async () => {
     const safe = memorySafe(), one = await guarded(memoryShelf(), safe);
     await one.shelf.put("queue", 1, change("a"));

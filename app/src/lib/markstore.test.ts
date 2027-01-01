@@ -5,6 +5,7 @@ import type { Marking, Stamp } from "./marks";
 
 const mark = (id: string): Stamp => ({ id, kind: "stamp", layer: "mine", colour: "red", stamp: "breath", size: 1,
   anchor: { surface: "scan", page: 1, x: 0.5, y: 0.5 } });
+const onScore = (measure: number) => ({ surface: "score", version: "v", measure, staff: 1, fx: 0.5, sy: 0.5 }) as const;
 const said = (label = "Stamp: breath mark"): Said => ({ kind: "stamp", label, surface: "scan", page: 1 });
 
 function memory(): Keeper & { kept: Record<string, Kept> } {
@@ -452,6 +453,85 @@ describe("the app, which keeps what it has seen", () => {
       const later = new Markings("p", k);                               // the app begun again, with no network
       await later.recalled();
       expect([later.mapsTo("v2"), later.knows("v3")]).toEqual([{ v: [0, 2] }, false]);
+    });
+    // A stay in Edit: every save is counted from the version it began on.  At the fifth save that one's places were let
+    // go of, and every marking left Play until the server answered, 6.4 s on a piece with 33 versions (qa, 2027-01-01).
+    describe("after saves made here", () => {
+      const onBar = (id: string, version: string, measure: number): Marking => ({ ...mark(id), anchor: { surface: "score", version, measure, staff: 1, fx: 0.5, sy: 0.5 } });
+      const begun = async (k = keeper()) => {
+        const m = new Markings("p", k);
+        m.act({ added: [onBar("old", "v0", 2)], removed: [] }, said());
+        await m.sync(async () => ({ cursor: 1, added: [], removed: [], maps: { v0: [0, 1, 2, 3] }, of: "v1" }));
+        return { k, m };
+      };
+      it("is known at once, however many, and the version the stay began on stays known", async () => {
+        const { m } = await begun();
+        for (let n = 2; n <= 12; n++) {
+          m.link(`v${n}`, "v1", [0, null, 1, 2, 3]);
+          expect([m.knows(`v${n}`), m.mapsTo(`v${n}`).v0]).toEqual([true, [0, 2, 3, 4]]);
+          m.act({ added: [onBar(`on${n}`, `v${n}`, 3)], removed: [] }, said());
+          expect(m.knows("v1")).toBe(true);
+        }
+        expect(m.mapsTo("v12").v2[3]).toBe(3);                           // (and what was drawn between two of them)
+        expect(m.mapsTo("v1").v0).toEqual([0, 1, 2, 3]);
+      });
+      it("is known where the server's answers come between", async () => {
+        const { m } = await begun();
+        for (let n = 2; n <= 9; n++) {
+          m.link(`v${n}`, "v1", [0, 1, 2, 3]);
+          await m.sync(async () => ({ cursor: n, added: [], removed: [], maps: { v0: [0, 1, 2, 3], v1: [0, 1, 2, 3] }, of: `v${n}` }));
+          expect([m.knows("v1"), m.unsure(`v${n}`)]).toEqual([true, false]);
+        }
+      });
+      it("is known with no network after the app was killed", async () => {
+        const { k, m } = await begun();
+        m.link("v2", "v1", [0, null, 1, 2, 3]);
+        m.link("v3", "v1", [null, 0, null, 1, 2, 3]);
+        const later = new Markings("p", k);
+        await later.recalled();
+        expect([later.knows("v3"), later.mapsTo("v3").v0]).toEqual([true, [1, 3, 4, 5]]);
+      });
+      it("is left to the server once it has answered, and asked for where a send was on its way", async () => {
+        const { m } = await begun(), asked: (string | undefined)[] = [];
+        const send = (of: string) => Object.assign(async () => { asked.push(of); await Promise.resolve(); return { cursor: 2, added: [], removed: [], maps: { v0: [3, 2, 1, 0] }, of }; }, { of });
+        const first = m.sync(send("v1"));
+        m.link("v2", "v1", [0, 1, 2, 3]);
+        await Promise.all([first, m.sync(send("v2"))]);
+        expect(asked).toEqual(["v1", "v2"]);
+        expect([m.mapsTo("v2").v0, m.unsure("v2")]).toEqual([[3, 2, 1, 0], false]);
+      });
+    });
+    describe("what lies on a page whose bar is not known", () => {
+      const lying = (id: string, removed: string[] = []) => ({ m: mark(id), page: 2, x: 0.5, y: 0.5, x2: 0.5, y2: 0.5, unit: 0.03, removed, said: said() });
+      it("is taken back first, rubbed out, and changed where it lies", () => {
+        const m = new Markings("p", memory());
+        m.act({ added: [mark("first")], removed: [] }, said());
+        m.hold(lying("a")); m.hold(lying("b")); m.hold(lying("c", ["first"]));
+        expect(m.canUndo).toBe(true);
+        expect(m.undo()?.action.added).toEqual(["c"]);
+        m.act({ added: [], removed: [m.loose[0].m] }, said());           // the eraser
+        expect(m.loose.map((o) => o.m.id)).toEqual(["b"]);
+        m.act({ added: [{ ...m.loose[0].m, id: "b2", size: 2 } as Marking], removed: [m.loose[0].m] }, said());
+        expect(m.loose).toMatchObject([{ m: { id: "b2", size: 2 }, x: 0.5, removed: [] }]);
+        expect([...m.live.keys()]).toEqual(["first"]);
+        m.undo(); m.undo();
+        expect([m.live.size, m.loose.length]).toEqual([0, 0]);
+      });
+      it("rubbed out after it was moved there takes the marking it was with it", () => {
+        const m = new Markings("p", memory());
+        m.act({ added: [mark("first")], removed: [] }, said());
+        m.hold(lying("moved", ["first"]));
+        m.act({ added: [], removed: [m.loose[0].m] }, said());
+        expect([m.live.size, m.loose.length]).toEqual([0, 0]);
+      });
+      it("taken hold of before it got its bar and let go after keeps the bar", () => {
+        const m = new Markings("p", memory()), bar = onScore(4);
+        m.hold(lying("a"));
+        const held = m.loose[0].m;
+        m.settle(2, 3, (one) => ({ ...one.m, anchor: bar }));
+        m.act({ added: [{ ...held, id: "a2", size: 3 } as Marking], removed: [held] }, said());
+        expect([...m.live.values()]).toMatchObject([{ id: "a2", size: 3, anchor: bar }]);
+      });
     });
     it("is asked of the version shown, and the answer says which that was", async () => {
       const api = { get: async () => ({ cursor: 0, added: [], removed: [], maps: {} }), post: async () => ({}) };

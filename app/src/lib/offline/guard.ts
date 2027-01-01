@@ -16,7 +16,7 @@ import { lost, nameOf, Twin, type Rec, type Safe } from "./safe";
 import type { Shelf, Store } from "./shelf";
 
 type Kept = { type: string; pages: string | null; packed: boolean; body: ArrayBuffer };
-type Ops = { pending: unknown[]; refused: unknown[] };
+type Ops = { pending: unknown[]; refused: unknown[]; loose?: unknown[]; links?: unknown[] };
 const SAID: readonly Store[] = ["queue", "pending"];
 const REFUSED = "refused";
 /** In `facts`: the database has been whole since this. */
@@ -167,7 +167,9 @@ export async function guarded(inner: Shelf, safe: Safe, mending: () => void = ()
       over.push(...all.slice(0, -1).map(([name]) => name));
       if (all.length === 1 && mine && JSON.stringify(mine) === JSON.stringify(all[0][1])) continue;
       const both = (of: keyof Ops) => [...new Map([...all.map(([, v]) => v), ...(mine ? [mine] : [])].flatMap((v) => v[of] ?? []).map((op) => [JSON.stringify(op), op])).values()];
-      const now: Ops = { pending: both("pending"), refused: both("refused") };
+      // (what lies on a page whose bar is not known yet is kept like the rest; of the saves made here, those last said)
+      const loose = both("loose"), links = mine?.links ?? all[all.length - 1][1].links;
+      const now: Ops = { pending: both("pending"), refused: both("refused"), ...(loose.length ? { loose } : {}), ...(links?.length ? { links } : {}) };
       await inner.put("pending", key, now);
       if (all.length > 1 || mine) say("pending", key, now).catch(() => {});
       said++;
