@@ -236,22 +236,22 @@ def take_out(tree: ET.ElementTree, gone: Sequence[tuple[int, int | None]]) -> No
     of them goes to the bar that holds its notes, or to the bar after it."""
     from .decisions import remove_bar
 
-    part = tree.getroot().find("part")
-    measures = part.findall("measure")
-    for index, keep in reversed(gone):
-        bar = measures[index]
-        to = measures[keep] if keep is not None else next(
-            (measures[k] for k in range(index + 1, len(measures)) if all(k != g for g, _ in gone)), None)
-        if to is not None:
-            at = next((k for k, n in enumerate(to) if n.tag not in ("print", "attributes")), len(to))
-            moved = bar.findall("direction")
-            stated = bar.find("attributes")
-            if keep is not None and keep > index and stated is not None and to.find("attributes") is None:
-                moved = [stated, *moved]
-            for node in reversed(moved):
-                bar.remove(node)
-                to.insert(at, node)
-        remove_bar(tree, part.get("id"), index)
+    for part in tree.getroot().findall("part"):         # a bar of a score is every part's
+        measures = part.findall("measure")
+        for index, keep in reversed(gone):
+            bar = measures[index]
+            to = measures[keep] if keep is not None else next(
+                (measures[k] for k in range(index + 1, len(measures)) if all(k != g for g, _ in gone)), None)
+            if to is not None:
+                at = next((k for k, n in enumerate(to) if n.tag not in ("print", "attributes")), len(to))
+                moved = bar.findall("direction")
+                stated = bar.find("attributes")
+                if keep is not None and keep > index and stated is not None and to.find("attributes") is None:
+                    moved = [stated, *moved]
+                for node in reversed(moved):
+                    bar.remove(node)
+                    to.insert(at, node)
+            remove_bar(tree, part.get("id"), index)
 
 
 def cut_lines(dets: Sequence[dict], height: float) -> list[str]:

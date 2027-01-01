@@ -3031,7 +3031,7 @@ def read_with_two_engines(
                                      text_block, warnings, say)
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
-        empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
+        main = empty_bars_as_printed(tree, holder, main, doubts, front_block, text_block, warnings, say)
         holes_said(tree, main.pages, doubts, warnings, say)
         ties_possible(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
@@ -3807,27 +3807,51 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     return main
 
 
-def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
-                          doubts: list[Doubt], warnings: list[str], say) -> None:
+def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
+                          doubts: list[Doubt], front: dict | None, text: dict | None,
+                          warnings: list[str], say) -> TranscribeResult:
     """The bars that hold nothing at all, looked at on the picture again
     (`empty_bars`, which has the rule).  After every step that puts bars in or
     fills one.  On a copy: a failure leaves the file and the doubts."""
-    from . import empty_bars, rest_counts, rhythm
+    from . import drawn_bars, empty_bars, frame, rest_counts, rhythm
 
     try:
         readings, pages = holder / "first" / "xml", holder / "first" / "pages"
-        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
-        found = empty_bars.as_printed(trial, spans, rhythm.load(readings, pages, spans),
-                                      rest_counts.images(readings, pages, spans), told)
+        boxed = rhythm.load(readings, pages, main.pages)
+        gone = empty_bars.headings(tree, main.pages, boxed)
+        if gone:
+            trial, held = copy.deepcopy(tree), list(doubts)
+            empty_bars.without_headings(trial, gone)
+            tree._setroot(trial.getroot())
+            main = bars_taken_out(tree, main, [(k, None) for k in gone], doubts, front, text)
+            known = {id(d) for d in held}
+            for doubt in doubts:
+                if id(doubt) not in known:
+                    doubt.kind, doubt.resolved = frame.KIND, empty_bars.HEADING
+                    doubt.detail = ("the line opens with a repeat behind its clef; the first engine had a bar of "
+                                    "its own for the clef, which the original does not print, and it was taken out")
+            say(f"{len(gone)} bar(s) that were only a clef before a repeat taken out")
+            boxed = rhythm.load(readings, pages, main.pages)
+        trial, told, blocks = copy.deepcopy(tree), copy.deepcopy(doubts), []
+        found = empty_bars.as_printed(trial, main.pages, boxed,
+                                      rest_counts.images(readings, pages, main.pages), told, blocks)
+        filled = copy.deepcopy(trial)
+        put = empty_bars.put_in(filled, blocks) if blocks else []
     except Exception as exc:
         warnings.append(f"the bars nothing was read in were not looked at again ({exc})")
-        return
+        return main
     if not found:
-        return
+        return main
     tree._setroot(trial.getroot())
     doubts[:] = told
     doubts.extend(Doubt(**fields) for fields in found)
+    if put:
+        for item in (text or {}).get("items") or []:
+            if isinstance(item.get("measure"), int):
+                item["measure"] = drawn_bars.shifted(item["measure"], put)
+        main = bars_put_in(tree, filled, main, put, doubts, front)
     say(f"bars nothing was read in: {len(found)} doubt(s)")
+    return main
 
 
 def ties_possible(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],

@@ -105,3 +105,89 @@ def test_a_box_that_ends_inside_the_bar_counts_no_signs_and_two_bars_at_one_plac
     found = empty_bars.as_printed(tree, [SimpleNamespace(page=1, first_measure=0, measures=3)], {1: {}},
                                   {1: _page([(0, *WHOLE), (2, *WHOLE)])}, [])
     assert "bar 3:" in found[0]["detail"] and "in bars 1, 2," in found[1]["detail"]
+
+
+def _sign(page, bar):
+    """The one-bar repeat sign in the middle of a bar: a stroke and two dots."""
+    middle = 240 + 400 * bar
+    for y in range(TOP + SPACE, TOP + 3 * SPACE + 1):
+        x = int(middle + (TOP + 2 * SPACE - y) * 1.0)
+        page[y, x - 7:x + 8] = 0
+    yy, xx = np.mgrid[:page.shape[0], :page.shape[1]]
+    for x, y in ((middle - 22, TOP + 1.5 * SPACE), (middle + 22, TOP + 2.5 * SPACE)):
+        page[(xx - x) ** 2 + (yy - y) ** 2 <= 25] = 0
+    return page
+
+
+def _noted():
+    tree = _tree()
+    bar = tree.getroot().find("part/measure")
+    bar.remove(bar.find("forward"))
+    bar.append(ET.fromstring("<note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration>"
+                             "<voice>1</voice><type>half</type><dot/></note>"))
+    return tree
+
+
+def test_repeat_signs_on_a_page_where_the_engine_saw_none_are_written_out(monkeypatch):
+    """Nine bars of one real part and four of another: the page had no sign
+    the engine was sure of, and nobody looked for one by its shape."""
+    tree, span = _noted(), SimpleNamespace(page=1, first_measure=0, measures=3)
+    monkeypatch.setattr(places, "on_page", lambda *_: [_bar(k) for k in range(3)])
+    page = _sign(_sign(_page(), 1), 2)
+    [said] = empty_bars.as_printed(tree, [span], {1: {}}, {1: page}, [])
+    bars = tree.getroot().findall("part/measure")
+    assert [m.findtext("note/pitch/step") for m in bars] == ["C"] * 3
+    assert [(n.get("type"), k) for k, m in enumerate(bars) for n in m.iter("measure-repeat")] == [("start", 1)]
+    assert said["kind"] == "repeat-signs" and said["resolved"]
+    # after a bar of rest, or an empty one, there is nothing for it to repeat
+    tree = _tree()
+    [left] = empty_bars.as_printed(tree, [span], {1: {}}, {1: page}, [])
+    assert left["kind"] == empty_bars.KIND and not left["resolved"]
+
+
+def test_a_short_rest_bar_with_its_number_is_that_many_bars(monkeypatch):
+    """A photocopy prints 15 and 14 over a line two spaces long."""
+    from tests.test_octave_ink import _digit
+
+    page = _page([(1, -1.5, 1.5, 1.7, 2.35)])
+    _digit(page, _digit(page, 628, TOP - 40, 1) + 3, TOP - 40, 5)
+    tree, span, blocks = _noted(), SimpleNamespace(page=1, first_measure=0, measures=3), []
+    monkeypatch.setattr(places, "on_page", lambda *_: [_bar(k) for k in range(3)])
+    empty_bars.as_printed(tree, [span], {1: {}}, {1: page}, [], blocks)
+    assert blocks == [(1, 15, 1, 1)]
+    assert empty_bars.put_in(tree, blocks) == [(2, 14, 1)]
+    bars = tree.getroot().findall("part/measure")
+    assert [m.get("number") for m in bars] == [str(k) for k in range(1, 18)]
+    assert bars[1].findtext(".//multiple-rest") == "15" and all(m.find("note/rest") is not None for m in bars[1:16])
+    # the same line cut in two by a barline nobody printed: two empty bars, one rest
+    page[TOP:TOP + 4 * SPACE, 840:843] = 255
+    for k in range(5):
+        page[TOP + k * SPACE - 1:TOP + k * SPACE + 2, 838:845] = 0
+    tree, blocks = _noted(), []
+    empty_bars.as_printed(tree, [span], {1: {}}, {1: page}, [], blocks)
+    assert blocks == [(1, 15, 2, 1)] and empty_bars.put_in(tree, blocks) == [(2, 13, 1)]
+    bars = tree.getroot().findall("part/measure")
+    assert len(bars) == 16 and all(m.find("note/rest") is not None for m in bars[1:])
+
+
+def test_a_clef_before_a_repeat_that_opens_the_line_is_no_bar(monkeypatch):
+    """Two lines of a quartet: every bar after them was numbered too high."""
+    tree, span = _noted(), SimpleNamespace(page=1, first_measure=0, measures=3)
+    first, second, _third = tree.getroot().findall("part/measure")
+    first.remove(first.find("note"))
+    ET.SubElement(ET.SubElement(first.find("attributes"), "clef"), "sign").text = "G"
+    repeat = ET.fromstring('<barline location="left"><repeat direction="forward"/></barline>')
+    second.insert(0, repeat)
+
+    def seen(x1):
+        monkeypatch.setattr(places, "on_page", lambda *_: [places.Bar(0, 0, 40, x1, TOP, TOP + 4 * SPACE), _bar(1)])
+        clef = {"box": (50, 90, 90, 190), "cls": {"det": "clef_G2", "v": None}, "real": {"det": 0.9, "p": 0.9}}
+        return empty_bars.headings(tree, [span], {1: {"tokens": {"a": clef}}})
+
+    assert seen(440) == []                  # room for music nobody read
+    assert seen(115) == [0]
+    empty_bars.without_headings(tree, [0])
+    assert second.findtext("attributes/clef/sign") == "G" and second.findtext("attributes/time/beats") == "3"
+    assert first.find("attributes") is None
+    second.remove(repeat)
+    assert seen(115) == []
