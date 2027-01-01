@@ -254,7 +254,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     off each flat or sharp nothing explains where the paper before its head
     is clear.  Changes `tree`; returns a doubt's fields for each bar: resolved
     for what was written, open (`UNSURE`) where an unexplained one stands
-    before paper that is neither clear nor a known sign.
+    before paper that is neither clear nor a known sign, and where a sign the
+    detector was sure of has no note after it (such a bar was wrong 7 times
+    of 10, a note lost, and 6 of the 7 said nothing).
 
     Only bars whose heads pair one for one with the file's notes
     (`noteheads.pair`) are looked at.  A note tied in from before sounds what
@@ -295,6 +297,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 continue
             if any(id(token) in page.alone for token in tokens):
                 headless.add((id(part), str(number), index))
+                home[id(part), index] = span.page
             placed = noteheads._staff_notes(measures[index], number, divisions[id(part)][index])
             for token, (_onset, note) in noteheads.pair(tokens, placed) or []:
                 heads[id(note)] = page, token
@@ -372,4 +375,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                           "original does not settle it: something stands before the "
                                           "note, a sign in the bar has lost its note, or the "
                                           "bar before ends on the same sound (a lost tie)"})
+            for staff in sorted(number for pid, number, k in headless
+                                if pid == id(part) and k == index and number not in open_):
+                out.append({"page": home.get((id(part), index)), "part": part.get("id"),
+                            "staff": int(staff) if several[id(part)] and staff.isdigit() else None,
+                            "measure": index, "number": measure.get("number"), "suggestions": [],
+                            "kind": UNSURE, "resolved": "",
+                            "detail": "the original prints a sharp, flat or natural in this bar "
+                                      "with no note read after it: a note may be missing"})
     return out

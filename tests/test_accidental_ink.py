@@ -178,3 +178,11 @@ def test_a_pattern_that_fits_most_heads_is_no_sign(monkeypatch):
     bars = [[("B4", -1, "flat", "")] + [("G4", 0, "", "")] * 7]
     tree, found = _run(monkeypatch, bars, {k: "flat" for k in range(8)}, {0})
     assert _sounds(tree) == ["Bb"] + ["G"] * 7 and found == []
+
+
+def test_a_sign_with_no_note_after_it_is_asked_about(monkeypatch):
+    """Seven bars of ten with one were wrong: the note was lost, its sign not."""
+    tree, (doubt,) = _run(monkeypatch, [[("A4", 1, "sharp", ""), ("B4", -1, "flat", ""), ("E5", 0, "", "")]],
+                          {0: "sharp", 1: "flat"}, {0, 1}, lost={1})
+    assert _sounds(tree) == ["A#", "E"] and not doubt["resolved"]
+    assert "no note read after it" in doubt["detail"]
