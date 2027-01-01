@@ -882,9 +882,14 @@ def _repeats(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
     """(N, its printed bars) of each sign that repeats the last N bars, N two
     or more: a sign the first engine's detector calls one (`multiRpt`), with
     N over it, across the middle of N printed bars with no note or rest
-    drawn in them, after at least N bars of the same line."""
+    drawn in them, after at least N bars of the same line or, where the sign
+    opens its line, N single bars before it on that line and the ones before
+    (2027-01-01: three server pieces open seven lines so, and each bar of
+    them the reading lacked moved every later bar's number)."""
     out = []
+    past: list[Placed] = []                               # the printed bars before this line
     for line, placed in given:
+        behind, past = past, [*past, *placed] if placed else []
         layer, reading = layers.get(line.page), readings.get(line.page)
         if not placed or layer is None or not reading:
             continue
@@ -910,8 +915,12 @@ def _repeats(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
             else:
                 ends = [k for k, p in enumerate(placed) if abs(p.bar.x1 - x) <= 1.5 * line.space]
                 first = ends[0] + 1 - count // 2 if ends else None
-            if first is None or first < count or first + count > len(mids):
+            if first is None or first < 0 or first + count > len(mids):
                 continue
+            if first < count:
+                again = [*behind, *placed[:first]][-count:]
+                if len(again) < count or any(p.bar.count != 1 for p in again):
+                    continue
             mine = placed[first:first + count]
             if any(p.bar.count != 1 or any(
                     classes.get(g.key, "").startswith(("note", "rest", "mRest"))

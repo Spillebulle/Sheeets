@@ -665,6 +665,42 @@ def test_a_sign_over_four_bars_is_marked_on_four_and_not_written_out():
     assert under.resolved and not beside.resolved
 
 
+def _sign_of_two(page, row, k):
+    """A sign over two bars on the barline after bar `k` of line `row`, a 2 over it."""
+    y, x = TOP + row * DOWN, LEFT + (k + 1) * WIDE
+    page.over(x, y, 2)
+    sign = {"cls": {"v": "multiRpt_2", "det": "multiRpt"}, "real": {"p": 1.0, "det": 1.0},
+            "grace": {"v": "none"}, "box": [x - 40, y - 20, x + 40, y + 20]}
+    bars = [i for i, t in enumerate(page.tokens) if t["cls"]["v"] == "measure"]
+    page.tokens.insert(bars[-1], sign)
+
+
+@pytest.mark.parametrize("before, marked", [(4, True), (("thick", 5), False)])
+def test_a_sign_over_two_bars_that_opens_a_line_repeats_the_line_before(before, marked):
+    """Three of the owner's pieces open seven lines with such a sign
+    (2027-01-01).  The reading had one bar where the page has two, and
+    because the repeated bars stood on the line above, nothing was put in and
+    every bar after was numbered too low.  Where the bars before are not two
+    printed bars of their own, here because a rest of several stands there,
+    the sign is left."""
+    page = Page()
+    page.line(0, [4, before], first=(4, 4))
+    page.line(1, [0, 0, 4], number=3 if marked else 7, unread=(0,))
+    _sign_of_two(page, 1, 0)
+    page.line(2, [4], number=6 if marked else 10)
+    tree = score([FOUR, FOUR if marked else rest(4)], [FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    signed = [m.find("attributes/measure-style/measure-repeat") for m in measures(tree)]
+    if not marked:
+        assert all(node is None for node in signed)
+        return
+    assert [m.get("number") for m in measures(tree)] == ["1", "2", "3", "4", "5", "6"]
+    assert (signed[2].get("type"), signed[2].text) == ("start", "2") and signed[4].get("type") == "stop"
+    assert measures(tree)[2].find("print") is not None and measures(tree)[3].find("print") is None
+    (doubt,) = [d for d in written.doubts if d["kind"] == drawn_bars.REPEAT]
+    assert doubt["resolved"]
+
+
 SIGN = 212                          # the character of a one-bar repeat sign, in the tests' music font
 
 
