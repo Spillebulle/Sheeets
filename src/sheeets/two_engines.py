@@ -3395,7 +3395,7 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     (`rest_counts.as_printed`, which has the rule).  After everything that
     holds a bar by its index: bars are added, every doubt keeps its bar and
     the pages' spans grow.  Returns the result with those spans."""
-    from . import drawn, noteheads, rest_counts, rhythm, ruled
+    from . import drawn, dropped_bars, noteheads, rest_counts, rhythm, ruled
 
     try:
         readings = holder / "first" / "xml"
@@ -3438,12 +3438,11 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
             doubt.measure = where(index)
             if doubt.number == was[index]:
                 doubt.number = now[doubt.measure]
-        # and the bars a repeat sign's doubt names in its words
-        from . import repeat_signs
+        # and the bars they name in their words
         once = {number for number, many in Counter(was).items() if many == 1}
-        repeat_signs.renumber([d for d in doubts if d.part in (None, part.get("id"))],
-                              {number: now[where(index)] for index, number in enumerate(was)
-                               if number in once and number})
+        dropped_bars.retell([d for d in doubts if d.part in (None, part.get("id"))],
+                            {number: now[where(index)] for index, number in enumerate(was)
+                             if number in once and number})
         pages, before = [], 0
         for span in main.pages:
             more = sum(added for at, added in put

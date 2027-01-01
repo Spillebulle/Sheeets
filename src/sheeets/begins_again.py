@@ -32,7 +32,7 @@ import os
 import xml.etree.ElementTree as ET
 from typing import Callable, Sequence
 
-from . import rest_counts
+from . import dropped_bars, rest_counts
 
 SWITCH = "SHEEETS_MOVEMENT_NUMBERS"
 AT_HEAD = 1.5        # a line's own number begins within this many spaces of its left end
@@ -113,6 +113,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
     begins = where(sorted(headed), lines, printed_numbers(source, spans), bars,
                    lambda at: _length(measures[at]) < lengths[at])
     found = []
+    was = [m.get("number") or "" for m in measures]
     for part in parts:
         measures = part.findall("measure")
         for (start, first), end in zip(begins, [*(at for at, _n in begins[1:]), len(measures)]):
@@ -123,6 +124,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
                 for rest in _padding(measures[start]):
                     measures[start].remove(rest)
             _closed(measures[start - 1])
+    if len(set(was)) == len(was):
+        dropped_bars.retell(doubts, {old: m.get("number") for old, m in zip(was, parts[0].findall("measure"))})
     for doubt in doubts:
         if doubt.measure is not None and begins and doubt.measure >= begins[0][0]:
             start, first = max(b for b in begins if b[0] <= doubt.measure)
@@ -180,6 +183,7 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
             measure.set("number", str(k + 1))
             if not short:
                 measure.attrib.pop("implicit", None)
+    dropped_bars.retell(doubts, {str(k): str(k + 1) for k in range(len(measures))})
     for doubt in doubts:
         if doubt.measure is not None and doubt.number == str(doubt.measure):
             doubt.number = str(doubt.measure + 1)

@@ -703,39 +703,6 @@ def inside_doubts(tree: ET.ElementTree, spans: Sequence,
 
 
 
-KINDS = (WRITTEN, UNREAD, TWO_BAR, INSIDE)
-# "bar 87", "bars 3, 4 and 5" -- not the count in "and 4 more".
-_BARS = re.compile(r"\b(bars? )(\d+(?:(?:, | and )\d+(?!\d| more))*)")
-
-
-def renumber(doubts: Sequence, numbers: Mapping[str, str]) -> int:
-    """Say the bars these doubts name by the numbers they print now.
-
-    Every doubt here is made before the multi-bar rests are given their
-    counts (`rest_counts`), which puts bars in and numbers every later bar
-    afresh; a doubt keeps its own bar (`measure`, `number`), but a bar it
-    names in its words kept the old number: one scan's doubt said "repeat bar
-    87" of what is bar 118 in the reading, and an open doubt's "repeat the
-    previous bar (bar N)" is what the take route checks the bar before
-    against (`repeat_previous`), so it refused.  `numbers` is old number ->
-    new, for the numbers that named one bar each.  Returns how many doubts
-    changed."""
-    def again(found: re.Match) -> str:
-        return found.group(1) + re.sub(r"\d+", lambda n: numbers.get(n.group(0), n.group(0)),
-                                       found.group(2))
-
-    changed = 0
-    for doubt in doubts:
-        if getattr(doubt, "kind", None) not in KINDS:
-            continue
-        detail = _BARS.sub(again, doubt.detail)
-        said = [_BARS.sub(again, s) for s in doubt.suggestions]
-        if detail != doubt.detail or said != list(doubt.suggestions):
-            doubt.detail, doubt.suggestions = detail, said
-            changed += 1
-    return changed
-
-
 def repeat_previous(tree: ET.ElementTree, part_id: str | None, measure: int,
                     named: str | None = None) -> str:
     """A person's choice of an `UNREAD` doubt's candidate: the empty bar is

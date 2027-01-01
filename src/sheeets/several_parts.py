@@ -30,7 +30,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from . import beside, printed_parts, sheets, transcribe as transcribe_mod
+from . import beside, dropped_bars, printed_parts, sheets, transcribe as transcribe_mod
 from .recognize import movements
 from .transcribe import PAGE_FAILED, Doubt, PageRead, TranscribeResult
 
@@ -316,6 +316,9 @@ def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
     number = doubt.number
     if more and (number or "").isdigit():
         number = str(int(number) + more)
+    if more:
+        doubt = replace(doubt)
+        dropped_bars.retell([doubt], {str(k): str(k + more) for k in range(2000)})
     return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
                    measure=None if doubt.measure is None else doubt.measure + lead, number=number)
 

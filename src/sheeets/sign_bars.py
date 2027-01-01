@@ -335,10 +335,8 @@ def _follow(doubts: list, was: Sequence[str | None], now: Sequence[str | None],
     told = {}
     if len(set(was)) == len(was) and all(dropped_bars._number(text) is not None for text in was):
         told = {text: now[moved[k]] for k, text in enumerate(was) if now[moved[k]] != text}
+    dropped_bars.retell(doubts, told)
     for doubt in doubts:
-        if told:
-            doubt.detail = dropped_bars._retell(doubt.detail, told)
-            doubt.suggestions = [dropped_bars._retell(fix, told) for fix in doubt.suggestions]
         index = doubt.measure
         if index is None or index not in moved:
             continue

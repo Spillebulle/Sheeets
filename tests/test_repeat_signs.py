@@ -8,7 +8,7 @@ before again, as notes.
 
 from xml.etree import ElementTree as ET
 
-from sheeets import repeat_signs
+from sheeets import dropped_bars, repeat_signs
 from sheeets.transcribe import Doubt, PageRead
 
 EMPTY = "<forward><duration>4</duration></forward>"
@@ -519,7 +519,7 @@ def test_an_empty_bar_under_the_second_engine_s_two_bar_sign_says_which_sign():
 # ------------------------------------------- bar numbers named in the words
 
 
-def test_the_bars_a_repeat_doubt_names_are_said_by_their_numbers_after_the_rests():
+def test_the_bars_a_doubt_names_are_said_by_their_numbers_after_the_rests():
     """The doubts here are made before the multi-bar rests are given their
     counts, which number every later bar afresh: one scan's stale-copy doubt
     said "repeat bar 87" of what is bar 118 in the reading, and an open
@@ -532,16 +532,17 @@ def test_the_bars_a_repeat_doubt_names_are_said_by_their_numbers_after_the_rests
                                 "or a whole-bar rest, if that is what the original prints"])
     written = Doubt(repeat_signs.WRITTEN, "3 bars of page 2 are printed as a bar-repeat sign, "
                     "as an engine read it: bars 87, 88 and 90 and 2 more. Each holds")
-    other = Doubt("missing-bars", "bar 87 again")
-    changed = repeat_signs.renumber([stale, unread, written, other],
-                                    {"87": "118", "88": "119", "90": "121", "2": "9"})
-    assert changed == 3
+    other = Doubt("split-bar", "bars 87 to 90 look like one printed bar", suggestions=["merge bars 87 to 90"])
+    page = Doubt("missing-bars", "number 6 of them (bar 87 as the original counts), after bar 88")
+    dropped_bars.retell([stale, unread, written, other, page],
+                        {"87": "118", "88": "119", "90": "121", "2": "9"})
     assert stale.suggestions == ["repeat bar 118 as it now stands"]
     assert "holds bar 118 as" in stale.detail
     assert unread.suggestions[0].startswith("repeat the previous bar (bar 118):")
     assert "bars 118, 119 and 121 and 2 more" in written.detail
     assert "page 2" in written.detail
-    assert other.detail == "bar 87 again"
+    assert other.detail.startswith("bars 118 to 121 look") and other.suggestions == ["merge bars 118 to 121"]
+    assert page.detail == "number 6 of them (bar 87 as the original counts), after bar 119"
 
 
 def test_the_rest_counts_renumber_the_bars_a_repeat_doubt_names(monkeypatch, tmp_path):

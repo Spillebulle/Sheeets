@@ -200,7 +200,7 @@ def test_marks_that_would_come_out_of_order_are_all_refused():
     where they were taken to be, and the file is left as it was."""
     tree = _score(*[QUARTERS] * 3)
     tree.getroot().find("part").findall("measure")[0].insert(0, drawn._rehearsal("A"))
-    layer = _layer([_mark("A", 590.0, 50.0), _mark("B", 615.0, 50.0)])
+    layer = _layer([_mark("A", 560.0, 50.0), _mark("B", 625.0, 50.0)])
     found = drawn.place_rehearsal_marks(tree, _spans(3), {1: _reading([3])}, {1: layer})
     assert _marks(tree) == {0: "A"}
     assert len(found) == 1 and not found[0]["resolved"]
@@ -213,6 +213,19 @@ def test_a_box_of_words_is_not_a_rehearsal_mark():
              for k, c in enumerate("Kickdrumremains")]
     layer = _layer([(box, words), _mark("12", 1000.0, 50.0)])
     assert [mark.text for mark in drawn.rehearsal_marks(layer)] == ["12"]
+
+
+def test_a_boxed_instrument_is_no_mark_and_a_number_in_a_circle_is_one():
+    """2027-01-01: boxed BD and SD were marks, and eleven circled bar numbers
+    of one page were in no reading and in no doubt."""
+    layer = _layer([_mark("BD", 300.0, 50.0), _mark("AA", 1000.0, 50.0), _mark("A2", 1400.0, 50.0)])
+    ring = vector.Box(600.0, 20.0, 640.0, 60.0)
+    layer.rings += [ring, ring]
+    layer.glyphs += [vector.Glyph("Sans", ord("1"), 606.0, 50.0, 30.0), vector.Glyph("Sans", ord("3"), 620.0, 50.0, 30.0)]
+    assert [(m.text, m.round) for m in drawn.rehearsal_marks(layer)] == [("AA", False), ("13", True)]
+    layer.lettered = {"A1", "A2"}
+    assert "A2" in [m.text for m in drawn.rehearsal_marks(layer)]
+    assert drawn._rehearsal("13", True).find("direction-type/rehearsal").get("enclosure") == "circle"
 
 
 # ------------------------------------------------------------ hairpins

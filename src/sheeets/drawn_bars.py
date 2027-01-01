@@ -1058,7 +1058,7 @@ def _marks_to_bars(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Plac
                         had.remove(direction)
             spot = 1 + max((k for k, child in enumerate(target) if child.tag in ("print", "attributes")),
                            default=-1)
-            target.insert(spot, drawn._rehearsal(mark.text))
+            target.insert(spot, drawn._rehearsal(mark.text, mark.round))
             where[mark.text] = target
             moved.add((page, mark.text))
             out.append(_bar_fields(
@@ -1664,9 +1664,8 @@ def move(doubts: Sequence, put_in: Sequence[tuple[int, int, int]], was: Sequence
     told = {}
     if len(set(was)) == len(was) and all(number.isdigit() for number in was):
         told = {number: now[shifted(k, put_in)] for k, number in enumerate(was)}
+    dropped_bars.retell(doubts, told)
     for doubt in doubts:
-        doubt.detail = dropped_bars._retell(doubt.detail, told)
-        doubt.suggestions = [dropped_bars._retell(fix, told) for fix in doubt.suggestions]
         if doubt.measure is None or not 0 <= doubt.measure < len(was):
             continue
         index, doubt.measure = doubt.measure, shifted(doubt.measure, put_in)

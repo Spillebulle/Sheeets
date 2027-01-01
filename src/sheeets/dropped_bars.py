@@ -66,7 +66,12 @@ SHORT = re.compile(r"about (\d+) bars? of this page")
 PUT_IN = f"put in the bar {SECOND} read"
 ENGINES_DIFFER = "engines-differ"
 TWO_BAR = "two-bar-repeat"
-_BARS = re.compile(r"\b(bars? |bar\(s\) )(\d+(?:(?:, | and | to |-)\d+(?![\d/]))*)")
+_BARS = re.compile(r"\b(bars? |bar\(s\) )(\d+(?:(?:, | and | to |-)\d+(?![\d/]| more))*)")
+# A number the page prints, not one of the file's: "bar 35 as the original
+# counts", "begins at bar 150 in the original", "system 3: bar 1 is a 14-bar
+# rest on the original", "this system ... (it starts at bar 58)".
+_PRINTED_AFTER = re.compile(r"\s*(?:as the original counts|(?:is a \d+-bar rest )?[io]n the original)")
+_PRINTED_BEFORE = re.compile(r"(?:system \d+: |it starts at )$")
 _NOT_COPIED = ("print", "attributes", "direction", "harmony", "barline", "sound")
 
 
@@ -270,8 +275,21 @@ def _retell(text: str, told: Mapping[str, str]) -> str:
     """`text` with the bars it names by number ("bar 4", "bars 4 and 5",
     "bars 4-6") named as they are numbered now."""
     def renamed(match: re.Match) -> str:
+        if _PRINTED_AFTER.match(text, match.end()) or _PRINTED_BEFORE.search(text[:match.start()]):
+            return match[0]
         return match[1] + re.sub(r"\d+", lambda n: told.get(n[0], n[0]), match[2])
     return _BARS.sub(renamed, text)
+
+
+def retell(doubts: Sequence, told: Mapping[str, str]) -> None:
+    """What each doubt says of a bar by its number, said of that bar still.
+    `told` is old number -> new.  Every step that numbers bars afresh calls
+    this for the doubts made before it: 2027-01-01 doubts of 34 pieces named
+    other bars in their words than those they were about, through the steps
+    that did not."""
+    for doubt in doubts if told else ():
+        doubt.detail = _retell(doubt.detail or "", told)
+        doubt.suggestions = [_retell(fix, told) for fix in doubt.suggestions or []]
 
 
 def shifted(bars: Sequence[tuple[int, int]], put_in: Sequence[int]) -> list[tuple[int, int]]:
@@ -350,10 +368,8 @@ def put_in(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, 
     if len(set(was)) == len(was) and all(_number(text) is not None for text in was):
         told = {text: now[where(index)].get("number") for index, text in enumerate(was)}
         told = {text: new for text, new in told.items() if text != new}
+    retell(doubts, told)
     for doubt in doubts:
-        if told:
-            doubt.detail = _retell(doubt.detail, told)
-            doubt.suggestions = [_retell(fix, told) for fix in doubt.suggestions]
         if doubt.measure is None:
             continue
         index = doubt.measure
