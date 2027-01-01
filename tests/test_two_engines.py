@@ -2655,3 +2655,24 @@ def test_a_bar_with_some_of_the_file_s_notes_is_still_a_difference(scan, tmp_pat
     first, second = _twice(page([BAR]), page([BAR]), page([note("C") + note("D")]))
     result = run(scan, tmp_path, first, second)
     assert [d.kind for d in result.doubts] == [two.ENGINES_DIFFER]
+
+
+def test_a_second_reading_under_another_clef_and_with_a_shorter_rest_is_still_lined_up_with_the_file():
+    """A glockenspiel line under a clef with a 15 over it, which the second
+    reading did not see, and a rest it counted otherwise: no note sounded the
+    same, so the bars were paired with the wrong ones and 15 right bars of 44
+    were asked about, as "no bar at all" or a rest against notes."""
+    steps = "CDEFGAB"
+
+    def music(clef, lower, rests):
+        def at(n):
+            n += 7 * 4 - lower
+            return note(steps[n % 7], n // 7)
+        tunes = [at(k) + at(k + 2) + at(k + 1) + at((3 * k) % 7) for k in range(8)]
+        return page([*tunes[:4], *[note(rest=True, duration=16)] * rests, *tunes[4:]], clef=clef)
+
+    tree, again = music(("G", 2), 0, 4), music(("F", 4), 12, 1)
+    wanted = [("P1", 1, k) for k in range(12)]
+    found = two.reread_doubts(tree, again, wanted, _spans(12))
+    assert {d.measure for d in found} == {0, 1, 2, 3, 8, 9, 10, 11}
+    assert all("another clef" in d.detail and not d.suggestions for d in found)

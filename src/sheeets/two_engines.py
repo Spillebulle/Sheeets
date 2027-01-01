@@ -411,7 +411,12 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
     if not pairs or not wanted:
         return []
     a, b = [x.bars for x, _ in pairs], [y.bars for _, y in pairs]
-    to = {i: j for i, j in notes_mod.pair_bars(a, b) if i is not None}
+    # Paired by where the notes stand on the staff, whatever clef each reading
+    # took: by what they sound, a page read two octaves lower the second time
+    # matched in no bar, its rest of eight was paired with music, and fifteen
+    # right bars of 44 were asked about (2027-01-01).
+    from . import same_clef
+    to = {i: j for i, j in notes_mod.pair_bars(same_clef._on_the_staff(a), same_clef._on_the_staff(b)) if i is not None}
     out = []
     for s, (staff, _other) in enumerate(pairs):
         beside: dict[int, list[Doubt]] = {}          # lines and spaces apart -> the doubts of the bars that are so
