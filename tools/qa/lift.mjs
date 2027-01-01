@@ -6,6 +6,8 @@
 // own=<piece>: no other device; a note moved in Edit, then Play, and the pen down so many ms after that press (0-960).
 // killed=<piece>: as down=, and the page is crashed (no goodbye to the app) 0, 60 or 200 ms after the lift; then begun again: is the stroke on the server?
 // ownoff=<piece>: as own=, with no network; counted on the server once the network is back.
+// where=<piece>: as down=, with a stroke at the same place before (on the page as it was) and after (on the new one): the one at the moment belongs to the bar that was
+// under the pen: the first's, if the pen came down before the new drawing was shown, else the last's.
 // Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -58,7 +60,7 @@ async function one(kind, piece) {
   try {
     await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN); await sleep(4000);
     const rounds = []; for (let d = 0; d <= TO; d += kind === "ink" ? STEP : 2 * STEP) rounds.push(d);
-    const killed = kind === "killed", down = killed || kind.startsWith("down"), tool = killed ? "ink" : down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 320; d += tool === "ink" && !killed ? 13 : 20) rounds.push(d); }
+    const killed = kind === "killed", where = kind === "where", down = killed || where || kind.startsWith("down"), tool = killed || where ? "ink" : down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 320; d += tool === "ink" && !killed && !where ? 13 : 20) rounds.push(d); }
     const off = kind === "ownoff", before = await live(); let made = 0;
     if (off) { await go(`piece/${piece}/edit`); await p.waitForFunction(`document.querySelector(".editor")?.dataset.busy==="false"`, null, { timeout: 60000 }); await sleep(24000); cut = true; await sleep(1500); }   // (its own editor is up)
     if (kind === "own" || off) for (let d = 0; d <= 960; d += 40) {
@@ -93,8 +95,21 @@ async function one(kind, piece) {
       }
       for (let j = 0; j < 60 && !waiting; j++) await sleep(50);
       if (!waiting) { sum.missed++; console.log("   ", `${act}: the new drawing was not asked for`); let_through(); gate = null; continue; }
+      const line = async (dy) => { await pen("mousePressed", x, y + dy); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", x + j * 8, y + dy + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", x + 32, y + dy); };
+      const fetched = async (known) => { for (let j = 0; j < 25; j++) { const all = (await api(`/api/pieces/${piece}/annotations?version=${await current()}`)).added.filter((m) => !known.includes(m.id)); if (all.length) return all[0]; await sleep(300); } return null; };
+      const known = [...had]; let one = null;
+      if (where) { await line(0); one = await fetched(known); if (one) known.push(one.id); await sleep(500); }
       await p.evaluate(() => { window.__lift.length = 0; });
-      if (down) {
+      if (where) {
+        const were = await p.evaluate(() => Number(document.querySelector(".spot.seen .page")?.dataset.drawn)); let_through(); await sleep(d); await line(4); gate = null;
+        const two = await fetched(known); if (two) known.push(two.id); await sleep(1500); await line(8); const three = await fetched(known), log = await p.evaluate(() => window.__lift), now = await current(), last = await api(`/api/pieces/${piece}/annotations?version=${now}`);
+        // the bar of the newest version, by the server's own list of which bar became which
+        const at = (m) => { const on = m && last.added.find((n) => n.id === m.id)?.anchor; return on && { ...on, measure: on.version === now ? on.measure : last.maps?.[on.version]?.[on.measure] }; };
+        const [a, b, c] = [at(one), at(two), at(three)], began = log.find(([w]) => w === "pointerdown"), came = log.find(([w, n]) => w === "drawn" && Number(n) > were), before = !came || began[2] < came[2], want = before ? a : c, right = a?.measure != null && b?.measure != null && c?.measure != null && b.measure === want.measure;
+        if (right) sum.kept++; else sum.lost.push(d);
+        console.log(right ? "    kept" : "    LOST", act, `pen down ${came ? began[2] - came[2] : "?"} ms after the new drawing was shown; bars: before ${a?.measure}, at the moment ${b?.measure}, after ${c?.measure}`, right ? "" : JSON.stringify({ a, b, c }));
+        await p.keyboard.press("Escape"); await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); }); await sleep(200); continue;
+      } else if (down) {
         let_through(); await sleep(d); await pen("mousePressed", x, y); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", x + j * 8, y + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", x + 32, y);
       } else {
       await pen("mousePressed", x, y);
