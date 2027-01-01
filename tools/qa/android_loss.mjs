@@ -5,14 +5,14 @@
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both | --keep] [--again 30] [--edits 12] [--refused]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both | --keep] [--again 30] [--edits 12] [--lists 2] [--refused]
 //        [--from <older.apk>  everything made on that one, the new one put over it before the loss, and lost a second time --then 12000 ms after its first start]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), keep = flag("--keep"), again = +option("--again", 0), edits = +option("--edits", 0), refused = flag("--refused"), from = option("--from", ""), then = +option("--then", 12000), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), keep = flag("--keep"), again = +option("--again", 0), edits = +option("--edits", 0), lists = +option("--lists", 0), refused = flag("--refused"), from = option("--from", ""), then = +option("--then", 12000), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
 const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
@@ -38,7 +38,7 @@ async function attach() {
       ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("refused")); });
       const mine = ws; ws.onclose = () => { if (ws === mine) { if (!killing) why("the app ended by itself"); for (const [, no] of waiting.values()) no(new Error("the line to the page was cut")); waiting.clear(); } };
       ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); } };
-      if (!(await ev(`location.hostname.endsWith("tauri.localhost")&&document.readyState==="complete"`))) { ws.close(); throw new Error("not the app's page yet"); }
+      if (!(await ev(`location.hostname.endsWith("tauri.localhost")&&document.readyState==="complete"`))) { ws.onclose = null; ws.close(); for (const [, no] of waiting.values()) no(new Error("closed")); waiting.clear(); throw new Error("not the app's page yet"); }
       return;
     } catch { await sleep(250); }
   }
@@ -63,8 +63,8 @@ const NOTES = `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .n
 /** What may not be lost of localStorage: the sign-in, the edits not sent, a draft of an older app. */
 const DEAR = `JSON.stringify(Object.keys(localStorage).filter(k=>/^sheeets\\.(token|server|unsent|draft|marks|viewerprefs\\.unsent)/.test(k)).sort().map(k=>[k,localStorage.getItem(k)]))`;
 /** Two of those compared, without a value in the log. */
-const same = (a, b) => { const A = new Map(JSON.parse(a)), B = new Map(JSON.parse(b)), off = [...new Set([...A.keys(), ...B.keys()])].filter((k) => A.get(k) !== B.get(k)); return [!off.length && A.size > 0, `${B.size} of ${A.size} keys${off.length ? "; not as they were: " + off.map((k) => `${k} ${A.get(k)?.length ?? "-"}->${B.get(k)?.length ?? "-"} letters`).join(", ") : ""}`]; };
-const PIECE = "Invented loss study", LIST = "Made with no server", DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
+const same = (a, b) => { const A = new Map(JSON.parse(a)), B = new Map(JSON.parse(b)), sorted = (v) => { const o = (x) => Array.isArray(x) ? x.map(o) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, o(x[k])])) : x; try { return JSON.stringify(o(JSON.parse(v))); } catch { return v; } }, off = [...new Set([...A.keys(), ...B.keys()])].filter((k) => A.get(k) !== B.get(k) && (A.get(k) === undefined || B.get(k) === undefined || sorted(A.get(k)) !== sorted(B.get(k)))), turned = [...A.keys()].filter((k) => !off.includes(k) && A.get(k) !== B.get(k)); return [!off.length && A.size > 0, `${B.size} of ${A.size} keys${off.length ? "; not as they were: " + off.map((k) => `${k} ${A.get(k)?.length ?? "-"}->${B.get(k)?.length ?? "-"} letters, ${A.get(k)} -> ${B.get(k)}`.replace(/("?sheeets\.token.*)/, "(the sign-in)")).join(", ") : ""}${turned.length ? "; the same content in another order: " + turned.join(", ") : ""}`]; };
+const INLIST = `!!document.querySelector(".entries .entry")`, PIECE = "Invented loss study", LIST = "Made with no server", DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
 
 // ---- an app that has everything, on both shelves
 const piece = await server.bring(PIECE, 24), fillers = []; for (let k = 1; k <= 6; k++) fillers.push(await server.bring(`Invented filler ${k}`, 8));
@@ -72,6 +72,8 @@ const was = await server.music(piece), versions = (await server.json(`/api/piece
 adb("root"); await sleep(2500); adb("wait-for-device"); log("root:", sh("id -u"), "build:", sh("getprop ro.build.type"));
 sh("echo '_ --ignore-certificate-errors' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line");
 sh("settings put secure immersive_mode_confirmations confirmed");     // Android's own first-time notice would lie over the app and hold it still
+// Google's Play services die now and then on a fresh emulator, and Android then ends every app that has asked them for a font (DEPENDENCY DIED): not this app's doing
+log("Play services:", sh("pm disable-user --user 0 com.google.android.gms")); await sleep(5000);
 const version = () => sh(`dumpsys package ${APP} | grep -E "versionName|versionCode"`).replace(/\s+/g, " ").trim();
 log(adb("install", "-r", from || apk).trim().split("\n").at(-1), version()); adb("reverse", `tcp:${port}`, `tcp:${port}`);
 await start(); log("WebView", await ev("navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]"));
@@ -110,7 +112,7 @@ const acts = {
     await go("setlists", "the set lists", `!!document.querySelector('input[placeholder="Name of a new set list"]')`); await sleep(500);
     await ev(`document.querySelector('input[placeholder="Name of a new set list"]').focus();1`); await send("Input.insertText", { text: LIST }); await key("Enter", "Enter", 13);
     await until("the new set list", `/setlists\\/.+/.test(location.hash)`, 15000); await press("button", "Add pieces from the library"); await sleep(600);
-    await press(".pick", PIECE); } };
+    await press(".pick", PIECE); await until("the piece in the list", INLIST, 10000); } };
 for (const name of ["edit", "stroke", "list"].filter((n) => n !== last)) { await acts[name](); await sleep(1500); shot(name); log("made:", name); }
 await acts[last](); const said = Date.now(); if (after) await sleep(after);
 kill(); log(`made: ${last}, and killed; the app had ${Date.now() - said} ms at the most`);
@@ -195,7 +197,7 @@ if (edits) {
 
 // ---- the storage made to fail: a folder in the databases' place that the app may neither read nor take away, then its own files too
 if (refused) {
-  const NO = async () => ({ rows: await ev(`document.querySelectorAll("[data-piece]").length`), bar: await ev(`document.querySelector(".topbar")?.innerText.replaceAll("\n"," | ")`), says: (await ev(`document.body.innerText.slice(0,400)`)).replaceAll("\n", " | ") });
+  const NO = async () => ({ rows: await ev(`document.querySelectorAll("[data-piece]").length`), bar: await ev(`document.querySelector(".topbar")?.innerText.replaceAll("\\n"," | ")`), says: (await ev(`document.body.innerText.slice(0,400)`)).replaceAll("\n", " | ") });
   const block = () => sh(`rm -rf ${store}/IndexedDB; mkdir -p ${store}/IndexedDB/x; chmod 000 ${store}/IndexedDB`), free = () => sh(`rm -rf ${store}/IndexedDB`), KEEPS = sh(`find ${HOME} -type d -name keep`).split("\n")[0], owner = sh(`stat -c '%a' ${KEEPS}`);
   log("the app's own files lie in", KEEPS, "mode", owner); const again = `[...document.querySelectorAll("button")].find(b=>/Try again/.test(b.textContent))`;
   kill(); await sleep(400); block(); await start(); await sleep(12000); let n = await NO(); check("databases refused: the library from the files", n.rows === 7, JSON.stringify(n)); shot("databases-refused");
@@ -207,6 +209,24 @@ if (refused) {
     sh(`chmod ${owner} ${KEEPS}`); if (mend === "both") free(); await ev(`${again}?.click();1`).catch(() => {}); const t = Date.now(); let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(`document.querySelectorAll("[data-piece]").length`).catch(() => 0); await sleep(200); }
     check(`${mend} readable again, and Try again pressed: the library is there`, rows === 7, `${rows} rows after ${Date.now() - t} ms`); shot("try-again"); }
   free(); sh(`chmod ${owner} ${KEEPS}`); }
+
+// ---- a piece put into a set list, the app killed this long after it is seen in it, or sent home first as a person does; nothing deleted, no server: is it in the list?
+if (lists) {
+  const tally = {}; let k = 0, late = 0;
+  for (let round = 0; round < lists; round++) for (const [wait, home] of [[0], [200], [400], [600], [800], [1000], [1500], [3000], [0, 1], [300, 1]]) {
+    const name = home ? `home pressed ${wait} ms after, ended 5 s later` : `killed ${wait} ms after`, title = `Invented list ${++k}`;
+    try {
+      kill(); await sleep(400); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length`, 20000); await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 30000);
+      await go("setlists", "the set lists", `!!document.querySelector('input[placeholder="Name of a new set list"]')`); await sleep(800);
+      await ev(`document.querySelector('input[placeholder="Name of a new set list"]').focus();1`); await send("Input.insertText", { text: title }); await key("Enter", "Enter", 13);
+      await until("the new set list", `/setlists\\/.+/.test(location.hash)`, 15000); await sleep(2500); await press("button", "Add pieces from the library"); await sleep(600);
+      await press(".pick", PIECE); await until("the piece in the list", INLIST, 10000); const at = Date.now(); await sleep(wait);
+      const says = wait ? await ev(`document.querySelector(".state")?.innerText`) : ""; if (home) { sh("input keyevent 3"); await sleep(5000); } kill(); const real = Date.now() - at;
+      await sleep(500); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length`, 20000);
+      const said = await go("setlists", "the lists", `[...document.querySelectorAll(".row")].find(r=>r.innerText.includes(${JSON.stringify(title)}))?.innerText.replaceAll("\\n"," | ")`, 15000).catch(() => "no list"), lost = /Empty|no list/.test(said);
+      if (lost && (home || real > 1000)) { late++; if (late < 3) shot(`list-${k}-lost`); } (tally[name] ??= []).push(`${lost ? "LOST" : "kept"} ${real}${says ? ` (${says})` : ""}`); log(name, tally[name].at(-1), "|", said);
+    } catch (e) { (tally[name] ??= []).push("no answer"); log(name, e.message.slice(0, 200)); } }
+  for (const [name, seen] of Object.entries(tally)) log(`a piece in a set list, ${name}: ${seen.join(", ")}`); }
 
 // ---- the same loss many times over, with no server: is the library there each time?  (what a start does while the database is made anew is a race)
 if (again) {
