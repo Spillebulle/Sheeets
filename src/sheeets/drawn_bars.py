@@ -46,6 +46,7 @@ from . import drawn, frame, missing_bars, repeat_signs, rhythm, ruled, vector, w
 
 KIND = frame.KIND
 COUNTED = "rest count written as the original draws it"
+NUMBER_READ = "a rest, as the original draws it: the notes were its number"
 PUT_IN = "put in as the original draws it"
 SIGN_PUT_IN = "put in as the original draws it: a bar-repeat sign, written out as the bar before"
 SIGN_WRITTEN = "written out as the bar before: the original draws a bar-repeat sign in it"
@@ -1374,6 +1375,16 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     f"{held - one.bar.count} bar(s) of rest taken out.  The bar numbers the original "
                     "prints add up with it", COUNTED))
                 held = one.bar.count
+            if one.bar.count > 1 and one.bar.line and not notes and held == 1 and not _silent(measure) \
+                    and ticks is not None:
+                # The number over the rest, touching the staff, read as a chord.
+                was = rhythm._say(rhythm._as_written(measure, 1, step))
+                _to_rest(measure, ticks)
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    f"the original draws a rest of {one.bar.count} bars here, in {where}, and no note; "
+                    f"the reading held {was}, read where the rest's number stands.  The bar numbers "
+                    "the original prints add up with the rest", NUMBER_READ))
             if one.bar.count > 1 and not notes and _silent(measure) and ticks is not None:
                 if held < one.bar.count and (held > 1 or len(measure.findall("note")) <= 1):
                     if held == 1:
@@ -1466,6 +1477,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 + (", with a gap where a head is drawn that no reading holds" if gap else "")
                 + (f" ({small} of them small heads: grace notes)" if small else "")
                 + f".  The reading held {was}", VALUED))
+    whole -= _still_short(part, given, of_bar)
     _small_heads(alike)
     repeats_again = _repeat_again(given, of_bar, renewed, classes)
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
@@ -1562,6 +1574,35 @@ def _repeat_again(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
                 out.append(measure)
             last = measure
     return out
+
+
+def _still_short(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Placed] | None]],
+                 of_bar: Mapping[int, ET.Element]) -> set[int]:
+    """The pages where the file, as it now stands, does not hold as many bars
+    from one printed bar to the next as the drawing counts.
+
+    Every printed bar having a bar of the file is not enough: a rest of three
+    whose number the engine read as notes was one bar with everything of the
+    page "there", and four parts of one piece were called settled 2 to 4 bars
+    short (2027-01-01)."""
+    now = part.findall("measure")
+    at = {id(measure): k for k, measure in enumerate(now)}
+    short = set()
+    along = [(line, one, at.get(id(of_bar.get(id(one.bar))))) for line, placed in given for one in placed or ()]
+    for (line, one, here), (_line, after, there) in zip(along, along[1:]):
+        if None in (here, there) or one.bar.count is None \
+                or one.line.first is None or after.line.first is None:
+            continue
+        # two lines with one between them that was not given say nothing here
+        if after.line is not one.line and after.line.first != one.line.first + sum(
+                bar.count or 0 for bar in one.line.bars):
+            continue
+        if there - here != one.bar.count:
+            short.add(line.page)
+    if along and along[-1][2] is not None and given[-1][1] is not None \
+            and len(now) - along[-1][2] != (along[-1][1].bar.count or 1):
+        short.add(along[-1][0].page)
+    return short
 
 
 def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,

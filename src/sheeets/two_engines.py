@@ -53,6 +53,7 @@ from .transcribe import (
     front_matter_of,
     _page_of,
     _preview,
+    _staves_in,
     number_doubts,
     staves_declared,
     transcribe,
@@ -2890,6 +2891,8 @@ def read_with_two_engines(
         except Exception as exc:
             warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
 
+        lines_held(tree, holder, main, source, doubts, warnings, say)
+
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
         # Keep this last: each bar of the file as it is written held against the page.
@@ -3282,6 +3285,35 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
             f"{sum(1 for d in written.doubts if d['resolved'])} change(s) written, "
             f"{sum(1 for d in written.doubts if not d['resolved'])} left as doubts")
     return main, notes_as_drawn(tree, main.pages, read, layers, seen, doubts, warnings, say)
+
+
+def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, source,
+               doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The numbers printed at the lines against the bars the reading ends with
+    (`line_numbers`, which has the rule): the older doubts they answer, and one
+    for each stretch that is still short or long."""
+    from . import drawn, line_numbers, noteheads, ruled
+
+    try:
+        numbers, rows, end = main.line_numbers, main.line_rows, None
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, main.pages, noteheads.page_images(readings, pages, main.pages))
+        staves = [_staves_in(part) for part in tree.getroot().findall("part")]
+        if layers and len(layers) == len(main.pages):
+            drawn_numbers, drawn_rows, last = line_numbers.from_drawing(
+                ruled.lines_of(layers, seen_boxes(pages, main.pages), [span.page for span in main.pages]),
+                sum(staves))
+            if len(drawn_numbers) >= max(len(numbers), 2):
+                numbers, rows, end = drawn_numbers, drawn_rows, last
+        found = line_numbers.held(tree, main.pages, numbers, rows, doubts, end)
+    except Exception as exc:
+        warnings.append(f"the reading's bars were not held against the numbers at the lines ({exc})")
+        return
+    doubts.extend(Doubt(**fields) for fields in found)
+    if numbers:
+        say("the numbers printed at the lines: " + (
+            f"{len(found)} stretch(es) with more or fewer bars than they count" if found else
+            "the reading holds the bars they count"))
 
 
 def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,

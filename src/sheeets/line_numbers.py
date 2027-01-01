@@ -1,0 +1,200 @@
+"""The numbers printed at the heads of the lines, held against the reading as it ends.
+
+The bar numbers are used early (`reconcile`): a line that came back with fewer
+bars than the page counts is said then.  Afterwards bars are put in, counts
+are written and lines are broken anew, and nothing looked again.  So a doubt
+said "14 bars too low" where the 14 had been put back, and four parts of one
+piece were called settled while 2 to 4 of their bars were missing
+(2027-01-01, found by the musician, not by any figure here).
+
+This runs last.  From one numbered line to the next the page counts a number
+of bars and the reading holds a number of bars, and there are two cases:
+
+- they are the same: what was said of bars missing there is answered;
+- they are not: one open doubt at the first bar of that stretch says how many
+  bars are missing or too many, and the older ones there point to it.
+
+Only differences are used, so a movement that begins again at 1 costs the one
+step across it.  A number that disagrees with both its neighbours while they
+agree with each other is a number misread, and is left out (`trusted`).
+Nothing in the music is changed.
+"""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from typing import Mapping, Sequence
+
+from . import begins_again
+
+KIND = "bar-count"
+AGREES = "the numbers the original prints at its lines are the reading's own here: no bar is missing"
+SAID = "said by the doubt at the first bar of these lines"
+_SYSTEM = re.compile(r"^page (\d+) system (\d+): ")
+LACKING = "missing-bars"
+MOST = 400           # a step of more bars than this between two lines is no count
+
+
+@dataclass(frozen=True)
+class Head:
+    """A line of the original with its number, and its first bar in the file."""
+
+    page: int
+    row: int         # of the page, from 0
+    at: int          # index of the bar
+    number: int
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """From one numbered line up to the next."""
+
+    first: Head
+    last: Head
+    end: bool = False            # `last` is the end of the part, no line
+
+    @property
+    def want(self) -> int:
+        return self.last.number - self.first.number
+
+    @property
+    def held(self) -> int:
+        return self.last.at - self.first.at
+
+    @property
+    def short(self) -> int:
+        return self.want - self.held
+
+
+def heads(part: ET.Element, spans: Sequence, numbers: Mapping[tuple[int, int], int],
+          rows: Mapping[int, int]) -> list[Head]:
+    """The numbered lines, in order.  `numbers` is (page, its line) -> number,
+    `rows` how many lines each page was seen to have: a page the file gives
+    another number of lines has none that can be told apart."""
+    lines = begins_again.lines_of(part, spans)
+    held: dict[int, int] = {}
+    for page, _row in lines:
+        held[page] = held.get(page, 0) + 1
+    first = part.find("measure")
+    pickup = first is not None and first.get("number") == "0"
+    out = []
+    for (page, row), at in sorted(lines.items(), key=lambda item: item[1]):
+        number = numbers.get((page, row))
+        if number is not None and rows.get(page) == held[page]:
+            out.append(Head(page, row, at, 0 if pickup and at == 0 and number == 1 else number))
+    return out
+
+
+def trusted(found: Sequence[Head]) -> list[Head]:
+    """The numbered lines without the numbers their neighbours deny."""
+    out = list(found)
+    k = 1
+    while k < len(out) - 1:
+        a, b, c = out[k - 1:k + 2]
+        if (b.number - a.number != b.at - a.at and c.number - b.number != c.at - b.at
+                and c.number - a.number == c.at - a.at):
+            del out[k]
+            k = max(k - 1, 1)
+        else:
+            k += 1
+    return out
+
+
+def stretches(found: Sequence[Head], bars: int, end: int | None = None) -> list[Stretch]:
+    """`end` is the number of the part's last bar, where the original says."""
+    line = trusted(found)
+    out = [Stretch(a, b) for a, b in zip(line, line[1:])
+           if b.at > a.at and 0 < b.number - a.number <= MOST]
+    if end is not None and line and end >= line[-1].number:
+        last = line[-1]
+        out.append(Stretch(last, Head(last.page, last.row, bars, end + 1), True))
+    return out
+
+
+def _named(stretch: Stretch) -> str:
+    a, b = stretch.first, stretch.last
+    lines = f"line {a.row + 1} of page {a.page}"
+    if stretch.end:
+        return f"from {lines} to the end"
+    if (b.page, b.row) != (a.page, a.row + 1):
+        lines += f" to line {b.row + 1} of page {b.page}"
+    return f"in {lines}"
+
+
+def _within(stretch: Stretch, page: int, row: int) -> bool:
+    a, b = stretch.first, stretch.last
+    return (a.page, a.row) <= (page, row) and (stretch.end or (page, row) < (b.page, b.row))
+
+
+def _whole_page(found: Sequence[Stretch], part_lines: Mapping[tuple[int, int], int], page: int) -> bool:
+    """Whether every line of a page lies in a stretch of `found`."""
+    rows = [row for p, row in part_lines if p == page]
+    return bool(rows) and all(any(_within(s, page, row) for s in found) for row in rows)
+
+
+def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int], int],
+         rows: Mapping[int, int], doubts: list, end: int | None = None) -> list[dict]:
+    """Answer the older doubts about bars that the numbers settle, in place,
+    and the fields of a new one for each stretch they do not."""
+    parts = tree.getroot().findall("part")
+    if not parts or not numbers:
+        return []
+    measures = parts[0].findall("measure")
+    lines = begins_again.lines_of(parts[0], spans)
+    found = stretches(heads(parts[0], spans, numbers, rows), len(measures), end)
+    right, wrong = [s for s in found if not s.short], [s for s in found if s.short]
+    for doubt in doubts:
+        system = _SYSTEM.match(doubt.detail or "") if doubt.kind == KIND else None
+        if system is not None:
+            where = int(system[1]), int(system[2]) - 1
+            if any(_within(s, *where) for s in right):
+                answer = AGREES
+            elif any(_within(s, *where) for s in wrong) and "nothing was put in" in doubt.detail:
+                answer = SAID
+            else:
+                continue
+            if answer == SAID or not doubt.resolved:
+                doubt.resolved, doubt.suggestions = answer, []
+        elif doubt.kind == LACKING and doubt.page:
+            if not doubt.resolved and _whole_page(right, lines, doubt.page):
+                doubt.resolved, doubt.suggestions = AGREES, []
+            elif doubt.resolved and any(s.short > 0 and s.first.page <= doubt.page <= s.last.page for s in wrong):
+                doubt.resolved = SAID
+    out = []
+    for stretch in wrong:
+        many = abs(stretch.short)
+        bar = f"{many} bar{'' if many == 1 else 's'}"
+        first = stretch.first
+        what = ("the part's last bar is" if stretch.end else "the next number is")
+        last = stretch.last.number - (1 if stretch.end else 0)
+        out.append({
+            "kind": KIND, "page": first.page, "part": parts[0].get("id"), "measure": first.at,
+            "number": measures[first.at].get("number"), "resolved": "",
+            "detail": f"{_named(stretch)} the original counts {stretch.want} bar(s) (it numbers the first "
+                      f"{first.number}, and {what} {last}) and the reading holds {stretch.held}: {bar} "
+                      + ("missing" if stretch.short > 0 else "too many")
+                      + f", so the bars after are numbered {many} too {'low' if stretch.short > 0 else 'high'}",
+            "suggestions": [f"find the {bar} on the original and put "
+                            f"{'it' if many == 1 else 'them'} in" if stretch.short > 0 else
+                            f"find the {bar} the original does not have and take "
+                            f"{'it' if many == 1 else 'them'} out"]})
+    return out
+
+
+def from_drawing(lines: Sequence, staves: int = 1) -> tuple[dict[tuple[int, int], int], dict[int, int], int | None]:
+    """(the numbers, the lines of each page, the last bar's number) of a drawn
+    original's lines (`ruled.lines_of`), its first staff's."""
+    numbers, rows = {}, {}
+    last = None
+    for line in lines:
+        k = rows.get(line.page, 0)
+        rows[line.page] = k + 1
+        if k % staves:
+            continue
+        number = line.number if line.number is not None else line.first
+        if number is not None:
+            numbers[(line.page, k // staves)] = number
+        last = line.first + sum(bar.count for bar in line.bars) - 1 if line.checked else None
+    return numbers, {page: count // staves for page, count in rows.items() if not count % staves}, last

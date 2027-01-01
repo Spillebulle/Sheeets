@@ -266,3 +266,18 @@ def test_a_chords_strokes_are_looked_for_outside_it_and_not_between_its_heads():
     other = _head(ink, 100, 135)
     assert strokes.over_whole(ink, box, SPACE, [other]) == 0
     assert strokes.over_whole(ink, box, SPACE) == 2
+
+
+def test_an_accent_at_the_tip_of_a_stem_is_not_a_roll_stroke():
+    """Twenty-four accented cymbal notes of one part had a roll of one stroke (2027-01-01): the lower
+    arm of the accent touches the stem's end, and crosses it."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 120)
+    for k in range(-12, 14):                       # ">" round the stem's tip
+        half = int(round(7 * (13 - k) / 25))
+        for y in (118 - half, 118 + half):
+            ink[y:y + 3, x + k] = True
+    assert strokes.across(ink, box, "up")[0] == 0
+    _bar(ink, x - 9, x + 12, 155, 9, slope=-0.15)  # and a stroke under it is one still
+    assert strokes.across(ink, box, "up")[0] == 1

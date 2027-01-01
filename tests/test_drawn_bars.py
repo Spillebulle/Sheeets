@@ -1082,3 +1082,33 @@ def test_a_movement_numbered_from_its_own_bar_1_keeps_its_numbers_when_a_rest_be
     bars = part.findall("measure")
     assert drawn_bars._shorten(part, bars[1:5], 2)
     assert [m.get("number") for m in part.findall("measure")] == ["1", "2", "3", "4", "1", "2", "3"]
+
+
+def test_a_rest_s_number_read_as_two_whole_notes_is_the_rest_it_counts():
+    """A 3 touching the staff came back as a chord of two whole notes on four parts of one piece
+    (2027-01-01); the rest was one bar with notes in it, and the page was called complete."""
+    page = Page()
+    page.line(0, [4, ("thick", 3), 4], first=(4, 4))
+    page.line(1, [4, 4], number=6)
+    page.line(2, [4, 4], number=8)
+    chord = note("whole") + note("whole").replace("<note>", "<note><chord/>")
+    tree = score([FOUR, chord, FOUR], [FOUR, FOUR], [FOUR, FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 9
+    assert [values(m) for m in measures(tree)[1:4]] == [[], [], []]
+    assert measures(tree)[1].findtext("attributes/measure-style/multiple-rest") == "3"
+    assert len(said(written, drawn_bars.NUMBER_READ)) == 1 and written.whole == {1}
+
+
+def test_a_page_whose_rest_is_still_short_is_not_whole():
+    """Two bars of the file where the page draws a rest of three: nothing said is settled by it."""
+    page = Page()
+    page.line(0, [4, ("thick", 3), 4], first=(4, 4))
+    page.line(1, [4, 4], number=6)
+    page.line(2, [4, 4], number=8)
+    tree = score([FOUR, rest(2), FOUR], [FOUR, FOUR], [FOUR, FOUR], metre=(4, 4))
+    given = drawn_bars.ruled.lines_of({1: page.layer}, {1: page.boxes}, [1])
+    bars = measures(tree)
+    placed = [(line, [drawn_bars.Placed(line, bar, 1, row) for bar in line.bars]) for row, line in enumerate(given)]
+    of_bar = {id(one.bar): bar for one, bar in zip([p for _l, mine in placed for p in mine], bars)}
+    assert drawn_bars._still_short(tree.getroot().find("part"), placed, of_bar) == {1}

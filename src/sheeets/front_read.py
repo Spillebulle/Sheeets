@@ -577,12 +577,16 @@ def _pdf_lines(source, index: int, dpi: float, page: int) -> list[Line] | None:
         return None
     scale = dpi / 72.0
     out: list[Line] = []
+    signs = {s.get("font", "")[:-len(" musicalsymbols")] for s in staff_text.named_as_music(
+        [s for block in blocks for row in block.get("lines", []) for s in row.get("spans", [])])
+        if s.get("font", "").endswith(" musicalsymbols")}
     for block in blocks:
         for row in block.get("lines", []):
             if staff_text.sideways(row, sheet):
                 continue
             spans = [s for s in row.get("spans", []) if s.get("text", "").strip()
-                     and not any(m in s.get("font", "").casefold() for m in _MUSIC_FONTS)]
+                     and not any(m in s.get("font", "").casefold() for m in _MUSIC_FONTS)
+                     and s.get("font", "") not in signs]
             # Things set on one baseline at the two margins are one "line" to
             # the PDF; a gap wider than two letters' height parts them.
             groups: list[list[dict]] = []
@@ -1237,6 +1241,35 @@ def player_lists(lines: list[Line]) -> dict[str, list[str]]:
 # -------------------------------------------------------------------- reading
 
 
+def with_drum_staves(page):
+    """A page no five-line staff was found on, with its percussion staves of
+    one line (`detect.single`) or of two in their place, each as tall as five
+    lines are: such pages had no heading read, and a third player's went to
+    the second (2026-12-31).  Staves of two lines are told by their clefs,
+    which stand one under another where the staves begin."""
+    from dataclasses import replace
+
+    from .detect import single
+    from .model import Staff, System
+
+    height, width = page.image.shape[:2]
+    found = single.find(page.image)
+    if found.one_line_page and found.head:
+        space = float(found.head)
+        staves = [(line.y_at(width / 2), line.x0, line.x1) for line in found.lines]
+    else:
+        clefs = [c for c in single.clefs(single.binarise(page.image, 160)) if c[0] < width / 4]
+        column = max(([c for c in clefs if abs(c[0] - at[0]) <= at[3]] for at in clefs),
+                     key=len, default=[])
+        if len(column) < 2:
+            return page
+        space = sorted(c[3] for c in column)[len(column) // 2]
+        staves = [(c[2], c[0] - space, width - c[0]) for c in sorted(column, key=lambda c: c[2])]
+    return replace(page, space=space, systems=[
+        System([Staff([y + k * space for k in range(-2, 3)], space, int(x0), int(x1), index=0)],
+               page.page.index, k) for k, (y, x0, x1) in enumerate(staves)])
+
+
 def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading:
     """The front matter of every page of `source` (a path or an open source).
     `progress(done, total)` is told before each page."""
@@ -1256,6 +1289,8 @@ def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading
         try:
             _src, detected, used_dpi = analyse(src, pages=[index], dpi=dpi)
             page = detected[0]
+            if not page.systems:    # a drum part's page has no other staff to stand over
+                page = with_drum_staves(page)
             lines = page_lines(page, src, used_dpi)
             # The piece starts on the first page with music on it: a bound
             # score opens with a cover and a list of players, and its title

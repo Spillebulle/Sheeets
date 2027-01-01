@@ -83,39 +83,10 @@ class _Upper:
             return page
 
 
-def _with_drum_staves(page):
-    """A page no five-line staff was found on, with its percussion staves of
-    one line (`detect.single`) or of two in their place, each as tall as five
-    lines are: such pages had no heading read, and a third player's went to
-    the second (2026-12-31).  Staves of two lines are told by their clefs,
-    which stand one under another where the staves begin."""
-    from dataclasses import replace
-
-    from .detect import single
-    from .model import Staff, System
-
-    height, width = page.image.shape[:2]
-    found = single.find(page.image)
-    if found.one_line_page and found.head:
-        space = float(found.head)
-        staves = [(line.y_at(width / 2), line.x0, line.x1) for line in found.lines]
-    else:
-        clefs = [c for c in single.clefs(single.binarise(page.image, 160)) if c[0] < width / 4]
-        column = max(([c for c in clefs if abs(c[0] - at[0]) <= at[3]] for at in clefs),
-                     key=len, default=[])
-        if len(column) < 2:
-            return page
-        space = sorted(c[3] for c in column)[len(column) // 2]
-        staves = [(c[2], c[0] - space, width - c[0]) for c in sorted(column, key=lambda c: c[2])]
-    return replace(page, space=space, systems=[
-        System([Staff([y + k * space for k in range(-2, 3)], space, int(x0), int(x1), index=0)],
-               page.page.index, k) for k, (y, x0, x1) in enumerate(staves)])
-
-
 def head_of(source, index: int, dpi: float = 300.0) -> printed_parts.Head:
     """What a page prints over its first staff.  A page that cannot be looked
     at says nothing, and so goes with the page before it."""
-    from .front_read import page_lines
+    from .front_read import page_lines, with_drum_staves
     from .pipeline import analyse
 
     try:
@@ -125,7 +96,7 @@ def head_of(source, index: int, dpi: float = 300.0) -> printed_parts.Head:
             if page.systems:
                 break
         else:
-            page = _with_drum_staves(page)
+            page = with_drum_staves(page)
             if not page.systems:
                 return printed_parts.Head(index, systems=0)
         width = page.image.shape[1]
@@ -411,6 +382,51 @@ def later_doubts(read, begins: Sequence[tuple[int | None, bool]], made: Transcri
     return out
 
 
+def length_doubts(read: Sequence[tuple[printed_parts.Part, TranscribeResult]], bars: Sequence[int],
+                  begins: Sequence[int | None], firsts: Sequence[str]) -> list[Doubt]:
+    """Players of one movement count the same bars: a part that ends at another
+    bar than the others is said.
+
+    The one check on a part's last line, which no printed number comes after
+    (four parts of one movement ended at 73, 84, 84 and 86 where all print 88,
+    and three of them were called settled; 2027-01-01).  Parts are of one
+    movement where the title over them is the same.  Where more than half end
+    at one bar the others are said; otherwise every part shorter than the
+    longest, since bars are lost far oftener than made up."""
+    groups: list[list[int]] = []
+    for k, (part, _result) in enumerate(read):
+        if not part.title or not part.opens and not begins[k]:
+            continue
+        mine = next((g for g in groups if printed_parts._same_text(read[g[0]][0].title, part.title)), None)
+        if mine is None:
+            groups.append([k])
+        else:
+            mine.append(k)
+    out = []
+    for group in groups:
+        ends = {k: (begins[k] or 1) + bars[k] - 1 for k in group}
+        if len(set(ends.values())) < 2:
+            continue
+        common, many = Counter(ends.values()).most_common(1)[0]
+        right = common if 2 * many > len(group) else max(ends.values())
+        like = [read[k][0].name or "a part without a name" for k in group if ends[k] == right]
+        others = " and ".join(repr(name) for name in like[:2]) + (f" and {len(like) - 2} more" if len(like) > 2 else "")
+        for k in group:
+            if ends[k] == right:
+                continue
+            part, result = read[k]
+            far = abs(right - ends[k])
+            out.append(Doubt(
+                transcribe_mod.BAR_COUNT,
+                f"{part.name or 'this part'} ends at bar {ends[k]} in the reading and {others} of the same "
+                f"movement at bar {right}.  Parts of one movement are equally long, so {far} bar(s) "
+                + (f"are missing here or too many in {'that one' if len(like) == 1 else 'those'}"
+                   if ends[k] < right else "too many are here"),
+                page=result.pages[0].page if result.pages else None, part=firsts[k],
+                suggestions=["compare this part's last bar number with the original's"]))
+    return out
+
+
 # ------------------------------------------------------------------ cut sheets
 
 
@@ -688,6 +704,8 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
                "; the shorter ones are filled with empty bars"),
             page=made.pages[0].page if made.pages else None,
             resolved=f"read as {len(named)} parts"))
+        made.doubts += length_doubts(read, bars, [number for number, _ in begins],
+                                     [ids[0] for ids in groups])
         made.doubts[1:1] = later_doubts(read, begins, made, leads, [ids[0] for ids in groups])
     made.doubts[:0] = cut_doubts(printed, parts)
     made.doubts += failed

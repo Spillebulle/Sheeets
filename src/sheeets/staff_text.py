@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Mapping, Sequence
@@ -184,6 +185,35 @@ def _sideways(line: Printed) -> bool:
 def _is_music(font: str) -> bool:
     low = font.casefold()
     return any(name in low for name in _MUSIC_FONTS)
+
+
+#: Of a font's characters on a page, as many are letters or digits where it is
+#: one for words: 0.5 the least of the owner's drawn pieces (a font used for
+#: numbers in brackets), 0.16 the most of one for music (2027-01-01).
+LETTERED = 0.35
+_SIGN_LETTERS = "œŒƒ"           # letters that stand for heads and rests in the older music fonts
+
+
+def named_as_music(spans: Sequence[Mapping]) -> list[Mapping]:
+    """A page's spans with a music font that goes by another name called one.
+
+    A publisher's own ("Leonardo") is in no list of names, and its noteheads
+    came out as 112 words over two parts ("œœœ‹").  What it is for shows in
+    what it is used for: hardly a letter in it.  A font with code points of
+    its own (U+F0xx) has no letters to show and is left to what reads those."""
+    held: dict[str, Counter] = {}
+    for span in spans:
+        held.setdefault(span.get("font", ""), Counter()).update(
+            c for c in span.get("text", "") if not c.isspace())
+    signs = set()
+    for font, count in held.items():
+        many = sum(count.values())
+        own = sum(n for c, n in count.items() if "\ue000" <= c <= "\uf8ff" or c == "\ufffd")
+        letters = sum(n for c, n in count.items() if c.isalnum() and c not in _SIGN_LETTERS)
+        if many >= 8 and 2 * own < many and letters < LETTERED * many and not _is_music(font):
+            signs.add(font)
+    return [{**span, "font": f"{span.get('font', '')} musicalsymbols"} if span.get("font", "") in signs else span
+            for span in spans] if signs else list(spans)
 
 
 def _is_bold(span: Mapping) -> bool:
@@ -351,6 +381,7 @@ def read_pdf(source, index: int, dpi: float) -> list[Printed] | None:
                 return None
         spans = [span for block in sheet.get_text("dict").get("blocks", [])
                  for row in block.get("lines", []) if not sideways(row, sheet) for span in row.get("spans", [])]
+        spans = named_as_music(spans)
         frames = []
         for drawing in sheet.get_drawings():
             rect = drawing.get("rect")

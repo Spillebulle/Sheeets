@@ -492,3 +492,12 @@ def test_a_line_running_up_the_edge_of_the_page_is_not_the_music_s():
     assert not staff_text.sideways({"dir": (1.0, 0.0)}, upright)
     assert not staff_text.sideways({}, upright)
     assert not staff_text.sideways({"dir": (0.0, -1.0)}, turned)     # a page scanned on its side
+
+
+def test_a_music_font_no_list_names_is_known_by_what_it_is_used_for():
+    """A publisher's own font came out as 112 words such as "œœœ‹" on two parts (2027-01-01)."""
+    signs = [{"text": "œœœ‹ œ>œœ‹", "font": "ABCDEF+Leonardo"}, {"text": "j", "font": "ABCDEF+Leonardo"}]
+    words = [{"text": "(41) (57-58) 2", "font": "Times-Bold"}, {"text": "Cœur de bœuf", "font": "Garamond"},
+             {"text": "\uf0cf\uf071\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf", "font": "TT226t00"}]
+    told = staff_text.named_as_music(signs + words)
+    assert [staff_text._is_music(s["font"]) for s in told] == [True, True, False, False, False]

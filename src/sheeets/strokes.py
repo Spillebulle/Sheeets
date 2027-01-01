@@ -150,6 +150,21 @@ def _short(ink, rows, ys, i, j, left, right, w, space) -> bool:
     return xx.max() - xx.min() + 1 <= 1.7 * w and yy.max() - yy.min() + 1 <= 1.0 * space
 
 
+BEYOND = 0.3             # of a space: the stem goes on so far past a stroke
+GOES_ON = 0.6            # and is inked in so much of that
+
+
+def _goes_on(ink, sx: int, left: int, right: int, y: int, step: int, space: float) -> bool:
+    """Whether the stem goes on past row `y`, away from the head.
+
+    A stroke stands on a stem; an accent stands at its tip, its lower arm
+    touching it, and nothing is beyond.  Twenty-four accented cymbal notes of
+    one part were given a roll of one stroke (2027-01-01)."""
+    far = max(3, int(round(BEYOND * space)))
+    rows = [k for k in range(y + step, y + step * (far + 1), step) if 0 <= k < ink.shape[0]]
+    return len(rows) == far and ink[rows, max(0, left):right + 1].any(axis=1).mean() >= GOES_ON
+
+
 SLOPES = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)
 
 
@@ -272,7 +287,9 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
             # strokes of a hand-engraved part (12 found of 45).
             mass = float((count_l[y:end] + count_r[y:end]).sum())
             if 0.12 * space <= end - y <= 0.65 * space and count_long[y:end].max() < need \
-                    and mass >= 0.10 * space * w:
+                    and mass >= 0.10 * space * w \
+                    and _goes_on(ink, sx, left, right, y0 + (y if stem == "up" else end - 1),
+                                 -1 if stem == "up" else 1, space):
                 count += 1
             y = end
         best = max(best, count)
@@ -318,7 +335,8 @@ def across(ink: np.ndarray, box: Sequence[float], stem: str | None,
         before = text[m.start() - 1] if m.start() else "."
         after = text[m.end()] if m.end() < len(text) else "x"
         if plain >= 2 and core >= 0.25 * space and before in ".h" and after in ".h" \
-                and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space):
+                and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space) \
+                and _goes_on(ink, sx, left, right, ys[m.end() - 1], -1 if stem == "up" else 1, space):
             count += 1
     return max(count, _crossings(ink, box, stem, others, sx, left, right, run, w, space)), _beams(text, space)
 
