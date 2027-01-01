@@ -1362,6 +1362,24 @@ def letters_all_in(tree: ET.ElementTree, detail: str, said: Collection[str] = ()
     return all(text in held or text in said for text in named.group(1).split())
 
 
+def letters_now_in(tree: ET.ElementTree, doubts: Sequence) -> None:
+    """The open doubts that name letters as not written (`place_letters`),
+    once more bars are in the file: the letters it has now are no longer
+    named, and a doubt with none left is answered."""
+    held = {(mark.text or "").strip() for mark in tree.getroot().iter("rehearsal")}
+    for doubt in doubts:
+        offers = [s for s in doubt.suggestions or () if s.startswith(NOT_WRITTEN)]
+        if doubt.kind != MARKS or doubt.resolved or len(offers) != 1:
+            continue
+        named = offers[0][len(NOT_WRITTEN):].split()
+        left = [text for text in named if text not in held]
+        if not left:
+            doubt.resolved, doubt.suggestions = MARKS_PLACED, []
+        elif len(left) < len(named):
+            doubt.detail = doubt.detail.replace(" ".join(named), " ".join(left), 1)
+            doubt.suggestions = [NOT_WRITTEN + " ".join(left)]
+
+
 def _rank(text: str) -> tuple[int, str]:
     """Rehearsal marks in the order they come: A to Z, then AA."""
     return (len(text), text)

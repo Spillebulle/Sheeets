@@ -3438,14 +3438,16 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     `bars_as_drawn`, which has the better witness where there is one, and like
     it everything that names a bar moves.  On a copy: a failure leaves the
     file as it was."""
-    from . import drawn_bars, rest_by_marks, rest_counts, rest_run_in, rhythm
+    from . import drawn, drawn_bars, rest_by_marks, rest_counts, rest_run_in, rhythm
 
     try:
         readings, pages = holder / "first" / "xml", holder / "first" / "pages"
         trial, items = copy.deepcopy(tree), copy.deepcopy((text or {}).get("items") or [])
+        read, images = (rhythm.load(readings, pages, main.pages),
+                        rest_counts.images(readings, pages, main.pages))
         found, put, done = rest_run_in.as_printed(
-            trial, main.pages, rhythm.load(readings, pages, main.pages),
-            rest_counts.images(readings, pages, main.pages), leave=leave, items=items)
+            trial, main.pages, read, images, leave=leave, items=items,
+            marks=lambda: drawn.letters_in_picture(tree, main.pages, read, images))
     except Exception as exc:
         warnings.append(f"the rests run into the bar beside them were not looked for ({exc})")
         return main
@@ -3454,6 +3456,7 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
             text["items"] = items
         main = bars_put_in(tree, trial, main, put, doubts, front)
         rest_run_in.settle(doubts, done, put)
+        drawn.letters_now_in(tree, doubts)
         say(f"{len(put)} rest(s) the first engine ran into the bar beside them put in: "
             f"{sum(count for _at, count, _page in put)} bar(s)")
     doubts.extend(Doubt(**fields) for fields in rest_run_in.not_said(doubts, found))
