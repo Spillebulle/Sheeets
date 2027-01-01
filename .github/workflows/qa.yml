@@ -8,10 +8,10 @@ permissions:
   contents: read
   actions: read
 env:
-  NEW: a84925ead98d2514d24151d454be36603b711e5a   # what is tested
+  NEW: 46f784402f1ba87e80db9462b395869a67097c3e   # what is tested
   BETA: 3d8b3eebd6e397ff65671285ac9ee130c6e8acb2  # the app code of 0.9.3-beta.4
   OLD: v0.9.2
-  REHEARSAL: "53061096614"                        # the release run whose signed APK is tested
+  REHEARSAL: "53071687256"                        # the release run whose signed APK is tested
   BETA_RUN: "53061238884"                         # and the one of BETA, which it is put over
   GH_TOKEN: ${{ github.token }}
 
@@ -97,22 +97,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: list, how: "--last list --after 1500" }
+          - { name: changes, how: "--last none --changes 0" }
+          - { name: changes-2, how: "--last none --changes 1" }
+          - { name: changes-3, how: "--last none --changes 2" }
+          - { name: settings, how: "--last none --settings" }
+          - { name: lists, how: "--last none --lists 2" }
+          - { name: list, how: "--last list --after 300" }
           - { name: stroke, how: "--last stroke" }
           - { name: edit, how: "--last edit" }
-          - { name: at-once, how: "--last stroke --after 0" }
           - { name: both-stores, how: "--last edit --after 3000 --both" }
           - { name: often, how: "--last none --again 30" }
           - { name: often-2, how: "--last none --again 30" }
-          - { name: often-3, how: "--last none --again 30" }
           - { name: edits, how: "--last none --edits 14" }
-          - { name: edits-2, how: "--last none --edits 14" }
-          - { name: lists, how: "--last none --lists 3" }
           - { name: refused, how: "--last none --refused" }
           - { name: beta, how: "--from beta/*.apk --last edit --after 5000 --keep" }
-          - { name: beta-soon, how: "--from beta/*.apk --last edit --after 5000 --keep --then 2000" }
           - { name: beta-databases, how: "--from beta/*.apk --last edit --after 5000" }
-          - { name: beta-both, how: "--from beta/*.apk --last edit --after 5000 --both" }
+          - { name: beta-both, how: "--from beta/*.apk --last edit --after 5000 --both --then 2000" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5

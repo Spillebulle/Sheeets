@@ -13,6 +13,8 @@ export const client = (base, token) => {
   return {
     json: async (path) => (await get(path)).json(), text: async (path) => (await get(path)).text(),
     post: async (path, body) => { const form = body instanceof FormData; const r = await fetch(base + path, { method: "POST", headers: form ? auth : { ...auth, "content-type": "application/json" }, body: form ? body : JSON.stringify(body ?? {}) }); if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`); return r.json().catch(() => null); },
+    put: async (path, body) => { const r = await fetch(base + path, { method: "PUT", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`); return r.json().catch(() => null); },
+    del: (path) => fetch(base + path, { method: "DELETE", headers: auth }),
     async bring(title, bars) { const f = new FormData(); f.append("file", new Blob([invented(title, bars)], { type: "application/xml" }), `${title}.musicxml`); const r = await this.post("/api/pieces/import", f); return typeof r.piece === "string" ? r.piece : r.piece?.id ?? r.id; },
     async music(piece) { const p = await this.json(`/api/pieces/${piece}`); return pitches(await this.text(`/api/versions/${p.current_version_id}/files/score.musicxml`)); },
     async ink(piece) { return (await this.json(`/api/pieces/${piece}/annotations?after=0&history=0`)).added.filter((m) => m.kind === "ink"); },

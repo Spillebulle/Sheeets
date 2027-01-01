@@ -5,14 +5,14 @@
 // its IndexedDB (and with --both its localStorage) is deleted; it is started, still cut off, and all three have to be there; the way
 // is given back, and each has to reach the server once.  Invented music only.
 //
-//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both | --keep] [--again 30] [--edits 12] [--lists 2] [--refused]
+//   node tools/qa/android_loss.mjs <app.apk> <http://127.0.0.1:port> <token-file> <out> --seen https://127.0.0.1:port --last edit|stroke|list [--after 500] [--both | --keep] [--again 30] [--edits 12] [--lists 2] [--changes 0|1] [--settings] [--refused]
 //        [--from <older.apk>  everything made on that one, the new one put over it before the loss, and lost a second time --then 12000 ms after its first start]
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { client, differ } from "./music.mjs";
 
 const args = process.argv.slice(2), option = (n, or) => { const k = args.indexOf(n); return k < 0 ? or : args.splice(k, 2)[1]; }, flag = (n) => { const k = args.indexOf(n); if (k >= 0) args.splice(k, 1); return k >= 0; };
-const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), keep = flag("--keep"), again = +option("--again", 0), edits = +option("--edits", 0), lists = +option("--lists", 0), refused = flag("--refused"), from = option("--from", ""), then = +option("--then", 12000), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
+const last = option("--last", "list"), after = +option("--after", 500), both = flag("--both"), keep = flag("--keep"), again = +option("--again", 0), edits = +option("--edits", 0), lists = +option("--lists", 0), changes = option("--changes", ""), settings = flag("--settings"), refused = flag("--refused"), from = option("--from", ""), then = +option("--then", 12000), seen = option("--seen", ""), [apk, base, tokenFile, out] = args;
 const APP = "io.github.spillebulle.sheeets", HOME = `/data/data/${APP}`, port = new URL(seen || base).port, token = readFileSync(tokenFile, "utf8").trim(), server = client(base, token);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...x) => console.log(((Date.now() - began) / 1000).toFixed(1).padStart(6), ...x), began = Date.now();
@@ -215,6 +215,48 @@ if (refused) {
     sh(`chmod ${owner} ${KEEPS}`); if (mend === "both") free(); await ev(`${again}?.click();1`).catch(() => {}); const t = Date.now(); let rows = 0; while (!rows && Date.now() - t < 30000) { rows = await ev(`document.querySelectorAll("[data-piece]").length`).catch(() => 0); await sleep(200); }
     check(`${mend} readable again, and Try again pressed: the library is there`, rows === 7, `${rows} rows after ${Date.now() - t} ms`); if (!rows) { await sleep(15000); await ev(`${again}?.click();1`); const t2 = Date.now(); while (!rows && Date.now() - t2 < 60000) { rows = await ev(`document.querySelectorAll("[data-piece]").length`).catch(() => 0); await sleep(200); } check("pressed once more", rows === 7, `${rows} rows after ${Date.now() - t2} ms more`); } shot("try-again"); }
   free(); sh(`chmod ${owner} ${KEEPS}`); }
+
+// ---- a set list changed in each way, the app killed 0.05-0.6 s after the change is seen; with the server there or away, with the list changed on another device meanwhile or not, the storage lost or not:
+// in the app at the next start, and on the server once, beside what the other device did
+if (changes) {
+  const [f1, f2, f3, f4, f5] = fillers, names = new Map(fillers.map((f, k) => [f, String(k + 1)])), WAITS = [0, 100, 200, 300, 400, 550], lines = []; let lost = 0, over = 0, k = 0;
+  const SEEN = `JSON.stringify([document.querySelector("input.name")?.value,[...document.querySelectorAll(".entry .title")].map(e=>e.innerText.trim().slice(-1)).join("")])`;
+  const HOW = { "put in": async () => { await press("button", "Add pieces from the library"); await sleep(500); return () => press(".pick", "Invented filler 4"); }, "taken out": async () => () => press(".entry button", "Take Invented filler 1"), "moved": async () => () => press(".entry button", "Move Invented filler 1 later"),
+    "renamed": async () => { await ev(`(()=>{const i=document.querySelector("input.name");i.focus();i.select();return 1})()`); return () => send("Input.insertText", { text: `Renamed ${k}` }); } };
+  const ALONE = { "put in": "1234", "taken out": "23", "moved": "213", "renamed": "123" }, BOTH = { "put in": ["12345", "12354"], "taken out": ["235"], "moved": ["2135"], "renamed": ["1235"] };
+  for (const away of [false, true]) for (const other of [false, true]) for (const [what, how] of Object.entries(HOW)) {
+    k++; const wait = WAITS[(k * 5 + +changes * 3) % 6], lose = (k + +changes) % 3 === 0, title = `Changed list ${k}`, name = `${what}, ${away ? "no server" : "server there"}${other ? ", changed on another device meanwhile" : ""}${lose ? ", both stores lost" : ""}`;
+    try {
+      kill(); adb("reverse", `tcp:${port}`, `tcp:${port}`); const list = await server.post("/api/setlists", { name: title, items: [f1, f2, f3].map((piece_id, i) => ({ id: `qa${k}entry${i}`, piece_id, note: "" })) }), path = `/api/setlists/${list.id}`; await sleep(300); await start();
+      await until("rows", `document.querySelectorAll("[data-piece]").length===7&&!/Offline/.test(document.querySelector(".topbar")?.innerText??"Offline")`, 30000); await go(`setlists/${list.id}`, "the list", `document.querySelectorAll(".entry").length===3`, 20000); await sleep(2500);
+      if (away) { adb("reverse", "--remove", `tcp:${port}`); await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 60000); }
+      const r0 = (await server.json(path)).revision, was = await ev(SEEN), act = await how(); await act(); let seen = was; for (const t = Date.now(); Date.now() - t < 2500 && seen === was;) seen = await ev(SEEN); const at = Date.now(); if (seen === was) { log(`${name}: the press did nothing`); continue; }
+      await sleep(wait); kill(); const real = Date.now() - at, sent = JSON.stringify((await server.json(path)).items.map((i) => names.get(i.piece_id)).join("")) + " revision +" + ((await server.json(path)).revision - r0);
+      if (other) { const now = await server.json(path); await server.put(path, { name: now.name, items: [...now.items.map((i) => ({ id: i.id, piece_id: i.piece_id, note: i.piece_id === f2 ? "theirs" : i.note })), { id: `qa${k}theirs`, piece_id: f5, note: "" }] }); }
+      await sleep(400); if (lose) sh(`rm -rf ${store}/IndexedDB "${store}/Local Storage"`); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length===7`, 30000);
+      let there = "", want = JSON.parse(seen); if (away) { await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 60000).catch(() => {}); await sleep(1500); await go(`setlists/${list.id}`, "the list", `!!document.querySelector("input.name")`, 15000).catch(() => 0); await sleep(700); there = await ev(SEEN); if (JSON.stringify(JSON.parse(there)) !== JSON.stringify(want)) { lost++; shot(`change-${k}-lost`); } adb("reverse", `tcp:${port}`, `tcp:${port}`); }
+      const fine = (l) => { const order = l.items.map((i) => names.get(i.piece_id)).join(""), note = l.items.find((i) => i.piece_id === f2)?.note; return (other ? BOTH[what].includes(order) && note === "theirs" : order === ALONE[what]) && l.name === (what === "renamed" ? `Renamed ${k}` : title); };
+      const t = Date.now(); let l; while (Date.now() - t < 45000 && !fine((l = await server.json(path)))) await sleep(400); const took = Date.now() - t; await sleep(5000); kill(); await sleep(300); await start(); await sleep(9000); l = await server.json(path); const ok = fine(l), left = await ev(`localStorage.getItem("sheeets.unsentlist.${list.id}")`);
+      if (!ok) { over++; shot(`change-${k}-server`); } const line = `${name}, killed ${real} ms after (server then ${sent}): ${away ? `in the app ${there} ` : ""}${ok ? "right" : "WRONG"} on the server after ${(took / 1000).toFixed(1)} s: "${l.name}" ${l.items.map((i) => names.get(i.piece_id)).join("")} note "${l.items.find((i) => i.piece_id === f2)?.note}", revision +${l.revision - r0}${left ? "; STILL WAITING" : ""}`; lines.push(line); log(line); if (left) over++;
+      await server.del(path);
+    } catch (e) { log(name, "NOT RUN TO THE END:", e.message.slice(0, 260)); shot(`change-${k}-error`); }
+  }
+  check("changes to set lists run to the end", lines.length >= 15, `${lines.length} of 16`); check("each there at the next start", !lost, `${lost} lost`); check("each on the server as it should be", !over, `${over} not`);
+  kill(); try { adb("reverse", "--remove", `tcp:${port}`); } catch { /* cut already */ } }
+
+// ---- a viewer setting chosen while the network leads nowhere, and the app killed before an answer: in the app and on the server after the next start
+if (settings) {
+  const VALUES = [["Tap", "tap"], ["Drag", "drag"]], BAR = (label) => `[...document.querySelectorAll("[role=group],[role=radiogroup],.seg")].find(g=>{const t=[...g.querySelectorAll("button")].map(b=>b.textContent.trim());return t.length===3&&t[0]==="Tap or drag"&&t[1]==="Tap"})?.querySelectorAll("button")[${label}]`; let lost = 0, run = 0;
+  for (let k = 0; k < 8; k++) { const [label, value] = VALUES[k % 2], wait = [0, 100, 250, 500][k % 4], lose = k % 3 === 2, cut = k >= 4, name = `a setting, ${cut ? "no server" : "the server silent"}${lose ? ", both stores lost" : ""}`;
+    try { kill(); rmSync("hold", { force: true }); adb("reverse", `tcp:${port}`, `tcp:${port}`); await sleep(400); await start(); await until("rows", `document.querySelectorAll("[data-piece]").length===7&&!/Offline/.test(document.querySelector(".topbar")?.innerText??"Offline")`, 30000);
+      await go("settings", "Settings", `/Paper shape|Appearance/i.test(document.body.innerText)`); await ev(`[...document.querySelectorAll("[role=tab],button")].find(b=>b.textContent.trim()==="Viewer")?.click();1`); await until("the setting", `!!${BAR(0)}`, 10000); await sleep(1500); const had = (await server.json("/api/viewer-settings")).common.turnBy;
+      if (cut) { adb("reverse", "--remove", `tcp:${port}`); await until("Offline", `/Offline/.test(document.querySelector(".topbar")?.innerText??"")`, 60000); } else writeFileSync("hold", "");
+      await ev(`${BAR(k % 2 + 1)}.scrollIntoView({block:"center"});1`); await sleep(300); await touch(await ev(`(()=>{const r=${BAR(k % 2 + 1)}.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`)); await until("the choice", `${BAR(k % 2 + 1)}.getAttribute("aria-pressed")==="true"||${BAR(k % 2 + 1)}.getAttribute("aria-checked")==="true"||${BAR(k % 2 + 1)}.classList.contains("on")`, 4000); const at = Date.now(); await sleep(wait); kill(); const real = Date.now() - at, then = (await server.json("/api/viewer-settings")).common.turnBy;
+      if (lose) sh(`rm -rf ${store}/IndexedDB "${store}/Local Storage"`); rmSync("hold", { force: true }); adb("reverse", `tcp:${port}`, `tcp:${port}`); await sleep(500); await start(); const t = Date.now(); let now; while (Date.now() - t < 45000 && (now = (await server.json("/api/viewer-settings")).common.turnBy) !== value) await sleep(300); const took = Date.now() - t;
+      await until("rows", `document.querySelectorAll("[data-piece]").length`, 20000); await go("settings", "Settings", `!!${BAR(0)}`, 15000).catch(() => 0); await sleep(800); const shown = await ev(`[1,2].findIndex(i=>{const b=document.querySelectorAll?[...document.querySelectorAll("[role=group],[role=radiogroup],.seg")].find(g=>{const t=[...g.querySelectorAll("button")].map(b=>b.textContent.trim());return t.length===3&&t[0]==="Tap or drag"})?.querySelectorAll("button")[i]:null;return b&&(b.getAttribute("aria-pressed")==="true"||b.getAttribute("aria-checked")==="true"||b.classList.contains("on"))})`).catch(() => -1);
+      run++; const ok = now === value; if (!ok) { lost++; shot(`setting-${k}-lost`); } log(`${name}, ${label} chosen (the server had ${had}), killed ${real} ms after, the server then ${then}: ${ok ? "there" : "LOST"}, ${now} on the server after ${(took / 1000).toFixed(1)} s, the app shows ${["Tap", "Drag"][shown] ?? "nothing"}`);
+    } catch (e) { rmSync("hold", { force: true }); log(name, "NOT RUN TO THE END:", e.message.slice(0, 260)); shot(`setting-${k}-error`); } }
+  check("settings run to the end", run >= 7, `${run} of 8`); check("no setting lost", !lost, `${lost} of ${run}`); kill(); try { adb("reverse", "--remove", `tcp:${port}`); } catch { /* cut already */ } }
 
 // ---- a piece put into a set list, the app killed this long after it is seen in it, or sent home first as a person does; nothing deleted, no server: is it in the list?
 if (lists) {
