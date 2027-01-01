@@ -63,3 +63,39 @@ def test_a_tied_note_and_a_drawn_page_are_left():
 def test_a_curve_that_begins_at_no_head_is_not_taken():
     assert _run("rr", "nr", curve=(70, 235))[0] == []
     assert _run("nr", curve=(130, 235))[0] == []
+
+
+def _stroke(line, kind, head="x", length="quarter", name=None):
+    words = (f'<direction id="text-instrument-1"><direction-type><words>{name}</words></direction-type></direction>'
+             if name else "")
+    return (f'{words}<note><unpitched><display-step>{line}</display-step><display-octave>4</display-octave>'
+            f'</unpitched><duration>1</duration><tie type="{kind}"/><voice>1</voice><type>{length}</type>'
+            f'<notehead>{head}</notehead><notations><tied type="{kind}"/></notations></note>')
+
+
+def _tied(one, two):
+    from sheeets import ringing
+    tree = ET.ElementTree(ET.fromstring(f'<score-partwise><part id="P1"><measure number="10">{one}{two}'
+                                        '</measure></part></score-partwise>'))
+    found = ringing.no_ties(tree)
+    notes = tree.getroot().findall("part/measure/note")
+    return [(f["number"], bool(f["resolved"])) for f in found], \
+        [[t.get("type") for t in n.findall("notations/tied")] for n in notes]
+
+
+def test_a_crash_let_ring_over_a_hi_hat_is_not_tied_to_it():
+    """Both are crosses on one line: only the two names say they are two."""
+    assert _tied(_stroke("F", "start", name="Cr."), _stroke("F", "stop", name="Hi-Hat")) == \
+        ([("10", True)], [["let-ring"], []])
+    assert _tied(_stroke("F", "start"), _stroke("F", "stop", name="Hi-Hat"))[0] == []
+
+
+def test_strokes_on_two_lines_are_not_tied():
+    assert _tied(_stroke("F", "start"), _stroke("D", "stop"))[1] == [["let-ring"], []]
+
+
+def test_a_hollow_cross_tied_to_a_black_one_is_one_cymbal():
+    """A half note's cross is drawn in a circle or as a diamond: 42 such ties
+    on the owner's pieces; and a roll's diamond may be a quarter."""
+    assert _tied(_stroke("F", "start", "circle-x", "half"), _stroke("F", "stop"))[0] == []
+    assert _tied(_stroke("F", "start", "diamond"), _stroke("F", "stop"))[0] == []

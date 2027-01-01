@@ -2998,6 +2998,7 @@ def read_with_two_engines(
                             leave=[*(stretches or {}), *(drawn or {})])
         empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
         holes_said(tree, main.pages, doubts, warnings, say)
+        ties_possible(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
@@ -3755,6 +3756,28 @@ def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[Pa
     doubts[:] = told
     doubts.extend(Doubt(**fields) for fields in found)
     say(f"bars nothing was read in: {len(found)} doubt(s)")
+
+
+def ties_possible(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
+                  warnings: list[str], say) -> None:
+    """A tie between two different drums made the first one ringing on
+    (`ringing.no_ties`).  After every step that writes a head, a tie or an
+    instrument's name.  On a copy: a failure leaves the file."""
+    from . import ringing
+
+    try:
+        trial = copy.deepcopy(tree)
+        found = ringing.no_ties(trial)
+    except Exception as exc:
+        warnings.append(f"the ties on the percussion staves were not looked at ({exc})")
+        return
+    if found:
+        tree._setroot(trial.getroot())
+        for fields in found:
+            fields["page"] = next((s.page for s in spans if s.first_measure <= fields["measure"]
+                                   < s.first_measure + s.measures), None)
+        doubts.extend(Doubt(**fields) for fields in found)
+        say(f"{len(found)} tie(s) between two different drums written as the first ringing on")
 
 
 def holes_said(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
