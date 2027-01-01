@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// What is put on a page just as its new drawing arrives (found on the tablet, 2027-01-01: 4 strokes of 45 gone without a word).  Another device has changed the piece; Play shows
+// the page as it was; the pen goes down; the new drawing's answer is let through, and the pen is lifted so many ms after that, graded, so that some lift falls in every moment.
+//   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 20] [--to 300]
+// Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { extname, join, resolve } from "node:path";
+const { chromium } = createRequire(resolve("app/package.json"))("playwright-core"), args = process.argv.slice(2), option = (n, d) => { const i = args.indexOf(`--${n}`); return i < 0 ? d : Number(args.splice(i, 2)[1]); };
+const CPU = option("cpu", 4), STEP = option("step", 20), TO = option("to", 300), [base, tokenFile, web, out, ...asked] = args, token = readFileSync(tokenFile, "utf8").trim(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+if (!/^http:\/\/127\.0\.0\.1/.test(base)) throw new Error("only against a local server");
+mkdirSync(out, { recursive: true });
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".ttf": "font/ttf", ".json": "application/json", ".svg": "image/svg+xml", ".mjs": "text/javascript", ".wasm": "application/wasm", ".zip": "application/zip" };
+const api = async (path, body) => {
+  const r = await fetch(base + path, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+};
+// In the page: which drawing is shown, each time it changes, and when the pen or the key that ends it came.
+const LOG = () => {
+  const log = (window.__lift = []); let was;
+  const look = () => { const d = document.querySelector(".spot.seen .page")?.dataset.drawn; if (d !== was) { was = d; log.push(["drawn", d, Math.round(performance.now())]); } requestAnimationFrame(look); };
+  requestAnimationFrame(look);
+  for (const t of ["pointerdown", "pointerup"]) addEventListener(t, () => log.push([t, was, Math.round(performance.now())]), true);
+  addEventListener("keydown", (e) => e.key === "Enter" && log.push(["enter", was, Math.round(performance.now())]), true);
+};
+const browser = await chromium.launch({ channel: "msedge" }), totals = [];
+async function one(kind, piece) {
+  const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, serviceWorkers: "block" });
+  let gate = null, waiting = 0;
+  await context.addInitScript(([t, b]) => { window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", b); }, [token, base]);
+  await context.addInitScript(LOG);
+  await context.route((u) => u.href.startsWith(base), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (gate && /preview|view\/page/.test(path)) { const r = await route.fetch().catch(() => null); waiting++; await gate.open; return r ? route.fulfill({ response: r }).catch(() => {}) : route.abort().catch(() => {}); }
+    if (path.startsWith("/api/")) return route.continue().catch(() => {});
+    const at = join(web, path), file = existsSync(at) && extname(at) ? at : join(web, "index.html");
+    return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "application/octet-stream" }).catch(() => {});
+  });
+  const p = await context.newPage(), cdp = await context.newCDPSession(p), sum = { kind, kept: 0, lost: [], missed: 0 }; totals.push(sum); p.setDefaultTimeout(20000);
+  p.on("pageerror", (e) => console.log("BAD", `${kind}: page error`, e.message.slice(0, 200)));
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  const current = async () => (await api(`/api/pieces/${piece}`)).current_version_id, live = async () => (await api(`/api/pieces/${piece}/annotations?version=${await current()}`)).added.map((m) => m.id);
+  const pen = (type, x, y) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.5 });
+  const DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`, go = (h) => p.goto(`${base}/#/${h}`);
+  const press = async (label) => { if (!(await p.evaluate((l) => { const b = document.querySelector(`[aria-label="${l}"]`); b?.click(); return !!b; }, label))) throw new Error(`no button ${label}`); };
+  try {
+    await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN); await sleep(4000);
+    const rounds = []; for (let d = 0; d <= TO; d += kind === "ink" ? STEP : 2 * STEP) rounds.push(d);
+    for (const [k, d] of rounds.entries()) {
+      await go("library"); await sleep(900);
+      const v = await current(), had = await live();
+      await api(`/api/versions/${v}/edits`, { ops: [{ op: k % 2 ? "delete-bar" : "insert-bar", part: "P1", measure: 6 }], previous: v, since: 0 });
+      let let_through; waiting = 0; gate = { open: new Promise((r) => (let_through = r)) };
+      await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN);
+      const x = 300, y = 480 + (k % 8) * 70, act = `${kind} ${d} ms`;
+      if (kind !== "ink") {
+        if (!(await p.evaluate(() => !!document.querySelector('[aria-label="Write on the page"]')))) await p.mouse.click(400, 900);
+        await sleep(300); await press("Write on the page"); await sleep(200);
+        if (kind === "text") await press("Text"); else { await press("Stamps"); await sleep(200); await press("Stamps"); }
+        await sleep(300);
+      }
+      for (let j = 0; j < 60 && !waiting; j++) await sleep(50);
+      if (!waiting) { sum.missed++; console.log("   ", `${act}: the new drawing was not asked for`); let_through(); gate = null; continue; }
+      await p.evaluate(() => { window.__lift.length = 0; });
+      await pen("mousePressed", x, y);
+      if (kind === "text") { await pen("mouseReleased", x, y); await p.waitForSelector("textarea.typing"); await p.keyboard.type("dolce"); }
+      else for (let j = 1; j <= 5; j++) await pen("mouseMoved", x + j * 8, y + (j % 2) * 3);
+      let_through(); await sleep(d);
+      if (kind === "text") await p.keyboard.press("Enter"); else await pen("mouseReleased", x + 40, y);
+      gate = null;
+      let fresh = []; for (let j = 0; j < 14 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
+      const log = await p.evaluate(() => window.__lift), end = log.filter(([w]) => w === (kind === "text" ? "enter" : "pointerup")).at(-1), came = log.find(([w, n]) => w === "drawn" && Number(n) > 1);
+      const note = `new drawing ${came && end ? `${came[2] - end[2]} ms after the ${kind === "text" ? "text was closed" : "pen was lifted"}` : "not seen"}`;
+      if (fresh.length) sum.kept++; else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-${kind}-${d}.png` }); }
+      console.log(fresh.length ? "    kept" : "    LOST", act, note, fresh.length ? "" : JSON.stringify(log));
+      await p.keyboard.press("Escape");
+      if (await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); return !!b; })) await sleep(200);
+    }
+  } catch (e) { console.log("BAD", `${kind}: to the end`, e.message.split("\n")[0].slice(0, 250)); sum.lost.push("stopped"); await p.screenshot({ path: `${out}/${kind}-bad.png` }).catch(() => {}); }
+  await context.close();
+}
+await Promise.all(asked.map((a) => one(...a.split("="))));
+await browser.close();
+for (const s of totals) console.log(s.lost.length || !s.kept ? "BAD" : "ok ", `${s.kind}: ${s.kept} kept, ${s.lost.length} lost (${s.lost.join(" ")}), ${s.missed} not tried`);
+process.exit(totals.some((s) => s.lost.length || !s.kept) ? 1 : 0);
