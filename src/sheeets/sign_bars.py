@@ -260,6 +260,8 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
                     continue
             if slot.after:
                 host = place.get(k - 1)
+                if k == 0 and slot.index:      # at the head of a page: the page before's last bar
+                    host = now[slot.index - 1]
                 if k not in short_signs or slot.index in stopped or host is None \
                         or _counted(host) or not _plays(host, number):
                     if slot.after > 0:

@@ -35,6 +35,7 @@ digits need `tesseract`, and without it nothing is read and nothing is said.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -877,6 +878,57 @@ def _notes_in(measure: ET.Element) -> bool:
     return any(note.find("rest") is None for note in measure.findall("note"))
 
 
+def _empty(measure: ET.Element) -> bool:
+    """Nothing was read in the bar: a gap, and no note, rest or sign."""
+    return measure.find("note") is None and not measure.findall("attributes/measure-style") \
+        and not measure.findall("direction")
+
+
+def _with_empties(measures: Sequence[ET.Element], index: int, held: int, count: int) -> int | None:
+    """The first bar of a rest of `count` bars the file holds as one of `held`
+    beside as many bars nothing was read in as it lacks, made one rest; None,
+    nothing changed, where the two do not come out the same.
+
+    A thick line's end strokes count as barlines, and one rest of 8 came out
+    as two empty bars and a rest of 6, which the bar numbers had set
+    (2027-01-01)."""
+    lacks = count - held
+    if lacks < 1:
+        return None
+    before = 0
+    while before < lacks and index - before > 0 and _empty(measures[index - before - 1]) \
+            and measures[index - before].find("print") is None:
+        before += 1
+    after = 0
+    end = index + held
+    while before + after < lacks and end + after < len(measures) and _empty(measures[end + after]) \
+            and measures[end + after].find("print") is None:
+        after += 1
+    if before + after != lacks:
+        return None
+    first, rest = index - before, measures[index].find("note")
+    style = next(s for s in measures[index].findall("attributes/measure-style")
+                 if s.find("multiple-rest") is not None)
+    if rest is None or any(line.get("location", "right") == "right" or line.find("repeat") is not None
+                           for m in measures[first:index] for line in m.findall("barline")):
+        return None
+    for k in [*range(first, index), *range(end, end + after)]:
+        for gap in [c for c in measures[k] if c.tag in ("forward", "backup")]:
+            measures[k].remove(gap)
+        at = next((n for n, c in enumerate(measures[k]) if c.tag == "barline"
+                   and c.get("location", "right") == "right"), len(measures[k]))
+        measures[k].insert(at, copy.deepcopy(rest))
+    if before:
+        measures[index].find("attributes").remove(style)
+        attributes = measures[first].find("attributes")
+        if attributes is None:
+            attributes = ET.Element("attributes")
+            measures[first].insert(1 if measures[first].find("print") is not None else 0, attributes)
+        attributes.append(style)
+    style.find("multiple-rest").text = str(count)
+    return first
+
+
 def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dict]:
     """The doubts of a bar written again as the rests its cells are."""
     counts = one["cells"]
@@ -999,6 +1051,14 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      f"and the count was read off the original and written in "
                                      f"({count - 1} bars added; the bars after are renumbered).  "
                                      "Nothing else checks the number: look at it"})
+        elif held is not None and count is not None and count != held and len(parts) == 1 \
+                and (begins := _with_empties(now, at, held, count)) is not None:
+            doubts.append({**base, "measure": begins, "number": now[begins].get("number"),
+                           "kind": KIND, "resolved": RESOLVED,
+                           "suggestions": [],
+                           "detail": f"a rest of {count} bars, as the number over or under it on the original "
+                                     f"says: the reading had {held} of them, and nothing in the "
+                                     f"{count - held} bar(s) beside them"})
         elif held is not None and count is not None and count != held and count >= 1:
             doubts.append({**base, "kind": DIFFERS, "resolved": "",
                            "suggestions": [f"a rest of {count} bars"],

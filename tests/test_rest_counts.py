@@ -513,3 +513,15 @@ def test_a_page_of_one_staff_keeps_its_counts_when_a_later_page_has_two_players(
         _two_reads({(300, 100): 10}))
     assert put == [(1, 9)]
     assert [len(p.findall("measure")) for p in tree.getroot().findall("part")] == [12, 12]
+
+
+def test_a_rest_the_file_holds_beside_empty_bars_is_one_rest_of_the_printed_count():
+    """One rest of 8 stood as two empty bars and a rest of 6."""
+    gap = "<forward><duration>4</duration></forward>"
+    tree = _score(NOTE, gap, gap, REST, REST, NOTE, counts={3: 2})
+    measures = tree.getroot().find("part").findall("measure")
+    assert rest_counts._with_empties(measures, 3, 2, 5) is None       # one bar short of it
+    assert rest_counts._with_empties(measures, 3, 2, 4) == 1
+    assert [m.findtext("attributes/measure-style/multiple-rest") for m in measures] == [
+        None, "4", None, None, None, None]
+    assert all(m.find("note/rest") is not None and m.find("forward") is None for m in measures[1:5])
