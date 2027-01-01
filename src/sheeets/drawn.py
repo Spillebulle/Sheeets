@@ -1309,19 +1309,11 @@ def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mappi
 MARKS_PLACED = "rehearsal letters put on the bar that starts under each"
 
 
-def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
-                       images: Mapping[int, object]) -> dict[int, list[Mark]]:
-    """page -> the boxed rehearsal letters found in the pictures the first
-    engine read, each with the letter the run gives it.
-
-    The boxes are found and read as `retype` finds and reads them
-    (`marks.find_marks` above each line, `marks.tidy_runs` over the piece: its rules about a run are not loosened here), but on the picture
-    the reading's boxes are measured on, so that a box has a place among the
-    bars (`places`).  One part of one staff only: above a staff of a system
-    there is another staff.
-    """
+def _boxes_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                      images: Mapping[int, object]) -> list[tuple[int, Mark]]:
+    """(page, what it says and where) of every box over a line, in order."""
     if len(tree.getroot().findall("part")) != 1 or len(witness._staves(tree)) != 1:
-        return {}
+        return []
     found: list[tuple[int, Mark]] = []
     for span in spans:
         image = images.get(span.page)
@@ -1342,6 +1334,24 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
                                             reach_spaces=reach):
                 found.append((span.page, Mark(box.text, box.x + box.width / 2,
                                               box.y + box.height / 2, box.width, box.height)))
+    return found
+
+
+def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                       images: Mapping[int, object],
+                       boxes: Sequence[tuple[int, Mark]] | None = None) -> dict[int, list[Mark]]:
+    """page -> the boxed rehearsal letters found in the pictures the first
+    engine read, each with the letter the run gives it.
+
+    The boxes are found and read as `retype` finds and reads them
+    (`marks.find_marks` above each line, `marks.tidy_runs` over the piece: its rules about a run are not loosened here), but on the picture
+    the reading's boxes are measured on, so that a box has a place among the
+    bars (`places`).  One part of one staff only: above a staff of a system
+    there is another staff.
+    """
+    if len(tree.getroot().findall("part")) != 1 or len(witness._staves(tree)) != 1:
+        return {}
+    found = _boxes_in_picture(tree, spans, readings, images) if boxes is None else boxes
     out: dict[int, list[Mark]] = {}
     for run, (letters, kept) in enumerate(
             marks_mod.tidy_runs([mark.text for _page, mark in found])):
@@ -1349,6 +1359,89 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
             page, mark = found[at]
             out.setdefault(page, []).append(Mark(text, mark.x, mark.y, mark.width, mark.height,
                                                  run=run))
+    return out
+
+
+NUMBERS_PLACED = "boxed numbers put on the bar that starts under each"
+#: So many boxed numbers, each the number of its bar, prove they are marks.
+NUMBERS = 3
+
+
+BOXED_NUMBER = "boxed-number-"            # the id of each until it is proved
+
+
+def _numbers_in(found: Sequence[tuple[int, Mark]]) -> list[tuple[int, Mark]]:
+    """The boxes that hold a number, where there are enough and they ascend."""
+    held = [(page, mark) for page, mark in found if re.fullmatch(r"[1-9]\d{0,2}", mark.text)]
+    numbers = [int(mark.text) for _page, mark in held]
+    return held if len(held) >= NUMBERS and numbers == sorted(set(numbers)) else []
+
+
+def numbers_under(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                  found: Sequence[tuple[int, Mark]]) -> None:
+    """Put each boxed number on the bar that starts under it, for `numbers_proved`
+    to judge once every bar is in its place.  One staff only."""
+    held, staves = _numbers_in(found), witness._staves(tree)
+    if not held or len(staves) != 1 or next(tree.iter("rehearsal"), None) is not None:
+        return
+    measures = staves[0][0].findall("measure")
+    bars = {span.page: places.on_page(tree, span, readings.get(span.page)) for span in spans}
+    for page, mark in held:
+        bar = bar_under(mark, bars.get(page) or [])
+        if bar is None:
+            continue
+        k = max((n + 1 for n, child in enumerate(measures[bar.index])
+                 if child.tag in ("print", "attributes")), default=0)
+        made = _rehearsal(mark.text)
+        made.set("id", f"{BOXED_NUMBER}{page}-{mark.text}")
+        measures[bar.index].insert(k, made)
+
+
+def numbers_proved(tree: ET.ElementTree) -> list[dict]:
+    """Rehearsal marks that are numbers in a frame, read off a scan's picture:
+    kept where they prove themselves, else taken out and said.
+
+    Most such marks are the number of their own bar, and that is the proof: at
+    least three, and three of every five, have to stand over the bar of that
+    number.  One that then stands over another number stays where it is
+    printed and is an open doubt, for bars are missing before it, or too many.
+    Plain counting numbers, 1, 2, 3 ..., prove themselves as letters do.
+    Until 2027-01-01 boxes that were no run of letters were said to be
+    unreadable: seven of seven were read right on the piece that showed it."""
+    out: list[dict] = []
+    for part in tree.getroot().findall("part"):
+        stands = [(measure, direction, "".join(direction.itertext()).strip())
+                  for measure in part.findall("measure") for direction in measure.findall("direction")
+                  if (direction.get("id") or "").startswith(BOXED_NUMBER)]
+        if not stands:
+            continue
+        measures = part.findall("measure")
+        at = [next(k for k, m in enumerate(measures) if m is measure) for measure, _d, _t in stands]
+        numbers = [int(text) for _m, _d, text in stands]
+        named = " ".join(text for _m, _d, text in stands)
+        right = sum(measure.get("number") == text for measure, _d, text in stands)
+        counting = numbers == list(range(1, len(numbers) + 1)) and len(numbers) >= NUMBERS
+        if at != sorted(set(at)) or not (right >= NUMBERS and right >= 0.6 * len(stands) or counting):
+            for measure, direction, _text in stands:
+                measure.remove(direction)
+            out.append({"kind": MARKS, "page": None, "part": part.get("id"), "resolved": "",
+                        "detail": f"{len(stands)} boxed number(s) stand over the staves ({named}), and the "
+                                  "bars under them have other numbers in the reading: bars may be missing "
+                                  "or too many; none was written",
+                        "suggestions": [f"write in the rehearsal marks {named}"]})
+            continue
+        for index, (measure, direction, text) in zip(at, stands):
+            direction.attrib.pop("id")
+            if not counting and measure.get("number") != text:
+                out.append({"kind": MARKS, "page": None, "part": part.get("id"), "measure": index,
+                            "number": measure.get("number"), "resolved": "", "suggestions": [],
+                            "detail": f"the original has the boxed number {text} over this bar, and the "
+                                      f"reading counts it as bar {measure.get('number')}: bars before it "
+                                      "are missing or too many"})
+        out.append({"kind": MARKS, "page": None, "part": part.get("id"), "resolved": NUMBERS_PLACED,
+                    "suggestions": [],
+                    "detail": f"{len(stands)} boxed number(s) were found ({named}), and each is put on the "
+                              "bar that starts under its box"})
     return out
 
 
@@ -1562,7 +1655,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     letters found in the picture are put on the bars under them
     (`place_letters`), and the fermatas the detector saw are doubts."""
     if not drawn:
-        letters = letters_in_picture(tree, spans, readings, images or {})
+        boxes = _boxes_in_picture(tree, spans, readings, images or {})
+        letters = letters_in_picture(tree, spans, readings, images or {}, boxes)
+        if not letters:
+            numbers_under(tree, spans, readings, boxes)
         return [*place_letters(tree, spans, readings, letters),
                 *fermatas(tree, spans, readings, drawn, seen)], set()
     heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})

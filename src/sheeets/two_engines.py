@@ -3001,6 +3001,7 @@ def read_with_two_engines(
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
+        numbers_proved(tree, doubts)
 
         try:  # a first bar the page counts, numbered 0
             from . import begins_again
@@ -3770,6 +3771,20 @@ def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
     doubts.extend(Doubt(**fields) for fields in found)
     if found:
         say(f"segno, coda and the words that go with them: {len(found)} doubt(s)")
+
+
+def numbers_proved(tree: ET.ElementTree, doubts: list[Doubt]) -> None:
+    """The numbers in frames put on their bars (`drawn.numbers_proved`), after
+    the last step that changes how many bars there are and before the bars are
+    numbered anew by movement."""
+    from . import drawn
+
+    found = drawn.numbers_proved(tree)
+    doubts.extend(Doubt(**fields) for fields in found)
+    if any(fields["resolved"] for fields in found):
+        for doubt in doubts:
+            if doubt.kind == drawn.MARKS and not doubt.resolved and "box-like shape(s)" in doubt.detail:
+                doubt.resolved = drawn.NUMBERS_PLACED
 
 
 def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,
