@@ -8,12 +8,13 @@ in `NOTES.md`, "The notes a drawn page draws".
 """
 
 import copy
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import pytest
 from drawn_page import DOWN, HEAD, LEFT, MUSIC, SPACE, TOP, WIDE, Page
 
-from sheeets import drawn, drawn_bars, drawn_notes, vector
+from sheeets import drawn, drawn_bars, drawn_notes, vector, witness
 from sheeets import notes as notes_mod
 from sheeets.transcribe import Doubt, PageRead
 
@@ -415,6 +416,18 @@ def test_two_brackets_of_three_are_two_tuplets():
 
 
 # ---------------------------------------------------------------------- beams
+
+def test_a_line_with_a_bar_put_in_is_still_held_against_its_drawing():
+    """A bar put in for a repeat sign, once given to its printed bar, had the
+    whole line refused, and with it a head the drawing had written in
+    (2027-01-01)."""
+    bars = [ET.Element("measure", {"id": f"{witness.PUT_IN}1"} if k == 1 else {}) for k in range(3)]
+    for index in (1, None):
+        placed = [SimpleNamespace(index=at, cut=0, bar=SimpleNamespace(count=1)) for at in (0, index, 2)]
+        assert drawn_notes._indices(placed, bars) == [0, 1, 2]
+    placed[2].index = None                 # no bar put in there
+    assert drawn_notes._indices(placed, bars) is None
+
 
 def test_a_beam_drawn_across_a_barline_is_one_beam():
     page, held = Score(), []

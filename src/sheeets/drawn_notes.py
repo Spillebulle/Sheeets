@@ -62,7 +62,8 @@ def _indices(placed: Sequence[drawn_bars.Placed], measures: Sequence[ET.Element]
     """The file's bar each printed bar of a line is.  A bar put in and the
     second half of one cut have no token of the reading on them; they stand
     where the count from their neighbours puts them, and every bar that is
-    given has to agree with that count."""
+    given has to agree with that count (a bar put in may be given too:
+    `drawn_bars._put_in_since`)."""
     starts, at = [], 0
     for p in placed:
         starts.append(at)
@@ -76,7 +77,7 @@ def _indices(placed: Sequence[drawn_bars.Placed], measures: Sequence[ET.Element]
         return None
     for p, index in zip(placed, out):
         fresh = (measures[index].get("id") or "").startswith(witness.PUT_IN)
-        if (p.index is None or p.cut > 0) != fresh:
+        if (p.index is None or p.cut > 0) and not fresh:
             return None
     return out
 
