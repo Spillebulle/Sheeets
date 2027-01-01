@@ -140,6 +140,14 @@ def boxed(reading: dict, dets: Sequence[dict]) -> dict:
         if isinstance(token, dict):
             token = dict(token)
             found = dets[int(key)] if str(key).isdigit() and int(key) < len(dets) else None
+            if witness._detected(token).startswith("octave_") and (
+                    not isinstance(found, dict) or found.get("cls") != witness._detected(token)):
+                # A faint one's key is a few places off its detection: the
+                # only one of its class and confidence is it (`octave_ink`).
+                same = [d for d in dets if isinstance(d, dict)
+                        and d.get("cls") == witness._detected(token)
+                        and abs(float(d.get("conf", -1)) - witness._confidence(token)) < 0.002]
+                found = same[0] if len(same) == 1 else found
             if isinstance(found, dict) and found.get("cls") == witness._detected(token) \
                     and len(found.get("xyxy") or ()) == 4:
                 token["box"] = list(found["xyxy"])

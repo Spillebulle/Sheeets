@@ -2119,8 +2119,19 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
         failed: Exception | None = exc
     else:
         failed = None
-    found = frame.as_printed(trial, spans,
-                             {**witness.readings(Path(readings), spans), **(boxed or {})})
+    found = []
+    if boxed:       # octave lines and clefs by the figure the original has at them
+        from . import noteheads, octave_ink
+        before = copy.deepcopy(trial)
+        try:
+            found = octave_ink.as_printed(trial, spans, boxed, noteheads.page_images(
+                Path(readings), Path(readings).parent / "pages", spans))
+        except Exception as exc:
+            trial, found = before, []
+            if warnings is not None:
+                warnings.append(f"the octave signs were not held against the original ({exc})")
+    found += frame.as_printed(trial, spans,
+                              {**witness.readings(Path(readings), spans), **(boxed or {})})
     try:
         if failed is not None:
             raise failed
@@ -2990,12 +3001,22 @@ def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
                ) -> dict[int, list[tuple[str, Sequence[float]]]]:
     """page -> (class, box) of each thing the first engine's detector was sure
     enough of to count as seen (`drawn.sure_of`)."""
-    from . import drawn
+    from . import drawn, noteheads, octave_ink, rhythm
 
-    return {span.page: [(d.get("cls", ""), d["xyxy"])
+    seen = {span.page: [(d.get("cls", ""), d["xyxy"])
                         for d in _detections(Path(pages), span.page) or ()
                         if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
             for span in spans}
+    signed = [span for span in spans if any(
+        name.startswith("octave_") or octave_ink._CLEF.match(name) for name, _b in seen[span.page])]
+    if not signed:
+        return seen
+    readings = Path(pages).parent / "xml"
+    try:            # an octave line or clef by the number the original has at it
+        return octave_ink.boxes_as_read(seen, rhythm.load(readings, pages, signed),
+                                        noteheads.page_images(readings, pages, signed))
+    except Exception:
+        return seen
 
 
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
