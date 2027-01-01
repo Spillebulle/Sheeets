@@ -22327,3 +22327,23 @@ build: 2 without the library before, 0 after, and "Try again" 0 of 2 before. So 
 the fault about every time, and the emulator, where it was one start in three, has the last word.
 
 Trap: a test that takes a `Proxy` for a shelf must answer `then` with nothing, or `await` never ends.
+
+## Builds that clean up after themselves (tidy-builds, 2027-01-01)
+
+Docker's classic builder, which the servers use, gives the name to the new image and leaves the one before it without any. Nothing took those
+away: 107 on pancake (10 November to 22 December, at least 47 GB of a 266 GB disk that stood at 91 %) and 69 on fridge (32.5 GB came free
+when they went, half a minute, 2027-01-01). The owner: "go and inform sheets to clean up after itself, this is unacceptable".
+
+- **`tools/leftovers.py`** chooses. An image goes when it has no name, no container was made from it (a stopped one counts) and its own build lines
+  say it is ours: the Dockerfile's ENV line with `SHEEETS_AUDIVERIS`. Tried on fridge's 73 unnamed images: the 69 listed by hand, two builds of
+  ours that broke off on 30 November, and neither of Immich's two, which stand there without a name but with a digest.
+- **One by one, by id, each looked at again first, never `force`, never a prune.** On fridge a prune of unused volumes would take Immich's database,
+  which is mounted by its path and looks unused.
+- **The release** tidies a server only after the checks on it passed: the running image and `:previous` stay, `:rolled-back` goes. A release
+  that fails takes nothing away. The replaced containers' unnamed `/data` and `/work` volumes go too, if they were empty before the deploy.
+- **Left behind all the same** is a WARNING in the release's table, never a failure: by then it is live and checked.
+- An unfinished build is left for a day: one that is under way has an unnamed image after each step, and looks the same.
+- `docker/remote.py build` by hand takes away the image it took the name from (`--keep` does not); `docker/remote.py tidy 6 --look` only says.
+- The containers `docker/remote.py run` makes carry a label; one left by a script that was stopped goes after a day. One from before the label
+  (`naughty_moore`, 19 December, made and never started) still held an image on pancake when this was written.
+- Cost: what a test image alone had in the cache is built again the next time, about 90 s.
