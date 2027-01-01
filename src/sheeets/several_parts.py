@@ -396,8 +396,9 @@ def later_doubts(read, begins: Sequence[tuple[int | None, bool]], made: Transcri
         page = result.pages[0].page if result.pages else None
         if number:
             out.append(Doubt(
-                LATER, f"{name} begins at bar {number} in the original: the page its first "
-                f"{number - 1} bar(s) are on is not in this file, and they are not in the reading",
+                LATER, f"{name} begins at bar {number} in the original: its first "
+                f"{number - 1} bar(s) are on a page that is missing from the original, and they "
+                "are not in the reading",
                 page=page, part=first, measure=lead, number=str(number),
                 resolved=f"numbered from {number}, as the original prints" if sure else ""))
         else:

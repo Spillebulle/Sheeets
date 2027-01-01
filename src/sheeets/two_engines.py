@@ -2799,6 +2799,8 @@ def read_with_two_engines(
         # a bar put in here is one no reading has.
         main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
                                      text_block, warnings, say)
+        main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
+                            leave=[*(stretches or {}), *(drawn or {})])
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
@@ -3346,6 +3348,50 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     if unread:
         say(f"{unread} multi-bar rest(s) whose count could not be read: the bars after "
             "each are numbered too low")
+    return main
+
+
+def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
+                 doubts: list[Doubt], front: dict | None, text: dict | None,
+                 warnings: list[str], say, leave: Sequence[int] = ()) -> TranscribeResult:
+    """The rests of many bars the first engine ran into the bar of music
+    beside them, put in (`rest_run_in`, which has the rule).  After
+    `bars_as_drawn`, which has the better witness where there is one, and like
+    it everything that names a bar moves.  On a copy: a failure leaves the
+    file as it was."""
+    from . import drawn_bars, rest_counts, rest_run_in, rhythm
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        trial, items = copy.deepcopy(tree), copy.deepcopy((text or {}).get("items") or [])
+        found, put, done = rest_run_in.as_printed(
+            trial, main.pages, rhythm.load(readings, pages, main.pages),
+            rest_counts.images(readings, pages, main.pages), leave=leave, items=items)
+    except Exception as exc:
+        warnings.append(f"the rests run into the bar beside them were not looked for ({exc})")
+        return main
+    if put:
+        was = [m.get("number") or "" for m in tree.getroot().find("part").findall("measure")]
+        now = [m.get("number") or "" for m in trial.getroot().find("part").findall("measure")]
+        drawn_bars.move(doubts, put, was, now)
+        for entry in (front or {}).get("movements") or []:
+            if isinstance(entry.get("measure"), int):
+                entry["measure"] = drawn_bars.shifted(entry["measure"], put)
+        if text:
+            text["items"] = items
+        spans, before = [], 0
+        for span in main.pages:
+            more = sum(count for _at, count, page in put if page == span.page)
+            spans.append(replace(span, first_measure=span.first_measure + before,
+                                 measures=span.measures + more))
+            before += more
+        main = replace(main, pages=spans, measures=main.measures + before,
+                       parts=[{**entry, "measures": len(now)} for entry in main.parts])
+        tree._setroot(trial.getroot())
+        rest_run_in.settle(doubts, done, put)
+        say(f"{len(put)} rest(s) the first engine ran into the bar beside them put in: "
+            f"{before} bar(s)")
+    doubts.extend(Doubt(**fields) for fields in rest_run_in.not_said(doubts, found))
     return main
 
 
