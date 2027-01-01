@@ -79,6 +79,7 @@ async function turns(name, command) {
   (all.turns[name] ??= []).push(g); log(label, name, "keys apart", g.gaps.join(" "), "| page after the turn", g.leaves.map((x) => x[0] ?? "never").join(" "), "| markings after their page", g.leaves.map((x) => x[1] ?? "never").join(" "));
 }
 function memory(name) {
+  if (process.env.EMULATOR) return;     // (asked there, the app died of it each time: it runs the tablet's code translated)
   const kb = (who) => { try { const t = adb("shell", "dumpsys", "meminfo", who); return { pss: +(/TOTAL PSS:\s+(\d+)/.exec(t)?.[1] ?? 0), graphics: +(/Graphics:\s+(\d+)/.exec(t)?.[1] ?? 0) }; } catch { return { pss: 0, graphics: 0 }; } };
   // (the page itself lives in a process of the WebView's; the last one begun is ours where there are several)
   const own = kb(PKG), rest = sh("ps -A -o PID,NAME | grep sandboxed_process | sort -n | tail -1").split(/\s+/)[0], page = rest ? kb(rest) : { pss: 0, graphics: 0 }, mb = (k) => Math.round(k / 1024);
@@ -95,13 +96,13 @@ try {
   if (!process.env.EMULATOR) { mkdirSync(LOCK); undo.push(() => rmSync(LOCK, { recursive: true })); writeFileSync(join(LOCK, "who"), "app, the test app beside the user's, about 15 minutes");
     if (!/mWakefulness=Awake/.test(sh("dumpsys power")) || /mDreamingLockscreen=true/.test(sh("dumpsys window"))) throw new Error("the tablet is asleep or locked: ask for it to be unlocked"); }
   const was = sh("settings get global low_power"); if (was !== "1") { sh("settings put global low_power 1"); undo.push(() => sh(`settings put global low_power ${was === "null" ? 0 : was}`)); }
-  if (process.env.EMULATOR) { sh("pm disable-user --user 0 com.google.android.gms; true"); sh("settings put global heads_up_notifications_enabled 0"); }   // (Play services die now and then there, and take every app with them that asked them for a font)
+  if (process.env.EMULATOR) { sh("pm disable-user --user 0 com.google.android.gms; true"); sh("settings put global heads_up_notifications_enabled 0"); sh("wm size 1200x1920"); sh("wm density 240"); await sleep(3000); }   // (Play services die now and then there, and take every app with them that asked them for a font)
   const own = sh("pm list packages io.github.spillebulle.sheeets"); log("installed before:", own.replace(/\s+/g, " "));
   if (own.split(/\s+/).includes(`package:${PKG}`)) adb("uninstall", PKG);
   log(adb("install", apk).trim()); undo.push(() => adb("uninstall", PKG)); adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`); undo.push(() => adb("reverse", "--remove", `tcp:${PORT}`));
   sh(`am start -W -n ${PKG}/.MainActivity`); await attach(); await until("document.readyState === 'complete'");
   await ev(`localStorage.setItem("sheeets.server", ${JSON.stringify(base)}); localStorage.setItem("sheeets.token", ${JSON.stringify(readFileSync(join(data, "token"), "utf8").trim())}); 1`); await sleep(800);
-  await start(1500); await calibrate(); all.version = await ev(`document.documentElement.outerHTML.length && fetch("/").then(() => navigator.userAgent)`); all.screen = await ev("[innerWidth, innerHeight, devicePixelRatio].join(' ')");
+  await start(1500); await calibrate(); all.version = await ev(`document.documentElement.outerHTML.length && fetch("/").then(() => navigator.userAgent)`); all.screen = await ev("[innerWidth, innerHeight, devicePixelRatio].join(' ')"); if (await ev("innerWidth > innerHeight")) throw new Error("the tablet lies on its side: it is to stand upright, as it is played from");
   all.rate = (sh("dumpsys display").match(/mActiveRenderFrameRate=([\d.]+)/) ?? [])[1] ?? "?"; log(label, "signed in,", all.screen, all.rate, "Hz, battery saver", sh("settings get global low_power"));
   // the copy of the library, pages and pictures: until nothing is added for 8 seconds
   const count = () => ev(`(async () => { const n = []; for (const d of await indexedDB.databases()) { if (!/^sheeets/.test(d.name)) continue; const db = await new Promise((ok, no) => { const q = indexedDB.open(d.name); q.onsuccess = () => ok(q.result); q.onerror = no; }); for (const s of db.objectStoreNames) n.push(s + " " + await new Promise((ok) => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => ok(q.result); })); db.close(); } return n.join(", "); })()`);

@@ -73,13 +73,15 @@ async function main() {
   async function press(tag, name, pick, shows, then) {
     if (ONLY && name !== ONLY) return;
     const at = await spot(pick); if (!at) { (all[tag + name] ??= []).push({ failed: "not in sight" }); bad++; return; }
-    await sleep(500); await run(`Object.assign(__w, { on: true, down: null, up: null, took: [], long: [], shows: ${JSON.stringify(shows)} }); 1`); await finger(at);
-    await sleep(600); try { if (then) await until(then); } catch (e) { (all[tag + name] ??= []).push({ failed: String(e.message) }); bad++; return; }
+    await sleep(500); await run(`Object.assign(__w, { on: true, down: null, up: null, took: [], long: [], shows: ${JSON.stringify(shows)} }); 1`); const prof = process.env.PROFILE?.split(",").includes(name); if (prof) { await send("Profiler.enable"); await send("Profiler.setSamplingInterval", { interval: 200 }); await send("Profiler.start"); } await finger(at);
+    await sleep(600); if (prof) { const { profile } = await send("Profiler.stop"), by = new Map(), kids = new Map(profile.nodes.map((n) => [n.id, n])), up = new Map(); for (const n of profile.nodes) for (const c of n.children ?? []) up.set(c, n.id);
+      const label = (n) => `${n.callFrame.functionName || "(anonymous)"}:${n.callFrame.lineNumber + 1}`, tot = new Map(); profile.samples.forEach((id, i) => { const ms = (profile.timeDeltas[i + 1] ?? 0) / 1000, n = kids.get(id); by.set(label(n), (by.get(label(n)) ?? 0) + ms); const seen = new Set(); for (let k = id; k; k = up.get(k)) { const l = label(kids.get(k)); if (!seen.has(l)) { seen.add(l); tot.set(l, (tot.get(l) ?? 0) + ms); } } });
+      const show = (m, k) => [...m].filter(([l]) => !/^\((idle|root|program)/.test(l)).sort((x, y) => y[1] - x[1]).slice(0, k).map(([l, v]) => `${l} ${v.toFixed(1)}`).join("\n   "); console.log(`PROFILE ${name}\n self:\n   ${show(by, 22)}\n with what it calls:\n   ${show(tot, 40)}`); } try { if (then) await until(then); } catch (e) { (all[tag + name] ??= []).push({ failed: String(e.message) }); bad++; return; }
     const got = await run(`(() => { __w.on = false; const t = (o, names) => { if (!o) return; const seen = new Set(); let ms = 0; for (const [n, at, a, b] of __w.took) if (names.includes(n) && Math.abs(a - o.from) < 60 && !seen.has(n)) { seen.add(n); ms += b - a; } o.hands = seen.size ? Math.round(ms * 10) / 10 : null; }; t(__w.down, ["pointerdown", "touchstart", "pointerenter", "pointerover"]); t(__w.up, ["pointerup", "touchend", "mousedown", "mouseup", "click"]); return { down: __w.down, up: __w.up, long: __w.long, took: __w.took.map((x) => x.map((v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))) }; })()`); (all[tag + name] ??= []).push(got.up ? got : { failed: "the press did not arrive" }); if (!got.up) bad++;
   }
   const VISIBLE = (css) => `return [...document.querySelectorAll(${JSON.stringify(css)})].find((b) => { const q = b.getBoundingClientRect(); return q.width && b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)); });`;
   const D = "document.querySelector('[data-split-dialog]')", BOX = (k) => `document.querySelectorAll('[data-some-rows] > .row:not([hidden]) input')[${k}]`;
-  for (const [name, id] of Object.entries(ids)) {
+  for (const [name, id] of Object.entries(ids).filter(([n]) => !process.env.PIECE || n === process.env.PIECE)) {
     const tag = `${name}: `; await run(APP ? `location.hash = ${JSON.stringify(`#/piece/${id}/check`)}; 1` : `location.href = ${JSON.stringify(`${base}/?${mark}#/piece/${id}/check`)}; 1`); await sleep(300); await run("location.reload(); 1"); await sleep(2000);
     await until("document.querySelector('.page svg, .page canvas')", 60000); await sleep(4000); await run(WATCH);
     if (!DIRECT) {       // where the page lies on the glass: one touch on a sheet laid over everything, which the app does not hear
@@ -98,7 +100,7 @@ async function main() {
       await press(tag, "close the places", "return document.querySelector('[data-some-rows] [aria-expanded=true]')", "!document.querySelector('[data-some-rows] [aria-expanded=true]')");
       await press(tag, "look at the original", "return [...document.querySelectorAll('[data-some-rows] .row:not([hidden]) > .eye[aria-pressed=false]')].at(-1)", "document.querySelector('[data-seen]')", "document.querySelector('[data-seen] img')?.complete");
       await press(tag, "close the original", "return document.querySelector('.eye[aria-pressed=true]')", "!document.querySelector('[data-seen]')");
-      await press(tag, "Leave out the others", "[data-others]", "!document.querySelector('[data-others]')");
+      await press(tag, "Leave out the others", "[data-others]:not(.gone)", "!document.querySelector('[data-others]:not(.gone)')");
       if (ONLY) { await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1"); await sleep(300); if (await run("!!document.querySelector('[data-some-of]')")) { const e = await spot(VISIBLE("[data-more]")); if (e) await finger(e); } await sleep(500); continue; }
       // what may be a chosen one's is not left out by that press: each is, one by one, before the piece can be made
       for (let m = 0; m < 12 && await run("document.querySelector('[data-some-make]').disabled"); m++) { const e = await spot("return [...document.querySelectorAll('[data-some-rows] .row:not([hidden]) > .out:not([hidden])[aria-pressed=false]')][0]"); if (!e) break; await finger(e); await sleep(350); }
