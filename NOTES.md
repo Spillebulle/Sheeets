@@ -22289,3 +22289,41 @@ processor in its warnings. Taken while idle: said within 61 s, back after 80 s.
 - A given-back piece keeps its count of attempts: one that takes the card down each time is failed after three, not read for ever.
 - The campaign's containers on fridge (`tools/remote/camp.py`) are made with the reservation alone and lose the card the same way; with this
   branch's code their reading stops and says so.
+
+## A start that stands, and an edit on the disk with its frame (offline-safe, 2027-01-01)
+
+Two faults found by `qa` in 0.9.3 before its release, on an Android 14 emulator with the release-signed APK.
+
+**80 of 240 starts after a loss showed no library**, only "The server could not be reached", and "Try again" helped 0 of 26 times.
+`public/early.js` opens the database while the code is still being read, and lets go of it where there was none. While that is being undone the
+request already has `readyState "done"` and hands out a connection. `shelf.ts` looked at the request, took that connection, was refused everything after ("A version
+change transaction is running"), and `startCopy` swallowed the error. Mended in three places:
+
+- `early.js` hands over a promise of what came of it, from the request's own events; nobody looks at a request's state any more.
+- `offline/begin.ts`: a start has several ways to stand, tried in order: database and files, the same once more, the database alone (where it holds a library), this
+  run's memory with the files behind it, the database alone though it is empty, memory alone. Anything but the first is said in Settings ("Without a network"); the last,
+  where nothing is kept, on every screen ("Nothing kept here"). A database that does not answer in 8 s is a failure like another.
+- "Try again" begins the copy again (`copyAgain`), unless something was said since that only the present one holds. A copy that comes after the
+  screen has given up on the server (a start slower than 3 s) is shown by itself.
+
+**An edit was lost if the app died within about 0.6 s of it** (21 of 21 killed 0.29 to 0.62 s after). `localkeep.ts` waited 400 ms, and
+that was half of it: `localStorage` reaches the disk late, so after a kill it is there and *old*, and a start looked in the files only where it was *gone*. Writing sooner alone would
+have mended nothing. Now what is dear (the server, the token, edits not sent, the viewer's settings not sent) has a space of its own, `dear`, is written as it is said, and
+each such change is counted in both places (`sheeets.count`): a start takes whichever is later. That works for letting go too: edits sent just before a kill were there
+again at the next start, to be sent twice.
+
+**Only what is new is written.** The history of a piece is written whole with each edit and has no end. Handing it over whole costs the page's thread, at x6 on the PC:
+100 edits (12 KB) 0.6 ms, 500 (61 KB) 2.3 to 3.5, 2,000 (245 KB) 13.4, 5,000 (612 KB) 30 to 43. From 16,000 letters on a change is written as a part behind the whole text
+(from where, to where, what is between), 200 parts at most, found by comparing slices: 0.2 ms at 2,000 edits, 0.6 at 5,000, 600 bytes handed over. `Autosave.keep` writes the history first,
+so that what changes with every press lies together behind it. An undo back past a batch already sent still writes it whole.
+
+What a press pays, both builds in Edge at x6, by turns, twice; from `localStorage.setItem` until the thread is free, all of it *after* the frame that shows
+the edit (`painted`): 1.0 ms to 1.6 at 20 edits, 1.3 to 2.3 at 100, 1.6 to 2.6 at 500, 2.6 to 3.5 at 2,000, 5.8 to 7.8 at 5,000. The whole text 400 ms later, which could land in a
+later press, is gone. Before the frame nothing is added but for a doubt's choice taken (`take`), which has always been kept in the press itself. **Not measured on the tablet.**
+
+`app/tools/loss-walk.mjs <base> <token> <losses> before=<web> after=<web>` (localhost, Edge, about a minute) does all of it with the files played by the script: the library after each loss
+with no server, the first opening made to fail, every opening made to fail, "Try again", and an edit whose `localStorage` never reached the disk. 107 losses for each
+build: 2 without the library before, 0 after, and "Try again" 0 of 2 before. So rare on this PC that the count alone says little; `shelf.test.ts` brings
+the fault about every time, and the emulator, where it was one start in three, has the last word.
+
+Trap: a test that takes a `Proxy` for a shelf must answer `then` with nothing, or `await` never ends.

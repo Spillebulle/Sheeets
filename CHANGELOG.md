@@ -4,6 +4,15 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.9.3
+
+- What the app keeps on the device is kept twice. If the system empties the app's storage, as an Android tablet did once, the library, set lists, markings and edits not sent yet come back from the app's own files, also with no network.
+- An edit is safe on the device the moment you see it. Before, one made less than a second before the app was killed or the battery died could be lost.
+- The app starts with your library even where its storage has trouble, and Settings says so. "Try again" on the start screen now looks for the copy on the device again too.
+- Edits sent just before the app was killed are no longer sent a second time.
+- When the server's reader loses its graphics card it says so, gives the piece back and restarts to get the card again. The top bar shows "No graphics card" or "Fast reader away" until it is back.
+- The server has to be updated to this release too.
+
 ## 0.9.2
 
 - Pages turn as fast as you can press, at full sharpness: a page is never shown blurred first. In the apps every piece is made ready on the device ahead, about two minutes after this update.

@@ -14,12 +14,13 @@ import { GLANCED_BY, pictureMade, tidyGlances } from "../piece/flatpic";
 import { between } from "../quiet";
 import { clearPictures } from "../piece/flatpic";
 import { copySounds, setWays } from "../soundfiles";
-import { guarded, type Guarded } from "./guard";
+import { AMISS, begin, type Footing } from "./begin";
+import type { Guarded } from "./guard";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
 import { calm, type Calm } from "./polite";
 import { allTwins, alsoTwin, losses, theSafe, type Loss } from "./safe";
-import { memoryShelf, openShelf, type Shelf } from "./shelf";
+import { openShelf, type Shelf } from "./shelf";
 
 const ON = "sheeets.offline";
 const SHAPES = "sheeets.shapes";
@@ -40,10 +41,12 @@ export const link = $state({
   busy: false, done: 0, total: 0,
   checked: 0,                        // when everything was last here, ms
   trouble: "",
+  footing: "whole" as Footing,       // what the copy stands on (`begin.ts`)
+  amiss: "",                         // and what is wrong with it, in words
   mended: null as Loss | null,       // the last time the WebView lost what was here, and the app's own files had it
 });
 
-let local: Local | null = null, shelf: Shelf | null = null;
+let local: Local | null = null;
 /** The copy's own way to the server, past the count of what screens ask. */
 let copyApi: Api | null = null;
 /** And its way to ask for a drawn page by it: no editor is started. */
@@ -98,25 +101,23 @@ async function openMarks(from: Shelf): Promise<void> {
   });
 }
 
-/** Before the first screen.  Never in its way for long. */
-export async function startCopy(first: string[] = []): Promise<void> {
-  if (!shell) return;
-  try { link.on = localStorage.getItem(ON) !== "0"; } catch { /* on */ }
-  let mending = false;
-  const start = (async () => {
-    const plain = await openShelf().catch(() => memoryShelf()), safe = theSafe();
-    const kept = safe ? await guarded(plain, safe, () => { mending = true; }).catch((e) => { console.warn("The app's own files are not used this time:", e); return null; }) : null;
-    shelf = kept?.shelf ?? plain;
-    const made = new Local(shelf, (input, init) => fetch(input, init), () => server.base, () => session.token, {
+let starting: Promise<void> | null = null, mending = false;
+
+/** The copy begun, on the best there is to be had (`begin.ts`). */
+function startOn(first: string[]): Promise<void> {
+  return (starting ??= begin({ open: () => openShelf(), safe: theSafe(), mending: () => { mending = true; } }, async (from, kept) => {
+    const made = new Local(from, (input, init) => fetch(input, init), () => server.base, () => session.token, {
       changed: tally,
       back: () => { sendMarks().finally(() => soon(1000)); },
       // (an edit sent while online changes nothing a screen does not know)
       written: (queued) => { if (queued) link.sent++; soon(20_000); },
     });
     const checked = made.fact<number>("checked"), pieces = made.fact<number>("pieces");
-    await Promise.all([made.open(first), openMarks(shelf)]);
+    await Promise.all([made.open(first), openMarks(from)]);
     made.keeping = link.on;
     if (kept && (kept.said || kept.answers)) await made.doneAgain();
+    const [last, many] = [(await checked) ?? 0, (await pieces) ?? 0];
+    // (nothing below fails: what is tried after a failure finds everything as it was)
     local = made;
     copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
     copyDesk = new Desk(copyApi, () => null);
@@ -125,13 +126,32 @@ export async function startCopy(first: string[] = []): Promise<void> {
     way.kept = (path) => made.atHand(path);
     way.forget = forget;
     way.entered = () => soon(5000);      // the first look is not at a quarter past
-    link.here = true;
-    link.checked = (await checked) ?? 0;
-    link.pieces = (await pieces) ?? 0;
+    link.checked = last;
+    link.pieces = many;
     link.mended = losses().filter((l) => l.what !== "local").at(-1) ?? null;
-    if (kept) void copyOn(kept);
+    return kept;
+  }).then(({ footing, made }) => {
+    link.footing = footing;
+    link.amiss = AMISS[footing];
+    // (last: the first screen asks again as it sees it, `App.svelte`)
+    link.here = true;
+    if (made) void copyOn(made, footing === "whole");
     tally();
-  })();
+  }).finally(() => { starting = null; }));
+}
+
+/** "Try again", where there is nothing to show.  A start still under way is waited for, for a while; one that came to
+ *  nothing is made once more, unless something was said since that only it holds. */
+export async function copyAgain(): Promise<void> {
+  if (!shell || (!starting && link.here && (link.footing === "whole" || local?.waiting || marks.size))) return;
+  await Promise.race([startOn(["/api/setup"]), new Promise((r) => setTimeout(r, 12_000))]).catch(() => {});
+}
+
+/** Before the first screen.  Never in its way for long. */
+export async function startCopy(first: string[] = []): Promise<void> {
+  if (!shell) return;
+  try { link.on = localStorage.getItem(ON) !== "0"; } catch { /* on */ }
+  const start = startOn(first);
   await Promise.race([start, new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
   // (the copy was lost and is being put back: with no network there is nothing to show without it)
   if (mending) await Promise.race([start, new Promise((r) => setTimeout(r, 12_000))]).catch(() => {});
@@ -169,12 +189,16 @@ const NEXT_COPY = 3000;
 /** What was lost put back, then what is new here copied to the app's own
  *  files (`safe.ts`), a record at a time and in quiet moments; for as long as
  *  the app runs. */
-async function copyOn(kept: Guarded): Promise<void> {
+let copying = false;
+async function copyOn(kept: Guarded, filled: boolean): Promise<void> {
   const rest = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   // (put away it goes on for as long as the device lets it: nothing is waited for there)
   const free = () => calm(signals, () => document.visibilityState === "hidden");
-  if (kept.answers) while (await kept.refill()) await rest(0);
+  // (a database of this run alone is not filled: each answer is read from the files as it is asked for)
+  if (kept.answers && filled) while (await kept.refill()) await rest(0);
   alsoTwin(kept.copy);
+  if (copying) return;
+  copying = true;
   await rest(FIRST_COPY);
   await keptOnce();
   copySounds();
@@ -360,6 +384,8 @@ async function forget(): Promise<void> {
   forgetUnsent();
   forgetPrefs();
   await local?.clear(true);
+  // (the copy is not in the database this time, and what is there is theirs)
+  if (link.footing === "no database" || link.footing === "nothing") try { indexedDB.deleteDatabase("sheeets"); } catch { /* it could not be opened either */ }
   await forgetPages();
   link.checked = 0; link.pieces = 0;
   tally();

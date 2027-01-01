@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, leaveServer, replaceRoute, route, server, session, shell } from "./lib/client.svelte";
   import { takeCopy } from "./lib/early";
+  import { copyAgain, link } from "./lib/offline/link.svelte";
   import { deviceFirst } from "./lib/first";
   import { pieceRoute, redirectOf } from "./lib/piece/route";
   import { screen, screenFailed } from "./lib/screens.svelte";
@@ -48,7 +49,7 @@
     if (!known) setupNeeded = null;
     known = false;
     unreachable = "";
-    const asked = server.base;
+    const asked = server.base, had = untrack(() => link.here);
     // (an account that was there is there: the first screen does not wait to hear it again)
     deviceFirst<{ needed: boolean }>(api, "/api/setup")
       .then(async (r) => {
@@ -57,8 +58,22 @@
         setupNeeded = now.needed;
         r.later.then((n) => { if (n && asked === server.base) setupNeeded = n.needed; }, () => {});
       })
-      .catch((e) => { if (asked === server.base) unreachable = e.message; });
+      .catch((e) => {
+        if (asked !== server.base) return;
+        // (asked past the copy, which has come since)
+        if (!had && link.here) tries += 1; else unreachable = e.message;
+      });
   });
+  // The copy on the device came after the screen had given up on the server.
+  $effect(() => { if (link.here) untrack(() => { if (unreachable) tries += 1; }); });
+
+  let trying = $state(false);
+  async function again() {
+    trying = true;
+    await copyAgain();
+    trying = false;
+    tries += 1;
+  }
 </script>
 
 {#snippet coming()}
@@ -86,8 +101,9 @@
       <p class="error">{unreachable}</p>
       {#if shell}
         <p class="hint">{server.base}</p>
+        {#if link.amiss}<p class="hint">The copy of the library on this device could not be opened either.</p>{/if}
         <div class="actions">
-          <button class="btn primary" onclick={() => (tries += 1)}>Try again</button>
+          <button class="btn primary" disabled={trying} onclick={again}>Try again</button>
           <button class="btn outline" onclick={leaveServer}>Change server</button>
         </div>
       {/if}

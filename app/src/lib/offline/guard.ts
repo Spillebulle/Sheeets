@@ -61,8 +61,9 @@ const within = <T>(work: Promise<T>, ms: number, otherwise: T): Promise<T> =>
 
 export type Guarded = { shelf: Shelf; copy: Twin; /** What came from the safe. */ said: number; answers: number; /** Put what is missing back in the database, one at a time; false when all of it is. */ refill(): Promise<boolean> };
 
-/** `mending`: called where the database was lost: this start takes a little longer. */
-export async function guarded(inner: Shelf, safe: Safe, mending: () => void = () => {}, wait = WAIT): Promise<Guarded> {
+/** `mending`: called where the database was lost: this start takes a little longer.  `lasting`: false where `inner` is
+ *  only of this run (`begin.ts`), which is empty at every start and no loss. */
+export async function guarded(inner: Shelf, safe: Safe, mending: () => void = () => {}, wait = WAIT, lasting = true): Promise<Guarded> {
   const files = new Map<string, string>();                // `store|key` -> its file in the safe
   let writing: Promise<unknown> = Promise.resolve(), count = 0;
   const one = <T>(what: () => Promise<T>): Promise<T> => { const done = writing.then(what); writing = done.catch(() => {}); return done; };
@@ -192,7 +193,7 @@ export async function guarded(inner: Shelf, safe: Safe, mending: () => void = ()
       }
       answers = owed.size;
       if (rows.length) await inner.putAll("listed", rows);
-      if (answers && empty) lost("copy", (globalThis as { __lost?: string }).__lost ?? "");
+      if (answers && empty && lasting) lost("copy", (globalThis as { __lost?: string }).__lost ?? "");
     }
     await inner.put("facts", WHOLE, owed.size ? "filling" : "yes").catch(() => {});
   }

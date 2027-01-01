@@ -179,6 +179,7 @@
         {:else if link.busy}Fetching{link.total ? `: ${link.done} of ${link.total} pieces here, ${bytes(link.size)}` : ""}.
         {:else if link.checked}{link.pieces} {link.pieces === 1 ? "piece" : "pieces"}, {bytes(link.size)}. Everything was here <span title={full(link.checked / 1000)}>{relative(link.checked / 1000)}</span>.
         {:else}Not everything is here yet.{/if}</div>
+      {#if link.amiss}<div class="hint" role="alert">{link.amiss}</div>{/if}
       {#if link.trouble}<div class="hint">{link.trouble}</div>{/if}
       {#if link.mended}<div class="hint">The system emptied this app's storage on this device <span title={full(link.mended.at / 1000)}>{relative(link.mended.at / 1000)}</span>. It was put back from the app's own second copy.</div>{/if}
     </div>

@@ -36,20 +36,29 @@ function noteLoss(e: IDBVersionChangeEvent): void {
 
 /** Opened before the app's code had come (`public/early.js`); null where it was not, or was not there yet. */
 async function openedEarly(name: string): Promise<IDBDatabase | null> {
-  const at = globalThis as { __shelf?: IDBOpenDBRequest }, early = at.__shelf;
-  delete at.__shelf;
+  const at = globalThis as { __shelf?: Promise<IDBDatabase | null> }, early = at.__shelf;
   if (!early || name !== "sheeets") return null;
-  try { return early.readyState === "done" ? early.result : await done(early); } catch { return null; }
+  delete at.__shelf;
+  return early;
 }
 
-export async function openShelf(name = "sheeets"): Promise<Shelf> {
-  let db = await openedEarly(name);
-  if (!db) {
-    const opening = indexedDB.open(name, 1);
-    opening.onupgradeneeded = (e) => { noteLoss(e); for (const store of STORES) opening.result.createObjectStore(store); };
-    db = await done(opening);
-  }
-  const held = db;
+async function openedNow(name: string): Promise<IDBDatabase> {
+  const early = await openedEarly(name);
+  if (early) return early;
+  const opening = indexedDB.open(name, 1);
+  opening.onupgradeneeded = (e) => { noteLoss(e); for (const store of STORES) opening.result.createObjectStore(store); };
+  return done(opening);
+}
+
+/** A store that has not answered by now is not going to: the start goes on without it (`begin.ts`). */
+const ANSWERS = 8000;
+
+export async function openShelf(name = "sheeets", limit = ANSWERS): Promise<Shelf> {
+  const opening = openedNow(name);
+  let clock: ReturnType<typeof setTimeout> | undefined, late = false;
+  const silent = new Promise<never>((_, reject) => { clock = setTimeout(() => { late = true; reject(new Error("The storage on this device did not answer.")); }, limit); });
+  opening.then((db) => { if (late) db.close(); }, () => {});
+  const held = await Promise.race([opening, silent]).finally(() => clearTimeout(clock));
   // Another window wants a newer one: let go of this.
   held.onversionchange = () => held.close();
   // The transaction is begun at once, so that what is being written when the
