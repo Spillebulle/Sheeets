@@ -1886,7 +1886,7 @@ def _no_repeat(measure: ET.Element, placed: Placed, layer: vector.Layer,
     first = min((g.x for g in placed.bar.glyphs
                  if classes.get(g.key, "").startswith(("note", "rest"))), default=placed.bar.x1)
     if any(placed.bar.x0 - 2 * line.space <= x <= first and top < line.bottom and line.top < bottom
-           for x, top, bottom in drawn._thick_uprights(layer)):
+           for x, top, bottom in drawn._thick_uprights(layer, line.space)):
         return False
     for barline in opening:
         measure.remove(barline)

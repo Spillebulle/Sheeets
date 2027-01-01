@@ -3764,12 +3764,15 @@ def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
 
     try:
         trial = copy.deepcopy(tree)
-        found, asked = jumps.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+        pictures = repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans)
+        begins = jumps.corners(trial, spans, pictures)
+        found, asked = jumps.as_printed(trial, spans, pictures)
         def page_of(index: int) -> int | None:
             return next((span.page for span in spans
                          if span.first_measure <= index < span.first_measure + span.measures), None)
 
         found += jumps.unanswered(trial, page_of, asked)
+        found += jumps.brackets(trial, page_of, begins)
         found += jumps.unended(trial, page_of)
     except Exception as exc:
         warnings.append(f"the segno and coda signs were not held against the original ({exc})")

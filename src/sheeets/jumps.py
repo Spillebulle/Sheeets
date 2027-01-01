@@ -399,6 +399,179 @@ def unended(tree: ET.ElementTree, page_of=lambda measure: None) -> list[dict[str
     return out
 
 
+#: The most bars a bracket over an ending is taken to run on to its repeat.
+LONGEST = 16
+_FIRST = re.compile(r"^\W*1\s*(?:[.,:]|st\b)", re.I)
+
+
+def _brackets(measures: Sequence[ET.Element]) -> list[list]:
+    """[first bar, last bar, its numbers] of each bracket; no numbers where
+    the engine saw a bracket and could not name what stands in it ("x")."""
+    out: list[list] = []
+    for index, measure in enumerate(measures):
+        for side in ("left", "right"):
+            for line in measure.findall("barline"):
+                for ending in line.findall("ending") if line.get("location", "right") == side else ():
+                    if ending.get("type") == "start":
+                        out.append([index, index, [int(n) for n in re.findall(r"\d+", ending.get("number") or "")]])
+                    elif out:
+                        out[-1][1] = index
+    return out
+
+
+def _clear(measures: Sequence[ET.Element]) -> None:
+    for measure in measures:
+        for line in measure.findall("barline"):
+            for ending in line.findall("ending"):
+                line.remove(ending)
+            if not len(line) and not line.attrib.keys() - {"location"}:
+                measure.remove(line)
+
+
+def _bracket(measures: Sequence[ET.Element], first: int, last: int, numbers: Sequence[int]) -> None:
+    from . import signs
+
+    _clear(measures[first:last + 1])
+    said = ",".join(map(str, numbers)) or "x"
+    for index, side, kind in ((first, "left", "start"), (last, "right", "stop")):
+        signs._into(signs._barline(measures[index], side), ET.Element("ending", {"number": said, "type": kind}))
+
+
+def corners(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tuple[dict, np.ndarray]]
+            ) -> dict[tuple[str, int], int]:
+    """(part, bar) the engine gave a bracket -> the bar it begins at, where
+    those differ: the corner of a bracket is printed a little before its
+    barline, and the engine took the bar the corner stands over (2027-01-01: a
+    rest of five bars went to the first time alone on one part, a bar of notes
+    on another).  The barline nearest the corner is the bracket's."""
+    from . import staff_text
+
+    staves = witness._staves(tree)
+    out: dict[tuple[str, int], int] = {}
+    for span in spans:
+        if span.page not in pictures:
+            continue
+        on = witness.staves_on(staves, span)
+        seen = [bar for bar in staff_text.bars_of(tree, span, pictures[span.page][0])
+                if bar.measure is not None and bar.row is not None and bar.row < len(on)]
+        for bar in seen:
+            for token in bar.tokens:
+                box = staff_text._box(token) if str(staff_text._value(token, "cls") or "").startswith("ending") else None
+                if box is None:
+                    continue
+                line = [other for other in seen if other.row == bar.row
+                        and other.box[1] < bar.box[3] and bar.box[1] < other.box[3]]
+                nearest = min(line, key=lambda other: abs(other.box[0] - box[0]))
+                if nearest.measure > bar.measure:
+                    out[(on[bar.row][0].get("id"), bar.measure)] = nearest.measure
+    return out
+
+
+def brackets(tree: ET.ElementTree, page_of=lambda measure: None,
+             begins: Mapping[tuple[str, int], int] | None = None) -> list[dict[str, Any]]:
+    """The brackets over first and second endings made whole, and said where
+    they cannot be.
+
+    The first engine writes each over one bar, whatever it is printed over:
+    of 72 first brackets in the readings of real pieces 32 stopped short of
+    their repeat, and the bars between were played both times; nine had a
+    number it has no name for ("1-3.", "1.-2.", "1st", "1.Hus."), which it
+    writes "x", and no player plays such a bar at all (2027-01-01).
+
+    * A first bracket ends at its repeat sign: it is written on to the next
+      one, past no repeat that opens and no other bracket.
+    * It begins at the barline nearest its corner (`begins`, from `corners`).
+    * One with no number is every time before the bracket that follows its
+      repeat, or the time after the one before it.
+    * A second bracket after a repeat with no first one is given it where the
+      words in a bar before say "1.".
+    What is left over is one question for each bracket."""
+    parts = [(part, part.findall("measure")) for part in tree.getroot().findall("part")]
+    back, opens = (
+        {k for _part, measures in parts for k, m in enumerate(measures)
+         if m.find(f"barline/repeat[@direction='{way}']") is not None} for way in ("backward", "forward"))
+    out, told = [], set()
+    for part, measures in parts:
+        moved: set[int] = set()
+        found = _brackets(measures)
+        for one in found:
+            first = (begins or {}).get((part.get("id"), one[0]), one[0])
+            if one[0] < first and not any(first == other[0] for other in found) and not back & set(range(one[0], first)):
+                was = one[:2]
+                one[:2] = [first, max(first, one[1])]
+                _clear(measures[was[0]:was[1] + 1])
+                _bracket(measures, *one)
+                moved.add(first)
+        starts = {first for first, _last, _numbers in found}
+
+        def repeat_of(first: int) -> int | None:
+            for k in range(first, min(first + LONGEST, len(measures))):
+                if k > first and (k in opens or k in starts):
+                    return None
+                if k in back:
+                    return k
+            return None
+
+        def say(which: Sequence[int], detail: str, suggestion: str = "", resolved: str = "") -> None:
+            if (which[0], which[-1]) not in told:
+                told.add((which[0], which[-1]))
+                out.append(_doubt(part, which, page_of(which[0]), detail, [suggestion] if suggestion else [], resolved))
+
+        for i, one in enumerate(found):
+            first, last, numbers = one
+            end, before = repeat_of(first), found[i - 1] if i else None
+            after = found[i + 1] if i + 1 < len(found) and end is not None and found[i + 1][0] == end + 1 else None
+            guessed = False
+            if not numbers:
+                if before is not None and first - 1 in back and before[1] >= first - 1 and before[2]:
+                    numbers = [max(before[2]) + 1]
+                elif after is not None and after[2] and min(after[2]) > 1:
+                    numbers = list(range(1, min(after[2])))
+                else:
+                    numbers, guessed = [1], after is None
+            if 1 in numbers and end is not None and end > last:
+                last = end
+            if [first, last, numbers] != one or first in moved:
+                was = one[:2]
+                _bracket(measures, first, last, numbers)
+                found[i] = [first, last, numbers]
+                span = _bars(part, sorted({first, last}))
+                if guessed:
+                    say([first, last], f"the original has a bracket over {span} and the number in it was not read: written as the "
+                        "first time's, and no bracket for another time was read after it",
+                        "set the number of this bracket, and the bracket after it")
+                    continue
+                say([first, last], f"the bracket over {span} is time {', '.join(map(str, numbers))}"
+                    + (" and runs to its repeat sign" if [first, last] != was else ""), "", "set to what the original shows")
+            if 1 in numbers and end is None:
+                say([first], f"a bracket for the first time stands at {_bars(part, [first])} and no end of a repeat was read "
+                    "after it: these bars are played once", "write the end of the repeat where it stands")
+            elif 1 in numbers and after is None:
+                say([first], f"a bracket for the first time stands at {_bars(part, [first])} and none for the second was read "
+                    "after its repeat", "write the second bracket where it stands")
+            elif numbers and min(numbers) > 1 and first - 1 in back and not any(a <= first - 1 <= z for a, z, _n in found):
+                begun = None
+                for k in range(first - 1, max(-1, first - 1 - LONGEST), -1):
+                    if k < first - 1 and k in back or k in starts:
+                        break
+                    if any(_FIRST.match((words.text or "").strip()) for words in measures[k].iterfind(
+                            "direction/direction-type/words")):
+                        begun = k
+                        break
+                    if k in opens:
+                        break
+                if begun is not None and min(numbers) == 2:
+                    _bracket(measures, begun, first - 1, [1])
+                    say([begun, first - 1], f"the bracket of the first time written over {_bars(part, sorted({begun, first - 1}))}: "
+                        "the words there begin with its number, and the second one follows the repeat", "",
+                        "set to what the original shows")
+                else:
+                    say([first], f"a bracket for time {', '.join(map(str, numbers))} stands at {_bars(part, [first])} and none for the "
+                        "time before it was read: the bars that belong to that time alone are played every time",
+                        "write the first bracket where it stands")
+    return out
+
+
 def unanswered(tree: ET.ElementTree, page_of=lambda measure: None, asked: Iterable[tuple[str, int]] = ()
                ) -> list[dict[str, Any]]:
     """A word that sends a player to a sign the reading does not have, and a

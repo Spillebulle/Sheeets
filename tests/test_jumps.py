@@ -137,6 +137,76 @@ def test_a_repeat_that_opens_and_never_ends_is_said():
     assert jumps.unended(_score(opens + ends, ends, opens, ends)) == []
 
 
+def _over(first, last, number, *bars):
+    """`bars` with a bracket over the bars `first` to `last`, as the file has it."""
+    bars = list(bars)
+    for at, side, kind in ((first, "left", "start"), (last, "right", "stop")):
+        bars[at] += f'<barline location="{side}"><ending number="{number}" type="{kind}"/></barline>'
+    return bars
+
+
+_OPENS, _ENDS = (f'<barline location="{side}"><repeat direction="{way}"/></barline>'
+                 for side, way in (("left", "forward"), ("right", "backward")))
+
+
+def _written(tree):
+    return jumps._brackets(tree.getroot().find("part").findall("measure"))
+
+
+def test_a_first_bracket_runs_to_its_repeat():
+    """The engine writes every bracket over one bar: the other bars of the
+    first time were played both times."""
+    bars = _over(4, 4, "2", *_over(1, 1, "1", _OPENS, "", "", _ENDS, ""))
+    tree = _score(*bars)
+    told = jumps.brackets(tree)
+    assert _written(tree) == [[1, 3, [1]], [4, 4, [2]]]
+    assert [bool(d["resolved"]) for d in told] == [True]
+    assert tree.find(".//measure[4]/barline/repeat") is not None and jumps.brackets(tree) == []
+
+
+def test_a_bracket_begins_at_the_barline_by_its_corner():
+    tree = _score(*_over(4, 4, "2", *_over(1, 1, "1", _OPENS, "", "", _ENDS, "")))
+    told = jumps.brackets(tree, begins={("P1", 1): 2})
+    assert _written(tree) == [[2, 3, [1]], [4, 4, [2]]] and all(d["resolved"] for d in told)
+    tree = _score(*_over(1, 1, "2", _ENDS, "", ""))          # never past the end of a repeat
+    jumps.brackets(tree, begins={("P1", 0): 1})
+    assert _written(tree) == [[1, 1, [2]]]
+
+
+def test_the_corner_is_looked_for_in_the_engines_own_box(monkeypatch):
+    from sheeets import staff_text
+
+    bars = [staff_text.Bar((300.0 * k, 200.0, 300.0 * (k + 1), 240.0), 0, k, []) for k in range(3)]
+    monkeypatch.setattr(staff_text, "bars_of", lambda *_args: bars)
+    monkeypatch.setattr(staff_text, "_box", lambda token: tuple(token["box"]))
+    for left, want in ((580, {("P1", 1): 2}), (310, {})):
+        bars[1].tokens[:] = [_token("ending_1", (left, 150, 880, 190))]
+        assert jumps.corners(_score("", "", ""), [SPAN], {1: ({}, None)}) == want
+
+
+def test_a_number_no_reader_could_name_is_every_time_before_the_next():
+    """"1-3." comes back as "x", and a player that finds no number in a
+    bracket plays its bars never."""
+    tree = _score(*_over(2, 2, "4", *_over(1, 1, "x", _OPENS, _ENDS, "")))
+    assert all(d["resolved"] for d in jumps.brackets(tree)) and _written(tree)[0] == [1, 1, [1, 2, 3]]
+    tree = _score(*_over(1, 1, "x", _OPENS, _ENDS, ""))      # nothing after it: asked
+    told = jumps.brackets(tree)
+    assert _written(tree) == [[1, 1, [1]]] and [bool(d["resolved"]) for d in told] == [False]
+
+
+def test_a_second_bracket_gets_its_first_only_where_the_words_say_so():
+    for words, want in ((_said("1. soli"), [[1, 1, [1]], [2, 2, [2]]]), ("", [[2, 2, [2]]])):
+        tree = _score(*_over(2, 2, "2", _OPENS, words + _ENDS, ""))
+        told = jumps.brackets(tree)
+        assert _written(tree) == want and [bool(d["resolved"]) for d in told] == [len(want) == 2]
+
+
+def test_a_first_bracket_with_no_repeat_after_it_is_asked_about():
+    tree = _score(*_over(1, 1, "1", _OPENS, "", ""))
+    told = jumps.brackets(tree)
+    assert _written(tree) == [[1, 1, [1]]] and len(told) == 1 and not told[0]["resolved"]
+
+
 def test_the_words_are_known_by_their_letters():
     assert [jumps.order(t) for t in ("D.S. al Coda", "To coda 2nd time", "D.C.", "Fine", "rall. al fine", "Cod")] == [
         "dal-segno", "to-coda", "da-capo", "fine", None, None]

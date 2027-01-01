@@ -16,6 +16,10 @@ What is a stroke is told by what it does, not by a font's code:
   one place, two thirds of a space apart, whose ink, drawn again large, is
   as many slanted bars (`slanted`).  Sibelius has one.  A character that is
   a stroke in its stacks is one where it stands alone;
+- **a character that is the whole roll** (`_whole`): two to four slanted bars
+  in one, across a stem wherever it stands.  Counted note by note from the
+  picture, one such sign of two strokes was two on five notes of a part and
+  one on two (2027-01-01); the same character is the same roll;
 - **a z across a stem** (`buzz`): a bar, a slant from right to left, a bar.
   Written as MusicXML's `<tremolo type="unmeasured">0</tremolo>`.
 
@@ -51,6 +55,7 @@ BUZZ = 0                       # `Sign.strokes` of a z across the stem
 MOST = 5                       # strokes in one stack
 # Of a character's stacks (or its places on a stem), how many must look like it.
 ALIKE = 0.8
+SEEN = 12                      # places a character is looked at, at most
 
 
 @dataclass(frozen=True)
@@ -170,10 +175,36 @@ def buzz(grey: np.ndarray, stem: float, space: float) -> bool:
     return False
 
 
+def _whole(glyph: vector.Glyph, layer: vector.Layer, page: int, stem: float, space: float,
+           look: Callable) -> int:
+    """How many slanted bars this character shows across its stem: the fewer
+    of its two sides, for the note's head stands on one of them, and the beams
+    left out; 0 where the stem is not in its middle."""
+    if abs((glyph.x + glyph.right) / 2 - stem) > 0.3 * space:
+        return 0
+    top = glyph.y - 2.6 * space
+    beams = [b for b in layer.slabs if b.x0 - 0.2 * space <= stem <= b.x1 + 0.2 * space]
+    counts = []
+    for x0, x1 in ((glyph.x + 0.05 * space, stem - 0.1 * space), (stem + 0.1 * space, glyph.right - 0.05 * space)):
+        if x1 - x0 < 0.25 * space:
+            return 0
+        grey = look(page, x0, top, x1, top + 3.8 * space)
+        zoom = grey.shape[0] / (3.8 * space)
+        for b in beams:
+            half = b.thick / 2 + abs(b.right - b.left) / 2 + 0.05 * space
+            a, z = (max(0, int((y - top) * zoom)) for y in (b.y - half, b.y + half))
+            grey[a:z] = 255
+        counts.append(slanted(grey, zoom * space))
+    return min(counts)
+
+
 def _characters(drawn: Mapping[int, vector.Layer], spaces: Mapping[int, float], look: Callable
-                ) -> tuple[set, dict[tuple[str, int], list[tuple[int, float, float, float]]]]:
-    """(the characters that are a roll's stroke, and for each character that
-    is a z: its (page, x of the stem, top, bottom) wherever it stands)."""
+                ) -> tuple[set, dict[tuple[str, int], list[tuple[int, float, float, float]]],
+                           list[tuple[int, int, float, float, float]]]:
+    """(the characters that are a roll's stroke; for each character that
+    is a z: its (page, x of the stem, top, bottom) wherever it stands; and
+    (strokes, page, x of the stem, top, bottom) of each character that is a
+    whole roll)."""
     columns: dict[tuple, list[bool]] = defaultdict(list)
     on_stems: dict[tuple, list] = defaultdict(list)
     for page, layer in drawn.items():
@@ -205,6 +236,7 @@ def _characters(drawn: Mapping[int, vector.Layer], spaces: Mapping[int, float], 
     strokes = {key for key, seen in columns.items() if sum(seen) >= ALIKE * len(seen)}
     everywhere = Counter(g.key for layer in drawn.values() for g in layer.glyphs)
     zs: dict[tuple, list] = {}
+    whole: list[tuple[int, int, float, float, float]] = []
     for key, where in on_stems.items():
         if key in strokes or len(where) < ALIKE * everywhere[key]:
             continue
@@ -220,14 +252,19 @@ def _characters(drawn: Mapping[int, vector.Layer], spaces: Mapping[int, float], 
                 break
         if len(found) >= ALIKE * len(where):
             zs[key] = found
-    return strokes, zs
+            continue
+        said = Counter(_whole(glyph, drawn[page], page, stem, spaces[page], look) for page, stem, glyph in where[:SEEN])
+        most, times = said.most_common(1)[0]
+        if 2 <= most <= 4 and len(where) >= 2 and times >= ALIKE * sum(said.values()):
+            whole += [(most, page, stem, glyph.y - spaces[page], glyph.y) for page, stem, glyph in where]
+    return strokes, zs, whole
 
 
 def signs(drawn: Mapping[int, vector.Layer], spaces: Mapping[int, float], look: Callable
           ) -> dict[int, list[Sign]]:
     """The rolls each page draws.  `spaces` is a staff space of each page in
     the layer's pixels."""
-    strokes, zs = _characters(drawn, spaces, look)
+    strokes, zs, whole = _characters(drawn, spaces, look)
     out: dict[int, list[Sign]] = {}
     for page, layer in drawn.items():
         space = spaces.get(page)
@@ -253,6 +290,8 @@ def signs(drawn: Mapping[int, vector.Layer], spaces: Mapping[int, float], look: 
                 if at == page:
                     found.append(Sign(x, top, bottom, BUZZ,
                                       _crossed(x, (top + bottom) / 2, uprights, space)))
+        found += [Sign(x, top, bottom, many, _crossed(x, (top + bottom) / 2, uprights, space))
+                  for many, at, x, top, bottom in whole if at == page]
         if found:
             out[page] = sorted(found, key=lambda s: (s.top, s.x))
     return out

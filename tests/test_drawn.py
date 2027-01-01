@@ -436,6 +436,34 @@ def test_a_character_that_is_a_cross_makes_every_head_drawn_with_it_a_cross():
     assert settled == {("P1", 0), ("P1", 1)}
 
 
+def test_a_head_boxed_as_the_figure_of_its_triplet_is_still_named_by_its_character():
+    """In a triplet the engine boxes the middle head as `tuplet_3`, so its bar
+    could not be paired head for head and kept one ordinary head among
+    crosses, silently.  A head the page draws one short says nothing."""
+    for drawn_heads, shape in ((8, "x"), (7, "normal")):
+        reading = _reading([2])
+        boxes = _heads(reading)
+        page = _picture()
+        for box in boxes:
+            _draw_cross(page, box)
+        layer = _layer()
+        layer.glyphs.extend(_characters(boxes)[:drawn_heads])
+        token = [t for t in reading["tokens"].values() if t["cls"]["v"].startswith("note_")][5]
+        token["cls"]["v"] = "tuplet_3"
+        tree = _score(_crossed(QUARTERS), _crossed(QUARTERS, but=(1,)))
+        drawn.write_heads(tree, _spans(2), {1: reading}, {1: layer}, {1: [("note_quarter", box) for box in boxes]}, {1: page})
+        assert _shapes(tree) == [[("x", None)] * 4, [("x", None), (shape, None), ("x", None), ("x", None)]]
+
+
+def test_a_thick_line_is_as_tall_as_its_own_staff():
+    """A card printed small has staves of 11 points: its repeat signs were
+    taken out as not drawn."""
+    layer = _layer()
+    point = drawn._pt(layer, 1.0)
+    layer.boxes.append(vector.Box(100, 100, 100 + 2 * point, 100 + 11 * point, True))
+    assert drawn._thick_uprights(layer, 11 * point / 4) and not drawn._thick_uprights(layer, 5 * point)
+
+
 def test_a_head_the_file_calls_a_cross_is_ordinary_where_its_character_is():
     reading = _reading([1])
     boxes = _heads(reading)
