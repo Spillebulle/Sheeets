@@ -69,6 +69,8 @@ def other_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
             continue
         if i < len(mine[staff].bars) and mine[staff].bars[i].source == measure \
                 and j < len(theirs[staff].bars):
+            if not theirs[staff].bars[j].events:     # not read there (`beside`)
+                return None
             return theirs[staff].bars[j].source, mine[staff].bars[i], theirs[staff].bars[j]
     return None
 

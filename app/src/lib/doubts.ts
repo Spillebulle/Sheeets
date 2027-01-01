@@ -80,6 +80,7 @@ export const KINDS: Record<string, string> = {
   "rest-count-differs": "Is this rest the right length?",
   "front-matter": "A title, a name or a heading.",
   "octave-clef": "Is the small number at this clef right?",
+  "part-begins-later": "The first page of this part is not in the original you added.",
   "octave-line-unsure": "Should these notes sound an octave away from where they are written?",
   "repeat-signs": "Bars printed as a repeat sign were written out as the bar before them.",
   "repeat-sign-unread": "This bar is empty in the reading and may be a repeat sign.",

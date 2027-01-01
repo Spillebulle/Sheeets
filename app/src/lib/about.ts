@@ -144,7 +144,11 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
   },
   "second-reading-differs": (d) => {
     const m = /this file has (.+?) where its second reading has (.+?)(?:;|$)/.exec(d);
-    return { text: join(m ? difference(m[1], m[2]) : "", drawnAll(d)) };
+    const rolled = /with (\d+) of them rolled in this file and (\d+) in the second reading/.exec(d);
+    return { text: join(
+      d.includes("printed twice on this sheet") ? "This part is printed twice on the sheet, and each print was read." : "",
+      m ? difference(m[1], m[2]) : rolled ? `The notes are the same. The reading has ${many(rolled[1], "roll")} here, and the second reading has ${rolled[2]}.` : "",
+      drawnAll(d)) };
   },
   "engines-differ": (d, doubt) => /^used/.test(doubt.resolved) ? {} : differing(d, "the second engine"),
   "readings-disagree": (d) => differing(d, "the second reading"),
@@ -383,14 +387,22 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     m = /found (\d+) staves on this page where the main reading found (\d+)/.exec(d);
     return m ? { title: `Are there ${m[2]} or ${m[1]} staves on a line?`, text: `The reading has ${m[2]} on this page, and another reading found ${m[1]}.` } : {};
   },
+  "part-begins-later": (d) => {
+    const m = /^(.+?) begins at bar (\d+) in the original/.exec(d);
+    return m
+      ? { title: `${m[1]} begins at bar ${m[2]}.`, text: "The page with the bars before it is not in the original you added, so they are missing from the reading.", ask: `Does the original have the number ${m[2]} at this bar?` }
+      : { text: "No number was found at its first bar, so the reading counts from 1.", ask: "Is this bar 1 of the part?" };
+  },
   "several-parts": (d) => {
     const m = /holds (\d+) printed parts, one after another: (.+?)\. Each was/.exec(d);
     if (!m) return {};
-    const filled = d.includes("filled with empty bars") ? " The shorter ones are filled with empty bars at the end." : "";
-    return { title: `The original holds ${m[1]} printed parts.`, text: `Each was read on its own, from its own first bar: ${m[2]}.${filled} Any of them can be made a piece of its own.`, ask: "Are these the parts the original holds?" };
+    const filled = d.includes("filled with empty bars") ? " The shorter ones are filled with empty bars." : "";
+    return { title: `The original holds ${m[1]} printed parts.`, text: `Each was read on its own, and each begins at its own first bar: ${m[2]}.${filled} Any of them can be made a piece of its own.`, ask: "Are these the parts the original holds?" };
   },
-  "sheet-cut": (d) => d.includes("a part of its own")
-    ? { title: "The same music is printed more than once on this sheet.", text: "Each was read as a part of its own.", ask: "Is each of them a part?" }
+  "sheet-cut": (d) => d.includes("in the reading once")
+    ? { title: "The same part is printed more than once on this sheet.", text: "It is in the reading once. The other print was left out.", ask: "Is it the same music each time?" }
+    : d.includes("each is a part of its own")
+    ? { title: "Two cards on this sheet have the same name.", text: "Their music is not the same, so each was read as a part of its own.", ask: "Are they two parts?" }
     : { title: "This sheet holds more than one printed page.", text: d.includes("facing") ? "The two facing pages were read one after the other, the left one first." : "Each was read as a page of its own, from the top.", ask: "Were the pages read in the right order?" },
   "one-instrument": (d, doubt) => {
     if (doubt.resolved) return { title: "The lines were joined into one part.", text: `Each line has one staff, and the names at the start can be the same player's: ${inQuotes(quoted(d))}.` };
@@ -477,8 +489,9 @@ const PLAIN: Record<string, string> = {
   "key-change-late": "Look for a new key signature earlier, on the line before.",
   "octave-line-unsure": "The reading has an octave line from this bar on, and no 8 or 15 was found at it in the original. It may be a pedal mark. If so, every note under it is an octave out.",
   "parts-changed": "Music may be in the wrong part. Check which staff is which on this page.",
+  "part-begins-later": "The bars before this one are missing from the reading, because their page was not added.",
   "several-parts": "Each printed part was read on its own, and they stand under one another. Any of them can be made a piece of its own.",
-  "sheet-cut": "Each was read as a page of its own. One printed twice is a part each time.",
+  "sheet-cut": "Each was read as a page of its own. A part that is printed twice is in the reading once.",
   "page-failed": "For a cover, a list of instruments or an empty page that is as it should be. If there is music on it, that music is missing from the reading.",
   "drum-notation": "Every staff on it has a percussion clef. Crosses that are not on the original may have been read.",
   "noteheads-from-second-engine": "Look at the crosses and other special noteheads: some may not be on the original.",

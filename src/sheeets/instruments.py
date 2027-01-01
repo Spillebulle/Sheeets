@@ -45,7 +45,7 @@ class Instrument:
 
 _LISTED = {
     "Drums": """
-snare | Snare drum | S. Dr. | side drum, side dr, sn dr, snare dr, snare, s d, sd, sn, caisse claire, c cl, kleine trommel, kl tr, tamburo, tamburo piccolo, tamburo militare, tamb picc, lilletromme, lille tromme, skarptromme, skarptr, tarole, concert snare, military snare, orchestral snare
+snare | Snare drum | S. Dr. | side drum, side dr, sn dr, snare dr, snare, s d, sd, sn, caisse claire, c cl, kleine trommel, kl tr, tamburo, t ro, tamburo piccolo, tamburo militare, tamb picc, lilletromme, lille tromme, skarptromme, skarptr, tarole, concert snare, military snare, orchestral snare
 piccolosnare | Piccolo snare drum | Picc. Sn. | piccolo snare, picc snare, high snare, picc s d
 field | Field drum | F. Dr. | military drum, parade drum, long drum, field snare, guards drum, militartrommel, ruhrtrommel, ruhrtr, rope drum, rope tension drum, f d, deep snare
 marching | Marching snare | M. Sn. | marching snare drum, marching drum, pipe drum, basel drum, basler trommel
@@ -73,7 +73,7 @@ stack | Clap stack | Stack | clap stack, stack, cymbal stack, cym stack, stacked
 sizzle | Sizzle cymbal | Sizz. Cym. | sizzle cym, sizzle cymb, sizzle, sizz cym, rivet cymbal, nietenbecken, cinese con chiodi, cymbal with rivets
 """,
     "Cymbals and gongs": """
-clash | Crash cymbals (a pair) | C. Cym. | clash cymbals, crash cymbals, crash cyms, clash cyms, clash cymbal, clash cym, hand cymbals, hand cyms, cymbals a 2, cymbals a2, cymb a 2, cymb a2, cym a 2, cym a2, cymbals a due, piatti a 2, piatti a2, piatti a due, piatti, piatto a 2, cymbales, cymbales a 2, cymbales frappees, becken, beckenpaar, becken paarweise, cymbals, cymbs, cyms, cymb s, cr cyms, pair of cymbals, cymbal pair, cinelli, c c, cymbaler, bekken, a2 cymbals, plates
+clash | Crash cymbals (a pair) | C. Cym. | clash cymbals, crash cymbals, crash cyms, clash cyms, clash cymbal, clash cym, hand cymbals, hand cyms, cymbals a 2, cymbals a2, cymb a 2, cymb a2, cym a 2, cym a2, cymbals a due, piatti a 2, piatti a2, piatti a due, piatti, p ti, piatto a 2, cymbales, cymbales a 2, cymbales frappees, becken, beckenpaar, becken paarweise, cymbals, cymbs, cyms, cymb s, cr cyms, pair of cymbals, cymbal pair, cinelli, c c, cymbaler, bekken, a2 cymbals, plates
 suspended | Suspended cymbal | Susp. Cym. | sus cym, sus cymb, susp cymb, susp cymbal, sus cymbal, suspended cym, susp, sus c, s cym, s c, hanging cymbal, piatto sospeso, piatto sosp, piatti sospesi, p sosp, cymbale suspendue, cymb susp, cym susp, hangebecken, becken hangend, becken frei, hengende cymbal, hengende bekken, cymbal, cymb, cym, piatto, cymbale, soft mallet cymbal, roll cymbal
 fingercymbal | Finger cymbals | F. Cym. | finger cymbal, finger cym, finger cyms, fing cym, zills, zill, zil, antique cymbals, antique cymbal, ant cym, fingerzimbeln, ting, tingsha
 tamtam | Tam-tam | T.-t. | tam tam, tam tams, tamtam, tamtams, t t, tt, tam t, large tam tam
@@ -129,7 +129,7 @@ cajon | Cajon | Cajon | cajons, kajon, cajon box
 cuica | Cuica | Cuica | quica, friction drum, lion s roar, lions roar, string drum, lowengebrull, tambour a corde, rugghio di leone
 """,
     "Mallets": """
-glockenspiel | Glockenspiel | Glock. | glock, glockensp, glocken, glk, glsp, gspl, glockspl, orchestra bells, orch bells, bells, bls, song bells, campanelli, campanette, cmplli, jeu de timbres, j de t, stahlspiel, klokkespill, kl spill, keyed glockenspiel, bell lyre | 24 | treble
+glockenspiel | Glockenspiel | Glock. | glock, glockensp, glocken, glk, glsp, gl sp, gl spiel, gspl, glockspl, orchestra bells, orch bells, bells, bls, song bells, campanelli, campanette, cmplli, jeu de timbres, j de t, stahlspiel, klokkespill, kl spill, keyed glockenspiel, bell lyre | 24 | treble
 xylophone | Xylophone | Xyl. | xylo, xyl, xylofon, xylophon, xilofono, silofono, xyloph, piccolo xylophone | 12 | treble
 vibraphone | Vibraphone | Vib. | vibes, vib, vibe, vibr, vbf, vibraharp, vibrafon, vibraphon, vibrafono, vbph | 0 | treble
 marimba | Marimba | Mar. | mar, mba, mrb, marimbas, bass marimba, marimbafon, marimbaphone, marb | 0 | treble bass

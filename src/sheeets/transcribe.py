@@ -155,6 +155,10 @@ class TranscribeResult:
     # that agree on every staff.  None on a scan.
     drawing: dict | None = None
     confirmed: set[tuple[str, int]] = field(default_factory=set)
+    # Of a file that holds several printed parts (`several_parts`), in the
+    # order they stand in it: each one's name, title, part ids, pages, and
+    # which of the file's bars are its own.
+    printed_parts: list[dict] | None = None
 
     def settled(self) -> set[tuple[str, int]]:
         """Bars no one need look at: the page's own drawing agrees with the
@@ -228,6 +232,7 @@ class TranscribeResult:
             "front_matter": self.front_matter,
             "staff_text": self.staff_text,
             **({"drawing": self.drawing} if self.drawing else {}),
+            **({"printed_parts": self.printed_parts} if self.printed_parts else {}),
             "doubts": [asdict(d) for d in self.doubts],
             # The doubts stay as they were found (a review is kept by a doubt's
             # place in that list); this is the order to read them in.
@@ -1441,6 +1446,7 @@ def transcribe(
     progress: Progress | None = None,
     front: bool = True,
     name: str = "",
+    opens: bool | None = None,
 ) -> TranscribeResult:
     """Read every page of `source` and write the music as one MusicXML file.
 
@@ -1452,6 +1458,10 @@ def transcribe(
     `resolve`, a bar the main
     reading cannot have right is taken from a reading that can (`combine`);
     without it the file is the main reading and nothing else.
+
+    `opens`: whether the first of `pages` is the first page of its music, so
+    that the line with no number over it is bar 1.  Left out, it is where the
+    file's first page is read.
     """
     from .sources import open_source, parse_pages
 
@@ -1626,10 +1636,11 @@ def transcribe(
         # all find has its printed bar numbers thrown away.
         counted = (_StretchesDrawn(src) if any("oneline" in label.split("-") for label in labels)
                    else src)
-        evidence = _page_evidence(counted, indices, dpi, trees, say, holder)
+        opens = min(indices) == 0 if opens is None else opens
+        evidence = _page_evidence(counted, indices, dpi, trees, say, holder, opens)
         if evidence is None and any(len(tree.getroot().findall("part")) > 1
                                     for tree in trees.values()):
-            doubts.extend(_score_numbers(counted, indices, dpi, ranked, say))
+            doubts.extend(_score_numbers(counted, indices, dpi, ranked, say, opens))
         if evidence is not None:
             facts, wanted, refused, detected = evidence
             for line in refused:
@@ -1955,7 +1966,7 @@ def _cut_doubts(tree: ET.ElementTree, cut: list, page_index: int) -> list[Doubt]
 
 def _page_evidence(src, indices: list[int], dpi: float,
                    trees: dict[tuple[int, str], ET.ElementTree], say: Progress,
-                   holder: Path | None = None):
+                   holder: Path | None = None, opens: bool = True):
     """The bar numbers and multi-bar rest counts the pages print, if they are
     a numbering at all: (facts, bars wanted per system, lines about numbers
     that were thrown out), or None.
@@ -1982,7 +1993,7 @@ def _page_evidence(src, indices: list[int], dpi: float,
         if any(len(system.staves) != 1 for page in detected for system in page.systems):
             return None
         facts = barnum.survey(detected, {page.page.index: 0 for page in detected},
-                              starts_the_piece=min(indices) == 0)
+                              starts_the_piece=opens)
         for line in take_bars_from_detections(facts, _detected_bars(holder, indices)):
             say(line)
         if not reconcile_mod.numbers_are_worth_using(facts):
@@ -2000,7 +2011,7 @@ def _page_evidence(src, indices: list[int], dpi: float,
 
 def _score_numbers(src, indices: list[int], dpi: float,
                    ranked: dict[int, list[tuple[str, ET.ElementTree]]],
-                   say: Progress) -> list[Doubt]:
+                   say: Progress, opens: bool = True) -> list[Doubt]:
     """On a score, the printed bar numbers as a check and nothing more.
 
     A bar number is printed once over the top staff and is true of every staff
@@ -2020,7 +2031,7 @@ def _score_numbers(src, indices: list[int], dpi: float,
         from .pipeline import analyse
 
         _source, detected, _dpi = analyse(src, pages=indices, dpi=dpi)
-        facts = barnum.survey(detected, starts_the_piece=min(indices) == 0)
+        facts = barnum.survey(detected, starts_the_piece=opens)
         if not reconcile_mod.numbers_are_worth_using(facts):
             return out
         for line in reconcile_mod.drop_what_the_page_denies(facts):

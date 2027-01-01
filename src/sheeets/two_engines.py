@@ -2423,6 +2423,7 @@ def read_with_two_engines(
     progress: Progress | None = None,
     name: str = "",
     thorough: bool = True,
+    opens: bool | None = None,
 ) -> TranscribeResult:
     """`thorough`: the second engine reads every page too and is compared with
     the file bar by bar.  Without it the first engine's own second reading is
@@ -2437,7 +2438,7 @@ def read_with_two_engines(
     temporary = None if workdir else tempfile.TemporaryDirectory(prefix="sheeets-two-")
     holder = Path(workdir or temporary.name)
     common = dict(pages=pages, dpi=dpi, reuse=reuse, jobs=jobs, preview=False, title=title,
-                  progress=progress, front=False)   # the front matter is read once, below
+                  opens=opens, progress=progress, front=False)   # the front matter is read once, below
     try:
         # A page printing one-line staves is read with four lines drawn round
         # each (`one_line_pages`, `render`'s `oneline`); any other is not touched.

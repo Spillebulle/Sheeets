@@ -2,8 +2,9 @@
 
 `read` stands in front of the readers (`two_engines.read_with_two_engines`,
 `transcribe.transcribe`).  It looks at the sheets first: a sheet of two cards
-or two facing pages is cut (`sheets`), a card printed twice is two parts, and
-the pages are told apart by what stands at their heads (`printed_parts`).  A
+or two facing pages is cut (`sheets`), a card printed twice is in the reading
+once with its other print as a second reading of it (`beside`), and the pages
+are told apart by what stands at their heads (`printed_parts`).  A
 file of one part on whole pages is handed on exactly as it came.  Otherwise
 each printed part is read as a piece of its own, so that its bar numbers, its
 clef and its instrument are its own, and the readings are set under one another
@@ -29,12 +30,19 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from . import printed_parts, sheets, transcribe as transcribe_mod
+from . import beside, printed_parts, sheets, transcribe as transcribe_mod
 from .recognize import movements
 from .transcribe import PAGE_FAILED, Doubt, PageRead, TranscribeResult
 
 SEVERAL = "several-parts"
 CUT = "sheet-cut"
+LATER = "part-begins-later"
+
+# The id of a bar that is in a part only because MusicXML wants every part as
+# long as the longest begins with this: it is no bar of that part, and nothing
+# was read there.  Agreed with the app, which draws and counts none of them.
+FILLED = "filled-"
+IN_FILE = "sheeets-printed-parts"
 
 # What an engine calls a part it was told no name of.
 _NO_NAME = re.compile(r"^\W*(?:part|voice|music|instrument|staff|p)?\W*\d*\W*$", re.I)
@@ -161,20 +169,53 @@ def _renamed(root: ET.Element, taken: int) -> dict[str, str]:
     return ids
 
 
-def _filled(parts: Sequence[ET.Element]) -> None:
-    """Every part as long as the longest: empty bars at the end, of the length
-    and with the time signature the longest has there."""
-    longest = max(parts, key=lambda p: len(p.findall("measure")))
-    model = longest.findall("measure")
-    for part in parts:
-        for like in model[len(part.findall("measure")):]:
-            made = transcribe_mod._blank_measure(like)
-            time = like.find("attributes/time")
+def _filled(parts: Sequence[ET.Element], leads: Sequence[int] = (), base: int = 1) -> None:
+    """Every part as long as the longest: empty bars before a part that begins
+    `leads` bars later than the first, numbered from `base`, and at the end of
+    those that stop sooner.  Each is of the length, and has the time signature,
+    of a part that has music there."""
+    leads = list(leads) or [0] * len(parts)
+    own = [part.findall("measure") for part in parts]
+    ends = [lead + len(bars) for lead, bars in zip(leads, own)]
+    for part, bars, lead, end in zip(parts, own, leads, ends):
+        def like(at: int) -> ET.Element:
+            for other, first, last in zip(own, leads, ends):
+                if first <= at < last:
+                    return other[at - first]
+            return bars[0]                              # before every part's first bar
+
+        def blank(at: int) -> ET.Element:
+            model = like(at)
+            made = transcribe_mod._blank_measure(model)
+            made.set("number", str(base + at) if at < lead else model.get("number", str(base + at)))
+            made.set("id", f"{FILLED}{part.get('id', '')}-{at + 1}")
+            time = model.find("attributes/time")
             if time is not None:
                 attributes = ET.Element("attributes")
                 attributes.append(copy.deepcopy(time))
                 made.insert(0, attributes)
-            part.append(made)
+            return made
+
+        before = [blank(at) for at in range(lead)]
+        if before:          # the part's own first bar says what it is written in, and so must its first
+            stated = before[0].find("attributes")
+            if stated is None:
+                stated = ET.Element("attributes")
+                before[0].insert(0, stated)
+            time = stated.find("time")
+            stated[:] = []
+            for node in (n for a in bars[0].findall("attributes") for n in a):
+                if node.tag != "time" and node.tag != "measure-style":
+                    stated.append(copy.deepcopy(node))
+            time = time if time is not None else copy.deepcopy(bars[0].find("attributes/time"))
+            if time is not None:
+                stated.insert(next((k for k, n in enumerate(stated) if n.tag not in
+                                    ("divisions", "key")), len(stated)), time)
+        at = list(part).index(bars[0]) if bars else len(part)
+        for k, made in enumerate(before):
+            part.insert(at + k, made)
+        for place in range(end, max(ends)):
+            part.append(blank(place))
 
 
 def _sums(dicts: Sequence[Mapping | None]) -> dict | None:
@@ -209,10 +250,15 @@ def _joined_blocks(blocks: Sequence[tuple[Mapping | None, str]]) -> dict | None:
 
 
 def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]],
-                      ) -> tuple[ET.ElementTree, TranscribeResult, list[int]]:
+                      begins: Sequence[int | None] = (),
+                      ) -> tuple[ET.ElementTree, TranscribeResult, list[int], list[int]]:
     """The readings of a file's printed parts as one score, and one result:
     every doubt, span and count under its new part.  Also how many bars each
-    printed part had."""
+    printed part had, and how many of the file's stand before its first.
+
+    `begins`: the number the original prints for a part's first bar here,
+    where that is not the part's own bar 1.  It is numbered from there and, in
+    parts of one piece, stands against the same bar of the others."""
     trees = [ET.parse(result.musicxml) for _part, result in read]
     target = movements._common_divisions([tree.getroot() for tree in trees])
     root = copy.copy(trees[0].getroot())
@@ -232,11 +278,15 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
         if part.title and not any(printed_parts._same_text(part.title, one) for one in titles):
             titles.append(part.title)
     several_titles = len(titles) > 1
+    begins = [number or 1 for number in begins] or [1] * len(read)
+    base = 1 if several_titles else min(begins)
+    leads = [0 if several_titles else number - base for number in begins]
+    everywhere: list[int] = []
     names: Counter = Counter()
     parts, pages, doubts, warnings, bars = [], [], [], [], []
     confirmed: set[tuple[str, int]] = set()
     fronts, texts = [], []
-    for (printed, result), tree in zip(read, trees):
+    for (printed, result), tree, number, lead in zip(read, trees, begins, leads):
         mine = tree.getroot()
         for part in mine.findall("part"):
             movements._rescale(part, target)
@@ -248,7 +298,9 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
                 name = ET.Element("part-name")
                 entry.insert(0, name)
             said = (name.text or "").strip()
-            label = printed.name if _NO_NAME.match(said) else said
+            alone = len(mine.findall("part")) == 1
+            label = printed.name if printed.name and (alone or _NO_NAME.match(said)) else \
+                "" if _NO_NAME.match(said) else said
             label = label or f"Part {len(bars) + 1}"
             if several_titles and printed.title:
                 label = f"{printed.title}: {label}"
@@ -258,27 +310,102 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
         own = mine.findall("part")
         bars.append(max((len(p.findall("measure")) for p in own), default=0))
         parts += own
-        pages += [replace(span, part=first) for span in result.pages]
-        doubts += [replace(d, part=ids.get(d.part, d.part)) if d.part else d
-                   for d in result.doubts]
+        everywhere += [lead] * len(own)
+        if number > 1:
+            for measure in (m for p in own for m in p.findall("measure")):
+                if (measure.get("number") or "").isdigit():
+                    measure.set("number", str(int(measure.get("number")) + number - 1))
+        pages += [replace(span, part=first, first_measure=span.first_measure + lead)
+                  for span in result.pages]
+        doubts += [_moved(d, ids, lead, number - 1) for d in result.doubts]
         warnings += [f"{printed.name or 'part ' + str(len(bars))}: {line}"
                      for line in result.warnings]
-        confirmed |= {(ids.get(part, part), at) for part, at in result.confirmed}
-        fronts.append((result.front_matter, first))
-        texts.append((result.staff_text, first))
-    _filled(parts)
+        confirmed |= {(ids.get(part, part), at + lead) for part, at in result.confirmed}
+        fronts.append((_later(result.front_matter, lead), first))
+        texts.append((_later(result.staff_text, lead), first))
+    _filled(parts, everywhere, base)
     for part in parts:
         root.append(part)
-    base = read[0][1]
     whole = ET.ElementTree(root)
     made = replace(
-        base, parts=transcribe_mod._describe_parts(whole), measures=max(bars), pages=pages,
+        read[0][1], parts=transcribe_mod._describe_parts(whole),
+        measures=max(n + lead for n, lead in zip(bars, leads)), pages=pages,
         doubts=doubts, warnings=warnings, preview=None,
         compared=sum(r.compared for _, r in read), agreed=sum(r.agreed for _, r in read),
         unchecked=sum(r.unchecked for _, r in read), confirmed=confirmed,
         front_matter=_joined_blocks(fronts), staff_text=_joined_blocks(texts),
         drawing=_sums([r.drawing for _, r in read]))
-    return whole, made, bars
+    return whole, made, bars, leads
+
+
+def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
+    """A doubt of one part, at its place in the file."""
+    number = doubt.number
+    if more and (number or "").isdigit():
+        number = str(int(number) + more)
+    return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else doubt.part,
+                   measure=None if doubt.measure is None else doubt.measure + lead, number=number)
+
+
+def _later(block: Mapping | None, lead: int) -> dict | None:
+    """A sidecar block whose entries' bars stand `lead` further on."""
+    if not block or not lead:
+        return dict(block) if block else None
+    return {key: [{**one, "measure": one["measure"] + lead}
+                  if isinstance(one, dict) and isinstance(one.get("measure"), int) else one
+                  for one in value] if isinstance(value, list) else value
+            for key, value in block.items()}
+
+
+def begins_at(source, part: printed_parts.Part) -> tuple[int | None, bool]:
+    """(the number the original prints for the first bar of a part whose own
+    first page is not in the file, whether the lines after it bear it out).
+
+    Where the lines are numbered it is the first of their run.  A part that
+    numbers every tenth bar has no run: there it is the one number printed over
+    the line's first bar."""
+    from . import barnum
+    from .pipeline import analyse
+
+    try:
+        _source, detected, _dpi = analyse(source, pages=list(part.pages), dpi=300.0)
+        facts = barnum.survey(detected, starts_the_piece=False)
+        from . import reconcile
+
+        if facts and facts[0].number and reconcile.numbers_are_worth_using(facts):
+            return (facts[0].number if facts[0].number > 1 else None), True
+        staff = detected[0].systems[0].staves[0]
+        over = [c.value for c in barnum.read_candidates(detected[0].image, staff.x0, int(staff.top), staff.space)
+                if -1.0 <= (c.x - staff.x0) / staff.space <= FIRST_BAR and 1 < c.value < 1000]
+        return (over[0], False) if len(over) == 1 else (None, False)
+    except Exception:
+        return None, False
+
+
+FIRST_BAR = 5.0        # a number over a line's first bar begins within this many spaces of its left end
+
+
+def later_doubts(read, begins: Sequence[tuple[int | None, bool]], made: TranscribeResult,
+                 leads: Sequence[int], firsts: Sequence[str]) -> list[Doubt]:
+    """Each part whose own first page is not in the file."""
+    out = []
+    for (part, result), (number, sure), lead, first in zip(read, begins, leads, firsts):
+        if part.opens or not (number or (part.at or 0) > len(part.pages)):
+            continue
+        name = part.name or "a printed part"
+        page = result.pages[0].page if result.pages else None
+        if number:
+            out.append(Doubt(
+                LATER, f"{name} begins at bar {number} in the original: the page its first "
+                f"{number - 1} bar(s) are on is not in this file, and they are not in the reading",
+                page=page, part=first, measure=lead, number=str(number),
+                resolved=f"numbered from {number}, as the original prints" if sure else ""))
+        else:
+            out.append(Doubt(
+                LATER, f"{name} begins on a later page of its own in the original, and no number "
+                "was read over its first bar; it is numbered from 1", page=page, part=first,
+                measure=lead, number="1"))
+    return out
 
 
 # ------------------------------------------------------------------ cut sheets
@@ -323,7 +450,8 @@ def _to_sheets(result: TranscribeResult, kept: Sequence[sheets.Printed]) -> Tran
                    staff_text=moved(result.staff_text, False))
 
 
-def cut_doubts(printed: Sequence[sheets.Printed]) -> list[Doubt]:
+def cut_doubts(printed: Sequence[sheets.Printed],
+               parts: Sequence[printed_parts.Part] = ()) -> list[Doubt]:
     """What was done with each sheet that is not one page."""
     out = []
     for sheet in sorted({p.sheet for p in printed}):
@@ -331,19 +459,32 @@ def cut_doubts(printed: Sequence[sheets.Printed]) -> list[Doubt]:
         if len(mine) < 2:
             continue
         copies = sum(p.copy_of is not None for p in mine)
-        beside = mine[0].box[2] < 1.0 and mine[0].box[0] == 0.0 and \
-            all(p.box[1] == 0.0 and p.box[3] == 1.0 for p in mine)
-        shape = "two facing pages" if beside else f"{len(mine)} separate cards"
+        shape = "two facing pages" if _facing(mine) else f"{len(mine)} separate cards"
         if copies == len(mine) - 1:
-            said, done = ("both" if copies == 1 else "all") + " with the same music, and each " \
-                "is a part of its own", "read apart, a part each"
+            said = ("both" if copies == 1 else "all") + " with the same name and the same music; " \
+                "it is in the reading once"
+            done = "the copy left out" if copies == 1 else "the copies left out"
         elif copies:
-            said, done = f"{copies} of them with the same music as another, and each of those " \
-                "is a part of its own", "read apart, a part each"
+            said = f"{copies} of them a copy of another, with the same name and the same music; " \
+                "each is in the reading once"
+            done = "read apart, the copies left out" if copies > 1 else "read apart, the copy left out"
         else:
-            said, done = "read " + ("left, then right" if beside else "from the top"), "read apart"
+            said = "read " + ("left, then right" if _facing(mine) else "from the top")
+            done = "read apart"
+        here = [part.name for part in parts
+                if part.name and any(printed[k].sheet == sheet for k in part.pages)]
+        twice = sorted({name for name in here if here.count(name) > 1})
+        if twice:
+            said += "; " + " and ".join(repr(name) for name in twice) + " stands on more than one " \
+                "of them, not with the very same music, so each is a part of its own"
         out.append(Doubt(CUT, f"this sheet holds {shape}, {said}", page=sheet + 1, resolved=done))
     return out
+
+
+def _facing(mine: Sequence[sheets.Printed]) -> bool:
+    """Whether a cut sheet's pages stand side by side, as tall as the sheet."""
+    return mine[0].box[2] < 1.0 and mine[0].box[0] == 0.0 and \
+        all(p.box[1] == 0.0 and p.box[3] == 1.0 for p in mine)
 
 
 def _pages_said(pages: Sequence[int]) -> str:
@@ -375,25 +516,48 @@ def parts_of(opened, printed: Sequence[sheets.Printed]) -> list[printed_parts.Pa
     """The printed parts of a file with cut sheets, `opened` once its pages
     are written one by one: their pages are places among `printed`.
 
-    A card printed twice on a sheet is two players' music, and each is a part
-    of its own (the owner, 2026-12-31: "each line twice, once for each part,
-    that is fine").  Which pages go together is asked of the first of each
-    alone; two copies of a part of two pages, side by side on two sheets, are
-    then two parts of two pages, not one after the other."""
+    A copy is in none of them: the same part printed twice on a sheet is in
+    the reading once (the owner, 2027-01-01: split it "just when it's actually
+    split").  Two cards of one name on one sheet that are not copies, each
+    under a title of its own, are two parts: a part goes on from sheet to
+    sheet, not from a card to the titled card under it."""
     first = [k for k, p in enumerate(printed) if p.copy_of is None]
-    parts = printed_parts.split([head_of(opened, k) for k in first]) \
-        if len(first) > 1 else [printed_parts.Part(list(first), *_said(opened, first, len(printed)))]
-    place, starts = {}, {}
+    if len(first) < 2:
+        return [printed_parts.Part(list(first), *_said(opened, first, len(printed)))]
+    heads = {k: head_of(opened, k) for k in first}
+    out = []
+    for part in printed_parts.split([heads[k] for k in first]):
+        at = part.pages[0]
+        pages = [[at]]
+        for k in part.pages[1:]:
+            sheet = [p for p in printed if p.sheet == printed[k].sheet]
+            titles = [printed_parts.title_of(heads[j])[0] for j in (pages[-1][-1], k)]
+            if printed[k].sheet == printed[pages[-1][-1]].sheet and not _facing(sheet) and all(titles):
+                pages.append([])
+            pages[-1].append(k)
+        for mine in pages:
+            title, size = printed_parts.title_of(heads[mine[0]])
+            out.append(part if len(pages) == 1 else replace(
+                part, pages=mine, names=printed_parts.names_of(heads[mine[0]]) or part.names,
+                title=title or part.title, size=size or part.size,
+                corner=printed_parts.corner_of(heads[mine[0]]), opens=part.opens or mine is not pages[0]))
+    return out
+
+
+def _copy_of(part: printed_parts.Part, printed: Sequence[sheets.Printed]) -> list[int] | None:
+    """The pages of the other print of this part; None unless every page of it
+    is printed twice."""
+    starts = {}
     for k, p in enumerate(printed):
         starts.setdefault(p.sheet, k)
-        if p.copy_of is not None:
-            place.setdefault(starts[p.sheet] + p.copy_of, []).append(k)
-    out = list(parts)
-    for part in parts:
-        for nth in range(max((len(place.get(k, ())) for k in part.pages), default=0)):
-            out.append(replace(part, pages=[place[k][nth] for k in part.pages
-                                            if len(place.get(k, ())) > nth]))
-    return sorted(out, key=lambda part: part.pages[0])
+    out = []
+    for page in part.pages:
+        twin = next((k for k, p in enumerate(printed) if p.copy_of is not None
+                     and starts[p.sheet] + p.copy_of == page), None)
+        if twin is None:
+            return None
+        out.append(twin)
+    return out
 
 
 def _said(opened, first: Sequence[int], pages: int) -> tuple:
@@ -435,9 +599,9 @@ def read(source: str | Path, reader: Callable[..., TranscribeResult], out: str |
             holder = holder / "cut"
             source = sheets.write(source, kept, holder / "pages.pdf")
             opened = open_source(source)
-            for doubt in cut_doubts(printed):
-                say(f"page {doubt.page}: {doubt.detail}")
             parts = parts_of(opened, kept)
+            for doubt in cut_doubts(printed, parts):
+                say(f"page {doubt.page}: {doubt.detail}")
         return _read_each(given, source, reader, parts, printed, kept, holder, out, preview, say,
                           dict(progress=progress, **options))
     finally:
@@ -455,18 +619,22 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
             f"{part.name or 'a part whose name was not read'} "
             f"({_pages_said([sheet(p) for p in part.pages])})" for part in parts))
     read: list[tuple[printed_parts.Part, TranscribeResult]] = []
+    others: list[dict] = []                       # each part's other readings, laid beside it
     failed: list[Doubt] = []
     broke: Exception | None = None
     for at, part in enumerate(parts, start=1):
         if len(parts) > 1:
             say(f"part {at} of {len(parts)}: {part.name or 'name not read'}")
         folder = holder / f"part-{at:02d}"
+        # Told only where it is not what the reader would take it for.
+        more = {} if part.opens == (min(part.pages) == 0) else {"opens": part.opens}
         folder.mkdir(parents=True, exist_ok=True)
+        beside.taken(holder)
         try:
             # One work folder for all: its files are named by page, so what is
             # kept there is what a reading of the whole file would keep.
             result = reader(source, out=folder / "score.musicxml", workdir=holder,
-                            pages=list(part.pages), preview=False, **options)
+                            pages=list(part.pages), preview=False, **more, **options)
         except Exception as exc:
             broke = exc
             say(f"part {at} was not read ({exc})")
@@ -475,6 +643,14 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
                 f"{_pages_said([sheet(p) for p in part.pages])} was not read ({exc})",
                 page=sheet(part.pages[0])))
             continue
+        tree, laid = ET.parse(result.musicxml), {}
+        for name, other in beside.taken(holder).items():
+            laid[name] = beside.laid(tree, other)
+        twin = _copy_of(part, kept) if kept else None
+        if twin:
+            laid[beside.AGAIN] = _second_print(source, reader, twin, tree, result, folder, holder,
+                                               laid.get(beside.AGAIN), say, options)
+        others.append(laid)
         read.append((part, _to_sheets(result, kept) if kept else result))
     if not read:
         raise broke or RuntimeError("no pages to read")
@@ -482,7 +658,18 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
     if len(read) == 1:
         tree, made = ET.parse(read[0][1].musicxml), read[0][1]
     else:
-        tree, made, bars = under_one_another(read)
+        # Only now, and only for the parts that were read: it looks at the pages again.
+        begins = [(None, True) if part.opens else begins_at(source, part) for part, _ in read]
+        tree, made, bars, leads = under_one_another(read, [number for number, _ in begins])
+        groups = _printed(tree, [len(ET.parse(r.musicxml).getroot().findall("part")) for _, r in read])
+        called = {part.get("id"): (part.findtext("part-name") or "").strip()
+                  for part in tree.getroot().findall("part-list/score-part")}
+        made.printed_parts = [
+            {"name": part.name or called.get(ids[0], ""), "title": part.title, "parts": ids,
+             "pages": [sheet(p) for p in part.pages], "first": lead, "bars": count,
+             "number": number or 1}
+            for (part, _), ids, lead, count, (number, _sure) in zip(read, groups, leads, bars, begins)]
+        _say_in_file(tree.getroot(), made.printed_parts)
         named = [entry["name"] for entry in made.parts]
         said = "; ".join(
             f"{part.name or 'a part whose name could not be read'} "
@@ -491,13 +678,23 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
         made.doubts.insert(0, Doubt(
             SEVERAL,
             f"the original holds {len(parts)} printed parts, one after another: {said}. "
-            "Each was read on its own and they stand under one another, all from their own "
-            "bar 1" + ("" if len(set(bars)) == 1 else "; the shorter ones are filled with "
-                       "empty bars at the end"),
+            "Each was read on its own and they stand under one another, "
+            + ("all from their own bar 1" if not any(number for number, _ in begins) else
+               "each from the bar the original begins it at")
+            + ("" if len(set(bars)) == 1 and not any(leads) else
+               "; the shorter ones are filled with empty bars"),
             page=made.pages[0].page if made.pages else None,
             resolved=f"read as {len(named)} parts"))
-    made.doubts[:0] = cut_doubts(printed)
+        made.doubts[1:1] = later_doubts(read, begins, made, leads, [ids[0] for ids in groups])
+    made.doubts[:0] = cut_doubts(printed, parts)
     made.doubts += failed
+    for name in beside.LEFT:            # as one reading of the whole file would have left them
+        if any(laid.get(name) for laid in others):
+            (holder / name).parent.mkdir(parents=True, exist_ok=True)
+            beside.joined([laid.get(name) or beside.nothing(ET.parse(result.musicxml))
+                           for laid, (_part, result) in zip(others, read)], tree,
+                          leads if len(read) > 1 else ()).write(
+                holder / name, encoding="UTF-8", xml_declaration=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.suffix.lower() not in {".musicxml", ".xml"}:
         out = out.with_suffix(".musicxml")
@@ -514,3 +711,47 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
     if len(read) > 1:
         say(made.summary())
     return made
+
+
+def _say_in_file(root: ET.Element, groups: Sequence[Mapping]) -> None:
+    """The same grouping in the MusicXML, where it goes along through edits and
+    copies: the app's drawing and its editor see the file and no sidecar."""
+    identification = root.find("identification")
+    if identification is None:
+        identification = ET.Element("identification")
+        before = ("work", "movement-number", "movement-title")
+        root.insert(next((k for k, node in enumerate(root) if node.tag not in before), len(root)),
+                    identification)
+    held = identification.find("miscellaneous")
+    if held is None:
+        held = ET.SubElement(identification, "miscellaneous")       # the last it may hold
+    for old in held.findall("miscellaneous-field"):
+        if old.get("name") == IN_FILE:
+            held.remove(old)
+    ET.SubElement(held, "miscellaneous-field", name=IN_FILE).text = json.dumps(
+        [{key: one[key] for key in ("parts", "title", "number")} for one in groups], ensure_ascii=False)
+
+
+def _printed(tree: ET.ElementTree, counts: Sequence[int]) -> list[list[str]]:
+    """The part ids of each printed part, one after another in the file."""
+    ids = iter([part.get("id", "") for part in tree.getroot().findall("part")])
+    return [[next(ids) for _ in range(count)] for count in counts]
+
+
+def _second_print(source, reader, pages: Sequence[int], tree: ET.ElementTree,
+                  result: TranscribeResult, folder: Path, holder: Path, again, say, options: dict):
+    """Read the other print of a part and say where the two differ, on
+    `result`; the first engine's second reading, with that print's bars where
+    they do."""
+    say("the other print of this part, as a second reading")
+    less = {**options, "thorough": False} if "thorough" in options else options
+    try:
+        twin = reader(source, out=folder / "copy.musicxml", workdir=holder, pages=list(pages),
+                      preview=False, **less)
+        found, again = beside.copy_doubts(tree, ET.parse(twin.musicxml), result.pages,
+                                          result.doubts, again)
+        result.doubts.extend(found)
+    except Exception as exc:
+        result.warnings.append(f"the other print of this part was not read ({exc})")
+    beside.taken(holder)
+    return again

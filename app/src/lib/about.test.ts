@@ -40,8 +40,21 @@ describe("what a doubt is about, in words", () => {
     expect(several.title).toBe("The original holds 2 printed parts.");
     expect(several.text).toContain("Timpani (pages 1 to 2, 84 bars); Percussion 1 (page 3, 63 bars).");
     expect(several.text).toContain("filled with empty bars");
-    expect(of("sheet-cut", "this sheet holds 2 separate cards, both with the same music, and each is a part of its own", "read apart, a part each").text).toContain("a part of its own");
+    const twice = of("sheet-cut", "this sheet holds 2 separate cards, both with the same name and the same music; it is in the reading once", "the copy left out");
+    expect(twice.title).toBe("The same part is printed more than once on this sheet.");
+    expect(twice.text).toContain("in the reading once");
+    expect(of("sheet-cut", "this sheet holds 2 separate cards, read from the top; 'Snare Drum' stands on more than one of them, not with the very same music, so each is a part of its own", "read apart").title).toContain("the same name");
+    const print = "the same music is printed twice on this sheet and the two were not read the same: ";
+    expect(of("second-reading-differs", print + "this file has C5@0+1 where its second reading has D5@0+1").text).toBe("This part is printed twice on the sheet, and each print was read. The rhythm is the same and the pitch of 1 note differs.");
+    expect(of("second-reading-differs", print + "the notes are the same, with 1 of them rolled in this file and 0 in the second reading").text).toContain("The reading has 1 roll here, and the second reading has 0.");
     expect(of("sheet-cut", "this sheet holds two facing pages, read left, then right", "read apart").text).toContain("left one first");
+  });
+
+  it("a part whose first page was not added says where it begins", () => {
+    const later = of("part-begins-later", "Percussion 2 begins at bar 60 in the original: the page its first 59 bar(s) are on is not in this file, and they are not in the reading");
+    expect(later.title).toBe("Percussion 2 begins at bar 60.");
+    expect(later.ask).toContain("the number 60");
+    expect(of("part-begins-later", "Percussion 2 begins on a later page of its own in the original, and no number was read over its first bar; it is numbered from 1").ask).toContain("bar 1");
   });
 
   it("a bar that does not add up says how long it is and which way to look", () => {

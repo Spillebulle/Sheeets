@@ -173,9 +173,8 @@ def card(page, top, name):
     staves(page, top + 90, 4, left=60, right=535)
 
 
-def test_a_card_printed_twice_is_a_part_each_time(tmp_path, heads):
-    """The owner, 2026-12-31: "These cases should become separate parts on the
-    same sheet as in the original"."""
+def test_a_card_printed_twice_is_in_the_reading_once(tmp_path, heads):
+    """The owner, 2027-01-01: "just when it's actually split"."""
     document = pymupdf.open()
     for name in ("Snare Drum", "Bass Drum"):
         page = document.new_page(width=PAGE.width, height=PAGE.height)
@@ -184,18 +183,21 @@ def test_a_card_printed_twice_is_a_part_each_time(tmp_path, heads):
     document.save(tmp_path / "cards.pdf")
     reader = Reader()
     result = several_parts.read(tmp_path / "cards.pdf", reader, tmp_path / "o.musicxml",
-                                workdir=tmp_path / "w", preview=False)
-    assert [p["name"] for p in result.parts] == \
-        ["Snare Drum", "Snare Drum (2)", "Bass Drum", "Bass Drum (2)"]
+                                workdir=tmp_path / "w", preview=False, thorough=True)
+    assert [p["name"] for p in result.parts] == ["Snare Drum", "Bass Drum"]
     cut = [d for d in result.doubts if d.kind == "sheet-cut"]
-    assert [d.page for d in cut] == [1, 2] and all("a part each" in d.resolved for d in cut)
+    assert [(d.page, d.resolved) for d in cut] == [(1, "the copy left out"), (2, "the copy left out")]
+    assert all("it is in the reading once" in d.detail for d in cut)
+    # the other print is read too, without the slow second engine
+    assert [(pages, more["thorough"]) for _s, pages, _w, more in reader.asked] == [
+        ([0], True), ([1], False), ([2], True), ([3], False)]
     spans = result.as_dict()["pages"]
-    assert [(s["page"], s["part"]) for s in spans] == [(1, "P1"), (1, "P2"), (2, "P3"), (2, "P4")]
+    assert [(s["page"], s["part"]) for s in spans] == [(1, "P1"), (2, "P2")]
     assert spans[0]["box"][3] < 0.55
     assert result.source == str(tmp_path / "cards.pdf")
 
 
-def test_two_copies_of_a_part_of_two_sheets_are_two_parts_of_two_pages(tmp_path, heads):
+def test_two_copies_of_a_part_of_two_sheets_are_one_part_of_two_pages(tmp_path, heads):
     document = pymupdf.open()
     page = document.new_page(width=PAGE.width, height=PAGE.height)
     card(page, 25, "Snare Drum"), card(page, 435, "Snare Drum")
@@ -209,17 +211,22 @@ def test_two_copies_of_a_part_of_two_sheets_are_two_parts_of_two_pages(tmp_path,
     result = several_parts.read(tmp_path / "cards.pdf", reader, tmp_path / "o.musicxml",
                                 workdir=tmp_path / "w", preview=False)
     assert [pages for _s, pages, _w, _m in reader.asked] == [[0, 2], [1, 3]]
-    assert [p["name"] for p in result.parts] == ["Snare Drum", "Snare Drum (2)"]
+    assert len(result.parts) == 1
 
 
-def test_a_sheet_of_one_card_twice_is_two_parts(tmp_path, heads):
+def test_two_cards_of_one_name_and_other_music_stay_two_parts(tmp_path, heads):
     document = pymupdf.open()
     page = document.new_page(width=PAGE.width, height=PAGE.height)
     card(page, 25, "Snare Drum"), card(page, 435, "Snare Drum")
+    page.draw_circle((300, 560), 3, fill=(0, 0, 0))             # a note the first does not have
     document.save(tmp_path / "cards.pdf")
-    result = several_parts.read(tmp_path / "cards.pdf", Reader(), tmp_path / "o.musicxml",
+    reader = Reader()
+    result = several_parts.read(tmp_path / "cards.pdf", reader, tmp_path / "o.musicxml",
                                 workdir=tmp_path / "w", preview=False)
+    assert [pages for _s, pages, _w, _m in reader.asked] == [[0], [1]]
     assert [p["name"] for p in result.parts] == ["Snare Drum", "Snare Drum (2)"]
+    (cut,) = [d for d in result.doubts if d.kind == "sheet-cut"]
+    assert "'Snare Drum' stands on more than one of them" in cut.detail
 
 
 def test_looking_first_never_stops_a_reading(tmp_path, monkeypatch, book):
@@ -278,5 +285,44 @@ def test_a_title_read_a_letter_apart_is_not_another_piece(tmp_path, second, name
         read.append((printed_parts.Part([at], [name], title, 2.0),
                      TranscribeResult("s", "stand-in", out, out.with_suffix(".json"), None,
                                       [{"id": "P1"}], 2, [PageRead(at + 1, 0, 2, 1)], [], [])))
-    tree, _made, _bars = several_parts.under_one_another(read)
+    tree, *_rest = several_parts.under_one_another(read)
     assert [e.findtext("part-name") for e in tree.getroot().iter("score-part")] == names
+
+
+def test_a_part_whose_first_page_is_not_here_begins_at_the_bar_it_prints(tmp_path, heads, monkeypatch):
+    """A loose page 3 of Percussion 2 under the whole of Percussion 1
+    (2027-01-01): it was numbered from 1 and stood against the other's bar 1."""
+    document = pymupdf.open()
+    title_page(document, "Percussion 1")
+    next_page(document, "Percussion 1")
+    next_page(document, "Percussion 2")
+    document.save(tmp_path / "book.pdf")
+    monkeypatch.setattr(several_parts, "begins_at", lambda source, part: (4, False))
+    reader = Reader()
+    result = several_parts.read(tmp_path / "book.pdf", reader, tmp_path / "o.musicxml",
+                                workdir=tmp_path / "w", preview=False)
+    one, two = ET.parse(result.musicxml).getroot().findall("part")
+    numbers = [m.get("number") for m in two.findall("measure")]
+    assert numbers == ["1", "2", "3", "4", "5"] and [m.get("number") for m in one.findall("measure")] == numbers
+    filled = [[k for k, m in enumerate(p.findall("measure"))
+               if (m.get("id") or "").startswith("filled-")] for p in (one, two)]
+    assert filled == [[4], [0, 1, 2]]
+    assert two.find("measure").findtext("attributes/divisions") == "12"
+    assert [{k: p[k] for k in ("parts", "pages", "first", "bars", "number")} for p in result.printed_parts] == [
+        {"parts": ["P1"], "pages": [1, 2], "first": 0, "bars": 4, "number": 1},
+        {"parts": ["P2"], "pages": [3], "first": 3, "bars": 2, "number": 4}]
+    assert json.loads(result.report.read_text())["printed_parts"] == result.printed_parts
+    (field,) = ET.parse(result.musicxml).getroot().findall("identification/miscellaneous/miscellaneous-field")
+    assert field.get("name") == "sheeets-printed-parts" and json.loads(field.text) == [
+        {"parts": ["P1"], "title": "The Glass Harbour", "number": 1}, {"parts": ["P2"], "title": "", "number": 4}]
+    later = [d for d in result.doubts if d.kind == "part-begins-later"]
+    assert [(d.part, d.measure, d.number, d.resolved) for d in later] == [("P2", 3, "4", "")]
+    (said,) = [d for d in result.doubts if d.kind == "bar" and d.part == "P2"]
+    assert said.measure == 3 and [s.first_measure for s in result.pages] == [0, 2, 3]
+    assert ("P2", 4) in result.confirmed
+
+
+def test_a_titled_part_is_read_as_one_that_begins_at_its_bar_1(tmp_path, heads, book):
+    reader = Reader()
+    several_parts.read(book, reader, tmp_path / "o.musicxml", workdir=tmp_path / "w", preview=False)
+    assert [more for *_rest, more in reader.asked] == [{}, {"opens": True}]

@@ -122,3 +122,19 @@ def test_a_loose_page_of_another_player_is_told_by_its_page_number():
     assert pages(split([*timpani, later(2, "Xylophone, BD", "The Glass Harbour -4-")])) == [[0, 1], [2]]
     assert pages(split([*timpani, later(2, "Xylophone, BD", "The Glass Harbour -3-")])) == [[0, 1, 2]]
     assert pages(split([*timpani, later(2, "Xylophone, BD", "55")])) == [[0, 1, 2]]
+
+
+def test_every_line_of_a_name_is_kept_and_an_abbreviation_is_one():
+    (part,) = split([first(0, "Timpani, BD", "A2, Gl. Sp.")])
+    assert part.name == "Timpani, BD, A2, Gl. Sp."
+    assert split([first(0, "T - ro/P - ti")])[0].name == "T - ro/P - ti"
+
+
+def test_a_part_whose_name_is_no_known_instrument_is_called_what_stands_in_its_corner():
+    parts = split([first(0, "Timpani"), first(1, "Zugtrompete")])
+    assert [p.name for p in parts] == ["Timpani", "Zugtrompete"]
+
+
+def test_a_part_that_begins_without_its_title_is_not_on_its_first_page():
+    parts = split([first(0, "Percussion 1"), Head(1, (running("Percussion 2"),))])
+    assert [p.opens for p in parts] == [True, False]
