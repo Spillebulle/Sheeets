@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import front_matter, instruments, page_spans, staff_text, texts
+from . import front_matter, instruments, page_spans, papers, staff_text, texts
 
 
 class Refused(Exception):
@@ -2065,6 +2065,8 @@ def apply(tree: ET.ElementTree, op: dict) -> Done:
     for part_id, index in done.bars:
         measures = _part(tree, part_id).findall("measure")
         if 0 <= index < len(measures):
+            if papers.filled(measures[index]) and not _fills(measures[index]):
+                measures[index].attrib.pop("id", None)  # music now, and no longer there to fill the part up
             if op["op"] not in _AS_WIDE:
                 measures[index].set(EDITED, WIDER)
             elif measures[index].get(EDITED) is None:
@@ -2087,16 +2089,17 @@ def _in_one_printed_part(tree: ET.ElementTree, op: dict) -> Done:
     root.extend(c for c in tree.getroot() if c.tag != "part" or c in parts)
     others = [p for p in _parts(tree) if p not in parts]
     op = {k: v for k, v in op.items() if k != "alone"}
+    marked = bool(papers.groups(tree))      # (it says itself which bars only fill a part up)
     if op["op"] == "insert-bar" and isinstance(op.get("measure"), int) and others:
         # After bars that only fill the part up is after its own last bar.
         bars = parts[0].findall("measure")
-        last = max((k for k, bar in enumerate(bars) if not _fills(bar)), default=0)
+        last = max((k for k, bar in enumerate(bars) if not (papers.filled if marked else _fills)(bar)), default=0)
         if last < op["measure"] < len(bars):
             op = {**op, "measure": last, "where": "after"}
     done = apply(ET.ElementTree(root), op)
     if others:
         staff_text.renumber(tree)           # counted over the whole file
-        _even_out(parts, others)
+        _even_out(parts, others, marked)
         tree.getroot().set(APART, "1")
     return done
 
@@ -2109,21 +2112,28 @@ def _fills(bar: ET.Element) -> bool:
         n.find("rest") is not None and n.find("rest").get("measure") == "yes" for n in notes)
 
 
-def _even_out(parts: list[ET.Element], others: list[ET.Element]) -> None:
+def _even_out(parts: list[ET.Element], others: list[ET.Element], marked: bool) -> None:
     """Make these parts and the others equally long again, at the end: bars
-    that only fill a part up go first, then such bars are put in."""
+    that only fill a part up go first, then such bars are put in.  `marked`:
+    the file names such bars (`papers.FILLED`)."""
+    spare = papers.filled if marked else _fills
+
     def size(side: list[ET.Element]) -> int:
         return len(side[0].findall("measure"))
     for longer, shorter in ((parts, others), (others, parts)):
-        while size(longer) > size(shorter) and all(_fills(p.findall("measure")[-1]) for p in longer):
+        while size(longer) > size(shorter) and all(spare(p.findall("measure")[-1]) for p in longer):
             for part in longer:
                 part.remove(part.findall("measure")[-1])
         for part in shorter:
-            frame = frames(part)[-1]
-            for _ in range(size(longer) - len(part.findall("measure"))):
+            frame, bars = frames(part)[-1], part.findall("measure")
+            named = f"{papers.FILLED}{part.get('id')}-"
+            free = max([len(bars), *(int(n) + 1 for bar in bars if (n := (bar.get("id") or "").removeprefix(named)).isdigit())])
+            for k in range(size(longer) - len(bars)):
                 last = _number(part.findall("measure")[-1])
                 fresh = _empty_bar(frame)
                 fresh.set("number", str(last + 1) if last is not None else "")
+                if marked:
+                    fresh.set("id", f"{named}{free + k}")
                 part.append(fresh)
 
 

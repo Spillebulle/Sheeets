@@ -20,7 +20,7 @@ from bisect import bisect_right
 from typing import Callable
 from xml.etree import ElementTree as ET
 
-from .. import breaks, edits
+from .. import breaks, edits, papers
 from .choices import in_force
 from .choices import _ATTRIBUTES, _leading
 
@@ -58,8 +58,8 @@ def followed(starts: list[int], old: list[int | None], new: list[int | None]) ->
     return tidy([next((now[w] for w in old[s:] if w in now), s) for s in starts], len(new))
 
 
-def tidy(starts: list[int], bars: int) -> list[int]:
-    return [0, *sorted({s for s in starts if 0 < s < bars})]
+def tidy(starts: list[int], bars: int, lead: int = 0) -> list[int]:
+    return [lead, *sorted({s for s in starts if lead < s < bars})]
 
 
 def unkept(tree: ET.ElementTree, starts: list[int]) -> list[int]:
@@ -69,16 +69,16 @@ def unkept(tree: ET.ElementTree, starts: list[int]) -> list[int]:
     drawn first: the bar kept was then drawn on both pages (owner,
     2026-12-11: "the part of the piece that gets added to the previous page
     where the break was, gets duplicated")."""
-    lead = next(iter(tree.getroot().findall("part")), None)
-    if lead is None:
+    part = next(iter(tree.getroot().findall("part")), None)
+    if part is None:
         return starts
-    measures = lead.findall("measure")
+    measures = part.findall("measure")
     out = []
     for s in starts:
         while 0 < s < len(measures) and breaks.chosen_at(measures[s]) == "keep":
             s += 1
         out.append(s)
-    return tidy(out, len(measures))
+    return tidy(out, len(measures), papers.lead(tree))
 
 
 def page_of(starts: list[int], measure: int) -> int:
@@ -101,14 +101,15 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
     which spared writing a page out and reading it back on every press.
     `before`: how many bars of the piece stand before this file's first, where
     it is an `excerpt`; the ids are the piece's."""
-    root = tree.getroot()
-    out = ET.Element(root.tag, root.attrib)
+    root, over, lead = tree.getroot(), papers.before(tree), papers.lead(tree)
+    heads = first + before <= lead              # (the piece's first page)
+    out = ET.Element(root.tag, {k: v for k, v in root.attrib.items() if k not in papers.ALONE})
     for child in root:
         if child.tag == "part":
             break
-        if first == 0 or child.tag in ("defaults", "part-list"):
+        if first == 0 or heads or child.tag in ("defaults", "part-list"):
             out.append(copy.deepcopy(child))
-    if first + before and not opens:
+    if not heads and not opens:
         # A line that is not the piece's first has the short name or none.
         for listed in out.iter("score-part"):
             for name, short in (("part-name", "part-abbreviation"),
@@ -127,9 +128,9 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
             measure.attrib.pop(edits.EDITED, None)
             measure.set("id", edits.measure_id(p, index + before))
             for n, note in enumerate(measure.findall("note")):
-                note.set("id", edits.note_id(p, index + before, n))
+                note.set("id", edits.note_id(p + over, index + before, n))
             if index == first and first:
-                _open(measure, in_force(measures, first), opens)
+                _open(measure, in_force(measures, first), opens or heads)
             if lines and (until is None or index <= until):
                 # The lines shown are kept, but a line a person chose still
                 # begins and a bar kept on the line before begins none.
@@ -166,7 +167,7 @@ def excerpt(tree: ET.ElementTree, first: int, end: int, opens: bool = False) -> 
         fresh = ET.SubElement(out, "part", part.attrib)
         fresh.extend([copy.deepcopy(measure) for measure in measures[first:end]])
         if first and len(fresh):
-            _open(fresh[0], in_force(measures, first), opens)
+            _open(fresh[0], in_force(measures, first), opens or first == papers.lead(tree))
     return ET.ElementTree(out)
 
 
@@ -208,7 +209,8 @@ def draw(tree: ET.ElementTree, starts: list[int], page: int,
     begin a page whatever is before them.  `lines` are the bars the lines
     begin with, kept up to the bar `until` (all of them where it is None)."""
     bars = max((len(part.findall("measure")) for part in tree.getroot().findall("part")), default=0)
-    starts = tidy([*unkept(tree, starts), *breaks], bars)
+    lead = papers.lead(tree)
+    starts = tidy([*unkept(tree, starts), *breaks], bars, lead)
     page = min(page, len(starts) - 1)
     first = starts[page]
     stop = next((b for b in sorted(breaks) if b > first), bars)
@@ -216,7 +218,7 @@ def draw(tree: ET.ElementTree, starts: list[int], page: int,
     more = _MORE
     while True:
         end = min(_whole_rest(tree, expected + more), stop)
-        made = pages(ET.ElementTree(window_tree(tree, first, end, first in breaks, lines, until)), first == 0)
+        made = pages(ET.ElementTree(window_tree(tree, first, end, first in breaks, lines, until)), first == lead)
         svg, after = made[0] if made else "", made[1] if len(made) > 1 else ""
         if after or end >= stop:
             break

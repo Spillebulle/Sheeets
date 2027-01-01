@@ -26,8 +26,8 @@ import threading
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 
-from .. import breaks, edits, front_matter, page_spans, passages, signs
-from . import one_page, standing, viewer
+from .. import breaks, edits, front_matter, page_spans, papers, passages, signs
+from . import one_page, paper_desk, standing, viewer
 
 _MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
 
@@ -427,15 +427,16 @@ def _wide(widths: dict[int, tuple[int, int]], bar: int) -> int:
     return widths[bar][1] - widths[bar][0]
 
 
-def _further(bar: dict, by: int) -> dict:
+def _further(bar: dict, by: int, over: int = 0) -> dict:
     """A bar as the editor needs it, told of an excerpt, as the bar `by`
-    further on that it is in the piece."""
-    p, measure = bar["p"], bar["measure"] + by
-    here, there = f"{edits.measure_id(p, bar['measure'])}:", f"{edits.measure_id(p, measure)}:"
+    further on that it is in the piece, and of a part with `over` others
+    before it in the file."""
+    p, measure = bar["p"] + over, bar["measure"] + by
+    here, there = f"{edits.measure_id(bar['p'], bar['measure'])}:", f"{edits.measure_id(p, measure)}:"
 
     def group(name: str | None) -> str | None:      # a beam's, named after its bar
         return there + name[len(here):] if name and name.startswith(here) else name
-    return {**bar, "id": edits.measure_id(p, measure), "measure": measure,
+    return {**bar, "id": edits.measure_id(p, measure), "p": p, "measure": measure,
             "events": [{**ev, "id": edits.note_id(p, measure, ev["i"]), "beam": group(ev["beam"])}
                        for ev in bar["events"]],
             **({"dashed": [{**d, "from": d["from"] + by, "to": None if d["to"] is None else d["to"] + by}
@@ -446,8 +447,10 @@ class Desk:
     """The last few lists of edits replayed, so that one more edit, or one
     undone, does not replay the whole list and lay the score out again."""
 
-    def __init__(self, keep: int = 24) -> None:
+    def __init__(self, keep: int = 24, above: bool = True) -> None:
         self.keep = keep
+        # Of a file whose parts are printed each on its own paper, the pages are those of each paper's own desk.
+        self.papers = paper_desk.PaperDesk(self) if above else None
         self.held: OrderedDict[str, dict] = OrderedDict()
         self.base = ""                  # the version put last, with none of its edits
         self.lock = threading.Lock()
@@ -484,7 +487,15 @@ class Desk:
     def kept(self, version_id: str, ops: list[dict]) -> dict | None:
         return self.get(self.keys(version_id, ops)[-1])
 
-    def renamed(self, state: dict, version_id: str, own: bool = False) -> dict:
+    def several(self, state: dict) -> list[papers.Paper]:
+        """The papers of a state's file; none where it is a part or a score like any other."""
+        if self.papers is None:
+            return []
+        if "papers" not in state:
+            state["papers"] = papers.groups(state["tree"])
+        return state["papers"]
+
+    def renamed(self, state: dict, version_id: str, own: bool = False, was: str = "", ops: list[dict] = ()) -> dict:
         """A version with its edits, saved: it lies here as the new version,
         at the page it was on, without the whole piece being drawn first.
 
@@ -495,7 +506,12 @@ class Desk:
         stress part a save copied the file twice and wrote it out, 185 ms a
         worker in node Pyodide, 1.0-1.6 s on the owner's tablet, and the press
         after it copied it again (2026-12-11).  What does not change with the
-        marks goes over too (`_carried`)."""
+        marks goes over too (`_carried`).
+
+        `was` and `ops`: the version it was made from and its edits, which the
+        desks of its papers need to be told (`paper_desk`)."""
+        if was and self.several(state):
+            self.papers.renamed(state, was, list(ops), version_id, own)
         fresh = {"said": [], "select": [], "resaved": True, **_carried(state)}
         if "spans" in state:
             fresh["spans"] = edits.spans(state["spans"], state["tree"]) if state["spans"] else []
@@ -515,6 +531,19 @@ class Desk:
             fresh["views"] = {how: {**view, "was": []} for how, view in state["views"].items()}
         self.base = self.keys(version_id, [])[0]
         return self.put(self.base, fresh)
+
+    def ready(self, version_id: str, ops: list[dict]) -> None:
+        """Have the copy the next edit is made on, while nobody waits."""
+        state = self.kept(version_id, ops)
+        if state is None:
+            return
+        for other in self.held.values():        # one copy made ahead, not one for each state undone to
+            if other is not state:
+                other.pop("spare", None)
+        shared(state, self.get(state.get("parent", "")))
+        copy_ahead(state)
+        if self.several(state):
+            self.papers.ready(state, version_id, ops)
 
     def replay(self, shelf, ops: list[dict]) -> dict:
         """The version with `ops` applied: {"tree" (marked), "said", "select"}.
@@ -635,6 +664,10 @@ class Desk:
         nothing."""
         keys = self.keys(shelf.id, ops)
         kept = next((k for k in range(len(ops), -1, -1) if self.get(keys[k]) is not None), None)
+        if self.papers is not None:
+            state = self.get(keys[kept]) if kept is not None else self.replay(shelf, ops)
+            if self.several(state):
+                return self.papers.along("line", shelf, state, ops, how, where)
         # (what the page is with it is told of the whole piece only: `quick`, which is asked next, then finds that made)
         if kept is None or len(ops) - kept > LINE_OPS or "was" in where:
             kept, state = len(ops), self.replay(shelf, ops)
@@ -683,7 +716,7 @@ class Desk:
         called = re.search(r'<svg[^>]*\sid="([^"]+)"', svg)
         defs = re.search(r"<defs>(.*?)</defs>", svg, re.S)
         return {"svg": text, "defs": defs.group(1) if defs else "", "id": called.group(1) if called else "",
-                "first": first, "bars": [_further(bar, before) for bar in told],
+                "first": first, "bars": [_further(bar, before, papers.before(tree)) for bar in told],
                 # what the page is with it, where that is known by now (`settle`)
                 **({"page": self.settle(shelf, ops, how, where, drawing=False)} if "was" in where and kept_whole else {})}
 
@@ -792,6 +825,10 @@ class Desk:
 
         `where` says what is on the screen: as `line`'s, and "was", "lines" the bars its
         lines begin with, "tops" how far down they stand and "frame", what came with the page."""
+        if self.papers is not None:
+            state = self.kept(shelf.id, ops)
+            if state is not None and self.several(state):
+                return self.papers.along("settle", shelf, state, ops, how, where, plain, drawing)
         page, was, frame = {"need": "page"}, where.get("was"), where.get("frame")
         if frame is None:
             # A page that does not say how it was laid out (a 0.8.1 server's) is not told from.  Worked out from the same
@@ -948,7 +985,7 @@ class Desk:
                 return page                     # a line may go on the next page, or come from it
             height, last = viewer.page_size(how.profile)[1], through == stop
             if how.options.get("justifyVertically"):
-                stands = standing.still_spread(before, after, height, last, first == 0, stood)
+                stands = standing.still_spread(before, after, height, last, first == papers.lead(tree), stood)
             else:
                 stands = after["tops"] if before["tops"] == stood else None
             if stands is None:
@@ -963,6 +1000,8 @@ class Desk:
         """The page shown with these edits, drawn to be measured
         (`standing.plain`): what `settle` asks for once a page."""
         state = self.replay(shelf, ops)
+        if self.several(state):
+            return self.papers.along("plain", shelf, state, ops, how, where)
         view = self.laid_out(shelf, state, how)
         starts = one_page.unkept(state["tree"], view["starts"])
         if where["from"] not in starts:
@@ -1055,7 +1094,13 @@ class Desk:
         With neither, the page with what the last edit wrote.  `view` is how
         it is drawn (`viewer.Print.of`).  Raises `Stopped` for an edit that
         cannot be made, LookupError or ValueError for a page that cannot."""
+        try:
+            how = viewer.Print.of(**{"profile": "page", **(view or {})})
+        except TypeError:
+            raise ValueError("A page cannot be drawn that way.") from None
         state = self.replay(shelf, ops)
+        if self.several(state):
+            return self.papers.preview(shelf, state, ops, how, page, focus)
         select, tree = state["select"], state["tree"]
         parts = [p.get("id") for p in tree.getroot().findall("part")]
         measure = focus["measure"] if focus is not None and page is None else None
@@ -1068,10 +1113,14 @@ class Desk:
             at = ops[-1].get("to", ops[-1].get("measure"))
             if isinstance(at, int):
                 measure = min(max(at, 0), len(counted(state)) - 1)
-        try:
-            how = viewer.Print.of(**{"profile": "page", **(view or {})})
-        except TypeError:
-            raise ValueError("A page cannot be drawn that way.") from None
+        shown = self.shown(shelf, state, ops, how, (page or 1) - 1, measure)
+        return {**self._tell(shelf, state, shown.pop("places")), "pages": len(shown["starts"]), **shown}
+
+    def shown(self, shelf, state: dict, ops: list[dict], how: viewer.Print, page: int, measure: int | None) -> dict:
+        """One page of the edited file drawn, the one asked for (from 0) or the
+        one a bar is on, and where it stands in the piece: what `preview`
+        tells of the page, and the `places` of its bars."""
+        tree = state["tree"]
         if measure is not None and ops and ops[-1].get("op") == "break":
             # A break set or taken out moves where the pages begin, and only
             # drawing the page before says where the bar now is: drawn first,
@@ -1082,30 +1131,31 @@ class Desk:
             before = one_page.page_of(starts, measure) - 1
             if before >= 0:
                 self.drawn(shelf, state, how, before, None)
-        at, svg = self.drawn(shelf, state, how, (page or 1) - 1, measure)
-        # Verovio draws the parts' bars as one measure carrying the first
-        # part's id; the bars of every part at those places are sent.
-        places = {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)}
-        told = self._tell(shelf, state, places)
+        at, svg = self.drawn(shelf, state, how, page, measure)
         starts = state["views"][how]["starts"] if svg else []
+        through = [*starts, len(counted(state))][at + 1] if svg else 0
         return {
-            **told, "pages": len(starts), "page": at + 1, "svg": svg,
+            "page": at + 1, "svg": svg,
+            # Verovio draws the parts' bars as one measure carrying the first
+            # part's id; the bars of every part at those places are sent.
+            "places": {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)},
             # the first bar after the page
-            "through": [*starts, state["whole"]["measures"]][at + 1] if svg else 0,
+            "through": through,
             # the first bar of each page, from 0: the live drawing finds a
             # bar's page by these and keeps a page whose first bar stayed
             "starts": list(starts),
             # how it was laid out, for the next press to be drawn on it (`settle`)
-            **({"frame": self._frame(state, how, [bar for bar, _y in standing.tops(svg) or []], starts[at], [*starts, state["whole"]["measures"]][at + 1])} if svg else {}),
+            **({"frame": self._frame(state, how, [bar for bar, _y in standing.tops(svg) or []], starts[at], through)} if svg else {}),
         }
 
-    def _tell(self, shelf, state: dict, places) -> dict:
+    def _tell(self, shelf, state: dict, places, of: tuple[str, ...] | None = None) -> dict:
         """What the editor is told of a state beside its page: the whole
-        file, and the bars of every part at these places."""
+        file, and the bars of every part (or of these) at these places."""
         tree = state["tree"]
         parts = [p.get("id") for p in tree.getroot().findall("part")]
-        bars = edits.model(tree, {edits.measure_id(p, m) for p in range(len(parts)) for m in places},
-                           self.bars, {p: _part_context(state, p) for p in parts})
+        shown = [p for p, part in enumerate(parts) if of is None or part in of]
+        bars = edits.model(tree, {edits.measure_id(p, m) for p in shown for m in places},
+                           self.bars, {parts[p]: _part_context(state, parts[p]) for p in shown})
         if "whole" not in state:
             state["whole"] = self.whole(shelf, state, parts)
         if len(self.bars) > 4000:
@@ -1123,12 +1173,20 @@ class Desk:
 
         def called(tag: str) -> list[str]:
             return [(root.findtext(f"part-list//score-part[@id='{p}']/{tag}") or "").strip() for p in parts]
-        scanned: list[int | None] = [None] * len(bars) if spans else []
-        # of several printed parts, the first's: the screen asks by bar alone
-        for span in reversed(page_spans.of_part(spans, None, parts)):        # the first that holds a bar has it
-            for k in range(max(span["first_measure"], 0),
-                           min(span["first_measure"] + span["measures"], len(bars))):
-                scanned[k] = span.get("page")
+
+        def scanned(part: str | None, count: int) -> list[int | None]:
+            pages: list[int | None] = [None] * count if spans else []
+            for span in reversed(page_spans.of_part(spans, part, parts)):        # the first that holds a bar has it
+                for k in range(max(span["first_measure"], 0), min(span["first_measure"] + span["measures"], count)):
+                    pages[k] = span.get("page")
+            return pages
+        every, sheets, staff = {p.get("id"): p for p in root.findall("part")}, [], 0
+        for paper in self.several(state):
+            # Each printed part's own bars: one answer does not do for all of them.
+            sheets.append({"parts": list(paper.parts), "staff": staff, "first": paper.first, "bars": paper.end - paper.first,
+                           "numbers": [m.get("number") for m in every[paper.parts[0]].findall("measure")[:paper.end]],
+                           "origins": edits.origins(tree, paper.parts[0])[:paper.end], "scan_pages": scanned(paper.parts[0], paper.end)})
+            staff += viewer.staves_in(tree, paper.parts)
         return {"measures": len(bars), "parts": parts, "origins": bars,
                 "names": called("part-name"), "shorts": called("part-abbreviation"),
                 "numbers": [m.get("number") for m in root.find("part").findall("measure")]
@@ -1136,6 +1194,9 @@ class Desk:
                 "flags": flagged(state),
                 # of several printed parts, each one's ids: an edit that goes
                 # through a whole score goes into one of them (`alone`)
-                "printed": page_spans.printed(spans, parts),
+                "printed": [s["parts"] for s in sheets] or page_spans.printed(spans, parts),
+                **({"sheets": sheets} if sheets else {}),
                 # the piece's details and its movements as the edits leave them
-                "front": front_matter.describe(tree), "scan_pages": scanned}
+                "front": front_matter.describe(tree),
+                # (where there are `sheets`, the first's)
+                "scan_pages": scanned(None, len(bars))}

@@ -608,8 +608,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         # The editor goes on in the version it just made, at the page it was
         # on, without the whole piece being drawn first.
         before = work.kept(version_id, body.ops)
-        if before and "views" in before:
-            work.renamed(before, fresh)
+        if before and ("views" in before or before.get("papers")):
+            work.renamed(before, fresh, was=version_id, ops=body.ops)
         drawings.ahead(fresh)
         return {"version": fresh, "said": state["said"], "flags": made["flags"],
                 "bars": len(made["bars"])}

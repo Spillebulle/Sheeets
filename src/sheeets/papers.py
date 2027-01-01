@@ -22,6 +22,7 @@ FILLED = "filled-"
 # On the root of one printed part's own file (`alone`): how many parts of the
 # whole stand before it, and how many bars of it before its own first.
 BEFORE, LEAD = "sheeets-before", "sheeets-lead"
+ALONE = (BEFORE, LEAD)
 # On a filling bar whose id was needed for something else (`viewer.with_bar_ids`).
 FILLS = "sheeets-fills"
 _STAMP = re.compile(r'<svg data-paper="(\d+)"')
@@ -88,6 +89,11 @@ def groups(tree: ET.ElementTree) -> list[Paper]:
     return out if sorted(named) == sorted(ids) else []
 
 
+def titled(found: list[Paper]) -> bool:
+    """Whether the papers have titles of their own: a book of pieces, not one piece's parts."""
+    return len({paper.title for paper in found}) > 1
+
+
 def alone(tree: ET.ElementTree, paper: Paper, several: bool = False) -> ET.ElementTree:
     """One printed part as a file, its bars the very ones of the whole.  Those
     that fill it up behind its end are left out; those before its beginning
@@ -132,8 +138,7 @@ def _headed(out: ET.Element, paper: Paper) -> None:
 def each(tree: ET.ElementTree) -> list[tuple[Paper, ET.ElementTree]]:
     """Every printed part with its file; nothing for an ordinary file."""
     found = groups(tree)
-    several = len({paper.title for paper in found}) > 1
-    return [(paper, alone(tree, paper, several)) for paper in found]
+    return [(paper, alone(tree, paper, titled(found))) for paper in found]
 
 
 def before(tree: ET.ElementTree) -> int:

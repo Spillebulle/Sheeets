@@ -977,7 +977,7 @@ class Print:
         tree = with_bar_ids(tree)
         sheets = papers.each(tree)
         if not sheets:
-            return self._run(tree, title)
+            return self._run(_opened(tree) if papers.lead(tree) else tree, title)
         # Printed each on its own paper: one after another, as in the original.
         return [papers.stamped(svg, k) for k, (_paper, mine) in enumerate(sheets) for svg in self._run(_opened(mine), title)]
 
@@ -1089,7 +1089,7 @@ class Print:
                                                      [begin, first, end], first if free else None, before))
         if mixed:
             window.getroot().set(render.MIXED, "yes")
-        if before + begin == 0:
+        if before + begin <= papers.lead(part):
             window = self._headed(window, title)
             for child in [c for c in window.getroot() if c.tag not in ("part-list", "part")]:
                 window.getroot().remove(child)

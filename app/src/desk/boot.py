@@ -228,7 +228,7 @@ def saved(asked: str) -> bool:
         return False
     # (where its pages begin goes over too, also in the worker that draws none:
     # the index is the version's before, and its bars may be others now)
-    if not state.get("fresh"):
+    if not state.get("fresh") and not _desk.several(state):
         for how in before.indexes:
             _desk.laid_out(before, state, how)
     # The state's own file becomes the new version's, and is written out
@@ -236,7 +236,7 @@ def saved(asked: str) -> bool:
     # twice and wrote it out, 185 ms a worker in node Pyodide and 1.0-1.6 s
     # on the owner's tablet, while a press waited (2026-12-11).  Nothing else
     # holds the state here, so it may be taken (`Desk.renamed`'s `own`).
-    fresh = _desk.renamed(state, body["version"], own=True)
+    fresh = _desk.renamed(state, body["version"], own=True, was=before.id, ops=body["ops"])
     _shelf = Shelf(body["version"], fresh["tree"], before.title(), json.dumps(fresh.get("spans", [])))
     _shelves[body["version"]] = _shelf
     _shelf.indexes = dict(before.indexes)        # how it can be drawn; where its pages begin is in the state
@@ -246,13 +246,7 @@ def saved(asked: str) -> bool:
 def ready_for(asked: str) -> None:
     """Have the copy the next edit is made on, while nobody waits."""
     body = json.loads(asked)
-    state = _desk.kept(_from(body).id, body["ops"])
-    if state is not None:
-        for other in _desk.held.values():       # one copy made ahead, not one for each state undone to
-            if other is not state:
-                other.pop("spare", None)
-        desk.shared(state, _desk.get(state.get("parent", "")))
-        desk.copy_ahead(state)
+    _desk.ready(_from(body).id, body["ops"])
     # What is kept now (a dozen copies of the file, 70,000 elements each on
     # the stress part) is left out of every later collection: Python went
     # through all of it again while a press waited, up to 137 ms in Pyodide
