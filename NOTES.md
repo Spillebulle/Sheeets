@@ -22801,9 +22801,18 @@ last line says. Words over the rest go with it by their place on the page; a
 rehearsal mark whose side is not known stays with the music and the doubt says
 so. A bar whose heads are not the printed ones is not cut, and said.
 
-**On a page that leans** the thick line leaves the rows it is looked for in: a
-fifth of a degree over 25 spaces. `rest_cells.levelled` pulls one line straight
-by the tops of its barlines first (three parts of one print, a rest of 9 each).
+**On a page that leans or curls** the thick line leaves the rows it is looked
+for in: a fifth of a degree over 25 spaces. `rest_cells.followed` follows it
+column by column (three parts of one print, a rest of 9 each). Pulling the staff
+straight by its barlines was tried first and failed: the paper curls.
+
+**Signs with no place on the page.** The reader can keep a sign that no box of
+the detector's answers for. A double barline without one left the next bar
+beginning a bar too early, with the thick line of the rest before it inside, and
+the whole note in it had no place either: a cymbal was written over as a rest of
+2 (sv-149), in a bar that had been right. A note without a place is music all
+the same, and a bar whose barline has none ends after the last thing read in it
+(`rest_cells.end_of`).
 
 **A count nobody could read, and boxed bar numbers** (`rest_by_marks`). Where a
 part boxes the bar's own number, every one after an unread rest is off by the
@@ -22889,6 +22898,22 @@ about 300 bars). `recognize/one_staff.py` joins them before the engine runs; it
 is loaded by `docker/copisteria-safe.py` and has to be installed beside it. A
 part that only a later page prints used to be left out of the file, since the
 first page decided how many there are (`transcribe._widen`).
+
+Three things followed from it, found by reading every server piece with the code
+before and after:
+
+- A staff boxed only at its two ends was still two, since a wide gap could be
+  the margin between two pages on one sheet. It is a hole in one line where most
+  of the page's staves run across it. Most, not any: a sheet with two pages side
+  by side has a false staff across its margin (sv-019).
+- Once the file had a part more than the second engine's, nothing of it was
+  compared (960 bars of sv-147 and 204 of sv-076), and every rule that pairs
+  staves by position stood down. The second engine's file is now given the later
+  page's parts, resting (`two_engines.rest_beside`); only the added part is
+  unchecked, on the pages that print it.
+- The same the other way round: a false staff on the last page of the first
+  engine's second reading gave *it* a part too many, and six gaps of sv-112 were
+  not filled from it (`two_engines.same_parts`).
 
 ## Bar numbers that begin again at a movement (2027-01-01, switched off)
 
