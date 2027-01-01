@@ -23170,6 +23170,20 @@ that works from the drawing found it missing and put it in again: a part of 95 b
 came to 107. Bars put in now count between the bars beside them; where they are fewer
 or more than drawn there, the line is left.
 
+Gap by gap was not enough. The ink step puts a sign's bar at the end of a run of signs
+and the drawing sees the gap elsewhere in it; any bar of such a run may be the one put
+in. Fourteen of the server's pieces still held 1 to 11 bars too many (sv-010 +11,
+sv-070 +9, sv-136 +9). A line is now taken in order, whole, where as many bars stand in
+it as are drawn and the changed ones hold the same (`_in_order`), and a bar put in by
+its ink that stands in no gap of a line the drawing proves is taken out first
+(`drawn_bars.strays`): all end at their printed last bar again, but sv-012, whose lines
+are misread and say so. Nor is a line with such a bar refused any more when its notes
+are read off the drawing (`drawn_notes._indices`; sv-009 had lost a note by it).
+
+**A first line with an uncounted bar stopped the whole check** against the line numbers
+(`begins_again.not_counted` added up a None): seven parts of four pieces had no check
+at all, and only a warning said so.
+
 **A last bar with no barline after it** (`line_numbers.from_drawing`). The drawing's
 last bar was then the one before, and three parts were said to hold a bar too many. A
 staff that goes on more than two spaces past its last barline names no last bar.
@@ -23218,3 +23232,27 @@ staves took a cover and a list of parts for staves whose music was lost, two fal
 questions (bk-034). Beside a real clef its staff line is ruled over 0.92 of the
 width and more (28 staves), beside the five false ones over 0.38 at most
 (`detect/single.ruled_beside`).
+
+**A frame's number over no barline** (`drawn.numbers_under`, `numbers_proved`). Seven
+printed bars had been read as six (sv-041), and the page proved it: its frames 15 to 55
+stood over their own bars and 63 over the middle of bar 62. It had been read right and
+was passed over, as no bar begins there. Such a number is now an open doubt at that bar.
+One misread number (71 as 7, 45 as 5, 13 as 113) no longer costs the others of its
+part: up to one in five may be out of order, and each is asked about at its bar.
+
+**A rest's number read as two whole notes, again** (`rest_counts._by_cells`). On a page
+that leans a little a thick line leaves the rows it is looked for in: three rests of 4,
+4 and 3 were one bar of two whole notes (sv-129), and of a last line of 8 and 16 a fifth of the
+first was seen (sv-126). Where a bar is not told, or a rest has no number, its lines are
+followed from column to column (`rest_cells.followed`). That last line has only barlines
+boxed as final ones, which did not count as the height of its staff. A sign paired with a
+box on another line of the page stood in a bar as music.
+
+**The one unread count of a short line** is offered what the numbers at the lines leave
+room for (`line_numbers.held`), and not written: another bar may be what is missing.
+
+**A copyist's long rest** (`rest_cells.by_blocks`): a small black block on the bottom
+line near each end of the bar and the number between. The engine reads two half rests,
+and the 8 as a chord. A block is 1.1 spaces tall and ends on the bottom line, a half
+rest at most 0.7. Said, once for the part, not changed: no reader knows these digits
+(16 rests of sv-132, half of them said by nothing before).
