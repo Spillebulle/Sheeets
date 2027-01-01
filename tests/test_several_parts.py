@@ -264,3 +264,19 @@ def test_a_page_of_two_line_drum_staves_has_a_head_too(tmp_path):
     assert head.systems == 6
     assert printed_parts.names_of(head) == ["Percussion 3"]
     assert printed_parts.title_of(head)[0] == "The Glass Harbour"
+
+
+@pytest.mark.parametrize("second, names", [
+    ("The Glass Harhour", ["Timpani", "Xylophone"]),        # one title, a letter misread
+    ("Winter Roads", ["The Glass Harbour: Timpani", "Winter Roads: Xylophone"])])
+def test_a_title_read_a_letter_apart_is_not_another_piece(tmp_path, second, names):
+    # every part of one file was called by the piece's title and not by its player
+    read = []
+    for at, (title, name) in enumerate([("The Glass Harbour", "Timpani"), (second, "Xylophone")]):
+        out = tmp_path / f"{at}.musicxml"
+        music(2).write(out)
+        read.append((printed_parts.Part([at], [name], title, 2.0),
+                     TranscribeResult("s", "stand-in", out, out.with_suffix(".json"), None,
+                                      [{"id": "P1"}], 2, [PageRead(at + 1, 0, 2, 1)], [], [])))
+    tree, _made, _bars = several_parts.under_one_another(read)
+    assert [e.findtext("part-name") for e in tree.getroot().iter("score-part")] == names

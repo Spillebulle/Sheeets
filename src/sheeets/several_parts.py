@@ -226,9 +226,12 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
     else:
         root[list(root).index(listing)] = fresh
 
-    titles = {printed_parts._plain(part.title) for part, _ in read if part.title}
-    several_titles = len(titles) > 1 and not any(
-        a != b and a in b for a in titles for b in titles)
+    # one title read two ways on two pages (a letter apart) is one title
+    titles: list[str] = []
+    for part, _ in read:
+        if part.title and not any(printed_parts._same_text(part.title, one) for one in titles):
+            titles.append(part.title)
+    several_titles = len(titles) > 1
     names: Counter = Counter()
     parts, pages, doubts, warnings, bars = [], [], [], [], []
     confirmed: set[tuple[str, int]] = set()
