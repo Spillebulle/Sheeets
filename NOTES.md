@@ -22809,8 +22809,9 @@ by the tops of its barlines first (three parts of one print, a rest of 9 each).
 part boxes the bar's own number, every one after an unread rest is off by the
 same: three or more that agree, every one before it right and no other bar said
 to be missing between, and the rest is that long. One unread count is solved
-for; nothing that was read is changed. Two pieces: a hand-drawn 8 (every box
-17 to 65 then right) and a rest of 3.
+for; nothing that was read is changed. One piece so far, a hand-drawn 8 (every box
+17 to 65 then right); a second is refused, since another bar is said to be
+missing on the way.
 
 ## Staves of one line, and mixed pages (2026-12-31)
 

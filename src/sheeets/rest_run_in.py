@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Callable, Mapping, Sequence
 
-from . import rest_cells, witness
+from . import rest_cells, rest_counts, witness
 
 REAL = witness.REAL
 #: What the doubt of a page's missing bars says of their number.
@@ -129,7 +129,7 @@ def _straight(gray, tokens: Sequence[dict], top: float, space: float):
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read: Callable, leave: Sequence[int] = ()) -> list[Found]:
     """Every such bar of a file of one staff.  `leave`: pages to pass over."""
-    from . import barnum, rest_counts
+    from . import barnum
 
     staves = witness._staves(tree)
     if len(staves) != 1 or len(tree.getroot().findall("part")) != 1:
@@ -332,7 +332,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     before, how many, page) for each side that was given some, as
     `drawn_bars.Written.put_in`, and what was written.  `items`, the words
     beside the staff, are moved here."""
-    from . import drawn_bars, dropped_bars, rest_counts
+    from . import drawn_bars, dropped_bars
 
     seen = found(tree, spans, readings, pictures, read or rest_counts.count_over, leave)
     if not seen:
@@ -437,8 +437,6 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
 
 
 def _doubt(one: Found, measure: ET.Element, index: int, how: str, part: str | None) -> dict:
-    from . import rest_counts
-
     base = {"page": one.page, "part": part, "staff": None, "measure": index,
             "number": measure.get("number")}
     if not how:
