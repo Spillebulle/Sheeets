@@ -6,6 +6,7 @@ import { api, desk, route, server, session, shell, signOut, way } from "../clien
 import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
 import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/sender.svelte";
 import { forgetPrefs, loadPrefs } from "../prefstore";
+import { forgetLists, sendLists } from "../listkeep";
 import { Desk } from "../desk";
 import { keptOnce } from "../piece/kept";
 import { keepPages, readyPieces, type Glancing } from "./ahead";
@@ -135,6 +136,8 @@ function startOn(first: string[]): Promise<void> {
     link.amiss = AMISS[footing];
     // (last: the first screen asks again as it sees it, `App.svelte`)
     link.here = true;
+    // (with no network they go into the copy and its queue: the lists are seen as they were left)
+    if (made && session.token) void sendLists(api);
     if (made) void copyOn(made, footing === "whole");
     tally();
   }).finally(() => { starting = null; }));
@@ -382,6 +385,7 @@ async function forget(): Promise<void> {
   await lookAgain(local);
   marks.clear();
   forgetUnsent();
+  forgetLists();
   forgetPrefs();
   await local?.clear(true);
   // (the copy is not in the database this time, and what is there is theirs)

@@ -13,6 +13,7 @@
 import type { Api } from "../api";
 import { api as appApi, session, shell } from "../client.svelte";
 import type { Keeper } from "../editor";
+import { sendLists } from "../listkeep";
 import type { Version } from "../types";
 import { Autosave, changesKept, readUnsent, UNSENT } from "./autosave.svelte";
 
@@ -133,9 +134,9 @@ export function appSender(): Sender {
 /** On start: what is kept is sent now, whenever the connection comes back,
  *  and when somebody signs in (a browser keeps what was unsent at sign-out). */
 export function startSender(): void {
-  addEventListener("online", () => { void appSender().send(); });
+  addEventListener("online", () => { void sendUnsent(); });
   $effect.root(() => {
-    $effect(() => { if (session.token) void appSender().send(); });
+    $effect(() => { if (session.token) void sendUnsent(); });
   });
 }
 
@@ -149,8 +150,12 @@ export function signOutWarning(n: number, app: boolean): string {
     : `${count} made in this browser ${one ? "has" : "have"} not been sent to the server yet. ${one ? "It is" : "They are"} kept in this browser and sent when you sign in here again.`;
 }
 
-/** The offline copy's look (`offline/link.svelte.ts`). */
-export const sendUnsent = (): Promise<void> => appSender().send();
+/** Everything kept on the device and not sent, the set lists' and the pieces',
+ *  neither waiting for the other (the offline copy's look too,
+ *  `offline/link.svelte.ts`). */
+export async function sendUnsent(): Promise<void> {
+  await Promise.all([session.token ? sendLists(appApi).catch(() => {}) : null, appSender().send()]);
+}
 
 /** Somebody signed out: the edits they left unsent go with them. */
 export function forgetUnsent(storage: Store = localStorage): void {

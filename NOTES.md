@@ -22327,3 +22327,34 @@ build: 2 without the library before, 0 after, and "Try again" 0 of 2 before. So 
 the fault about every time, and the emulator, where it was one start in three, has the last word.
 
 Trap: a test that takes a `Proxy` for a shelf must answer `then` with nothing, or `await` never ends.
+
+### What waited before it was kept (offline-safe, 2027-01-01)
+
+Qa, on a84925e: a piece put into a set list and the app killed 0.05 to 0.64 s after, no network: gone 18 of 18 times;
+later than that, kept 30 of 30. `Setlists.svelte` gathers changes for 600 ms before it says anything to `Api`, and until
+then a change was only on the screen. The gathering stays (a name is typed letter by letter); what changed is that each
+change is written down as it is made (`app/src/lib/listkeep.ts`), under `sheeets.unsentlist.<id>`. `localkeep.ts` takes every key
+beginning `sheeets.unsent` for dear, so it is in the app's own files at once, as an edit is. It holds the list as it was before the
+first change not sent and as it is now; what a start finds goes on top of what the server has by then (`merged`), so a list changed on
+another device meanwhile is not put back. Sent by the list's screen, or by `sendUnsent` where none has it open; whole lists
+go one at a time, in order.
+
+The same look over everything else that waits:
+
+| what | before | now |
+|---|---|---|
+| a set list's order, name, notes, pieces put in and out | 600 ms nowhere | kept at once |
+| the viewer's settings, all levels | noted as unsent only after the sending had failed; killed on the way, the next start took the server's | noted before it is sent |
+| the same, chosen while older ones were being sent | the list of unsent was written over with the older one | each level let go of by itself |
+| edits, markings | kept at once | |
+
+Not mended, each rare:
+
+- **Anything else said while the app believes it is online** (a doubt's answer, a remark, proofread, a piece's details, a new or deleted
+  set list, a piece added from the library): it goes to the server first and into the queue only when that fails (`Local.write`). Normally that is one round trip;
+  on a network that is there and leads nowhere, up to 8 s. Mend: into the queue first, out of it on the answer.
+- A setting chosen in Play while the settings are still being fetched waits for them, 4 s at most (`entries.prefsToSend`).
+- A slider moved with the arrow keys waits 350 ms after the last key.
+- The Instruments screen's variants, and what is of this device alone (theme, order of the library, widths, the page a piece was left at),
+  reach localStorage at once and the app's files within 4 s; localStorage itself reaches the disk about 0.6 s late.
+- What is typed in a piece's Details is kept when Save is pressed, as in any form.
