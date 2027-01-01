@@ -881,7 +881,7 @@
 {/snippet}
 {#snippet sidebar()}
   {#if checking}
-    <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage} place={barPlace}
+    <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage} {sheets} place={barPlace}
       pictureOf={(page) => shownCheck?.scans.page(page) ?? Promise.reject(new Error("No original."))}
       offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={(d, from) => void fix(d, from)}
       ondone={() => void doneCorrecting()} onstop={stopCorrecting} onhistory={() => (historyOpen = true)} />

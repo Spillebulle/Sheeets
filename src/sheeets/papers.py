@@ -10,6 +10,7 @@ A leaf: it knows the file and nothing of who draws it."""
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from dataclasses import dataclass
@@ -118,9 +119,28 @@ def alone(tree: ET.ElementTree, paper: Paper, several: bool = False) -> ET.Eleme
     return ET.ElementTree(out)
 
 
+def _plain(name: str | None, title: str) -> str:
+    """A part's name without the title the reader puts before it in a file of several pieces."""
+    name = " ".join((name or "").split())
+    return name[len(title) + 2:] if title and name.startswith(f"{title}: ") and len(name) > len(title) + 2 else name
+
+
+def called(tree: ET.ElementTree, paper: Paper) -> str:
+    """Its name as the original prints it (a pair of staves has one)."""
+    names = [_plain(c.findtext("part-name"), paper.title) for c in tree.getroot().iterfind("part-list/score-part")
+             if c.get("id") in paper.parts]
+    return ", ".join(dict.fromkeys(name for name in names if name))
+
+
+def said_of(tree: ET.ElementTree, paper: Paper) -> dict:
+    """What is the same of it however it is asked: its parts, name, title and bars."""
+    return {"parts": list(paper.parts), "name": called(tree, paper), **({"title": paper.title} if paper.title else {}),
+            "first": paper.first, "bars": paper.end - paper.first}
+
+
 def _headed(out: ET.Element, paper: Paper) -> None:
     """Its own title and name at the head of its first page."""
-    names = [" ".join((c.findtext("part-name") or "").split()) for c in out.iterfind("part-list/score-part")]
+    names = [_plain(c.findtext("part-name"), paper.title) for c in out.iterfind("part-list/score-part")]
     said = [("title", paper.title, "center")] if paper.title else []
     if said:
         for credit in [c for c in out.findall("credit") if (c.findtext("credit-type") or "").strip() == "title"]:
@@ -149,3 +169,47 @@ def lead(tree: ET.ElementTree) -> int:
     """The bar a file begins with: 0, or that of a printed part which the
     original begins later than the others."""
     return int(tree.getroot().get(LEAD, 0))
+
+
+_ORDER = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef", "staff-details", "transpose")
+
+
+def by_itself(tree: ET.ElementTree, paper: Paper, several: bool = False) -> ET.ElementTree:
+    """One printed part as the file of a piece of its own: no bar before its
+    first, no mark that it was ever one of several, its own title and name."""
+    made = ET.ElementTree(copy.deepcopy(alone(tree, paper, several).getroot()))
+    root = made.getroot()
+    for key in (BEFORE, LEAD):
+        root.attrib.pop(key, None)
+    for held in root.iterfind("identification/miscellaneous"):
+        for field in [f for f in held if f.get("name") == IN_FILE]:
+            held.remove(field)
+    for listed in root.iterfind("part-list/score-part"):
+        name = listed.find("part-name")
+        if name is not None:
+            name.text = _plain(name.text, paper.title)
+        if len(paper.parts) == 1:           # a short name before every line tells staves apart: here is one
+            for node in [*listed.findall("part-abbreviation"), *listed.findall("part-abbreviation-display")]:
+                listed.remove(node)
+    for part in root.findall("part"):
+        _begun(part, paper.first)
+    return made
+
+
+def _begun(part: ET.Element, first: int) -> None:
+    """Without the bars before its first; what they stated and it does not, it states now."""
+    bars, stated = part.findall("measure"), {}
+    if not 0 < first < len(bars):
+        return
+    for bar in bars[:first]:
+        for node in (n for a in bar.findall("attributes") for n in a):
+            stated[node.tag, node.get("number")] = node
+        part.remove(bar)
+    own = bars[first].find("attributes")
+    have = {(n.tag, n.get("number")) for n in own} if own is not None else set()
+    missing = [node for key, node in stated.items() if key not in have and key[0] in _ORDER]
+    if missing:
+        if own is None:
+            own = ET.Element("attributes")
+            bars[first].insert(0, own)
+        own[:] = sorted([*own, *missing], key=lambda n: _ORDER.index(n.tag) if n.tag in _ORDER else len(_ORDER))

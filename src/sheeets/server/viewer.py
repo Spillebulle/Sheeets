@@ -1188,7 +1188,7 @@ def _sheets_said(pages: list[str], boxes: list[list], tree: ET.ElementTree) -> d
     sheets, staff = [], 0
     for paper in found:
         measures = next(p for p in tree.getroot().findall("part") if p.get("id") == paper.parts[0]).findall("measure")
-        sheets.append({"parts": list(paper.parts), "staff": staff, "first": paper.first, "bars": paper.end - paper.first,
+        sheets.append({**papers.said_of(tree, paper), "staff": staff,
                        "numbers": [m.get("number") or "" for m in measures]})
         staff += staves_in(tree, paper.parts)
     for box in boxes:
@@ -1649,6 +1649,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             apart = part_maps.places(a, b, pages_said(old), pages_said(new))
             return {old: bar_map(a, b)} if apart is None else part_maps.sent(old, apart)
         return maps.get((old, new), make)
+    app.state.maps_between = maps_between
 
     def described(row, device: auth.Device) -> dict:
         return {"id": row["id"], "seq": row["seq"], "kind": row["kind"], "label": row["label"],

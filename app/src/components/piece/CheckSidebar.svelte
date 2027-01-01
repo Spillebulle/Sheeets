@@ -25,10 +25,11 @@
   import { afterFrame } from "../../lib/after.svelte";
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
+  import { partSaid, type Sheet } from "../../lib/piece/papers";
   import { InSight } from "../../lib/insight.svelte";
   import { AFTER_PRESS } from "../../lib/quiet";
 
-  let { checking, active, editing, session, bar, scanUrl, scanPage, pictureOf, place = null, offline = false, pin = null, onunpin, onfix, ondone, onstop, onhistory }: {
+  let { checking, active, editing, session, bar, scanUrl, scanPage, pictureOf, sheets, place = null, offline = false, pin = null, onunpin, onfix, ondone, onstop, onhistory }: {
     checking: Checking;
     /** Check is on the screen (its keys are taken only then). */
     active: boolean;
@@ -41,6 +42,8 @@
     scanUrl: string; scanPage: number;
     /** Any page of the original, as a picture: a doubt's place on a page not shown. */
     pictureOf?: (page: number) => Promise<string>;
+    /** Of several printed parts laid out one after another: each one's name. */
+    sheets?: Sheet[];
     /** Where the bars selected are on the original: its page and their box. */
     place?: { page: number; box: [number, number, number, number] } | null;
     /** No connection: a choice made waits to be sent. */
@@ -105,7 +108,8 @@
   /** The original's bar, for proofreading: cut out of the page shown. */
   const crop = $derived(place && place.page === scanPage && scanUrl ? place.box : null);
   const line = $derived(editing && bar ? lengthLine(bar) : null);
-  const partName = (part: string | null) => (part && parts > 1 ? ` · part ${part.replace(/^P(?=\d)/, "")}` : "");
+  const partOf = (part: string | null) => (part && (sheets || parts > 1) ? partSaid({ sheets }, part) : null);
+  const partName = (part: string | null, said = partOf(part)) => (said ? ` · ${said}` : "");
   // (a choice online is made within a round trip: said only while it really waits)
   const waits = (d: Doubt) => offline && checking.waiting.includes(d.index);
 
@@ -312,7 +316,7 @@
             {#each block as d (d.index)}
               {@const head = heads.get(d.index)}
               {#if head}<div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>{/if}
-              <DoubtRow doubt={d} {parts} selected={(going ?? checking.selected) === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
+              <DoubtRow doubt={d} part={partOf(d.part)} selected={(going ?? checking.selected) === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
                 onselect={() => goTo(d)} onstate={(state) => checking.answer(d, state)}
                 oninstrument={(key) => void checking.take(d.index, key)} onchoose={(c) => void checking.choose(c)} onlarger={() => (larger = true)} onfix={() => onfix(d)} />
             {/each}

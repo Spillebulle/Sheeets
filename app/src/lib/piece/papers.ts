@@ -8,7 +8,7 @@
 /** One printed part: its ids, its first staff counted over the whole piece, its
  *  bars, and each bar's number, its place in the stored version and its page of
  *  the original. */
-export type Sheet = { parts: string[]; staff: number; first: number; bars: number;
+export type Sheet = { parts: string[]; name?: string; title?: string; staff: number; first: number; bars: number;
   numbers: (string | null)[]; origins: (number | null)[]; scan_pages?: (number | null)[] };
 /** What a drawing says of its pages.  `origins` are those of the page it came with. */
 export type Laid = { starts?: number[]; origins?: (number | null)[]; whose?: number[]; sheets?: Sheet[] };
@@ -39,6 +39,15 @@ export function paperWith(l: { sheets?: Sheet[]; parts?: string[] } | null | und
   const id = typeof part === "number" ? l?.parts?.[part] : part;
   if (!l?.sheets || id === null || id === undefined) return 0;
   return Math.max(0, l.sheets.findIndex((s) => s.parts.includes(id)));
+}
+
+/** What a part of the file is called where a doubt or a bar names it: in a piece
+ *  of several printed parts as the original names them, else by its place. */
+export function partSaid(l: { sheets?: Sheet[] } | null | undefined, part: string): string {
+  const s = l?.sheets?.find((one) => one.parts.includes(part));
+  if (!s?.name) return `part ${part.replace(/^P(?=\d)/, "")}`;
+  const alike = l!.sheets!.some((one) => one !== s && one.name === s.name);
+  return [s.name, alike ? s.title || `part ${l!.sheets!.indexOf(s) + 1}` : "", s.parts.length > 1 ? `staff ${s.parts.indexOf(part) + 1}` : ""].filter(Boolean).join(", ");
 }
 
 /** Where the bars of a printed part are in the stored version. */

@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, type Laid } from "./papers";
+import { expect, it, test } from "vitest";
+import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, partSaid, type Laid, type Sheet } from "./papers";
 import { spanIn, spanText } from "./spans";
 import { barRect, drawnFor, pageOfBar, resolve, spansOf, type PageIndex } from "../marks";
 
@@ -47,4 +47,13 @@ it("a marking, a doubt and the bar heard are on the page of their own part", () 
   expect([barRect(index, 1)?.page, barRect(index, 1, 1)?.page, barRect(index, 4, 1)]).toEqual([1, 2, null]);
   expect(spansOf(index, 2)).toEqual([{ first: 0, last: 0 }, { first: 1, last: 1 }, { first: 2, last: 2 }]);
   expect(spansOf(index, 1)).toEqual([{ first: 0, last: 0 }, { first: 1, last: 3 }, { first: 4, last: 4 }]);
+});
+
+test("a doubt names the printed part as the original does, and says which of two alike", () => {
+  const s = (parts: string[], name: string, title?: string): Sheet => ({ parts, name, title, staff: 0, first: 0, bars: 1, numbers: [], origins: [] });
+  expect(partSaid(null, "P2")).toBe("part 2");
+  expect(partSaid({ sheets: [s(["P1"], "Timpani"), s(["P2", "P3"], "Marimba")] }, "P1")).toBe("Timpani");
+  expect(partSaid({ sheets: [s(["P1"], "Timpani"), s(["P2", "P3"], "Marimba")] }, "P3")).toBe("Marimba, staff 2");
+  expect(partSaid({ sheets: [s(["P1"], "Drums", "One"), s(["P2"], "Drums", "Two")] }, "P2")).toBe("Drums, Two");
+  expect(partSaid({ sheets: [s(["P1"], "Drums"), s(["P2"], "Drums")] }, "P2")).toBe("Drums, part 2");
 });

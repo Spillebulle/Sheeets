@@ -1184,7 +1184,7 @@ class Desk:
         every, sheets, staff = {p.get("id"): p for p in root.findall("part")}, [], 0
         for paper in self.several(state):
             # Each printed part's own bars: one answer does not do for all of them.
-            sheets.append({"parts": list(paper.parts), "staff": staff, "first": paper.first, "bars": paper.end - paper.first,
+            sheets.append({**papers.said_of(tree, paper), "staff": staff,
                            "numbers": [m.get("number") for m in every[paper.parts[0]].findall("measure")[:paper.end]],
                            "origins": edits.origins(tree, paper.parts[0])[:paper.end], "scan_pages": scanned(paper.parts[0], paper.end)})
             staff += viewer.staves_in(tree, paper.parts)

@@ -5,8 +5,8 @@
   import { numberOf, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, selected, parts = 1, look, scanUrl, busy = false, waiting = false, choices = true, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
-    doubt: Doubt; selected: boolean; parts?: number; look: Look | null; scanUrl: string; busy?: boolean;
+  let { doubt, selected, part = null, look, scanUrl, busy = false, waiting = false, choices = true, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
+    doubt: Doubt; selected: boolean; part?: string | null; look: Look | null; scanUrl: string; busy?: boolean;
     /** Its choice waits to be sent. */
     waiting?: boolean;
     /** The choices are shown in the row when it is selected: false where they stand elsewhere (Check's sidebar, at its top). */
@@ -19,8 +19,7 @@
   const where = $derived([
     doubt.number ? `Bar ${doubt.number}` : null,
     doubt.page ? `${doubt.number ? "page" : "Page"} ${doubt.page}` : null,
-    // Its name in the file (P1) says nothing where there is only one part.
-    doubt.part && parts > 1 ? `part ${doubt.part.replace(/^P(?=\d)/, "")}` : null,
+    part,
   ].filter(Boolean).join(" · ") || "The whole piece");
 
   // What was answered, in a word, so a row says it without being opened.

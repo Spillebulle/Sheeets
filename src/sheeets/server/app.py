@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from .. import __version__, decisions, dropped_bars, instruments, page_spans
 from ..review import numbered
 from ..review import order as reading_order
-from . import auth, builtin_sounds, choices, details, duplicate, editing, evidence, importer, jobs, measuring, offers, render, sounds
+from . import auth, builtin_sounds, choices, details, duplicate, editing, evidence, importer, jobs, measuring, offers, render, sounds, split
 from . import events as events_routes
 from . import printing
 from . import feedback as feedback_routes
@@ -1289,6 +1289,7 @@ def create_app(settings: Settings) -> FastAPI:
     sounds.install(app, store, require_device)
     builtin_sounds.install(app, store, require_device)
     drawings.also.append(app.state.view_ready)
+    split.install(app, store, require_device, drawings)
     importer.install(app, store, settings, require_device, job_stream).resume()
 
     # ------------------------------------------------- test downloads
