@@ -127,6 +127,15 @@ def test_the_numbers_told_are_each_part_s_own(three):
     assert desk.Desk().quick(three, [write("P3", 2)])["measures"] == 9
 
 
+def test_a_movement_begun_in_one_part_is_told_on_its_pages_only(three):
+    ops = [{"op": "movement", "measure": 4, "title": "Trio", "alone": ["P2"]}]
+    told = {}
+    for page in range(1, desk.Desk().preview(three, ops)["pages"] + 1):
+        one = desk.Desk().preview(three, ops, page)
+        told[one["whose"][page - 1]] = [(m["measure"], m["title"]) for m in one["front"]["movements"]]
+    assert told == {0: [], 1: [(4, "Trio")], 2: []}
+
+
 def test_the_bars_that_fill_a_part_up_stay_known(three):
     """A part's own last bar may be a plain rest, and a time signature goes on to the file's end."""
     tree = marked([12, 9])

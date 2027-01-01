@@ -39,7 +39,7 @@ describe("what a doubt is about, in words", () => {
     const several = of("several-parts", "the original holds 2 printed parts, one after another: Timpani (pages 1 to 2, 84 bars); Percussion 1 (page 3, 63 bars). Each was read on its own and they stand under one another, all from their own bar 1; the shorter ones are filled with empty bars at the end", "read as 2 parts");
     expect(several.title).toBe("The original holds 2 printed parts.");
     expect(several.text).toContain("Timpani (pages 1 to 2, 84 bars); Percussion 1 (page 3, 63 bars).");
-    expect(several.text).toContain("filled with empty bars");
+    expect(several.text).toContain("Split into separate pieces");
     const twice = of("sheet-cut", "this sheet holds 2 separate cards, both with the same name and the same music; it is in the reading once", "the copy left out");
     expect(twice.title).toBe("The same part is printed more than once on this sheet.");
     expect(twice.text).toContain("in the reading once");

@@ -11,7 +11,9 @@ run the screen turns through.
 
 from __future__ import annotations
 
-from .. import edits, papers
+from xml.etree import ElementTree as ET
+
+from .. import edits, front_matter, papers
 from . import one_page, viewer
 
 # The piece's details that a paper prints as its own where it has its own.
@@ -169,6 +171,10 @@ class PaperDesk:
         and where they were are that paper's, which every page is read by."""
         told = self.whole._tell(shelf, state, places, state["papers"][k].parts)
         own = told["sheets"][k]
+        if k and "front" in told:       # (the movements of the file are its first part's)
+            only = ET.Element("score-partwise")
+            only.append(next(p for p in state["tree"].getroot().findall("part") if p.get("id") == own["parts"][0]))
+            told["front"] = {**told["front"], "movements": front_matter.movements(ET.ElementTree(only))}
         return {**told, "measures": own["first"] + own["bars"], **{key: own[key] for key in ("origins", "numbers", "scan_pages")}}
 
     def along(self, name: str, shelf, state: dict, ops: list[dict], how: viewer.Print, where: dict, *more):
