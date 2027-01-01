@@ -23327,7 +23327,9 @@ kept, rests where only the others play (`share.py` makes the music, `server/shar
   differed in somebody else's notes, and the doubt is settled.  Where the other one has a note and this piece rests, that doubt comes first (`at_rest`).
   What cannot be made so is not offered (`alone`).
 - *Markings* all go along, also those at a bar that is a rest now, and how many those are is said when it is made.
-- Not: several parts on one system (split those first), a part on staves of its own, cue notes of the other player (a wish of the musician's, later).
+- *The user's answers* (2027-01-01): a dynamic that stood under a left-out instrument is written at the player's entry, yes, with its doubt; the other players' cues, no; "L.C." is the
+  large cymbal.  The list had it as a low conga, which none of the seven real pieces with it means (the others are band parts, one of which spells out "Loose cym.").
+- Not: several parts on one system (split those first), a part on staves of its own, cue notes of the other player (the user: no).
 
 Playback, found on the way: "To Coda", D.S., D.C. and Fine over a counted rest act at the end of the rest's last bar (`sounding._jumps`).  They stand on its
 first bar in the file, and every bar of the rest but that one was left out.

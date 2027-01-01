@@ -74,7 +74,7 @@ sizzle | Sizzle cymbal | Sizz. Cym. | sizzle cym, sizzle cymb, sizzle, sizz cym,
 """,
     "Cymbals and gongs": """
 clash | Crash cymbals (a pair) | C. Cym. | clash cymbals, crash cymbals, crash cyms, clash cyms, clash cymbal, clash cym, hand cymbals, hand cyms, cymbals a 2, cymbals a2, cymb a 2, cymb a2, cym a 2, cym a2, cymbals a due, piatti a 2, piatti a2, piatti a due, piatti, p ti, piatto a 2, cymbales, cymbales a 2, cymbales frappees, becken, beckenpaar, becken paarweise, cymbals, cymbs, cyms, cymb s, cr cyms, pair of cymbals, cymbal pair, cinelli, c c, cymbaler, bekken, a2 cymbals, plates
-suspended | Suspended cymbal | Susp. Cym. | sus cym, sus cymb, susp cymb, susp cymbal, sus cymbal, suspended cym, susp, sus c, s cym, s c, hanging cymbal, piatto sospeso, piatto sosp, piatti sospesi, p sosp, cymbale suspendue, cymb susp, cym susp, hangebecken, becken hangend, becken frei, hengende cymbal, hengende bekken, cymbal, cymb, cym, piatto, cymbale, soft mallet cymbal, roll cymbal
+suspended | Suspended cymbal | Susp. Cym. | sus cym, sus cymb, susp cymb, susp cymbal, sus cymbal, suspended cym, susp, sus c, s cym, s c, hanging cymbal, piatto sospeso, piatto sosp, piatti sospesi, p sosp, cymbale suspendue, cymb susp, cym susp, hangebecken, becken hangend, becken frei, hengende cymbal, hengende bekken, cymbal, cymb, cym, piatto, cymbale, soft mallet cymbal, roll cymbal, l c, large cymbal, lg cym, loose cymbal, loose cym
 fingercymbal | Finger cymbals | F. Cym. | finger cymbal, finger cym, finger cyms, fing cym, zills, zill, zil, antique cymbals, antique cymbal, ant cym, fingerzimbeln, ting, tingsha
 tamtam | Tam-tam | T.-t. | tam tam, tam tams, tamtam, tamtams, t t, tt, tam t, large tam tam
 gong | Gong | Gong | gongs, large gong, small gong, gong ageng, opera gong, peking opera gong, chinese gong, feng gong
@@ -121,7 +121,7 @@ rainstick | Rainstick | Rain St. | rain stick, rainsticks, regnstokk, regenstab,
 """,
     "Skins played by hand": """
 bongo | Bongos | Bgo. | bongo, bongoes, bongo drums, bng, bgo, bongotrommer
-conga | Congas | Cga. | conga, conga drums, conga drum, tumba, tumbas, tumbadora, quinto, cga, l c
+conga | Congas | Cga. | conga, conga drums, conga drum, tumba, tumbas, tumbadora, quinto, cga
 timbale | Timbales | Timb. | timbale, timbalitos, creole timbales, latin timbales, timb
 djembe | Djembe | Djembe | djembes, jembe, djembe drum
 darbuka | Darbuka | Darb. | darbouka, darabuka, darabukka, dumbek, doumbek, derbakke, tabla egyptian, goblet drum

@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
     ("To Crot.", ["crotales"]), ("S. Dr.", ["snare"]), ("S.Dr., B.Dr.", ["snare", "bass"]), ("+ Sus. Cym.", ["suspended"]),
     ("Gran Cassa", ["bass"]), ("gr. Tr.", ["bass"]), ("Stortromme", ["bass"]), ("Grosse caisse", ["bass"]), ("Große Trommel", ["bass"]),
     ("Glsp.", ["glockenspiel"]), ("Klokkespill", ["glockenspiel"]), ("T. Bells", ["chimes"]), ("Tam-tam", ["tamtam"]), ("Temple Blocks", ["temple"]),
-    ("Egg Shaker", ["eggshaker"]), ("Splash", ["splash"]), ("China", ["china"]), ("Crash Cymbals", ["clash"]), ("Bass Trombone", []), ("dolce", []),
+    # (the user, 2027-01-01: large cymbal; it was a low conga, which no real part means by it)
+    ("Egg Shaker", ["eggshaker"]), ("Splash", ["splash"]), ("China", ["china"]), ("Crash Cymbals", ["clash"]), ("To L.C.", ["suspended"]), ("LC, Timpani", ["suspended", "timpani"]), ("Bass Trombone", []), ("dolce", []),
 ])
 def test_a_part_s_words_name_their_instruments(text, keys):
     assert list(instruments.in_text(text)) == keys
