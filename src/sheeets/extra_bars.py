@@ -27,6 +27,7 @@ reads a page's detections and image size from its folder.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from fractions import Fraction
 from pathlib import Path
@@ -163,6 +164,94 @@ def split_doubts(tree: ET.ElementTree, spans: Sequence) -> list[dict]:
             "measure": first, "number": a,
             "suggestions": [f"merge bars {a} to {b} into one bar"]})
     return out
+
+
+_PIECES = re.compile(r"one printed bar cut in (\d+) pieces")
+COUNTED = "taken out: the numbers printed at the lines count the bars without them"
+
+
+def _whole_piece(bars: Sequence, pieces: Sequence[int], full: Fraction) -> int | None:
+    """Of the pieces of one printed bar, the one that holds all of it: it
+    fills the bar and has every note of the others at its own time."""
+    for k in pieces:
+        mine = {(e.onset, e.pitch, e.duration) for e in bars[k].notes}
+        if mine and max((e.onset + e.duration for e in bars[k].events), default=Fraction(0)) == full \
+                and all((e.onset, e.pitch, e.duration) in mine for j in pieces if j != k for e in bars[j].notes):
+            return k
+    return None
+
+
+def as_counted(tree: ET.ElementTree, long: Sequence[tuple[int, int, int]], doubts: Sequence
+               ) -> list[tuple[int, int | None]]:
+    """The bars the original does not print, where its numbers prove how many
+    and the bars themselves say which: (index, the bar that holds all of it or
+    None for a bar with nothing in it), in order.
+
+    `long` is (first bar, the bar after the last, how many too many) of each
+    run of lines between two printed numbers.  A bar there is one too many
+    where nothing was read in it, or where it is a piece of a printed bar cut
+    in several (`split_bars`) and one piece holds the whole.  Only where these
+    are exactly as many as the numbers say; a bar that may be an unread repeat
+    sign is a printed one, and so is one that states a clef, key or time.
+
+    2027-01-01: on a part of one line, 8 bars too many in three places, all
+    the numbers after them too high: 2 empty bars and three bars cut in three."""
+    from . import empty_bars, notes as notes_mod
+    from .rest_counts import _bar_durations
+
+    parts = tree.getroot().findall("part")
+    staves = notes_mod.staves(tree)
+    if len(parts) != 1 or len(staves) != 1 or not long:
+        return []
+    measures, bars = parts[0].findall("measure"), {bar.source: bar for bar in staves[0].bars}
+    divisions, full = 1, []
+    for measure, length in zip(measures, _bar_durations(parts[0])):
+        divisions = _int(measure.findtext("attributes/divisions"), divisions)
+        full.append(Fraction(length, max(divisions, 1)))
+    nothing = set(empty_bars.empty(parts[0]))
+    asked = {d.measure for d in doubts if d.kind == "repeat-sign-unread" and not d.resolved}
+    out: list[tuple[int, int | None]] = []
+    for start, end, many in long:
+        gone: dict[int, int | None] = {k: None for k in nothing if start <= k < end}
+        for doubt in doubts:
+            found = _PIECES.search(doubt.detail or "") if doubt.kind == SPLIT and not doubt.resolved else None
+            if found is None or doubt.measure is None or not start <= doubt.measure < end:
+                continue
+            pieces = range(doubt.measure, doubt.measure + int(found[1]))
+            keep = _whole_piece(bars, pieces, full[doubt.measure]) \
+                if pieces[-1] < end and all(k in bars for k in pieces) else None
+            if keep is None:        # its pieces belong together, and how is not known
+                gone = {}
+                break
+            gone.update({k: keep for k in pieces if k != keep})
+        if gone and len(gone) == many and not any(
+                k in asked or keep is None and measures[k].find("attributes") is not None
+                for k, keep in gone.items()):
+            out += sorted(gone.items())
+    return sorted(out)
+
+
+def take_out(tree: ET.ElementTree, gone: Sequence[tuple[int, int | None]]) -> None:
+    """Take the bars of `as_counted` out of `tree`.  What is written over one
+    of them goes to the bar that holds its notes, or to the bar after it."""
+    from .decisions import remove_bar
+
+    part = tree.getroot().find("part")
+    measures = part.findall("measure")
+    for index, keep in reversed(gone):
+        bar = measures[index]
+        to = measures[keep] if keep is not None else next(
+            (measures[k] for k in range(index + 1, len(measures)) if all(k != g for g, _ in gone)), None)
+        if to is not None:
+            at = next((k for k, n in enumerate(to) if n.tag not in ("print", "attributes")), len(to))
+            moved = bar.findall("direction")
+            stated = bar.find("attributes")
+            if keep is not None and keep > index and stated is not None and to.find("attributes") is None:
+                moved = [stated, *moved]
+            for node in reversed(moved):
+                bar.remove(node)
+                to.insert(at, node)
+        remove_bar(tree, part.get("id"), index)
 
 
 def cut_lines(dets: Sequence[dict], height: float) -> list[str]:

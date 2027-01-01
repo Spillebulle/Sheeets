@@ -134,6 +134,17 @@ def _whole_page(found: Sequence[Stretch], part_lines: Mapping[tuple[int, int], i
     return bool(rows) and all(any(_within(s, page, row) for s in found) for row in rows)
 
 
+def too_long(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int], int],
+             rows: Mapping[int, int], end: int | None = None) -> list[tuple[int, int, int]]:
+    """(first bar, the bar after the last, how many too many) of each stretch
+    that holds more bars than the original counts."""
+    part = tree.getroot().find("part")
+    if part is None or not numbers:
+        return []
+    found = stretches(heads(part, spans, numbers, rows), len(part.findall("measure")), end)
+    return [(s.first.at, s.last.at, -s.short) for s in found if s.short < 0]
+
+
 def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int], int],
          rows: Mapping[int, int], doubts: list, end: int | None = None) -> list[dict]:
     """Answer the older doubts about bars that the numbers settle, in place,

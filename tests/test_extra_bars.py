@@ -12,8 +12,8 @@ import numpy as np
 from PIL import Image
 from xml.etree import ElementTree as ET
 
-from sheeets import extra_bars
-from sheeets.transcribe import PageRead
+from sheeets import extra_bars, two_engines
+from sheeets.transcribe import Doubt, PageRead, TranscribeResult
 
 
 def _n(staff=None, chord=False, duration=1):
@@ -156,3 +156,55 @@ def test_a_cut_off_line_is_a_doubt_on_its_page(tmp_path):
     found = extra_bars.cut_line_doubts(pages, [PageRead(1, 0, 4, 1), PageRead(2, 4, 3, 1)])
     assert [(d["kind"], d["page"], d["measure"]) for d in found] == [(extra_bars.CUT, 1, None)]
     assert "top" in found[0]["detail"]
+
+
+# ------------------------------------------- bars the printed numbers count without
+
+
+def _cut_score():
+    """Bar 2 empty; printed bar 3 read as three: its start, nothing, and all of it."""
+    full = _n(duration=4) * 4
+    return _score(full, _f(16), _n(duration=4) * 2 + _r(8, hidden=True), _f(16), full, full)
+
+
+def _split(measure=2, pieces=3):
+    return Doubt(extra_bars.SPLIT, f"bars 3 to 5 look like one printed bar cut in {pieces} pieces: each",
+                 part="P1", measure=measure, number="3", suggestions=["merge bars 3 to 5 into one bar"])
+
+
+def test_bars_the_printed_numbers_count_without_are_taken_out_where_the_bars_say_which():
+    """2027-01-01: a part with 77 bars for the 69 printed, two of the extra
+    ones empty and in no doubt."""
+    tree, doubts = _cut_score(), [_split()]
+    gone = extra_bars.as_counted(tree, [(0, 6, 3)], doubts)
+    assert gone == [(1, None), (2, 4), (3, 4)]
+    later = Doubt("bar-length", "bar 6 is short", part="P1", measure=5, number="6")
+    doubts.append(later)
+    result = TranscribeResult(source="x", engine="c", musicxml=None, report=None, preview=None, parts=[],
+                              measures=6, pages=[PageRead(page=1, first_measure=0, measures=6, parts=1)], doubts=[], warnings=[])
+    text = {"items": [{"measure": 5}, {"measure": 1}]}
+    made = two_engines.bars_taken_out(tree, result, gone, doubts, None, text)
+    measures = tree.getroot().findall("part/measure")
+    assert [len(m.findall("note")) for m in measures] == [4, 4, 4]
+    assert [m.get("number") for m in measures] == ["1", "2", "3"]
+    assert (later.measure, later.number, later.detail) == (2, "3", "bar 3 is short")
+    assert doubts[0].resolved == extra_bars.COUNTED and doubts[0].measure == 1
+    assert (made.measures, made.pages[0].measures) == (3, 3)
+    assert [item["measure"] for item in text["items"]] == [2, 1]
+    assert [d.measure for d in doubts[2:]] == [1] and "3 bar(s)" in doubts[2].detail
+
+
+def test_nothing_is_taken_out_where_the_bars_are_not_as_many_as_the_numbers_say():
+    for long, doubts in (([(0, 6, 2)], [_split()]),                 # one more than the numbers want
+                         ([(0, 6, 3)], []),                         # nobody said the bar was cut
+                         ([(0, 6, 3)], [_split(), Doubt("repeat-sign-unread", "x", part="P1", measure=1)]),
+                         ([], [_split()])):
+        assert extra_bars.as_counted(_cut_score(), long, doubts) == []
+
+
+def test_a_cut_bar_whose_pieces_are_all_needed_is_left():
+    half = _n(duration=4) * 2 + _f(8)
+    tree = _score(_n(duration=4) * 4, _n(duration=4) * 2 + _r(8, hidden=True), _f(8) + _n(duration=4) * 2, half)
+    assert extra_bars.as_counted(tree, [(0, 4, 1)], [_split(1, 2)]) == []
+    empty = _score(_n(duration=4) * 4, _n(duration=4) * 2 + _r(8, hidden=True), _f(16), _f(8) + _n(duration=4) * 2)
+    assert extra_bars.as_counted(empty, [(0, 4, 1)], [_split(1, 3)]) == []

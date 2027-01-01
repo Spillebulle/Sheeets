@@ -2892,7 +2892,7 @@ def read_with_two_engines(
         except Exception as exc:
             warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
 
-        lines_held(tree, holder, main, source, doubts, warnings, say)
+        main = lines_held(tree, holder, main, source, doubts, warnings, say, front_block, text_block)
 
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
@@ -3289,11 +3289,14 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
 
 
 def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, source,
-               doubts: list[Doubt], warnings: list[str], say) -> None:
+               doubts: list[Doubt], warnings: list[str], say, front: dict | None = None,
+               text: dict | None = None) -> TranscribeResult:
     """The numbers printed at the lines against the bars the reading ends with
     (`line_numbers`, which has the rule): the older doubts they answer, and one
-    for each stretch that is still short or long."""
-    from . import drawn, line_numbers, noteheads, ruled
+    for each stretch that is still short or long.  Before that the bars the
+    original does not print are taken out, where its numbers count them
+    (`extra_bars.as_counted`)."""
+    from . import drawn, extra_bars, line_numbers, noteheads, ruled
 
     try:
         numbers, rows, end = main.line_numbers, main.line_rows, None
@@ -3306,15 +3309,80 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
                 sum(staves))
             if len(drawn_numbers) >= max(len(numbers), 2):
                 numbers, rows, end = drawn_numbers, drawn_rows, last
+        gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
+        if gone:
+            main = bars_taken_out(tree, main, gone, doubts, front, text)
+            say(f"{len(gone)} bar(s) the original does not print taken out: its numbers count without them")
         found = line_numbers.held(tree, main.pages, numbers, rows, doubts, end)
     except Exception as exc:
         warnings.append(f"the reading's bars were not held against the numbers at the lines ({exc})")
-        return
+        return main
     doubts.extend(Doubt(**fields) for fields in found)
     if numbers:
         say("the numbers printed at the lines: " + (
             f"{len(found)} stretch(es) with more or fewer bars than they count" if found else
             "the reading holds the bars they count"))
+    return main
+
+
+def bars_taken_out(tree: ET.ElementTree, main: TranscribeResult, gone: Sequence[tuple[int, int | None]],
+                   doubts: list[Doubt], front: dict | None, text: dict | None) -> TranscribeResult:
+    """The bars of `extra_bars.as_counted` taken out: every doubt, movement,
+    text and page keeps its bars, and one resolved doubt at each place says
+    which were taken out."""
+    from . import extra_bars, frame
+
+    trial = copy.deepcopy(tree)
+    part = trial.getroot().find("part")
+    was = [m.get("number") or "" for m in part.findall("measure")]
+    extra_bars.take_out(trial, gone)
+    now = [m.get("number") or "" for m in part.findall("measure")]
+    left = dict(gone)
+
+    def where(index: int) -> int:
+        """A bar taken out is the bar that holds its notes, or the next one."""
+        keep = left.get(index, index)
+        while keep is None:
+            index += 1
+            keep = left.get(index, index)
+        return min(keep - sum(1 for k in left if k < keep), len(now) - 1)
+
+    said: dict[int, list[int]] = {}
+    for index, keep in gone:
+        said.setdefault(where(index), []).append(index)
+    for doubt in doubts:
+        if doubt.measure in left and not doubt.resolved:
+            doubt.resolved = extra_bars.COUNTED
+        elif doubt.kind == extra_bars.SPLIT and not doubt.resolved and doubt.measure in left.values():
+            doubt.resolved = extra_bars.COUNTED
+    if len(set(was)) == len(was):
+        dropped_bars.retell(doubts, {number: now[where(k)] for k, number in enumerate(was) if k not in left})
+    for doubt in doubts:
+        if doubt.measure is not None and 0 <= doubt.measure < len(was):
+            index, doubt.measure = doubt.measure, where(doubt.measure)
+            if doubt.number == was[index]:
+                doubt.number = now[doubt.measure]
+    for entry in [*((front or {}).get("movements") or []), *((text or {}).get("items") or [])]:
+        if isinstance(entry.get("measure"), int):
+            entry["measure"] = where(entry["measure"])
+    spans, before = [], 0
+    for span in main.pages:
+        fewer = sum(1 for k in left if span.first_measure <= k < span.first_measure + span.measures)
+        spans.append(replace(span, first_measure=span.first_measure - before, measures=span.measures - fewer))
+        before += fewer
+    for at, indices in sorted(said.items()):
+        held = any(left[k] is not None for k in indices)
+        doubts.append(Doubt(
+            frame.KIND,
+            f"{len(indices)} bar(s) that the original does not print were taken out "
+            + ("here: this bar had been read in pieces, and one of them holds all its notes" if held else
+               "before this one: nothing was read in them")
+            + ".  The numbers printed at the lines before and after count the bars without them",
+            page=next((s.page for s in spans if s.first_measure <= at < s.first_measure + s.measures), None),
+            part=part.get("id"), measure=at, number=now[at], resolved=extra_bars.COUNTED))
+    tree._setroot(trial.getroot())
+    return replace(main, pages=spans, measures=main.measures - len(gone),
+                   parts=[{**entry, "measures": len(now)} for entry in main.parts])
 
 
 def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
