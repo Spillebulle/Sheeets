@@ -6,7 +6,7 @@
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
   import { about } from "../lib/about";
-  import { numberOf, type Doubt } from "../lib/doubts";
+  import { barsSaid, numberOf, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, look, scanUrl, busy = false, left, edited = false, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
@@ -18,7 +18,7 @@
   } = $props();
 
   const said = $derived(about(doubt));
-  const where = $derived(doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece");
+  const where = $derived(doubt.number ? barsSaid(doubt) : doubt.page ? `Page ${doubt.page}` : "The whole piece");
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

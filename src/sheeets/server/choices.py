@@ -28,7 +28,7 @@ from fractions import Fraction
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, edits, page_spans, streams, witness
+from .. import decisions, edits, many_bars, page_spans, streams, witness
 from ..recognize.engines import opens_line, systems_from_reading
 from . import offers, render
 
@@ -37,7 +37,7 @@ from . import offers, render
 # (`render.LAYOUT`) draws the choices again too: 0.7.2 offered the other
 # reading on more doubts and drew noteheads anew, and the owner was still
 # served the choices kept from before it (2026-12-11).
-DRAWN = f"6.{render.LAYOUT}"
+DRAWN = f"7.{render.LAYOUT}"
 # Part of the key where every bar is on the scan is kept under (`bar_boxes`,
 # `fits`, `on_page`): change it when what they give changes.  It does not
 # carry `render.LAYOUT`, which says nothing about the scan: with it, every
@@ -56,6 +56,7 @@ LABELS = {
     "take-bar-out": "Without this bar",
     "repeat-previous-bar": "The bar before, again",
     "recorded-otherwise": "Written the other way",
+    "heads-as-printed": "With the printed notehead",
 }
 # The children of <attributes>, in the order MusicXML wants them.
 _ATTRIBUTES = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
@@ -318,7 +319,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
         except Exception:
             continue        # a drawing is never a reason to fail the screen
         if moved is None:
-            made.append((action, i, True, "", after, at, at, None, None, None))
+            bars = len(many_bars.of(doubts[i]))
+            made.append((action, i, True, f"Written in all {bars} bars." if bars > 1 else "", after, at, at, None, None, None))
         elif i == index:
             # A bar goes in or comes out: each side is drawn with the bars
             # round the place, and the bar itself is what differs.  Nothing

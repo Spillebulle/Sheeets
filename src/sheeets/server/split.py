@@ -30,7 +30,7 @@ import fitz
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
-from .. import front_matter, page_spans, papers
+from .. import front_matter, many_bars, page_spans, papers
 from . import auth, details, duplicate, events, render, viewer
 from .offers import OWN_SECOND_READING, PAGE_READINGS, SECOND_READING
 from .store import Store
@@ -93,6 +93,7 @@ def report_of(report: dict, tree: ET.ElementTree, paper: papers.Paper, name: str
         if not isinstance(doubt, dict) or doubt.get("kind") in _OF_THE_WHOLE or not there(doubt):
             continue
         mine = moved(doubt)
+        many_bars.moved(mine, lambda bar: max(bar - paper.first, 0))
         mine.update({key: words(mine[key]) for key in ("detail", "resolved") if mine.get(key)})
         if isinstance(mine.get("suggestions"), list):
             mine["suggestions"] = [words(s) for s in mine["suggestions"]]

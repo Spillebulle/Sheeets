@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KINDS, doubtsOn, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
+import { KINDS, barsOf, barsSaid, correctedSince, detailOf, doubtsOn, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
 
 const base: Doubt = {
   index: 0, kind: "engines-differ", detail: "", page: null, part: null, staff: null,
@@ -204,4 +204,19 @@ describe("doubtsOn", () => {
   it("doubts on a bar are those of its part or of no part", () => expect(doubtsOn(order, "P1", 12).map((d) => d.index)).toEqual([4, 7]));
   it("doubts on a stretch of bars are those on any bar of it, in the order given", () =>
     expect(doubtsOn(order, "P1", 12, 13).map((d) => d.index)).toEqual([4, 6, 7]));
+});
+
+describe("one doubt about many bars", () => {
+  const many: Doubt = { ...base, kind: "notehead-differs", part: "P1", measure: 2, number: "3", bars: [2, 5, 6], detail: "crosses on G5; the reading was not changed.  Bars: 3, 6, 7." };
+  it("is on each of them", () => {
+    expect([barsOf(many), barsOf({ ...base, measure: 4 }), barsOf(base)]).toEqual([[2, 5, 6], [4], []]);
+    expect([2, 3, 5, 6].map((b) => doubtsOn([many], "P1", b).length)).toEqual([1, 0, 1, 1]);
+    expect(doubtsOn([many], "P1", 3, 4)).toEqual([]);
+    expect(correctedSince(many, [{ part: "P1", new: 6 }])).toBe(true);
+  });
+  it("says its first bar and how many more, and not the numbers it was read with", () => {
+    expect([barsSaid(many), barsSaid({ ...base, measure: 4, number: "5" }), barsSaid(base)]).toEqual(["Bar 3 and 2 more", "Bar 5", ""]);
+    expect(detailOf(many)).toBe("crosses on G5; the reading was not changed.");
+    expect(detailOf({ ...many, bars: null })).toBe(many.detail);
+  });
 });

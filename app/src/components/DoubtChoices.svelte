@@ -22,9 +22,12 @@
   import type { Answer } from "../lib/feedback";
   import type { Writing } from "../lib/piece/checking.svelte";
 
-  let { doubt, look, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null, why = "",
+  let { doubt, look, at = null, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null, why = "",
     onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite }: {
-    doubt: Doubt; look: Look | null; scanUrl: string; large?: boolean; busy?: boolean;
+    doubt: Doubt; look: Look | null;
+    /** Another of the bars it is about than its first is looked at: where that is on the original, and the number of the bar the readings are drawn of. */
+    at?: { page: number | null; box: [number, number, number, number] | null; drawn: string | null } | null;
+    scanUrl: string; large?: boolean; busy?: boolean;
     /** What the doubt is about, in a sentence: under the answers, over the pictures. */
     why?: string;
     /** Its choice is made and waits to be sent (no connection). */
@@ -45,7 +48,7 @@
   const open = $derived(!waiting && !done);
   const cards = $derived(done ? [] : look?.choices ?? []);
   const picked = $derived(chosen(look, doubt));
-  const places = $derived(placesOf(look));
+  const places = $derived(at ? (at.box ? [{ label: "", page: at.page, box: at.box } as ReturnType<typeof placesOf>[number]] : []) : placesOf(look));
   const said = $derived(about(doubt));
   // Pressing the answer already given takes it back.
   const answer = (state: Answer) => onstate(doubt.state === state ? "open" : state);
@@ -114,6 +117,7 @@
   </div>
 
   {#if open && cards.length}
+    {#if at?.drawn}<p class="hint">The readings are drawn at bar {at.drawn}.</p>{/if}
     <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {large} {onchoose} onanswer={(s) => answer(s)}
       onfix={doubt.measure !== null ? onfix : undefined} />
   {/if}

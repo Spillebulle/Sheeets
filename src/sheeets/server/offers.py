@@ -14,8 +14,8 @@ import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import (decisions, dropped_bars, edits, instrument_doubts, instruments, page_spans, record,
-                repeat_signs)
+from .. import (decisions, dropped_bars, edits, instrument_doubts, instruments, many_bars, noteheads, page_spans,
+                record, repeat_signs)
 
 # The second engine's reading, kept beside a version so that a person can take
 # its version of a bar the engines read differently.
@@ -36,6 +36,8 @@ OFFERS = {"second-engine-bar": SECOND_READING, "second-reading-bar": OWN_SECOND_
           "instrument": None,
           # a text left out for want of a bar, written at the bar a person picks
           "write-text": None,
+          # the notes a doubt of an odd notehead means, in every bar of it, with the head the original prints
+          "heads-as-printed": None,
           # a bar of a take played on a keyboard, written the other way it could be
           "recorded-otherwise": None}
 WRITE = "write-text"
@@ -50,6 +52,7 @@ SAID = {"second-engine-bar": ("the second engine's reading", "the second engine'
         "repeat-previous-bar": ("to repeat the bar before", "the bar before again"),
         "instrument": ("which instrument it is", "which instrument a text means"),
         "write-text": ("the bar to write it at", "a text written at a bar"),
+        "heads-as-printed": ("the notehead the original prints", "the notehead as printed"),
         "recorded-otherwise": ("to write the bar the other way", "a recorded bar written the other way")}
 
 
@@ -147,9 +150,18 @@ def written(doubts: list[dict], index: int, tree: ET.ElementTree, part: str | No
     return out
 
 
+def _has_heads(doubt: dict) -> bool:
+    """Whether a doubt says which notes have another head on the original, and which."""
+    return (doubt.get("kind") == noteheads.UNSURE and bool(doubt.get("heads")) and doubt.get("shape") in edits.HEADS
+            and not doubt.get("resolved"))
+
+
 def offered(doubt: dict) -> str | None:
     """Which of `OFFERS` a doubt's candidate is, from the doubt alone; None
     where it has nothing a person can take, or it has been taken."""
+    if len(many_bars.of(doubt)) > 1:
+        # (any other offer is of one bar: taken, it would close the question for all of them)
+        return "heads-as-printed" if _has_heads(doubt) else None
     if takeable(doubt):
         return "second-engine-bar"
     if doubt.get("measure") is None or not doubt.get("part"):
@@ -168,6 +180,8 @@ def offered(doubt: dict) -> str | None:
         return "put-bar-in"
     if doubt.get("kind") == repeat_signs.UNREAD and _repeated(doubt):
         return "repeat-previous-bar"
+    if _has_heads(doubt):
+        return "heads-as-printed"
     if doubt.get("kind") == record.KIND and isinstance(doubt.get("offer"), dict):
         return "recorded-otherwise"
     return None
@@ -186,7 +200,7 @@ def other_reading(doubt: dict) -> bool:
     bar that offers nothing of its own.  The owner, 2026-12-10, on a rest the
     two readings counted differently: "this should be an A or B reading
     selection, not a yes no, as the two readings don't agree"."""
-    return (doubt.get("measure") is not None and bool(doubt.get("part"))
+    return (len(many_bars.of(doubt)) == 1 and bool(doubt.get("part"))
             and not doubt.get("resolved") and doubt.get("kind") not in _ABOUT_WORDS
             and offered(doubt) is None)
 
@@ -202,6 +216,28 @@ def _repeated(doubt: dict) -> str | None:
     """The number of the bar an unread sign's doubt offers to repeat."""
     found = next((m for m in map(_REPEAT.match, doubt.get("suggestions") or []) if m), None)
     return found.group(1) if found else None
+
+
+def write_heads(tree: ET.ElementTree, doubt: dict) -> str:
+    """Every note of `doubt["heads"]` still where the doubt found it, with the head it says is printed.  Nothing else
+    of the note is touched; one moved or taken out since is left as it is, and said."""
+    part = next((p for p in tree.getroot().findall("part") if p.get("id") == doubt["part"]), None)
+    measures = part.findall("measure") if part is not None else []
+    divisions, shape, done = noteheads._divisions(part) if measures else [], doubt["shape"], set()
+    for at in sorted({h[0] for h in doubt["heads"]}):
+        if not 0 <= at < len(measures):
+            continue
+        placed = noteheads._staff_notes(measures[at], doubt.get("staff") or 1, divisions[at])
+        for _bar, pitch, onset in (h for h in doubt["heads"] if h[0] == at):
+            for when, note in placed:
+                if "".join(noteheads._line(note) or ()) == pitch and abs(float(when) - float(onset)) < 0.01:
+                    edits.set_head(note, shape)
+                    done.add((at, pitch, onset))
+    if not done:
+        raise decisions.Refused("None of these notes is where it was read any more.")
+    gone = len(doubt["heads"]) - len(done)
+    return (f"{len(done)} {'notehead' if len(done) == 1 else 'noteheads'} written as {shape}"
+            + (f"; {gone} changed since {'was' if gone == 1 else 'were'} left as {'it is' if gone == 1 else 'they are'}" if gone else ""))
 
 
 def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pages: list,
@@ -253,6 +289,8 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
     if action == "repeat-previous-bar":
         decisions.bar_of(tree, part, measure, doubt.get("number"))
         return repeat_signs.repeat_previous(tree, part, measure, _repeated(doubt)), None
+    if action == "heads-as-printed":
+        return write_heads(tree, doubt), None
     if action == "recorded-otherwise":
         try:
             return record.take_other(tree, doubt), None

@@ -2,7 +2,7 @@
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
   import { about } from "../lib/about";
-  import { numberOf, taken, type Doubt } from "../lib/doubts";
+  import { barsSaid, detailOf, numberOf, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, selected, part = null, look, scanUrl, busy = false, waiting = false, choices = true, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
@@ -17,7 +17,7 @@
 
   const said = $derived(about(doubt));
   const where = $derived([
-    doubt.number ? `Bar ${doubt.number}` : null,
+    barsSaid(doubt) || null,
     doubt.page ? `${doubt.number ? "page" : "Page"} ${doubt.page}` : null,
     part,
   ].filter(Boolean).join(" · ") || "The whole piece");
@@ -50,7 +50,7 @@
         <!-- The reader's own words: for telling the developers, not for answering. -->
         <details class="words">
           <summary>Technical details</summary>
-          <p class="detail">{doubt.detail}</p>
+          <p class="detail">{detailOf(doubt)}</p>
           {#each doubt.take === "instrument" ? [] : doubt.suggestions as suggestion}<p class="suggestion">{suggestion}</p>{/each}
           {#if doubt.resolved}<p class="detail">What was done: {doubt.resolved}.</p>{/if}
         </details>

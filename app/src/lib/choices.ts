@@ -5,7 +5,7 @@
 // Nothing here answers a doubt by itself: every answer is a person's tap on a
 // bar they were shown.
 
-import type { Doubt } from "./doubts";
+import { barsOf, type Doubt } from "./doubts";
 
 export type Choice = {
   id: string;                  // "file", or the offer's name (OFFERS in doubts.ts)
@@ -171,7 +171,7 @@ export function staysPut(offer: string | null | undefined): boolean {
 
 /** Two doubts about one bar: what is taken for one changes the other's. */
 export function sameBar(a: Doubt, b: Doubt): boolean {
-  return a.measure === null || b.measure === null || a.measure === b.measure;
+  return a.measure === null || b.measure === null || barsOf(a).some((m) => barsOf(b).includes(m));
 }
 
 /** The line shown for the last choice, beside its Undo. */

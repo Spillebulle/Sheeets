@@ -11,10 +11,10 @@
   // what is being corrected, with "Done" for when the bar matches the
   // original (the owner, 2026-12-10).
   import { tick, untrack } from "svelte";
-  import { Check, History, Undo2, X } from "@lucide/svelte";
+  import { Check, ChevronLeft, ChevronRight, History, Undo2, X } from "@lucide/svelte";
   import { about, warningsSaid } from "../../lib/about";
   import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage, type Choice } from "../../lib/choices";
-  import { correctedSince, doubtsOn, numberOf as doubtNo, type Doubt } from "../../lib/doubts";
+  import { barsSaid, correctedSince, doubtsOn, numberOf as doubtNo, type Doubt } from "../../lib/doubts";
   import { lengthLine, type Bar } from "../../lib/editor";
   import { MISSING, type Remark } from "../../lib/feedback";
   import type { Checking } from "../../lib/piece/checking.svelte";
@@ -256,7 +256,16 @@
         {@const d = shown}
         <div class="doubt on" data-bar-doubt={d.index}>
           <div class="d-title">{#if d.no}<span class="no">{doubtNo(d)} </span>{/if}{about(d).title}</div>
-          <DoubtChoices doubt={d} {look} scanUrl={placeUrl} busy={checking.busy} waiting={waits(d)} edited={editedHere(d)} writing={checking.writing}
+          {#if d.bars && d.bars.length > 1 && picked}
+            <!-- (one cause in many bars: one answer, and each bar to look at) -->
+            <div class="steps" data-steps>
+              <button class="btn outline" onclick={() => checking.step(-1)} title="The one before of the bars this is about." aria-label="The bar before"><ChevronLeft size={16} strokeWidth={1.75} /></button>
+              <span class="step-said">Bar {numberOf(picked.part, picked.measure)}<span class="dim"> · {d.bars.indexOf(picked.measure) + 1} of {d.bars.length}</span></span>
+              <button class="btn outline" onclick={() => checking.step(1)} title="The next of the bars this is about." aria-label="The next bar"><ChevronRight size={16} strokeWidth={1.75} /></button>
+              <span class="hint">One answer holds for all {d.bars.length} bars.</span>
+            </div>
+          {/if}
+          <DoubtChoices doubt={d} {look} at={picked && picked.measure !== d.measure && d.bars ? { page: place?.page ?? null, box: crop, drawn: d.number } : null} scanUrl={placeUrl} busy={checking.busy} waiting={waits(d)} edited={editedHere(d)} writing={checking.writing}
             why={about(d).text}
             onchoose={(c) => void checking.choose(c)} onstate={(state) => checking.answer(d, state)} oninstrument={(key) => void checking.take(d.index, key)}
             onlarger={() => (larger = true)} onfix={editing ? undefined : (from) => onfix(d, from)}
@@ -282,7 +291,7 @@
       {/if}
       {#each here.filter((d) => d.index !== shown?.index) as d (d.index)}
         <div class="doubt" data-bar-doubt={d.index}>
-          <button class="link" onclick={() => void checking.pick(d)}>{count > 1 && d.number ? `Bar ${d.number} · ` : ""}{about(d).title}</button>
+          <button class="link" onclick={() => void checking.pick(d)}>{count > 1 && d.number ? `${barsSaid(d)} · ` : ""}{about(d).title}</button>
         </div>
       {/each}
     {:else}
@@ -361,6 +370,11 @@
   .said { padding-top: 6px; }
   .doubt { padding: var(--s2) var(--s3); border-top: 1px solid var(--line-soft); }
   .d-title { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
+  .steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 6px 0; }
+  .steps .btn { height: var(--h-button); width: var(--h-button); padding: 0; justify-content: center; flex: none; }
+  .step-said { min-width: 7.5em; text-align: center; color: var(--text-strong); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+  .steps .hint { flex: 1 1 140px; }
+  :global(html.tablet) .steps .btn { height: var(--h-nav); width: var(--h-nav); }
   .link { background: transparent; border: 0; padding: 4px 0; color: var(--text-muted); font: var(--text-small) var(--font-ui); cursor: pointer; text-align: left; }
   :global(:where(html:not(.tablet))) .link:hover { color: var(--text-strong); }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }

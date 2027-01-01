@@ -26,7 +26,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, page_spans, papers, part_maps, passages
+from .. import __version__, blank, edits, formats, front_matter, instruments, many_bars, one_part, page_spans, papers, part_maps, passages
 from .. import record, sounding, streams, texts
 from .. import notes as notes_mod
 from ..review import numbered
@@ -898,7 +898,8 @@ def carried(report: dict, parent: ET.ElementTree, tree: ET.ElementTree) -> dict:
     for doubt in report.get("doubts", []):
         doubt = dict(doubt)
         if isinstance(doubt.get("measure"), int):
-            at = apart.get(doubt.get("part") or first, {} if apart else where).get(doubt["measure"])
+            here = apart.get(doubt.get("part") or first, {} if apart else where)
+            at = doubt["measure"] if many_bars.moved(doubt, here.get) else here.get(doubt["measure"])
             doubt["measure"] = at
             doubt["number"] = numbers.get(doubt.get("part"), numbers[first])[at] if at is not None else None
         doubts.append(doubt)

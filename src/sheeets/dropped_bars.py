@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import missing_bars, notes as notes_mod
+from . import many_bars, missing_bars, notes as notes_mod
 
 KIND = "bar-put-in"
 FIRST = "copisteria"
@@ -499,6 +499,9 @@ def _follow(doubts: list[dict], was: Sequence, now: Sequence, where) -> None:
         if told:
             doubt["detail"] = _retell(doubt.get("detail") or "", told)
             doubt["suggestions"] = [_retell(fix, told) for fix in doubt.get("suggestions") or []]
+        if many_bars.moved(doubt, where):
+            doubt["number"] = None if doubt["measure"] is None else now[doubt["measure"]]
+            continue
         index = doubt.get("measure")
         if index is None or not 0 <= index < len(was):
             continue

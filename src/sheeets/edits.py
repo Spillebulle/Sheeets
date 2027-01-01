@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import front_matter, instruments, page_spans, papers, staff_text, texts
+from . import front_matter, instruments, many_bars, page_spans, papers, staff_text, texts
 
 
 class Refused(Exception):
@@ -1037,6 +1037,15 @@ def _op_note(tree, op) -> Done:
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
+def set_head(note: ET.Element, head: str, parentheses: bool = False) -> None:
+    _drop(note, "notehead")
+    if head != "normal" or parentheses:
+        node = _place(note, ET.Element("notehead"))
+        node.text = head
+        if parentheses:
+            node.set("parentheses", "yes")
+
+
 def _op_head(tree, op) -> Done:
     part, index, measure, notes, picked = _targets(tree, op)
     head = op.get("head")
@@ -1047,12 +1056,7 @@ def _op_head(tree, op) -> Done:
         note = notes[i]
         if _is_rest(note):
             continue
-        _drop(note, "notehead")
-        if head != "normal" or op.get("parentheses"):
-            node = _place(note, ET.Element("notehead"))
-            node.text = head
-            if op.get("parentheses"):
-                node.set("parentheses", "yes")
+        set_head(note, head, bool(op.get("parentheses")))
         done += 1
     if not done:
         raise Refused("A rest has no notehead.")
@@ -2298,6 +2302,10 @@ def follow_doubts(doubts: list[dict], parent: ET.ElementTree, tree: ET.ElementTr
         index = doubt.get("measure")
         if isinstance(index, int):
             part = doubt.get("part") if doubt.get("part") in new else first
+            if many_bars.moved(doubt, each.get(part, now).get):
+                doubt["number"] = None if doubt["measure"] is None else new[part][doubt["measure"]]
+                out.append(doubt)
+                continue
             at = each.get(part, now).get(index)
             if at is None:
                 doubt["measure"] = doubt["number"] = None

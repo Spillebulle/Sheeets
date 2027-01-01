@@ -13,7 +13,7 @@ import { KINDS, type Doubt } from "./doubts";
 
 export type About = { title: string; text: string; ask: string };
 type Said = Partial<About>;
-type Asked = Pick<Doubt, "kind" | "detail" | "resolved" | "suggestions">;
+type Asked = Pick<Doubt, "kind" | "detail" | "resolved" | "suggestions"> & Partial<Pick<Doubt, "bars" | "heads" | "shape">>;
 
 const MATCHES = "Does the reading match the original here?";
 
@@ -430,7 +430,14 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     const m = /a sign with (\d+) over it here, across bars (\d+)-(\d+)/.exec(d);
     return m ? { title: `A sign here repeats the last ${m[1]} bars.`, text: `It stands over bars ${m[2]} to ${m[3]} and means that the ${m[1]} bars before them are played again. The sign is in the reading; the notes are not written out.` } : {};
   },
-  "notehead-differs": (d) => {
+  "notehead-differs": (d, doubt) => {
+    const bars = doubt.bars?.length ?? 0;
+    if (bars > 1) {
+      const n = doubt.heads?.length ?? 0, notes = n > 1 ? `${n} notes in ${bars} bars` : `these notes in ${bars} bars`;
+      const many = { x: "a cross", cross: "a cross", "circle-x": "a cross in a circle", triangle: "a triangle", "inverted triangle": "a triangle, point down", diamond: "a diamond", slash: "a slash", square: "a square", normal: "an ordinary head" }[doubt.shape ?? ""];
+      return many ? { title: `Do ${notes} have ${many} for a head?`, text: `The original seems to print ${many} on this line of the staff each time, and the reading has another head there. The shape can mean another instrument or way of playing.` }
+        : { title: `Do ${notes} have special noteheads?`, text: "On this line of the staff the original prints another notehead than the reading has, each time." };
+    }
     const where = new Set([...d.matchAll(/@[\d.]+/g)].map((m) => m[0])).size, some = where > 1 ? `${where} notes` : "a note";
     if (/ordinary head where the (?:file|reading) has a cross/.test(d)) return { title: `Should ${some} here really have a cross?`, text: "The reading has a cross for a notehead, and the original seems to print an ordinary one." };
     const shape = /triangle/.test(d) ? "a triangle" : /prints a cross/.test(d) ? "a cross" : "";

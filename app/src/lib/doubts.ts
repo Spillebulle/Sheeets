@@ -6,6 +6,10 @@ export type Doubt = {
   index: number; kind: string; detail: string; page: number | null; part: string | null;
   staff: number | null; measure: number | null; number: string | null;
   suggestions: string[]; resolved: string;
+  // One doubt about many bars for one cause: all of them, `measure` the first
+  // (`barsOf`).  `heads`: the notes it means, [bar, pitch, onset in quarters];
+  // `shape`: the notehead the original prints there, where that was told.
+  bars?: number[] | null; heads?: [number, string, number][] | null; shape?: string | null;
   // right: the reading is what the page prints.  wrong: it is not, and it is
   // still to fix.  taken: what the doubt offered was put in the file.
   // suggestion: the file is wrong and what the doubt suggests is what the page
@@ -135,6 +139,11 @@ export const OFFERS: Record<string, { label: string; title: string; done: string
     label: "Repeat the bar before",
     title: `Write this empty bar out as the bar before it, as a repeat sign means. ${KEPT}`,
   },
+  "heads-as-printed": {
+    done: "the printed notehead was written",
+    label: "Write the printed notehead",
+    title: `Give these notes the head the original prints, in every bar this is about. ${KEPT}`,
+  },
   "recorded-otherwise": {
     done: "the bar was written the other way",
     label: "Write it the other way",
@@ -152,6 +161,7 @@ const DONE: Record<string, string> = {
   "repeat-sign-unread": "Bar before repeated",
   "staff-text": "Written at the bar chosen",
   "recorded": "Written the other way",
+  "notehead-differs": "Printed notehead written",
 };
 
 /** The offer to show a button for; null when there is none or it was taken. */
@@ -181,11 +191,21 @@ export function changedSince(changes: { part: string; new: number | null }[] | u
  */
 export function correctedSince(doubt: Doubt, changes: { part: string; new: number | null }[] | undefined): boolean {
   if (doubt.measure === null || doubt.from === "edit" || doubt.state === "taken") return false;
-  return changedSince(changes, doubt.part, doubt.measure);
+  return barsOf(doubt).some((b) => changedSince(changes, doubt.part, b));
 }
 
 /** "#5", or nothing from a server that numbers none. */
 export const numberOf = (doubt: Doubt): string => (doubt.no ? `#${doubt.no}` : "");
+
+/** Every bar a doubt is about: none where it names none. */
+export const barsOf = (doubt: Pick<Doubt, "measure" | "bars">): number[] => (doubt.bars?.length ? doubt.bars : doubt.measure === null || doubt.measure === undefined ? [] : [doubt.measure]);
+/** "Bar 12", "Bar 12 and 3 more"; "" where it names none. */
+export function barsSaid(doubt: Doubt): string {
+  const more = barsOf(doubt).length - 1;
+  return doubt.number ? `Bar ${doubt.number}${more > 0 ? ` and ${more} more` : ""}` : "";
+}
+/** What the reader says of it, without the bars it lists: they have other numbers once a bar was put in or taken out. */
+export const detailOf = (doubt: Doubt): string => (doubt.bars?.length ? doubt.detail.replace(/\s*Bars: [\d, -]+\.\s*$/, "") : doubt.detail);
 
 /** The bar to show for a doubt, its own or where its page begins. */
 export const barOf = (doubt: Doubt): number | null => doubt.measure ?? doubt.at ?? null;
@@ -193,7 +213,7 @@ export const barOf = (doubt: Doubt): number | null => doubt.measure ?? doubt.at 
 /** The doubts about bars `first` to `last` of `part`, in the order given: a
  *  doubt names its part, or none where it is about every part of the bar. */
 export function doubtsOn(order: Doubt[], part: string, first: number, last = first): Doubt[] {
-  return order.filter((d) => d.measure !== null && first <= d.measure && d.measure <= last && (d.part === null || d.part === part));
+  return order.filter((d) => (d.part === null || d.part === part) && barsOf(d).some((b) => first <= b && b <= last));
 }
 
 export function target(doubt: Doubt): { scanPage: number | null; measureNumber: string | null } {

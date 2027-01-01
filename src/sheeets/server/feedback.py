@@ -201,7 +201,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     @lru_cache(maxsize=64)
     def doubt_bars(sha: str) -> list[dict]:
         """Where each doubt is, which is all that the truth asks of it."""
-        return [{"part": d.get("part"), "measure": d.get("measure")}
+        return [{"part": d.get("part"), "measure": d.get("measure"), **({"bars": d["bars"]} if d.get("bars") else {})}
                 for d in doubts_of({"doubts_sha": sha})]
 
     def facts(piece_id: str) -> dict:

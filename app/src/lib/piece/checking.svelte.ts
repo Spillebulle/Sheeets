@@ -15,7 +15,7 @@
 // version the choice made.
 import { ApiError, type Api } from "../api";
 import { canUndo, nextToAnswer, request, sameBar, staysPut, toAnswer, type Choice, type Done, type Look } from "../choices";
-import { changedSince, doubtsOn, OFFERS, reviewOrder, type Doubt } from "../doubts";
+import { barsOf, barsSaid, changedSince, doubtsOn, OFFERS, reviewOrder, type Doubt } from "../doubts";
 import { barState, withMark, withRemark, withoutRemark, type PieceFeedback, type Remark } from "../feedback";
 import { Outbox, isNamed, newId, realId } from "../outbox";
 import { percussion } from "../percussion";
@@ -50,7 +50,7 @@ export const ALL_ANSWERED = "Every doubt has an answer. Still put the reading be
 
 export const UNDO_WAITS = "Undo waits until what is not sent yet has been saved.";
 
-const whereOf = (d: Doubt): string => (d.number ? `Bar ${d.number}` : d.page ? `Page ${d.page}` : "The whole piece");
+const whereOf = (d: Doubt): string => (d.number ? barsSaid(d) : d.page ? `Page ${d.page}` : "The whole piece");
 
 /** A doubt's choices, with the version they were asked of. */
 type Asked = Look & { asked?: string };
@@ -178,6 +178,14 @@ export class Checking {
     if (!d) { this.selected = null; this.look = null; return; }
     this.selectDoubt(d);
     void this.showLook(d);
+  }
+
+  /** Another of the bars the doubt selected is about, `by` further on, round at the ends: the doubt stays. */
+  step(by: 1 | -1): void {
+    const d = this.version.doubts.find((x) => x.index === this.selected), bars = d ? barsOf(d) : [];
+    if (!this.bar || bars.length < 2) return;
+    const at = bars.indexOf(this.bar.measure), to = bars[(Math.max(at, 0) + by + bars.length) % bars.length];
+    this.bar = { part: this.bar.part, measure: to, upTo: to };
   }
 
   /** A bar tapped on the music or the original: written to where a text waits

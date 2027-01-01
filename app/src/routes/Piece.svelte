@@ -28,7 +28,7 @@
   import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
   import { toAnswer, marksOn, type Choice } from "../lib/choices";
-  import type { Doubt } from "../lib/doubts";
+  import { barsOf, type Doubt } from "../lib/doubts";
   import { draftIndex, storedBars, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
   import { paperOf, paperWith, storedIn } from "../lib/piece/papers";
@@ -648,10 +648,11 @@
       return b;
     };
     for (const d of c.version.doubts) {
-      if (d.measure === null || d.measure === undefined) continue;
-      const b = at(d.measure, d.part);
-      if (d.state === "wrong" || d.state === "suggestion") b.critical = true;
-      if (toAnswer(d)) b.ask = true;
+      for (const m of barsOf(d)) {
+        const b = at(m, d.part);
+        if (d.state === "wrong" || d.state === "suggestion") b.critical = true;
+        if (toAnswer(d)) b.ask = true;
+      }
     }
     if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure, r.part).noted = true;
     // (changed since the reading: a right bar among them is one the owner corrected)
@@ -820,7 +821,7 @@
     const c = checking, b = c?.bar;
     if (!c || !b) return "";
     const n = (m: number) => c.feedback?.bars.find((x) => x.part === b.part)?.numbers[m] ?? String(m + 1);
-    const count = c.order.filter((d) => (d.part === b.part || d.part === null) && d.measure !== null && b.measure <= d.measure && d.measure <= b.upTo).length;
+    const count = c.order.filter((d) => (d.part === b.part || d.part === null) && barsOf(d).some((m) => b.measure <= m && m <= b.upTo)).length;
     return `${b.upTo > b.measure ? `Bars ${n(b.measure)} to ${n(b.upTo)}` : `Bar ${n(b.measure)}`}${count ? ` · ${count} ${count === 1 ? "doubt" : "doubts"}` : ""}`;
   });
 

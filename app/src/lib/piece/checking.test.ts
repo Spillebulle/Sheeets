@@ -539,3 +539,17 @@ describe("versions made elsewhere (Task 14)", () => {
     expect([c.selected, c.note.startsWith("Undone: ")]).toEqual([3, true]);
   });
 });
+
+describe("one doubt about many bars", () => {
+  it("stays while its bars are gone through, round at the ends, and one answer is given", async () => {
+    const c = checking(), d = { ...byIndex(c, 7), part: "P1", measure: 2, bars: [2, 5, 9] };
+    c.version = { ...c.version, doubts: c.version.doubts.map((x) => (x.index === 7 ? d : x)) };
+    await c.pick(d);
+    const at: (number | undefined)[] = [c.bar?.measure];
+    for (const by of [1, 1, 1, -1] as const) { c.step(by); at.push(c.bar?.measure); }
+    expect([at, c.selected]).toEqual([[2, 5, 9, 2, 9], 7]);
+    c.answer(byIndex(c, 7), "right");
+    await c.idle();
+    expect(api.puts).toEqual([["/api/versions/v4/doubts/7", { state: "right" }]]);
+  });
+});

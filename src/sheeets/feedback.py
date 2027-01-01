@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 from xml.etree import ElementTree as ET
 
-from . import notes
+from . import many_bars, notes
 
 # How a bar came to be vouched for.  "marked": inside a range a person marked
 # proofread.  "changed": a person rewrote it in an editor or a corrected file.
@@ -289,19 +289,22 @@ def truth(chain: list[Said], compare=None, bars_of=None) -> Truth:
             state = said.reviews.get(index, "open")
             if doubt.get("measure") is None or not doubt.get("part"):
                 continue
-            bar = (doubt["part"], int(doubt["measure"]))
-            if bar[1] >= sizes.get(bar[0], 0):
-                continue
-            if state == "right":
-                known.right.setdefault(bar, VERDICT)
-            elif state == "corrected":
-                known.wrong.pop(bar, None)
-                known.unclear.discard(bar)
-                known.right[bar] = CHANGED
-            elif state in ("wrong", "suggestion"):
-                known.wrong[bar] = f"doubt answered {state}"
-            elif state == "unclear":
-                known.unclear.add(bar)
+            bars = [(doubt["part"], at) for at in many_bars.of(doubt)]
+            if state == "corrected" and len(bars) > 1:
+                continue            # (which of them was put right, the edits say)
+            for bar in bars:
+                if bar[1] >= sizes.get(bar[0], 0):
+                    continue
+                if state == "right":
+                    known.right.setdefault(bar, VERDICT)
+                elif state == "corrected":
+                    known.wrong.pop(bar, None)
+                    known.unclear.discard(bar)
+                    known.right[bar] = CHANGED
+                elif state in ("wrong", "suggestion"):
+                    known.wrong[bar] = f"doubt answered {state}"
+                elif state == "unclear":
+                    known.unclear.add(bar)
         for remark in said.remarks:
             if remark.get("measure") is None or not remark.get("part"):
                 continue
@@ -467,7 +470,8 @@ def score(reading: ET.ElementTree, key: ET.ElementTree, known: Truth,
     named: dict[tuple[str, int], list[int]] = {}     # (part, reading measure) -> doubt indices
     for index, doubt in enumerate(doubts):
         if doubt.get("measure") is not None and doubt.get("part"):
-            named.setdefault((doubt["part"], int(doubt["measure"])), []).append(index)
+            for at in many_bars.of(doubt):
+                named.setdefault((doubt["part"], at), []).append(index)
 
     wrong_staff_bars: set[tuple[str, int, int]] = set()   # (part, staff, reading index)
     for index, staff in enumerate(wanted):
@@ -548,16 +552,15 @@ def score(reading: ET.ElementTree, key: ET.ElementTree, known: Truth,
         if doubt.get("measure") is None or not doubt.get("part"):
             record.no_bar += 1
             continue
-        part, j = doubt["part"], int(doubt["measure"])
-        i = back.get(j)
-        if (part, j) in still_wrong_in_reading:
+        part, bars = doubt["part"], many_bars.of(doubt)
+        if any((part, j) in still_wrong_in_reading for j in bars):
             record.on_wrong += 1
             continue
         staffs = [s.number for s in got if s.part == part]
         on = [n for n in staffs if doubt.get("staff") in (None, n)]
-        if any((part, n, j) in wrong_staff_bars for n in on):
+        if any((part, n, j) in wrong_staff_bars for n in on for j in bars):
             record.on_wrong += 1
-        elif i is not None and (part, i) in known.right:
+        elif all(back.get(j) is not None and (part, back[j]) in known.right for j in bars):
             record.on_right += 1
         else:
             record.outside += 1

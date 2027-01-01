@@ -25,7 +25,7 @@
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
   import { besideBar, isHeld, signName, stepped, type Beside } from "../../lib/beside";
-  import { barOf, type Doubt } from "../../lib/doubts";
+  import { barOf, barsOf, type Doubt } from "../../lib/doubts";
   import { beatName, drumAt, headAt, KIT, nextDrum, overBottom, placeName, staffKind } from "../../lib/kit";
   import type { Piece, Version } from "../../lib/types";
   import { inForce, type AllPrefs } from "../../lib/prefs";
@@ -204,7 +204,7 @@
   const doubted = $derived(row && (preview?.is === row.id || preview?.of === row.id) ? row : version);
   const doubtBars = $derived(!values.doubts || !doubted || !preview ? [] : doubted.doubts
     .filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number" && onSheet(d.part))
-    .map((d) => draftIndex(storedBars(preview!, doubted.id), d.measure)).filter((m): m is number => m !== null));
+    .flatMap((d) => barsOf(d).map((b) => draftIndex(storedBars(preview!, doubted.id), b))).filter((m): m is number => m !== null));
 
   function remembered(key: string, otherwise: string) { try { return localStorage.getItem(key) ?? otherwise; } catch { return otherwise; } }
   const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* this visit only */ } };
