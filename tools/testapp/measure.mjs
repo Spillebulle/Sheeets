@@ -102,7 +102,7 @@ try {
   if (!process.env.EMULATOR) { mkdirSync(LOCK); undo.push(() => rmSync(LOCK, { recursive: true })); writeFileSync(join(LOCK, "who"), "app, the test app beside the user's, about 15 minutes");
     if (!/mWakefulness=Awake/.test(sh("dumpsys power")) || /mDreamingLockscreen=true/.test(sh("dumpsys window"))) throw new Error("the tablet is asleep or locked: ask for it to be unlocked"); }
   const was = sh("settings get global low_power"); if (was !== "1") { sh("settings put global low_power 1"); undo.push(() => sh(`settings put global low_power ${was === "null" ? 0 : was}`)); }
-  if (process.env.EMULATOR) { sh("pm disable-user --user 0 com.google.android.gms; true"); sh("settings put global heads_up_notifications_enabled 0"); sh("wm size 1200x1920"); sh("wm density 240"); await sleep(3000); }   // (Play services die now and then there, and take every app with them that asked them for a font)
+  if (process.env.EMULATOR) { sh("pm disable-user --user 0 com.google.android.gms; true"); sh("settings put global heads_up_notifications_enabled 0"); sh("settings put global hide_error_dialogs 1"); sh("wm size 1200x1920"); sh("wm density 240"); await sleep(3000); }   // (Play services die now and then there, and take every app with them that asked them for a font)
   const own = sh("pm list packages io.github.spillebulle.sheeets"); log("installed before:", own.replace(/\s+/g, " "));
   if (own.split(/\s+/).includes(`package:${PKG}`)) adb("uninstall", PKG);
   log(adb("install", apk).trim()); undo.push(() => adb("uninstall", PKG)); adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`); undo.push(() => adb("reverse", "--remove", `tcp:${PORT}`));
