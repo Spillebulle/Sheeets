@@ -37,9 +37,19 @@ _CHANGING = re.compile(r"\W*(?:poco |molto |un poco |sempre |subito )*(?:rall|ri
 
 
 def _jumps(measures: list[ET.Element]) -> dict[int, dict]:
-    """What a bar sends a player to or is a place for: {bar: {"dacapo": ...}}."""
+    """What a bar sends a player to or is a place for: {bar: {"dacapo": ...}}.
+
+    A rest of several bars is one sign on the page: what stands over it and
+    sends a player on does so at the end of its last bar, while a segno or a
+    coda there is where it begins."""
     out: dict[int, dict] = {}
+    rest = -1                   # the last bar of the counted rest this one is in
     for k, measure in enumerate(measures):
+        many = edits._int(measure.findtext("attributes/measure-style/multiple-rest"), 1) or 1
+        if many > 1:
+            rest = k
+            while rest + 1 < min(k + many, len(measures)) and all(n.find("rest") is not None for n in measures[rest + 1].findall("note")):
+                rest += 1
         said: dict[str, str] = {}
         for node in measure.iter("sound"):
             said.update({name: node.get(name) for name in ("dacapo", "dalsegno", "segno", "coda", "tocoda", "fine")
@@ -57,8 +67,10 @@ def _jumps(measures: list[ET.Element]) -> dict[int, dict]:
                 said.setdefault("tocoda", "coda")
             elif words == "fine":
                 said.setdefault("fine", "yes")
+        for name in [name for name in said if name in ("dacapo", "dalsegno", "tocoda", "fine")] if k < rest else ():
+            out.setdefault(rest, {})[name] = said.pop(name)
         if said:
-            out[k] = said
+            out.setdefault(k, {}).update(said)
     return out
 
 

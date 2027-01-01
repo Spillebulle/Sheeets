@@ -80,6 +80,20 @@ def test_da_capo_al_fine_stops_there():
     assert order(tree) == [0, 1, 2, 3, 0, 1]
 
 
+def test_what_stands_over_a_rest_of_several_bars_acts_at_its_end():
+    """A real part has "To Coda" and "D.S. al Coda" over counted rests: played at the rest's first bar, all but that one were left out."""
+    silent = "<note><rest measure='yes'/><duration>16</duration><voice>1</voice></note>"
+    tree = score(WHOLE, silent, silent, silent, WHOLE, silent, silent, WHOLE)
+    for at, many in ((1, 3), (5, 2)):
+        bar = tree.getroot().find("part").findall("measure")[at]
+        bar.insert(0, ET.fromstring(f"<attributes><measure-style><multiple-rest>{many}</multiple-rest></measure-style></attributes>"))
+    do(tree, "jump", measure=1, kind="segno")
+    do(tree, "jump", measure=1, kind="to-coda")
+    do(tree, "jump", measure=5, kind="ds-coda")
+    do(tree, "jump", measure=7, kind="coda")
+    assert order(tree) == [0, 1, 2, 3, 4, 5, 6, 1, 2, 3, 7]
+
+
 def test_a_dynamic_and_a_hairpin_are_how_loud():
     tree = score(FOUR, FOUR)
     do(tree, "dynamic", onset="0", value="p")
