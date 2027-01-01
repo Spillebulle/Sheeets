@@ -371,3 +371,27 @@ def test_a_bar_whose_chords_are_not_the_drawing_s_but_whose_notes_sound_otherwis
     assert [(d["measure"], d["kind"], d["resolved"]) for d in found] == [(1, confirm.DRAWN, "")]
     assert "sound G4, A4 where the reading has G#4, A#4" in found[0]["detail"]
     assert alters(tree, 1)[0] == ("G", "1", None)
+
+
+def test_small_notes_the_bar_cannot_do_without_are_played_in_time():
+    """Two small eighths before an accent were taken for graces of the quarter
+    after them, and the bar was two notes short (three bars of one part; a
+    bar of soft and loud strokes in one beam was asked about though right)."""
+    page = a_page()
+    small = lambda m: LEFT + WIDE + 80 < m.x < LEFT + WIDE + 180 and abs(m.y - TOP) < 40  # noqa: E731
+    page.layer.marks[:] = [replace(m, size=0.7 * m.size) if small(m) and m.code == 207 else m
+                           for m in page.layer.marks]
+    tree = a_file(b1=[("B4", "half", {}), ("C5", "half", {})])
+    write(page, tree)
+    assert pitches(tree, 1) == [("G", "4", "quarter"), ("A", "4", "quarter"), ("B", "4", "quarter"),
+                                ("C", "5", "quarter")]
+    assert held(page, tree)[1].what == confirm.AGREES
+    assert held(page, a_file())[1].what == confirm.AGREES
+
+
+def test_a_note_written_on_a_staff_of_one_line_is_on_the_line():
+    head = confirm.Head(confirm.vector.Glyph("M", 2, 100.0, 0.0, 40.0, 112.0), 0, "black", False, clef="percussion")
+    event = confirm.Event(100.0, False, "quarter", heads=[head])
+    on = [drawn_whole._note(head, event, False, False, drawn_whole.MAIN, None, lines) for lines in (1, 5)]
+    assert [(n.findtext("unpitched/display-step"), n.findtext("unpitched/display-octave")) for n in on] == [
+        ("E", "4"), ("B", "4")]

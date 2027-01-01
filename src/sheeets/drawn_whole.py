@@ -52,20 +52,22 @@ def _clef(name: str) -> frame.Clef:
     return _CLEFS.get(name) or (name[0], int(name[1]), int(name[2:] or 0))
 
 
-def _height(name: str, place: int) -> int:
-    return confirm._MIDDLE[name] + place
+def _height(name: str, place: int, lines: int = 5) -> int:
+    """`place` counts from the middle line, which on a staff of one line is
+    the line itself (`confirm._ONE_LINE`)."""
+    return (confirm._ONE_LINE if lines == 1 else confirm._MIDDLE[name]) + place
 
 
 # ---------------------------------------------------------------- one bar
 
 def _note(head: confirm.Head, event: confirm.Event, chord: bool, cue: bool, key: tuple[str, int],
-          old: ET.Element | None) -> ET.Element:
+          old: ET.Element | None, lines: int = 5) -> ET.Element:
     note = ET.Element("note")
     if cue:
         ET.SubElement(note, "cue")
     if chord:
         ET.SubElement(note, "chord")
-    drawn_notes._pitch(note, _height(head.clef, head.place),
+    drawn_notes._pitch(note, _height(head.clef, head.place, lines),
                        None if head.clef == "percussion" else head.alter or 0, head.accidental is not None)
     accidental = note.find("accidental")
     if accidental is not None:
@@ -93,13 +95,14 @@ def _note(head: confirm.Head, event: confirm.Event, chord: bool, cue: bool, key:
     return note
 
 
-def _grace(event: confirm.Event, old: list[ET.Element], key: tuple[str, int] = MAIN) -> list[ET.Element]:
+def _grace(event: confirm.Event, old: list[ET.Element], key: tuple[str, int] = MAIN,
+           lines: int = 5) -> list[ET.Element]:
     """A small note before another: the file's own where it has it, else one
     with the slash nearly all have.  (`drawn_signs.graces` looks at the slash
     and the flag afterwards.)"""
     out = []
     for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
-        height = _height(head.clef, head.place)
+        height = _height(head.clef, head.place, lines)
         mine = next((note for note in old if edits._position(note) == height), None)
         if mine is not None:
             old.remove(mine)
@@ -111,7 +114,7 @@ def _grace(event: confirm.Event, old: list[ET.Element], key: tuple[str, int] = M
                                head.accidental is not None)
             out.append(mine)
             continue
-        note = _note(head, event, k > 0, False, key, None)
+        note = _note(head, event, k > 0, False, key, None, lines)
         note.remove(note.find("duration"))
         note.insert(0, ET.Element("grace", {"slash": "yes"}))
         note.find("type").text = "eighth" if event.value == "quarter" else event.value
@@ -280,7 +283,7 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
     bar.voices = {k: v for k, v in bar.voices.items() if k[1] == staff}
     main, other = _keys(staff)
     rows = [(row, main)] + ([(lower, other)] if lower is not None else [])
-    places = [(at, _height(h.clef, h.place)) for one_row, _key in rows for event, at, _long, _group in one_row
+    places = [(at, _height(h.clef, h.place, held.lines.get(staff, 5))) for one_row, _key in rows for event, at, _long, _group in one_row
               for h in sorted(event.heads, key=lambda h: h.place)]
     old = iter(_old_of(bar, places))
     held_over = sum(1 for slots_ in bar.voices.values() for slot in slots_
@@ -300,9 +303,10 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
                 notes = []
                 for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
                     mine = next(old)
-                    notes.append(_note(head, event, k > 0, page.cue, key, mine))
+                    notes.append(_note(head, event, k > 0, page.cue, key, mine, held.lines.get(staff, 5)))
                     _notations(notes[-1], mine, event.strokes if k == 0 else 0)
-            slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces, key)]))
+            slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces, key,
+                                                                                         held.lines.get(staff, 5))]))
             written.append((event, notes))
         _tuplets(page, one_row, written)
         if staffed:
@@ -563,7 +567,7 @@ _MAY_BE = ("a voice of rest", "accidental under a percussion", "the voices could
 def _one(part: ET.Element, index: int, one: confirm.Printed,
          classes: Mapping[ruled.Key, str] | None = None, staff: int = 1, staffed: bool = False) -> bool:
     held = edits.frames(part)[index]
-    return held.lines.get(staff, 5) == 5 and _write(part, part.findall("measure")[index], held, one, classes,
+    return held.lines.get(staff, 5) in (1, 5) and _write(part, part.findall("measure")[index], held, one, classes,
                                                     staff, staffed)
 
 

@@ -1432,6 +1432,24 @@ def one_value(page: DrawnBar, metre: tuple[int, int] | None) -> None:
             head.kind = "half" if value == "half" else "black"
 
 
+def _in_time(page: DrawnBar, metre: tuple[int, int] | None) -> None:
+    """Small heads the bar cannot do without are played in time and not
+    graces: a soft stroke before an accent in one beam with it, or what the
+    player may leave out.  Only where the full-size notes and rests do not
+    fill the metre and all of them together do, in one way: six bars of four
+    of the owner's parts, none of 41 with real graces (2027-01-01).  They
+    counted as notes the reading had too many of."""
+    if metre is None or not any(e.small for e in page.events):
+        return
+    length = Fraction(metre[0] * 4, metre[1])
+    voice = [e for e in page.events if not _silent(e)]
+    if _fills(voice, page.numbers, length, page.space) \
+            or _fills([replace(e, small=False) for e in voice], page.numbers, length, page.space) != 1:
+        return
+    for event in page.events:
+        event.small = False
+
+
 def _ratios(number: int, loose: bool) -> list[Fraction]:
     """What a tuplet of this number may make of its notes' length: the usual,
     and with `loose` the other spans it is printed over (`stems.OTHER`)."""
@@ -2408,6 +2426,8 @@ def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Laye
                         one_value(page, metre)
                         one.page = page
                         one.page.cue = _is_cue(one.page, signs)
+                        if not page.cue:
+                            _in_time(page, metre)
                         if octave:
                             raise Unsure("the line is played an octave from where it is written")
                     except Unsure as unsure:
