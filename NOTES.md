@@ -23251,16 +23251,30 @@ before and after:
   engine's second reading gave *it* a part too many, and six gaps of sv-112 were
   not filled from it (`two_engines.same_parts`).
 
-## Bar numbers that begin again at a movement (2027-01-01, switched off)
+## Bar numbers that begin again at a movement (2027-01-01)
 
 Some parts number each movement from 1. `begins_again` finds the place by two
 or more of the lines' own numbers after a printed heading (one page prints 22,
 30 and after "II." 5, 9, 13) and writes them so. A movement that opens with a
 pickup is counted from the bar after it, and the hidden rest the engine fills a
-pickup up with is not printed. Right on the three pieces that have it. Off unless
-`SHEEETS_MOVEMENT_NUMBERS=1`, until the app bears two bars of one number.
+pickup up with is not printed. Right on the three pieces that have it.
+`SHEEETS_MOVEMENT_NUMBERS=0` counts through instead.
 
-The other way round, and not behind the switch: the first engine calls an
+**Two bars of one number in one part do no harm** (2027-01-01), so it is on. Everything kept with a piece goes by the bar's place in its part.
+Tried with the same invented music numbered through and from 1 again at its second tune, and compared step by step:
+
+- *The server* (`tests/test_numbers_again.py`): markings, doubts with their answers, remarks, proofread bars, pages, playback with repeats, the changes
+  between versions, every export, after a bar put in or taken out before, at and behind the new beginning, and on a new reading. Of several printed parts one
+  with two tunes, also split off. All alike but for the numbers.
+- *The app* (`app/tools/two-tunes-walk.mjs`; `save-places-walk.mjs` with `TURNS=1`): a stroke and a remark at the second tune, the same after an edit, with no
+  network, begun again with no network, connected again. Going to a bar offers every page that has one of the number.
+- *Older apps* (0.9.2, and 0.9.3) with a newer server: no marking moves by it. What 0.9.2 puts a bar off after a bar is put in ("A page says which version its
+  bars are counted from") it does with either numbering.
+- Only words were wrong, and are mended: the history said "bars 1-8" for bars 7, 8, 1 and 2; a pickup was "bar 9" for 0, and taking one out moved the numbers after it; lists
+  of texts in the doubts kept the numbers counted through; a printed part that begins at a later bar added that to its second tune as well.
+- LilyPond's own preview and its `.ly` count through: `musicxml2ly` numbers by counting.
+
+The other way round, always: the first engine calls an
 opening bar it read short a pickup and numbers it 0. Of 13 such pieces the
 numbers at the lines count that bar on four (two a full bar of slashes read one
 short, two a real pickup the page does count), which were one too low from end

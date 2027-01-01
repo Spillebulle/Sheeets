@@ -22,7 +22,7 @@ FRONT = {"movements": [{"measure": 0, "title": "I. Dawn", "written": True, "firs
                        {"measure": 31, "title": "II. The Mill", "written": True, "first": False}]}
 
 
-def run(monkeypatch, numbers, on="1"):
+def run(monkeypatch, numbers, on=""):
     monkeypatch.setenv(begins_again.SWITCH, on)
     monkeypatch.setattr(begins_again, "printed_numbers", lambda _s, _p: {(1, k): n for k, n in numbers.items()})
     tree = part(45, HEADS)
@@ -48,8 +48,8 @@ def test_numbers_that_do_not_say_what_the_bars_say_change_nothing(monkeypatch):
     assert run(monkeypatch, {1: 10, 2: 22, 4: 7, 5: 19})[1] == []
 
 
-def test_it_waits_for_the_app(monkeypatch):
-    assert run(monkeypatch, {1: 10, 2: 22, 4: 5, 5: 9}, on="")[1] == []
+def test_it_can_be_switched_off(monkeypatch):
+    assert run(monkeypatch, {1: 10, 2: 22, 4: 5, 5: 9}, on="0")[1] == []
 
 
 def lengths(tree, short):

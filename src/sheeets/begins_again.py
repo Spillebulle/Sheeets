@@ -16,9 +16,10 @@ than its metre opens with a pickup, which a page does not count: its numbers
 then run from the bar after it.
 
 Only the numbers are changed, and the barline before the new beginning is made
-a final one where the file has a plain one.  Two bars of one part may then have
-one number, which the app has to bear first: it is done only where
-`SHEEETS_MOVEMENT_NUMBERS` is set.
+a final one where the file has a plain one.  Two bars of one part then have
+one number: everything kept with a piece goes by a bar's place in its part
+(`tests/test_numbers_again.py`), in the apps released before this too.
+`SHEEETS_MOVEMENT_NUMBERS=0` counts through instead.
 
 `first_bar` is the other way round and always on: the first engine calls a
 first bar it read too short a pickup and numbers it 0, and a part whose lines
@@ -40,7 +41,7 @@ LINES = 2            # at least so many numbered lines after the heading
 
 
 def wanted() -> bool:
-    return os.environ.get(SWITCH, "").strip().lower() in ("1", "yes", "on", "true")
+    return os.environ.get(SWITCH, "").strip().lower() not in ("0", "no", "off", "false")
 
 
 def lines_of(part: ET.Element, spans: Sequence) -> dict[tuple[int, int], int]:

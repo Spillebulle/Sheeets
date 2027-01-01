@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // What is stored when something is put on a bar just after a bar was put in or taken out and saved: a pen's stroke, a marking moved or rubbed out, a remark
 // in Check. Each case on an invented piece of its own (99 bars, markings on some), in one app build. A thing stored on another bar than the one touched is BAD.
-// Cases: in, out, move, check, offline (early: before the device's editor is up), other, and upgrade (the bar put in with the app in OLD=<web dir>, this one begun after it on the same device).
+// Cases: in, out, move, check, offline (early: before the device's editor is up), other, and upgrade (the bar put in with the app in OLD=<web dir>, this one begun after it on the same device),
+// restart (begun again with no network), goto (to a printed number there are two of). TURNS=<n>: written and said that many pages further on, at the second tune.
 //   node tools/save-places-walk.mjs <local base> <token-file> <web dir of the app> <desk zip it holds> <out dir> <case>=<piece> ...
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -56,7 +57,8 @@ async function walk(name, piece) {
   const pen = async (points) => { for (const [k, [x, y]] of points.entries()) await cdp.send("Input.dispatchMouseEvent", { type: k === 0 ? "mousePressed" : "mouseMoved", x, y, button: "left", buttons: 1, clickCount: 1, pointerType: "pen", force: 0.5 });
     const [x, y] = points.at(-1); await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1, pointerType: "pen" }); await p.waitForTimeout(400); };
   // a stroke in the middle of a bar in sight; the bar touched
-  const write = async (only) => { await near(); const here = (await inSight())[0], free = here.bars.filter((b) => b.staff.x > 60 && b.staff.x + b.staff.w < 740 && b.staff.y > 250 && b.staff.y < 1000 && !here.marks.some((m) => m.d === b.d));
+  const turn = async () => { for (let k = 0; k < Number(process.env.TURNS ?? 0); k++) { await p.keyboard.press("PageDown"); await p.waitForTimeout(900); } };
+  const write = async (only) => { await turn(); await near(); const here = (await inSight())[0], free = here.bars.filter((b) => b.staff.x > 60 && b.staff.x + b.staff.w < 740 && b.staff.y > 250 && b.staff.y < 1000 && !here.marks.some((m) => m.d === b.d));
     if (!here.bars.length) throw new Error("no bars in sight"); const b = only === undefined ? free[Math.floor(free.length / 2)] : here.bars.find((o) => o.d === only); if (!b) throw new Error(`no bar ${only ?? ""} to write on`); const x = b.staff.x + b.staff.w / 2, y = b.staff.y + b.staff.h / 2; await pen([[x - 8, y - 6], [x, y], [x + 8, y + 6]]); return b.d; };
   // whether the last page in sight is still the version's without the bar put in (97 bars, 98 with it)
   const without = async () => Math.max(...(await inSight())[0].bars.map((b) => b.d)) < 97;
@@ -79,6 +81,17 @@ async function walk(name, piece) {
       const then = await stored(); await p.keyboard.press("Home"); await p.waitForTimeout(900); await wrote("left and opened again", then, await write()); await far();
       await p.reload(); await p.waitForTimeout(4000); await compare("the app begun again");
       const last = await stored(); await p.keyboard.press("Home"); await p.waitForTimeout(900); await wrote("the app begun again", last, await write());
+    } else if (name === "restart") {
+      await p.waitForTimeout(6000); cut = true; await p.reload(); await p.waitForTimeout(6000); await compare("begun again with no network").catch((e) => { throw e; });
+      const before = await stored(); await p.keyboard.press("Home"); await p.waitForTimeout(900); const d = await write(); await p.waitForTimeout(800); await far(); await p.reload(); await p.waitForTimeout(5000); cut = false; await p.evaluate(() => window.dispatchEvent(new Event("online"))); await wrote("with no network", before, d);
+      await compare("connected again");
+    } else if (name === "goto") {
+      const numbers = (await api(`/api/versions/${first}/view/page`)).numbers, twice = numbers.map((n, k) => [n, k]).filter(([n], k) => numbers.indexOf(n) !== k).map(([n, k]) => [n, numbers.indexOf(n), k]), [n, one, two] = twice[Math.floor(twice.length * 0.8)] ?? [];
+      const ask = async () => { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press("g"); await p.waitForTimeout(500); await p.getByLabel("Bar number").fill(n); await p.waitForTimeout(400); };
+      const lands = async (what, want) => { await p.waitForTimeout(1200); await near(); const d = (await inSight()).flatMap((o) => o.bars.map((b) => b.d)); await far(); say(d.includes(want), what, `bars ${d[0]} to ${d.at(-1)}`); };
+      await p.keyboard.press("Home"); await p.waitForTimeout(900); await ask(); await shot("asked"); const offered = await p.locator("button", { hasText: /^Page \d+$/ }).count(); say(offered === 2, `bar ${n} is offered on both its pages`, `${offered} buttons`);
+      await p.getByLabel("Bar number").press("Enter"); await lands(`to bar ${n} from the first page: the first tune's, bar ${one} of the part`, one);
+      await p.keyboard.press("End"); await p.waitForTimeout(900); await p.keyboard.press("Home"); await p.waitForTimeout(900); await ask(); await p.locator("button", { hasText: /^Page \d+$/ }).last().click(); await lands(`by the other page's button: the second tune's, bar ${two}`, two);
     } else if (name === "upgrade") {
       await change(6, "in"); await go("play"); await p.waitForTimeout(2500); app = web; await p.reload(); await p.waitForTimeout(4000); await compare("the new app on the old one's pages");
       const before = await stored(); await p.keyboard.press("Home"); await p.waitForTimeout(900); await wrote("the new app on the old one's pages", before, await write());
@@ -96,9 +109,11 @@ async function walk(name, piece) {
       await p.mouse.move(r.x - 12, r.y - 8); await p.mouse.down(); await p.mouse.move(r.x + 12, r.y + 8, { steps: 8 }); await p.mouse.up(); await wait(1500); const left = await stored(), gone = had.filter((o) => !left.some((q) => q.id === o.id));
       say(gone.length >= 1 && gone.some((o) => o.bar === r.d), "a marking rubbed out", `seen on ${r.d}, the one gone was stored on ${gone.map((o) => o.bar).join(" ") || "none"}`);
     } else if (name === "check") {
-      await change(6, "in"); await go("check"); await p.waitForTimeout(4000); await shot("check");
+      await change(6, "in"); await go("check"); await p.waitForTimeout(4000); await turn(); await shot("check");
       const b = await p.evaluate(() => { const all = [...document.querySelectorAll(".page g.measure")].map((g) => [+g.id.split("-")[2], g.querySelector(":scope > g.staff").getBoundingClientRect()]).filter(([, r]) => r.width && r.x > 20 && r.right < innerWidth - 20 && r.y > 120 && r.y < 700); const [d, r] = all.find(([d]) => d > 12) ?? all.at(-1); return { d, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
       await p.mouse.click(b.x, b.y); await p.waitForTimeout(1200); await shot("tapped");
+      // (the bar outlined where the press fell, as the page shown numbers its bars)
+      b.d = await p.evaluate(([x, y]) => { const on = [...document.querySelectorAll(".spot.seen rect.bar.on")].find((e) => { const r = e.getBoundingClientRect(); return r.x <= x && x <= r.right && r.y <= y && y <= r.bottom; }); return on ? +on.dataset.bar : null; }, [b.x, b.y]);
       const was = await api(`/api/pieces/${piece}/feedback`); await p.getByRole("button", { name: /wrong/i }).first().click(); await p.waitForTimeout(2500); await shot("said");
       const f = await api(`/api/pieces/${piece}/feedback`), at = (o) => o.bars.flatMap((x) => (x.states ?? x.marks ?? []).flatMap((s, k) => (s === "wrong" || s?.state === "wrong" ? [k] : []))), fresh = f.remarks.filter((r) => !was.remarks.some((q) => q.id === r.id)).map((r) => r.measure);
       console.log("    ", JSON.stringify({ touched: b.d, wrong: at(f), remarks: fresh, keys: Object.keys(f), bar: Object.keys(f.bars[0]) }));

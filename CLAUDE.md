@@ -1618,7 +1618,8 @@ actually writes one.
 | `test_one_staff.py` | 7 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
 | `test_drum_clef.py` | 3 | A percussion clef known by its shape, boxed as a barline. |
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |
-| `test_begins_again.py` | 4 | Bar numbers beginning again at a headed movement, only behind the switch. |
+| `test_begins_again.py` | 7 | Bar numbers beginning again at a headed movement as the page prints them, the doubts' words with them. |
+| `test_numbers_again.py` | 5 | The same music numbered through and from 1 again at its second tune, put through the same presses: markings, answers, remarks, pages, playback, exports and a new reading differ in the numbers alone. |
 | `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
