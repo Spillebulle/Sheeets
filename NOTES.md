@@ -22345,5 +22345,5 @@ when they went, half a minute, 2027-01-01). The owner: "go and inform sheets to 
 - An unfinished build is left for a day: one that is under way has an unnamed image after each step, and looks the same.
 - `docker/remote.py build` by hand takes away the image it took the name from (`--keep` does not); `docker/remote.py tidy 6 --look` only says.
 - The containers `docker/remote.py run` makes carry a label; one left by a script that was stopped goes after a day. One from before the label
-  (`naughty_moore`, 19 December, made and never started) still held an image on pancake when this was written.
+  (19 December, made and never started) held an image on pancake until it was deleted by hand. Since then neither server has an unnamed one.
 - Cost: what a test image alone had in the cache is built again the next time, about 90 s.
