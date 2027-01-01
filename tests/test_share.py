@@ -396,6 +396,24 @@ def test_a_bar_with_a_hole_is_no_bar_of_rest_and_cuts_a_long_one():
     assert [one["measure"] for one in made.said] == [2]
 
 
+def test_hidden_bars_within_a_printed_long_rest_are_bars_of_it():
+    """The reader writes the bars of a counted rest hidden: seen on two of the three real pieces, whose rests of 8 came out as 4 and 4."""
+    count = "<attributes><measure-style><multiple-rest>3</multiple-rest></measure-style></attributes>"
+    hidden = REST[0].replace("<note>", "<note print-object='no'>")
+    made, _ = _without_snare([NAMES, "q:s", "q", "h"], ["w:b"], [count, REST[0]], [hidden], [hidden], [hidden])
+    notes = [bar.find("note").get("print-object") for bar in made.tree.getroot().findall("part/measure")]
+    assert dict(signs.rests_joined(made.tree.getroot().find("part"))) == {1: 4} and notes == [None] * 5 + ["no"] and made.said == []
+
+
+def test_a_hole_no_plain_rest_can_write_is_still_one():
+    """A real part was refused altogether for one such bar."""
+    gap = lambda ticks: f"<forward><duration>{ticks}</duration></forward>"       # noqa: E731
+    made, _ = _without_snare([NAMES, "q:s", "q", "h"], ["q:b", gap(5), "h", gap(7)], ["q:b", gap(5), "q:s", gap(19)])
+    bar = made.tree.getroot().findall("part/measure")[1]
+    assert {n.get("print-object") for n in bar.findall("note")} == {"no"} and sum(int(n.findtext("duration")) for n in bar.findall("note")) == 48
+    assert [one["measure"] for one in made.said] == [1, 2] and made.kept == 2
+
+
 def test_a_level_at_the_end_of_a_roll_goes_with_the_roll():
     made, _ = _without_snare([NAMES, "q:s", "q", "h"], ["h:b~", level("ff"), "h"], ["w"], [level("p"), "w:s"])
     assert [n.tag for n in made.tree.getroot().iterfind(".//dynamics/*")] == ["p"]
@@ -415,3 +433,11 @@ def test_a_hairpin_begins_with_the_player_within_its_bar():
     order = [n.find("direction-type/wedge").get("type") if n.tag == "direction" and n.find("direction-type/wedge") is not None else "rest" if n.find("rest") is not None else "note"
              for n in bar if n.tag == "note" or n.tag == "direction" and n.find("direction-type/wedge") is not None]
     assert order == ["rest", "crescendo", "note", "note", "stop", "note"] and made.said == []
+
+
+def test_a_hairpin_on_a_rest_after_a_note_that_went_begins_with_the_player_too():
+    wedge = lambda kind: f"<direction><direction-type><wedge type='{kind}'/></direction-type></direction>"       # noqa: E731
+    made, _ = _without_snare([NAMES, "e:b", wedge("crescendo"), "e", "q:s", "q:s", wedge("stop"), "q:s"])
+    order = ["rest" if n.find("rest") is not None else "note" if n.tag == "note" else n.find("direction-type/wedge").get("type")
+             for n in made.tree.getroot().find("part/measure") if n.tag == "note" or n.find("direction-type/wedge") is not None]
+    assert order == ["rest", "crescendo", "note", "note", "stop", "note"]

@@ -670,7 +670,8 @@ def _levels(read: _Part, doomed: set[int], out: Made) -> None:
                     gone |= {id(node), id(opened)}
                 elif not _sounding(read, doomed, staff, first, since):
                     enter = next(p for p in played if p >= (first, since))
-                    if (first, since) < enter < (k, at) and _stroke_at(read, doomed, staff, first, since):
+                    if (first, since) < enter < (k, at) and (_stroke_at(read, doomed, staff, first, since)
+                                                             or enter[0] == first and any(b == first and a < since for b, a in taken.get(staff, ()))):
                         gone.add(id(opened))
                         read.bars[enter[0]].hung.append(streams.Hung(enter[1], copy.deepcopy(opened), None))
                         if enter[0] == first:
@@ -774,12 +775,10 @@ def _emptied(read: _Part, k: int, doomed: set[int], out: Made) -> bool:
             if bare := holes[staff][None]:
                 _asked(out, k)
                 spans = [(a, b, False) for a, b in _without([(ZERO, length)], bare)] + [(a, b, True) for a, b in bare]
-                bar.voices[blank] = []
-                for a, b, hole in sorted(spans):
-                    for one in _rests(a, b, blank, frame, shift):
-                        if hole:            # (as the reading has it: nothing is seen there, and the bar is full)
-                            one.notes[0].set("print-object", "no")
-                        bar.voices[blank].append(one)
+                try:
+                    bar.voices[blank] = [one for a, b, hole in sorted(spans) for one in (_unseen(a, b, blank, frame, shift) if hole else _rests(a, b, blank, frame, shift))]
+                except edits.Refused:       # (what was silent beside it has no length that can be written either)
+                    bar.voices[blank] = _unseen(ZERO, length, blank, frame, shift)
             else:
                 bar.voices[blank] = _rests(ZERO, length, blank, frame, shift) if shift else [streams.whole_rest(blank, length, frame)]
             _stopped(bar.voices[blank], held)
@@ -791,7 +790,10 @@ def _emptied(read: _Part, k: int, doomed: set[int], out: Made) -> bool:
         if len(alive) == 1:
             slots = bar.voices[alive[0]]
             if whole:
-                slots = bar.voices[alive[0]] = _without_gaps(slots, length, alive[0], frame, shift, holes[staff][alive[0]])
+                slots, odd = _without_gaps(slots, length, alive[0], frame, shift, holes[staff][alive[0]])
+                bar.voices[alive[0]] = slots
+                if odd:
+                    _asked(out, k)
             if many[staff] > 1:             # one line of notes on the staff now: its stems go as they will
                 for slot in slots:
                     for note in (*slot.graces, *slot.notes):
@@ -826,6 +828,19 @@ def _asked(out: Made, k: int) -> None:
     if k not in out.holes:
         out.holes.add(k)
         out.said.append({"measure": k, "detail": "nothing was read at a place in this bar, neither a note nor a rest"})
+
+
+def _unseen(at: Fraction, end: Fraction, key, frame, shift: Fraction) -> list[streams.Slot]:
+    """A hole as the reading has it: nothing is seen there, and the bar is full."""
+    try:
+        made = _rests(at, end, key, frame, shift)
+    except edits.Refused:
+        node = streams.blank(key, frame)
+        node.insert(0, ET.Element("rest"))
+        made = [streams.Slot(at, end - at, [node])]
+    for one in made:
+        one.notes[0].set("print-object", "no")
+    return made
 
 
 def _stopped(slots: list[streams.Slot], held: list[tuple[Fraction, ET.Element]]) -> None:
@@ -959,21 +974,23 @@ def _rest_of(slot: streams.Slot, key, frame) -> streams.Slot:
 
 
 def _without_gaps(slots: list[streams.Slot], length: Fraction, key, frame, shift: Fraction,
-                  holes: list[tuple[Fraction, Fraction]]) -> list[streams.Slot]:
+                  holes: list[tuple[Fraction, Fraction]]) -> tuple[list[streams.Slot], bool]:
     """The one voice left on a staff, with a rest wherever it had left the
-    silence to another; where nothing was read there is nothing still."""
-    made, at = [], ZERO
+    silence to another; where nothing was read there is nothing still.  And
+    whether a silence has a length no rest can be written for: a hole as well."""
+    made, at, odd = [], ZERO, False
     for slot in [*slots, None]:
         until = slot.at if slot is not None else length
         for a, b in _without([(at, until)], holes) if until > at else ():
             try:
                 made += _rests(a, b, key, frame, shift)
             except edits.Refused:
-                pass
+                made += _unseen(a, b, key, frame, shift)
+                odd = True
         if slot is not None:
             made.append(slot)
             at = max(at, slot.end)
-    return made
+    return made, odd
 
 
 # ------------------------------------------------------- what stands over bars
@@ -1053,12 +1070,15 @@ def _rests_joined(read: _Part, touched: set[int], out: Made) -> None:
     """Bars of rest that follow one another as one counted rest, begun again
     where a printed part does (`signs.rest_breaks`), at a fermata, and after a
     pickup.  A bar with nothing in it at all is no rest: it was not read.  No
-    more is one with a hole in it."""
+    more is one with a hole in it.  But a hidden whole-bar rest within the
+    count of a printed long rest is one of its bars, and no hole."""
     measures = read.measures
+    counted = {n for k, many in signs.rests_joined(read.part) for n in range(k, k + many)}
 
     def silent(k: int) -> bool:
         notes = measures[k].findall("note")
-        return bool(notes) and all(n.find("rest") is not None and n.get("print-object") != "no" for n in notes) and k not in out.holes
+        return bool(notes) and k not in out.holes and all(
+            (rest := n.find("rest")) is not None and (n.get("print-object") != "no" or k in counted and rest.get("measure") == "yes") for n in notes)
     for k, measure in enumerate(measures):
         notes = measure.findall("note")
         if k not in touched and all(n.find("rest") is not None for n in notes) and len({n.get("print-object") == "no" for n in notes}) == 2 \
@@ -1073,6 +1093,9 @@ def _rests_joined(read: _Part, touched: set[int], out: Made) -> None:
             at += 1
             continue
         if touched & set(range(at, end)):
+            for k in range(at, end):        # (each may be a rest by itself now)
+                for note in measures[k].findall("note"):
+                    note.attrib.pop("print-object", None)
             cuts = {at, end, *signs.rest_breaks(read.part, at, end - 1)}
             for k in range(at, end):
                 if any(n.find("notations/fermata") is not None for n in measures[k].findall("note")) or measures[k].get("implicit") == "yes" and not k:
