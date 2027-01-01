@@ -485,8 +485,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
       the piece, or
     - the staff is a percussion staff and some other note on that line of it
       is a cross in the file as it stood before this, or
-    - the staff is a percussion staff and the page shows `REPEATED` crosses
-      or more on that line of it.  Without this a photocopied drum kit read
+    - the page shows `REPEATED` crosses or more on that line of the staff,
+      whatever its clef (two scanned parts print theirs under a treble clef).  Without this a photocopied drum kit read
       by the first engine alone, which has no cross of its own, came out with
       every head round (2026-12-04).  Until 2027-01-01 a second engine that
       read the page and saw none stopped it; all 127 heads that failed for
@@ -563,7 +563,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             heads = [(_seen(page, token), onset, note) for token, (onset, note) in paired]
             looked.append((span, row, index, percussion, heads))
             for seen, _onset, note in heads:
-                if seen in SHAPES and percussion:
+                if seen == CROSS or seen in SHAPES and percussion:
                     repeated[row, _line(note), seen] += 1
     out: list[dict] = []
     for span, row, index, percussion, heads in looked:
@@ -580,7 +580,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     or seen not in SECOND_ENGINE)
                 if (line in theirs[seen].get(row, ())
                         or percussion and line in mine[seen].get(row, ())
-                        or percussion and again):
+                        or (percussion or seen == CROSS) and again):
                     _set_head(note, seen)
                     written[seen].append((onset, line))
                     held.append(now)

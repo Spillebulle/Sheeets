@@ -363,18 +363,23 @@ def test_a_bar_whose_heads_do_not_pair_off_with_its_notes_is_left_alone():
     assert _heads(tree) == ["x", "normal", "normal", "normal"] and found == []
 
 
-def test_a_staff_that_is_not_a_percussion_staff_is_never_given_a_cross_by_its_own_notes():
-    """Pitched music must not gain a cross: on a staff under a treble clef
-    the file's own crosses are no witness, and what the page shows is a
-    doubt.  (None of 14,606 / 14,647 ordinary heads of the tuning pieces
-    read as a cross; this is for the paper that is not engraved.)"""
+def test_under_a_treble_clef_crosses_are_written_only_where_the_page_repeats_them():
+    """Two scanned parts print whole lines of crosses under a treble clef (23
+    and 31 heads), and a mallet part an echo in crosses.  The file's own
+    crosses are no witness there and two on a line are a doubt; three are
+    the page's own.  None of 14,606 ordinary heads of the tuning pieces read
+    as a cross, and no wrong one was found on 101 pieces (2027-01-01)."""
     clef = "<clef><sign>G</sign><line>2</line></clef>"
-    tree = _score(_plain_bar(("x", "", "", "")), _plain_bar(), clef=clef)
-    bars = [_BAR, _BAR]
+    tree = _score(_plain_bar(("x", "", "", "")), clef=clef)
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                                 {1: _drawn([_BAR])}, None)
+    assert _heads(tree) == ["x", "normal", "normal", "normal"]
+    assert found and {d["kind"] for d in found} == {noteheads.UNSURE}
+    tree, bars = _score(_plain_bar(), _plain_bar(), clef=clef), [_BAR, _BAR]
     found = noteheads.as_printed(tree, _spans(2), {1: _reading(*_tokens(bars))},
                                  {1: _drawn(bars)}, None)
-    assert _heads(tree) == ["x", "normal", "normal", "normal"] + ["normal"] * 4
-    assert found and {d["kind"] for d in found} == {noteheads.UNSURE}
+    assert _heads(tree) == ["x", "normal", "x", "normal"] * 2
+    assert {d["kind"] for d in found} == {noteheads.WRITTEN}
 
 
 def test_a_black_head_of_another_shape_on_a_percussion_staff_is_a_doubt():
