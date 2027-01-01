@@ -28,6 +28,7 @@ given.  A bar put in carries an id that says no reading has it
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
@@ -46,6 +47,7 @@ SURE = 3
 # The barlines that end a repeat, by the detector's names for them.
 ENDS = ("barLine_repeat_end", "barLine_repeat_both")
 MUSIC = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt")
+PLACE = re.compile(r"put back the (\d+) bars? the original prints after bar (\w+):")
 SHORT_LINE = re.compile(r"^page (\d+) system (\d+): (\d+) bar\(s\) the original has and the recognition does not")
 
 
@@ -416,6 +418,25 @@ def _answer(doubts: list, part: ET.Element, page: int, now: Sequence[ET.Element]
                             number=under[0].get("number"), resolved=resolved))
 
 
+def _each_place(suggestions: Sequence[str], now: Sequence[ET.Element], made: Sequence[ET.Element]) -> bool:
+    """Whether every place bars were said to be missing at has as many put in.
+
+    The bars of a page are counted by its barlines level with the clefs, and
+    one missed there is one bar too few asked for: a line lacking two signs
+    was said to lack one, and with both of them in the question stayed open."""
+    places = [PLACE.match(text) for text in suggestions if text.startswith("put back")]
+    if not places or not all(places):
+        return False
+    new, numbers = {id(m) for m in made}, [m.get("number") for m in now]
+    for told in places:
+        if numbers.count(told[2]) != 1:
+            return False
+        after = numbers.index(told[2]) + 1
+        if sum(1 for _ in itertools.takewhile(lambda m: id(m) in new, now[after:])) < int(told[1]):
+            return False
+    return True
+
+
 def _short_lines(doubts: list, now: Sequence[ET.Element], at: Mapping[int, int],
                  of_page: Mapping[int, Sequence[ET.Element]], spans: Sequence) -> None:
     """What said a line or a page was so many bars short, told of the bars put
@@ -449,6 +470,6 @@ def _short_lines(doubts: list, now: Sequence[ET.Element], at: Mapping[int, int],
         numbers = ", ".join(m.get("number") for m in sorted(made, key=lambda m: at[id(m)]))
         doubt.detail += (f"; {len(made)} put in since, each a bar-repeat sign the original "
                          f"prints there: bar {numbers}")
-        if len(made) == short:
-            doubt.resolved = f"{short} bar(s) put in, each a bar-repeat sign the original prints"
+        if len(made) == short or len(made) > short and _each_place(doubt.suggestions, now, made):
+            doubt.resolved = f"{len(made)} bar(s) put in, each a bar-repeat sign the original prints"
             doubt.suggestions = []

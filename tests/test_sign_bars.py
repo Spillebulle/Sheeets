@@ -87,6 +87,24 @@ def test_bars_of_repeat_signs_run_into_the_bar_before_are_put_in():
     assert doubts[2].resolved == sign_bars.PUT and doubts[2].measure == 1
 
 
+def test_more_signs_put_in_than_were_asked_for_answer_what_was_asked():
+    """The page's bars are counted by its barlines, and one of those missed is
+    a bar too few asked for: 7 signs went in where 6 bars were said to lack
+    (one real page, 2027-01-01), and the question stayed open.  A place named
+    that got none keeps it open."""
+    said = "about 1 bar of this page may be missing"
+    there = "put back the 1 bar the original prints after bar {}: a bar-repeat sign"
+    for bars, answered in ((["1"], True), (["1", "4"], False)):
+        page = _page()
+        first = _head(page, 200)
+        for x in (550, 850):
+            _sign(page, x)
+        doubts = [Doubt("missing-bars", said, page=1, part="P1", measure=0, number="1",
+                        suggestions=[there.format(bar) for bar in bars])]
+        _put(_score(A, B), page, _reading((first, 3), (_head(page, 1100), 1)), doubts)
+        assert "2 put in since" in doubts[0].detail and bool(doubts[0].resolved) == answered
+
+
 def test_a_run_of_signs_stops_at_a_bar_that_is_not_one():
     """What stands between is not known, so a sign after it cannot be said to
     repeat anything."""
