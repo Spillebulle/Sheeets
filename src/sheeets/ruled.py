@@ -35,6 +35,29 @@ from . import vector
 _TIME = re.compile(r"meterSig_(\d+)_(\d+)$")
 Key = tuple[str, int]                      # a character: its font and code
 
+#: The music fonts from before SMuFL that share one layout (`confirm._SONATA`).
+OLD_FONTS = re.compile(r"(Opus|Helsinki|Inkpen2|Maestro|Jazz)(Special)?(Std|Wide)?$")
+_BLACK_HEAD, _WHOLE_TIMES = 0xCF, {0x63: "meterSig_4_4", 0x43: "meterSig_2_2"}
+
+
+def mac_byte(code: int) -> int | None:
+    """The byte of a character in a symbol font (U+F0xx) or on a Mac."""
+    if 0xF000 <= code <= 0xF0FF:
+        return code & 0xFF
+    try:
+        return chr(code).encode("mac_roman")[0]
+    except (UnicodeEncodeError, ValueError):
+        return None
+
+
+def _old_layout(classes: Mapping[Key, str]) -> set[str]:
+    """The fonts of the old layout in this drawing: known by name, and with
+    the black head where the layout has it (a font renumbered page by page
+    keeps its name)."""
+    return {font for (font, code), name in classes.items()
+            if name.startswith("note") and mac_byte(code) == _BLACK_HEAD
+            and OLD_FONTS.match(font) and "Special" not in font}
+
 
 @dataclass
 class Bar:
@@ -319,7 +342,7 @@ def digits(layers: Mapping[int, vector.Layer],
                      and abs(g.x - (o.x + o.right) / 2) < 0.15 * g.size]
             if len(before) == 1 and len(above) == 1:
                 votes[before[0].key][1] += 1
-    found = _own_codes(_elected(votes, least, pure))
+    found = _old_digits(_own_codes(_elected(votes, least, pure)), classes_of(layers, boxes))
     return _own_codes(_by_the_sum(found, layers, boxes))
 
 
@@ -342,6 +365,16 @@ def _own_codes(found: Mapping[Key, int]) -> dict[Key, int]:
         for nought in _NOUGHTS:
             if all(code == nought + digit for code, digit in mine):
                 found.update({(font, nought + digit): digit for digit in range(10)})
+    return found
+
+
+def _old_digits(found: Mapping[Key, int], classes: Mapping[Key, str]) -> dict[Key, int]:
+    """The digits of a font of the old layout, which have their own codes: all
+    135 learned from time signatures in 24 of the owner's parts do
+    (2027-01-01).  A part whose one change of time is boxed once learned none."""
+    found = dict(found)
+    for font in _old_layout(classes) - {font for font, _code in found}:
+        found.update({(font, nought + digit): digit for nought in _NOUGHTS[:2] for digit in range(10)})
     return found
 
 
@@ -406,10 +439,21 @@ def classes_of(layers: Mapping[int, vector.Layer],
                boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> dict[Key, str]:
     """What the detector calls each character (`vector.glyph_classes`).  The
     sign of a whole bar's rest is one character with two names there, and
-    with its votes split between them it would have neither."""
+    with its votes split between them it would have neither.
+
+    The sign of common or cut time stands once in most parts, which is too
+    seldom for a vote, and every bar after it then had no metre: nothing in
+    two parts of one file could be written from their drawing (2027-01-01).
+    In a font of the old layout it is known by its code."""
     plain = {page: [("rest_whole" if name == "mRest_measure" else name, box)
                     for name, box in found] for page, found in boxes.items()}
-    return {key: name for key, (name, _box) in vector.glyph_classes(layers, plain).items()}
+    out = {key: name for key, (name, _box) in vector.glyph_classes(layers, plain).items()}
+    old = _old_layout(out)
+    for key in {g.key for layer in layers.values() for g in layer.glyphs if g.font in old} if old else ():
+        whole = _WHOLE_TIMES.get(mac_byte(key[1]) or 0)
+        if whole:
+            out.setdefault(key, whole)
+    return out
 
 
 def _numbers(glyphs: Sequence[vector.Glyph], known: Mapping[Key, int], gap: float

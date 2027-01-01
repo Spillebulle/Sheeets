@@ -9,7 +9,7 @@ each case was on real paper is in `NOTES.md`, "The last bars".
 
 from dataclasses import replace
 
-from drawn_page import DOWN, LEFT, MUSIC, PT, SPACE, TOP, WIDE, Page
+from drawn_page import DOWN, HEAD, LEFT, MUSIC, PT, SPACE, TOP, WIDE, Page
 
 from sheeets import ruled, vector
 
@@ -460,3 +460,43 @@ def test_a_time_signature_alone_before_a_repeats_start_is_the_next_bars():
     page.upright(LEFT + WIDE + 20 + 4 * SPACE, y - 2 * SPACE, y + 2 * SPACE)
     (found,) = lines(page)
     assert [bar.metre for bar in found.bars] == [(3, 4), (4, 4), None]
+
+
+def _old_font(page, name="Maestro"):
+    """The page set in a font of the layout from before SMuFL, whose black
+    head is the byte 0xCF, which a PDF made on a Mac gives as an "œ"."""
+    heads = {g.key for g in page.layer.glyphs if g.font == MUSIC and g.code == HEAD}
+    page.layer.glyphs[:] = [replace(g, font=name, code=ord("œ") if g.key in heads else g.code) if g.font == MUSIC else g
+                            for g in page.layer.glyphs]
+    return page
+
+
+def test_a_time_signature_boxed_once_is_read_in_a_font_whose_layout_is_known():
+    """A part with one change to 3/4 had no metre from there on: the vote wants
+    two sightings of a digit.  In a font of the old layout a digit is its code."""
+    page = Page()
+    page.line(0, [3, 3, 3], first=(3, 4))
+    assert [bar.metre for bar in lines(page)[0].bars] == [None, None, None]
+    assert [bar.metre for bar in lines(_old_font(page))[0].bars][:1] == [(3, 4)]
+
+
+def test_cut_time_drawn_once_as_one_character_is_read_in_such_a_font():
+    """Two parts of one file, 197 bars, had no metre in their drawing, and six
+    bars with a lost cross head could not be written from it (2027-01-01)."""
+    def cut():
+        page = Page()
+        page.line(0, [4, 4])
+        page.glyph(MUSIC, ord("C"), LEFT + 30, TOP)
+        return page
+
+    assert lines(cut())[0].bars[0].metre is None
+    assert lines(_old_font(cut()))[0].bars[0].metre == (2, 2)
+    assert lines(_old_font(cut(), "Chaconne"))[0].bars[0].metre is None
+
+
+def test_a_renumbered_font_of_that_name_is_not_taken_for_the_layout():
+    page = Page()
+    page.line(0, [3, 3, 3], first=(3, 4))
+    page = _old_font(page)
+    page.layer.glyphs[:] = [replace(g, code=7) if g.code == ord("œ") else g for g in page.layer.glyphs]
+    assert lines(page)[0].bars[0].metre is None

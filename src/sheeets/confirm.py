@@ -469,17 +469,10 @@ _SONATA_FLAGS = {0x6A: 1, 0x4A: 1, 0x72: 2, 0x52: 2}
 # Their second fonts, for the signs there was no room for, have a layout of their own.
 _SPECIAL = {0xAA: "dot", 0xBE: "stroke", 0x3C: "harmless", 0x3E: "harmless"}      # the brackets of a "(b)" too
 _SONATA_STROKES = {0x21: 1, 0x40: 2, 0xBE: 3}
-_SONATA_FONTS = re.compile(r"(Opus|Helsinki|Inkpen2|Maestro|Jazz)(Special)?(Std|Wide)?$")
+_SONATA_FONTS = ruled.OLD_FONTS
 
 
-def _mac(code: int) -> int | None:
-    """The byte of a character in a symbol font (U+F0xx) or on a Mac."""
-    if 0xF000 <= code <= 0xF0FF:
-        return code & 0xFF
-    try:
-        return chr(code).encode("mac_roman")[0]
-    except (UnicodeEncodeError, ValueError):
-        return None
+_mac = ruled.mac_byte
 
 
 def _sonata(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
