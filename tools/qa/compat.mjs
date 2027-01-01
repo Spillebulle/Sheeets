@@ -4,6 +4,7 @@
 //
 //   node tools/qa/compat.mjs walk <out> <token-file> <worker-token-file> <piece> <app name>=<web dir>@<server> ...
 //   node tools/qa/compat.mjs starts <out> <token-file> <worker-token-file> <starts of each> <app name>=<web dir>@<server> ...
+//   node tools/qa/compat.mjs bars <out> <token-file> <worker-token-file> <pieces with doubts, a build each, by commas> <app name>=<web dir>@<server> ...
 //   node tools/qa/compat.mjs badge <out> <token-file> <worker-token-file> <piece> <web dir>@<server>
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -14,7 +15,7 @@ const [what, out, tokenFile, workerFile, piece, ...pairs] = process.argv.slice(2
 mkdirSync(out, { recursive: true });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".ttf": "font/ttf", ".svg": "image/svg+xml" };
 let bad = 0; const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more === "" ? "" : `(${more})`); };
-const browser = await chromium.launch({ channel: "chrome", args: ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWarn,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"] }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome", args: ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWarn,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"] }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open(web, base, look = {}) {
   const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, hasTouch: true, serviceWorkers: "block", ...look }), wrong = [];
@@ -29,6 +30,32 @@ async function open(web, base, look = {}) {
   return { page, context, wrong, refused, go: async (hash, wait, ms = 60000) => { await page.goto("http://tauri.localhost/#/" + hash); await page.waitForFunction(wait, null, { timeout: ms }); } };
 }
 const DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`;
+
+// after a bar is put in and saved: markings, doubts (Play, Edit), the printed page and an older version in Play, each on its own bar
+if (what === "bars") await Promise.all(pairs.map(async (pair, n) => {
+  const [, name, web, base] = /^(.*?)=(.*)@(http.*)$/.exec(pair), server = client(base, token), own = piece.split(",")[n], MARKED = [2, 9, 20, 33, 47], say = (x, ok, more) => check(`${name}: ${x}`, ok, more), text = (l) => [...new Set(l)].sort((a, b) => a - b).join(" ");
+  const { page, wrong, go, context } = await open(web, base), now = async () => (await server.json(`/api/pieces/${own}`)).current_version_id, v0 = await now();
+  const order = async (v) => (await server.text(`/api/versions/${v}/files/score.musicxml`)).split(/<measure[ >]/).length - 1, doubts = async (v) => { const d = (await server.json(`/api/versions/${v}`)).doubts; return d.filter((x) => x.measure !== null && (x.state ?? "open") === "open").map((x) => x.measure); };
+  await server.post(`/api/pieces/${own}/annotations`, { version: v0, after: 0, history: 0, ops: MARKED.map((m, k) => ({ op: "add", annotation: { id: `qa-${n}-bars-${k}`.padEnd(12, "x"), kind: "ink", layer: "mine", colour: "red", tool: "pen", width: 0.1, anchor: { surface: "score", version: v0, measure: m, staff: 0, fx: 0.5, sy: 0.5 }, points: [-0.2, -0.15, 0.5, 0, 0.15, 0.5, 0.2, -0.15, 0.5] } })) });
+  const near = async () => { await page.evaluate(() => document.activeElement?.blur()); for (let k = 0; k < 6 && !(await page.$(".spot.seen .page g.measure")); k++) { await page.keyboard.press("Control+Equal"); await sleep(800); } await page.waitForSelector(".spot.seen .page g.measure", { state: "attached", timeout: 10000 }); await sleep(600); }, far = async () => { await page.keyboard.press("Control+0"); await sleep(700); };
+  const seen = (root, marks) => page.evaluate(([root, marks]) => [...document.querySelectorAll(root)].flatMap((one) => { const at = (e) => e.getBoundingClientRect(), bars = [...one.querySelectorAll("g.measure")].map((g) => [+g.id.split("-")[2], at(g), at(g.querySelector(":scope > g.staff") ?? g)]).filter((b) => b[1].width); if (!bars.length) return [];
+    return [{ bars: bars.map((b) => b[0]), on: [...one.querySelectorAll(marks)].map(at).filter((m) => m.width).map((m) => { const x = m.x + m.width / 2, y = m.y + m.height / 2; return bars.filter((b) => b[1].x <= x && x <= b[1].right).sort((a, b) => Math.abs(a[2].y + a[2].height / 2 - y) - Math.abs(b[2].y + b[2].height / 2 - y))[0]?.[0] ?? -1; }) }]; }), [root, marks]);
+  // what two pages from the start show, beside what of `want` lies on them
+  const compare = async (x, marked, doubted) => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press("Home"); await sleep(1000); const bars = new Set(), m = [], d = []; for (let k = 0; k < 3; k++) { await near(); for (const o of await seen(".spot.seen .page", "svg.marks path")) { o.bars.forEach((b) => bars.add(b)); m.push(...o.on); } for (const o of await seen(".spot.seen .page", "rect.doubt-mark")) d.push(...o.on); await far(); await page.keyboard.press("PageDown"); await sleep(1000); }
+    const on = (l) => text(l.filter((b) => bars.has(b))); say(`${x}: markings in Play`, text(m) === on(marked) && m.length > 0, text(m) === on(marked) ? text(m) : `shown ${text(m)}; should be ${on(marked)}`); say(`${x}: doubts in Play`, text(d) === on(doubted) && d.length > 2, text(d) === on(doubted) ? `${new Set(d).size} bars` : `shown ${text(d)}; should be ${on(doubted)}`); await page.screenshot({ path: `${out}/${name}-${x.replace(/\W+/g, "-")}.png` }); };
+  const print = async (x) => { const asked = page.waitForRequest((q) => q.method() === "POST" && /\/print$/.test(q.url()), { timeout: 30000 }); for (let k = 0; k < 4 && !(await page.locator("[data-more]").first().isVisible().catch(() => false)); k++) { await page.touchscreen.tap(400, 640); await sleep(900); } await page.locator("[data-more]").first().click(); await sleep(600); await page.click("[data-save-pdf]"); const body = (await asked).postDataJSON(); return [body.version, Object.values(body.marks ?? {}).join("").split("<path").length - 1]; };
+  try {
+    await go("", `document.querySelectorAll("[data-piece]").length>=2`); await go(`piece/${own}/play`, DRAWN, 120000); await sleep(3000); await compare("before", MARKED, await doubts(v0)); const printed = await print("before").catch((e) => e.message.split("\n")[0]); await page.reload(); await sleep(3000);
+    await go(`piece/${own}/edit`, `!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, 120000); await sleep(3000);
+    const at = await page.evaluate(() => { const g = [...document.querySelectorAll(".desk-row.seen g#m-0-6")].at(-1); g.scrollIntoView({ block: "center" }); const r = g.querySelector(":scope > g.staff").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height - 2]; }); await page.mouse.click(...at); await sleep(800);
+    if (!(await page.locator('[data-tool="bars"]').isVisible())) { await page.click('[data-tab="bars"]'); await sleep(500); } const had = await order(v0); await page.click('[data-tool="bars"]'); await sleep(500); await page.getByRole("button", { name: "Put them in" }).click(); let v1; for (let k = 0; k < 160 && (v1 = await now()) === v0; k++) await sleep(250); await sleep(3500);
+    say("one bar more on the server", v1 !== v0 && (await order(v1)) === had + 1, `${had} -> ${await order(v1)}`); const d1 = await doubts(v1), marked = MARKED.map((b) => (b > 6 ? b + 1 : b)), want = (await doubts(v0)).map((b) => (b > 6 ? b + 1 : b)); say("the server's doubts moved with their bars", text(d1) === text(want));
+    await page.evaluate(() => { [...document.querySelectorAll(".desk-row.seen")][0]?.scrollIntoView(); }); await sleep(1200); const inEdit = await seen(".desk-row.seen .page", "rect.doubt"), bars = new Set(inEdit.flatMap((o) => o.bars)), got = text(inEdit.flatMap((o) => o.on)), should = text(d1.filter((b) => bars.has(b))); say("doubts in Edit", got === should, got === should ? got : `shown ${got}; should be ${should}`); await page.screenshot({ path: `${out}/${name}-edit.png` });
+    await go(`piece/${own}/play`, DRAWN); await sleep(2500); await compare("saved", marked, d1); const then = await print("saved").catch((e) => e.message.split("\n")[0]); say("printed with every marking, of the new version", then[0] === v1 && then[1] === printed[1] && then[1] >= 5, JSON.stringify([printed, then, v1]));
+    await page.reload(); await sleep(3000); await go(`piece/${own}/play`, DRAWN); await sleep(2500); await compare("the app begun again", marked, d1);
+    await go(`piece/${own}/play/v/${v0}`, DRAWN); await sleep(4000); await compare("the version before, from the history", MARKED, await doubts(v0)); await go("", `document.querySelectorAll("[data-piece]").length>=2`); await go(`piece/${own}/play`, DRAWN); await sleep(3000); await compare("and the new one again", marked, d1);
+    say("nothing failed on the way", !wrong.length, [...new Set(wrong)].slice(0, 5).join("; "));
+  } catch (e) { say("to the end", false, e.message.split("\n")[0].slice(0, 250)); await page.screenshot({ path: `${out}/${name}-bad.png` }).catch(() => {}); } await context.close(); }));
 
 if (what === "walk") await Promise.all(pairs.map(async (pair) => {
   const [, name, web, base] = /^(.*?)=(.*)@(http.*)$/.exec(pair), server = client(base, token), own = await server.bring(`Invented study for ${name}`, 16), was = await server.music(own);

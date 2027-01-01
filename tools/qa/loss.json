@@ -14,5 +14,13 @@
   {"name": "refused", "how": "--last none --refused"},
   {"name": "beta", "how": "--from beta/*.apk --last edit --after 5000 --keep"},
   {"name": "beta-databases", "how": "--from beta/*.apk --last edit --after 5000"},
-  {"name": "beta-both", "how": "--from beta/*.apk --last edit --after 5000 --both --then 2000"}
+  {"name": "beta-both", "how": "--from beta/*.apk --last edit --after 5000 --both --then 2000"},
+  {"name": "places-in", "how": "--last none --places in,undo"},
+  {"name": "places-out", "how": "--last none --places out,marked"},
+  {"name": "places-in-off", "how": "--last none --places in-off"},
+  {"name": "places-out-off", "how": "--last none --places out-off"},
+  {"name": "places-over", "how": "--from old/*.apk --last none --places over"},
+  {"name": "places-over-out", "how": "--from old/*.apk --last none --places over-out"},
+  {"name": "places-over-off", "how": "--from old/*.apk --last none --places over-off"},
+  {"name": "places-beta", "how": "--from beta/*.apk --last none --places over"}
 ]
