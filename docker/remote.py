@@ -8,6 +8,12 @@ in the tar: it holds only the paths the Dockerfile copies.
     python docker/remote.py build 6 sheeets:gpu TORCH_INDEX=cu130 "TORCH_PACKAGES=torch==2.14.1 torchvision"
     python docker/remote.py run   6 sheeets:gpu --gpu -- sheeets-smoke
     python docker/remote.py run   2 sheeets:latest -- sheeets engines
+    python docker/remote.py tidy  6 [--look]
+
+A build takes the image away that it took the name from, unless a container
+was made from that one or `--keep` is given (the release keeps it until the
+deploy has passed its checks).  `tidy` takes away every unnamed Sheeets image
+nothing uses (`tools/leftovers.py` says which those are); `--look` only says.
 
 The first argument is Portainer's environment id.  PORTAINER_URL and
 PORTAINER_TOKEN come from ~/.secrets/homelab.env and are never printed.
@@ -25,6 +31,8 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import leftovers  # noqa: E402
 CONTEXT = ["pyproject.toml", "README.md", "LICENSE", "src", "tests", "tools", "docker",
            "app/src/lib/prefs.ts", "app/src/lib/instruments.json", "app/src/lib/sounds.json",
            "app/src/lib/marks.ts", "app/src/lib/viewer.ts", "app/src/lib/stamps.ts", "app/src/lib/gmdrums.json", "app/src/lib/spelling.json",
@@ -116,7 +124,7 @@ def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: d
         made = http.post(f"{docker}/containers/create", json={
             "Image": image, "Cmd": command, "Tty": True, "User": user,
             "Env": [f"{k}={v}" for k, v in (env or {}).items()], "HostConfig": host,
-            "Labels": {"com.centurylinklabs.watchtower.enable": "false"}})
+            "Labels": {"com.centurylinklabs.watchtower.enable": "false", leftovers.THROWAWAY: "1"}})
         made.raise_for_status()
         cid = made.json()["Id"]
         try:
@@ -155,6 +163,34 @@ def image_of(endpoint: int, container: str) -> str:
         return reply.json()["Image"]
 
 
+def caller(endpoint: int, http: httpx.Client):
+    """One host's Docker as `tools/leftovers.py` asks it."""
+    return lambda method, path, params=None: http.request(
+        method, f"/api/endpoints/{endpoint}/docker{path}", params=params)
+
+
+def tidy(endpoint: int, say=print, **what) -> list[str]:
+    """`leftovers.sweep` on one host: the ids of what should have gone and did not."""
+    with client(timeout=300) as http:
+        return leftovers.sweep(caller(endpoint, http), say, **what)
+
+
+def spare_volumes(endpoint: int, name: str) -> list[str]:
+    """The empty unnamed volumes of a running container (`leftovers.spare_volumes`)."""
+    def holds(folder: str) -> bool:
+        code, out = exec_in(endpoint, name, ["find", folder, "-mindepth", "1", "-print", "-quit"])
+        return code != 0 or bool(out.strip())
+
+    return leftovers.spare_volumes(container(endpoint, name), holds)
+
+
+def image_id(endpoint: int, image: str) -> str:
+    """The id behind a name; empty where there is none."""
+    with client() as http:
+        reply = http.get(f"/api/endpoints/{endpoint}/docker/images/{image}/json")
+        return reply.json()["Id"] if reply.status_code == 200 else ""
+
+
 def image_exists(endpoint: int, image: str) -> bool:
     with client() as http:
         return http.get(f"/api/endpoints/{endpoint}/docker/images/{image}/json").status_code == 200
@@ -182,13 +218,23 @@ def exec_in(endpoint: int, container: str, command: list[str], timeout: float = 
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["tidy"] and len(argv) > 1:
+        if "--look" not in argv:
+            return 1 if tidy(int(argv[1])) else 0
+        with client(timeout=300) as http:
+            go = leftovers.left_behind(caller(int(argv[1]), http))
+        print(f"{len(go)} unnamed Sheeets image(s) nothing uses: {' '.join(map(leftovers.short, go))}")
+        return 0
     if len(argv) < 3 or argv[0] not in ("build", "run"):
         sys.exit(__doc__)
     endpoint, image = int(argv[1]), argv[2]
     if argv[0] == "build":
         start = time.time()
-        build(endpoint, image, dict(arg.split("=", 1) for arg in argv[3:]))
+        before = image_id(endpoint, image)
+        build(endpoint, image, dict(arg.split("=", 1) for arg in argv[3:] if arg != "--keep"))
         print(f"built in {time.time() - start:.0f} s")
+        if before and "--keep" not in argv and before != image_id(endpoint, image):
+            tidy(endpoint, only=[before])
         return 0
     rest = argv[3:]
     gpu = "--gpu" in rest
