@@ -822,6 +822,28 @@ def head_characters(drawn: Mapping[int, vector.Layer],
     return out
 
 
+def _by_character(bar, glyphs: Sequence, placed: Sequence[tuple]) -> list[tuple]:
+    """(character, (onset, note)) of each note of a bar whose heads the reader
+    did not box one for one, or [].  In a triplet the engine boxes the middle
+    head as the figure 3, so a bar of crosses kept one ordinary head and
+    nothing said so (2027-01-01).  Only where the page draws as many named
+    heads in the bar as the file has notes, one after another, and each
+    stands as high as its note beside the others."""
+    from . import noteheads
+
+    room = 3 * bar.space
+    here = sorted((g for g in glyphs if bar.x0 <= g.x <= bar.x1
+                   and bar.top - room <= g.y <= bar.bottom + room), key=lambda g: g.x)
+    placed = sorted(placed, key=lambda one: one[0])
+    heights = [noteheads._height(noteheads._line(note)) for _onset, note in placed]
+    if not here or len(here) != len(placed) or None in heights \
+            or len({onset for onset, _note in placed}) != len(placed) \
+            or any(b.x - a.x < bar.space for a, b in zip(here, here[1:])):
+        return []
+    apart = [(bar.bottom - g.y) / (bar.space / 2) - h for g, h in zip(here, heights)]
+    return list(zip(here, placed)) if max(apart) - min(apart) < 0.8 else []
+
+
 def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                 drawn: Mapping[int, vector.Layer],
                 seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
@@ -858,16 +880,16 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
         for bar in places.on_page(tree, span, readings.get(span.page)):
             part, number = staves[bar.row]
             measure = part.findall("measure")[bar.index]
-            paired = noteheads.pair(bar.tokens, noteheads._staff_notes(
-                measure, number, divisions[id(part)][bar.index]))
+            placed = noteheads._staff_notes(measure, number, divisions[id(part)][bar.index])
+            paired = [([g for g in glyphs if token["box"][0] - 3 <= g.x <= token["box"][2]
+                        and token["box"][1] <= g.y <= token["box"][3]], note)
+                      for token, note in noteheads.pair(bar.tokens, placed) or ()] \
+                or [([glyph], note) for glyph, note in _by_character(bar, glyphs, placed)]
             if not paired:
                 continue
             changed: dict[str, list] = {}
             every = True
-            for token, (onset, note) in paired:
-                box = token["box"]
-                inside = [g for g in glyphs if box[0] - 3 <= g.x <= box[2]
-                          and box[1] <= g.y <= box[3]]
+            for inside, (onset, note) in paired:
                 if len(inside) != 1:
                     every = False
                     continue
@@ -1223,16 +1245,18 @@ def _faint_repeat(bar: places.Bar) -> bool:
         float((t.get("real") or {}).get("det", 1.0)) < FAINT for t in found)
 
 
-def _thick_uprights(layer: vector.Layer) -> list[tuple[float, float, float]]:
+def _thick_uprights(layer: vector.Layer, space: float) -> list[tuple[float, float, float]]:
     """(x, top, bottom) of each upright line thicker than a point and a half
-    and at least twelve points tall: the thick stroke of a repeat sign or of
-    a final barline."""
+    and at least twelve points tall, or as tall as a staff of this `space`
+    between its lines: the thick stroke of a repeat sign or of a final
+    barline.  (Cards printed small have staves of 11 points, and a repeat
+    drawn on three of them was taken out as not drawn, 2027-01-01.)"""
     point = _pt(layer, 1.0)
     found = [((b.x0 + b.x1) / 2, b.y0, b.y1) for b in layer.boxes
              if b.filled and 1.5 * point < b.x1 - b.x0 <= 5 * point]
     found += [(s.x0, min(s.y0, s.y1), max(s.y0, s.y1)) for s in layer.strokes
               if abs(s.x1 - s.x0) < 0.5 * point and s.width > 1.5 * point]
-    return [u for u in found if u[2] - u[1] >= 12 * point]
+    return [u for u in found if u[2] - u[1] >= min(12 * point, 3.5 * space)]
 
 
 def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -1268,11 +1292,11 @@ def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mappi
         if layer is None:
             continue
         signs = [g for g in layer.glyphs if g.key in clefs]
-        thick = _thick_uprights(layer)
         for bar in places.on_page(tree, span, readings.get(span.page)):
             if not _faint_repeat(bar):
                 continue
             reach = 3 * bar.space
+            thick = _thick_uprights(layer, bar.space)
             if not any(abs(g.x - bar.x0) <= 2 * reach
                        and bar.top - bar.space <= g.y <= bar.bottom + bar.space for g in signs) \
                     or any(bar.x0 - reach <= x <= bar.x0 + 2 * reach

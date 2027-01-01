@@ -494,7 +494,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             # the reading has no bar for it: whoever lines the two up steps over it
             head.set("id", f"{witness.PUT_IN}beside-{serial}")
             serial += 1
-            said.append((one, head, f"{count or 0}:{side}:{'' if known else 'mark'}"))
+            said.append((one, head, f"{count or 0}{'?' if isinstance(count, rest_counts.ByOne) else ''}:{side}:{'' if known else 'mark'}"))
     now = part.findall("measure")
     order = {id(m): k for k, m in enumerate(now)}
     _put_marks(now, cells, boxed)
@@ -524,6 +524,7 @@ def _doubt(one: Found, measure: ET.Element, index: int, how: str, part: str | No
                           "bar; the bar's notes are not the ones printed there, so it was not "
                           "taken apart and the bars after it are numbered too low"}
     count, side, mark = how.split(":")
+    by_one, count = count.endswith("?"), count.rstrip("?")
     look = "  The rehearsal mark was left on the bar of music: look which of the two it stands over" \
         if mark else ""
     if count == "0":
@@ -536,11 +537,11 @@ def _doubt(one: Found, measure: ET.Element, index: int, how: str, part: str | No
                           "numbered too low by the rest's length less one" + look}
     beside = "the bar after it" if side == "after" else "the bar before it"
     what = f"a rest of {count} bars" if int(count) > 1 else "a bar of rest"
-    return {**base, "kind": rest_counts.KIND, "resolved": rest_counts.RESOLVED,
+    return rest_counts.asked({**base, "kind": rest_counts.KIND, "resolved": rest_counts.RESOLVED,
             "suggestions": ["no rest here, as the first engine wrote it"],
             "detail": f"{what}: the original prints it between two barlines of its own, and the "
                       f"first engine had run it into {beside}, whose notes are as they were.  "
-                      "Nothing else checks the number: look at it" + look}
+                      "Nothing else checks the number: look at it" + look}, rest_counts.ByOne(count) if by_one else None)
 
 
 def settle(doubts: Sequence, done: Sequence[Found], put: Sequence[tuple[int, int, int]]) -> None:

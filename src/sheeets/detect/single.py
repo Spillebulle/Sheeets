@@ -451,6 +451,22 @@ def clefs(ink: np.ndarray) -> list[tuple[int, int, float, float]]:
     return out
 
 
+# The part of the page's width beside a clef that has a level line in it: 0.92
+# on two parts' 28 staves of one and two lines, 0.00 to 0.38 at the five false
+# clefs of a cover and a list of players.
+RULED = 0.6
+
+
+def ruled_beside(ink: np.ndarray, clef) -> bool:
+    """Whether a staff line, or two, runs across the page from this clef."""
+    from scipy import ndimage
+
+    _x0, x1, y, space = clef
+    band = ink[int(max(0, y - 2.5 * space)):int(y + 2.5 * space), int(x1):]
+    level = ndimage.binary_opening(band, structure=np.ones((1, int(4 * space)), dtype=bool))
+    return bool(band.size) and float(level.any(axis=0).mean()) >= RULED
+
+
 # How far from the paper's grey to the ink's a line begins, for one followed
 # from its clef.
 PALE = 0.3

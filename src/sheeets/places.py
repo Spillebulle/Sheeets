@@ -153,6 +153,25 @@ def _before_the_next(known: dict, by_bar: Mapping[tuple[int, int], Sequence[dict
                              list(by_bar[key]))
 
 
+def _as_high(found: list[Bar]) -> list[Bar]:
+    """Each bar boxed much lower than its line is given the height of the bar
+    beside it.  Every distance on a page is measured in the space of a bar's own
+    staff, and one bar of a one-line staff boxed at a third of the others' height
+    made half a space 1.8: its `f` was left on the line below (2027-01-01)."""
+    heights = sorted(bar.bottom - bar.top for bar in found)
+    usual = heights[len(heights) // 2] if heights else 0.0
+    for bar in found:
+        if bar.bottom - bar.top >= 0.6 * usual:
+            continue
+        middle = (bar.top + bar.bottom) / 2
+        beside = [b for b in found if b.bottom - b.top >= 0.6 * usual and b.row == bar.row
+                  and abs((b.top + b.bottom) / 2 - middle) <= 0.25 * usual]
+        if beside:
+            near = min(beside, key=lambda b: max(b.x0 - bar.x1, bar.x0 - b.x1))
+            bar.top, bar.bottom = near.top, near.bottom
+    return found
+
+
 def on_page(tree: ET.ElementTree, span, reading: Mapping | None) -> list[Bar]:
     """`bars` for one page of the file (`span` as joined), or [] where the
     page's reading is missing or cannot be lined up with the file at all."""
@@ -165,9 +184,9 @@ def on_page(tree: ET.ElementTree, span, reading: Mapping | None) -> list[Bar]:
     if len(apart) > len(printed):       # a bar of the file is several of the reading
         by_place = witness.tokens_by_place(reading, rows, apart) if len(rows) == len(staves) else None
         if by_place:
-            return cut_off(staves[0][0], _joined(bars(reading, by_place), apart))
+            return cut_off(staves[0][0], _as_high(_joined(bars(reading, by_place), apart)))
     by_bar = witness.tokens_by_bar(reading, len(staves), printed, rows)
-    return cut_off(staves[0][0], bars(reading, by_bar)) if by_bar else []
+    return cut_off(staves[0][0], _as_high(bars(reading, by_bar))) if by_bar else []
 
 
 def _joined(found: Sequence[Bar], at: Sequence[int]) -> list[Bar]:

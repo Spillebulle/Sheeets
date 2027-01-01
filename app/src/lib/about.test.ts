@@ -176,6 +176,17 @@ describe("one cause in many bars, and where the music goes on", () => {
       said("what the original has over bar 7 has the shape of a segno, and nothing else in this part says to go there: it was not written"),
     ]).toEqual(["Does it say \u201cDal Segno\u201d here?", "Where is the segno sign this goes back to?", "Where does the coda begin?", "What sends the player to this coda sign?",
       "A segno sign was put in at bar 7.", "A coda sign was taken out at bar 7.", "Is this a segno sign?"]);
+    expect([
+      said("the original has a bracket over bars 4, 6 and the number in it was not read: written as the first time's, and no bracket for another time was read after it"),
+      said("the bracket over bars 4, 6 is time 1, 2, 3 and runs to its repeat sign"),
+      said("the bracket over bar 7 is time 2"),
+      said("a bracket for the first time stands at bar 4 and no end of a repeat was read after it: these bars are played once"),
+      said("a bracket for the first time stands at bar 4 and none for the second was read after its repeat"),
+      said("the bracket of the first time written over bars 4, 6: the words there begin with its number, and the second one follows the repeat"),
+      said("a bracket for time 2, 3 stands at bar 7 and none for the time before it was read: the bars that belong to that time alone are played every time"),
+    ]).toEqual(["Which time is this bracket for?", "The bracket over bars 4, 6 was set to times 1, 2 and 3.", "The bracket over bar 7 was set to time 2.", "Where does this first ending go back?",
+      "Where is the second ending?", "A bracket for the first time was put in over bars 4, 6.", "Where is the ending before this one?"]);
+    expect(ask("written-as-printed", "the original does not count its first bar: the numbers it prints at its lines run from the bar after it", { resolved: "not counted: bar 0" }).title).toBe("The first bar is not counted.");
     expect(ask("nothing-read", "nothing was read in bars 4, 9, no note and no rest: what the original prints there is not known").title).toBe("Nothing was read in bars 4, 9.");
   });
 });

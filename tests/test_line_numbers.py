@@ -1,8 +1,9 @@
 """The numbers at the lines held against the finished reading (`line_numbers`)."""
 
+from dataclasses import replace
 from xml.etree import ElementTree as ET
 
-from sheeets import line_numbers, review
+from sheeets import line_numbers, review, ruled
 from sheeets.transcribe import BAR_COUNT, Doubt, PageRead
 
 
@@ -115,3 +116,13 @@ def test_a_rest_without_a_sign_is_answered_where_its_line_holds_a_rest_and_every
     assert not doubts[0].resolved           # a bar short
     line_numbers.held(tree, spans, numbers(1, 5, 10), {1: 3}, doubts)
     assert doubts[0].resolved == line_numbers.AGREES
+
+
+def test_a_last_bar_left_open_gives_no_number_of_the_last_bar():
+    """2027-01-01: one publisher closes the last bar of a movement with no
+    barline.  The drawing's last bar was then the one before it, and three
+    parts were said to hold a bar too many."""
+    bars = [ruled.Bar(100, 200), ruled.Bar(200, 300)]
+    closed = ruled.Line(1, 50, 5, 100, 302, bars, 7, 7, True)
+    assert line_numbers.from_drawing([closed])[2] == 8
+    assert line_numbers.from_drawing([replace(closed, x1=400)])[2] is None

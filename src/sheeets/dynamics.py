@@ -550,6 +550,15 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     return out
 
 
+def _by_chance(found: tuple[int, float, list[float]], bar: places.Bar) -> float:
+    """How far a dynamic stands from its note, as a part of the way to the
+    next note: 0.5 is no nearer one than the other."""
+    at, apart, every = found
+    gap = min((abs(every[k] - every[at]) for k in range(len(every)) if k != at and every[k] != every[at]),
+              default=(bar.x1 - bar.x0) / bar.space)
+    return abs(apart) / gap if gap else 1.0
+
+
 def _lift(staves, span, standing: list, way, under: bool | None,
           bars: Sequence[places.Bar]) -> list[str]:
     """Put each dynamic the reader gave the staff below back on the one it is
@@ -574,7 +583,11 @@ def _lift(staves, span, standing: list, way, under: bool | None,
         if above is None or above.row == bar.row and above.index == bar.index:
             continue
         mine, its = nearest(word, above, way), nearest(word, bar, way)
-        alike = mine is not None and its is not None and abs(mine[1] - its[1]) <= ALIKE
+        alike = mine is not None and its is not None and (abs(mine[1] - its[1]) <= ALIKE or (
+            # Under a run of sixteenths every dynamic is near some note: what
+            # counts is how near for notes that far apart.  Only for one that
+            # hangs nearer its own staff too.
+            word.y - above.bottom < bar.top - word.y and _by_chance(mine, above) < _by_chance(its, bar)))
         if mine is None or abs(mine[1]) > (APART if alike else IN_LINE) \
                 or word.y - max(b.bottom for b in rows[at - 1]) > HANGS * above.space \
                 or its is not None and not alike and abs(mine[1]) > abs(its[1]):

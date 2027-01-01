@@ -851,7 +851,7 @@ def _dots(marks: Sequence[vector.Glyph], signs: Signs, heads: Sequence[Head],
     """Give each dot to the head or rest it lengthens; a dot over or under a
     head is a staccato, and the dots of a repeat sign stand at a barline."""
     space = line.space
-    thick = [x for x, top, bottom in drawn._thick_uprights(layer)
+    thick = [x for x, top, bottom in drawn._thick_uprights(layer, space)
              if top <= line.y <= bottom and min(abs(x - bar.x0), abs(x - bar.x1)) <= 2.5 * space]
     dots = sorted((m for m in marks if signs.names.get(m.key) == "dot"), key=lambda m: m.x)
     for dot in dots:

@@ -369,9 +369,69 @@ def _as_held(placed: list[Placed], group: Sequence[int], measures: Sequence[ET.E
     return out if at == end else None
 
 
+def _rest_length(measure: ET.Element) -> int:
+    said = measure.findtext("attributes/measure-style/multiple-rest") or ""
+    return int(said) if said.isdigit() else 1
+
+
+def _put_in_since(placed: list[Placed] | None, group: Sequence[int], measures: Sequence[ET.Element],
+                  ends: tuple[int, int] | None) -> list[Placed] | None:
+    """The printed bars nothing was read in, given the bars an earlier step
+    put in for them (`witness.PUT_IN`): those have no token, so the reading's
+    bars alone (`group`) make them look missing still.
+
+    Between two bars given, the file's put-in bars have to be as many as the
+    printed ones without a bar, and of their lengths; where they are fewer or
+    more the line is not given, for which of them is there is not known.
+    `ends` is where the file's line begins and ends; None where the file has
+    no line breaks, and a put-in bar at either end could be the next line's.
+
+    (2027-01-01: bars of a repeat sign found by its ink and put in, and put
+    in once more from the drawing: a part of 95 bars came to 107.)"""
+    if placed is None:
+        return None
+    read = set(group)
+
+    def put(index: int) -> bool:
+        return 0 <= index < len(measures) and index not in read \
+            and (measures[index].get("id") or "").startswith(witness.PUT_IN)
+
+    at = 0
+    while at < len(placed):
+        if placed[at].index is not None:
+            at += 1
+            continue
+        stop = at
+        while stop < len(placed) and placed[stop].index is None:
+            stop += 1
+        gap = placed[at:stop]
+        low = placed[at - 1].index + 1 if at else ends[0] if ends else None
+        high = placed[stop].index if stop < len(placed) else ends[1] if ends else None
+        if low is None or high is None:
+            if put(group[0] - 1) if low is None else put(group[-1] + 1):
+                return None
+            at = stop
+            continue
+        free, k = [], low
+        while k < high:
+            if put(k):
+                free.append(k)
+                k += _rest_length(measures[k])
+            else:
+                k += 1
+        if free:
+            if len(free) != len(gap) or any(
+                    one.bar.count not in (None, _rest_length(measures[k])) for one, k in zip(gap, free)):
+                return None
+            for one, k in zip(gap, free):
+                one.index = k
+        at = stop
+    return placed
+
+
 def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mapping[int, Sequence[dict]],
-           classes: Mapping[ruled.Key, str], part: ET.Element, end: int | None = None
-           ) -> tuple[ruled.Line, list[Placed] | None]:
+           classes: Mapping[ruled.Key, str], part: ET.Element,
+           ends: tuple[int, int] | None = None) -> tuple[ruled.Line, list[Placed] | None]:
     """A drawn line with the file's bars `group` given to its printed ones.
 
     The line's count has to be proved.  The numbers printed at the lines do
@@ -382,20 +442,20 @@ def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mappin
     (2027-01-01: a part with a head missing in ten of its chords, each of them
     drawn, and the drawing not asked).
 
-    With `end`, the bar the file's next line begins at, the file's bars may
+    With `ends`, where the file's line begins and the next one does, the file's bars may
     also be ones nothing was read in, put in since, and a rest of several bars
     whose count is not drawn in figures known here (`_as_held`)."""
     if not group:
         return line, None
+    measures = part.findall("measure")
     if line.checked:
-        return line, _give(line, row, group, bars, classes)
+        return line, _put_in_since(_give(line, row, group, bars, classes), group, measures, ends)
     line = _without_sliver(line, classes)
     placed = _give(line, row, group, bars, classes)
     if placed is None or any(one.cut for one in placed):
         return line, None
-    measures = part.findall("measure")
     if len(line.bars) != len(group) or any(bar.count != 1 for bar in line.bars):
-        placed = _as_held(placed, group, measures, end)
+        placed = _as_held(placed, group, measures, ends[1] if ends else None)
         if placed is None:
             return line, None
         line = replace(line, bars=[one.bar for one in placed])
@@ -409,11 +469,14 @@ def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mappin
     return known, placed
 
 
-def _line_end(measures: Sequence[ET.Element], group: Sequence[int], span) -> int:
-    """The bar after the last the file holds on a line: the next one with a
-    line break, or the page's end."""
+def _line_ends(measures: Sequence[ET.Element], group: Sequence[int], span) -> tuple[int, int]:
+    """The first bar the file holds on a line, and the bar after the last: the
+    next one with a line break, or the page's end."""
     end = span.first_measure + span.measures
-    return next((k for k in range(group[-1] + 1, end) if measures[k].find("print") is not None), end)
+    begin = next((k for k in range(group[0], span.first_measure, -1)
+                  if measures[k].find("print") is not None), span.first_measure)
+    return begin, next((k for k in range(group[-1] + 1, end)
+                        if measures[k].find("print") is not None), end)
 
 
 def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -457,7 +520,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
             page.append(_given(line, k, group, bars, classes, parts[0],
-                               _line_end(measures, group, span) if group else None))
+                               _line_ends(measures, group, span) if group else None))
         out += _nothing_read(page, parts[0], span, printed, bars)
     return out
 
@@ -1823,7 +1886,7 @@ def _no_repeat(measure: ET.Element, placed: Placed, layer: vector.Layer,
     first = min((g.x for g in placed.bar.glyphs
                  if classes.get(g.key, "").startswith(("note", "rest"))), default=placed.bar.x1)
     if any(placed.bar.x0 - 2 * line.space <= x <= first and top < line.bottom and line.top < bottom
-           for x, top, bottom in drawn._thick_uprights(layer)):
+           for x, top, bottom in drawn._thick_uprights(layer, line.space)):
         return False
     for barline in opening:
         measure.remove(barline)

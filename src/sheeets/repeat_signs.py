@@ -373,6 +373,31 @@ def _copy_bar(measure: ET.Element, source: ET.Element) -> None:
     measure.extend(rest)
 
 
+def renewed(tree: ET.ElementTree) -> int:
+    """Write out again each bar under a repeat sign whose bar to repeat has
+    changed since; how many.
+
+    The app draws the sign and plays the bar before, whatever such a bar
+    holds, so this is for whoever takes the file elsewhere (2027-01-01: a head
+    written in from the drawing after the signs were written out was missing
+    from the six bars that repeat it).  Not across a change of time, nor from
+    a bar with nothing in it."""
+    from .sounding import copied
+
+    count = 0
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        for index, source in sorted(copied(measures).items()):
+            old, new = measures[index], measures[source]
+            if not new.findall("note") or new.find("attributes/measure-style/multiple-rest") is not None \
+                    or any(m.find("attributes/time") is not None for m in measures[source + 1:index + 1]) \
+                    or _shape(old.findall("note")) == _shape(new.findall("note")):
+                continue
+            _copy_bar(old, new)
+            count += 1
+    return count
+
+
 def fill(tree: ET.ElementTree, spans: Sequence, signs: Mapping[tuple[int, int], Sign],
          other: ET.ElementTree, doubts: list, second: str = "audiveris") -> list[tuple[int, int]]:
     """Write the bar before into each bar the file holds empty where the

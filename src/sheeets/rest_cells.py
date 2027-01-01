@@ -29,6 +29,7 @@ REAL = witness.REAL
 #: A thick line the engine has no sign for is at least this long, in spaces:
 #: a rest of one bar or half a bar is under two.
 LONG = 3.0
+TORN = 4.0          # staff spaces: how wide a hole a worn line may have, inside one sign
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,27 @@ def end_of(tokens: Sequence[dict], left: float, edges: Sequence[float]) -> float
                         and _cls(t).startswith(("note_", "rest_", "mRest", "multiRest")))])
 
 
+def _whole(lines: Sequence[tuple], signs: Sequence[tuple], space: float) -> list[tuple]:
+    """`lines` with the pieces of one worn line made one: those inside one
+    sign the engine boxed, no more than `TORN` apart, and as long as that sign
+    where they are much shorter.
+
+    The line of a rest of 8 was white for a space's width at a third of its
+    length, and was two rests with no number (2027-01-01); of a rest of 11
+    three quarters were left, and the number was looked for to the left of
+    where it stands."""
+    out = sorted(lines)
+    for box in signs:
+        mine = [l for l in out if min(box[2], l[2]) - max(box[0], l[0]) > 0.7 * (l[2] - l[0])]
+        if not mine or any(b[0] - a[2] > TORN * space for a, b in zip(mine, mine[1:])):
+            continue
+        x0, x1 = mine[0][0], mine[-1][2]
+        if x1 - x0 < 0.8 * (box[2] - box[0]):
+            x0, x1 = min(x0, float(box[0])), max(x1, float(box[2]))
+        out = sorted([*(l for l in out if l not in mine), (x0, mine[0][1], x1, mine[0][3])])
+    return out
+
+
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
            thick: Sequence[tuple[float, float]],
            read: Callable[[tuple[float, float, float, float]], int | None],
@@ -184,6 +206,7 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
              if "box" in t and _cls(t).startswith("multiRest") and witness._real(t) >= REAL]
     lines = [(float(a), middle - 0.3 * space, float(b), middle + 0.3 * space)
              for a, b in thick if b - a >= LONG * space]
+    lines = _whole(lines, signs, space)
     for box in signs:               # what the engine calls one, where the ink is worn
         if not any(min(box[2], l[2]) - max(box[0], l[0]) > 0.3 * min(box[2] - box[0], l[2] - l[0])
                    for l in lines):

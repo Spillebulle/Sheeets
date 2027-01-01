@@ -56,6 +56,33 @@ def test_a_repeat_is_played_twice_and_endings_one_each():
     assert order(tree) == [0, 1, 2, 1, 3, 4]
 
 
+def test_a_bracket_whose_number_was_not_read_is_no_bracket():
+    """Nine brackets of the server's readings had "x" for a number (2027-01-01),
+    and their bars were never played."""
+    for number in ("x", "", " "):
+        tree = bars(5)
+        do(tree, "barline", measure=2, kind="repeat-end")
+        do(tree, "ending", measure=2, to_measure=2, number="1")
+        do(tree, "ending", measure=3, to_measure=3, number="2")
+        endings = list(tree.getroot().iter("ending"))
+        for one in endings[:2]:
+            one.set("number", number)
+        assert order(tree) == [0, 1, 2, 0, 1, 2, 3, 4]
+        for one in endings:
+            one.set("number", number)
+        assert order(tree) == [0, 1, 2, 0, 1, 2, 3, 4]
+
+
+def test_a_bracket_no_time_through_comes_to_is_played():
+    tree = bars(5)
+    do(tree, "ending", measure=2, to_measure=2, number="2")
+    assert order(tree) == [0, 1, 2, 3, 4]
+    do(tree, "barline", measure=1, kind="repeat-end")
+    assert order(tree) == [0, 1, 0, 1, 2, 3, 4]
+    do(tree, "ending", measure=2, to_measure=2, number="3")
+    assert order(tree) == [0, 1, 0, 1, 2, 3, 4]
+
+
 def test_a_repeat_with_no_beginning_goes_back_to_the_last_one_or_the_start():
     tree = bars(4)
     do(tree, "barline", measure=1, kind="repeat-end")

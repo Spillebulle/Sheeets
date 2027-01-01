@@ -3027,6 +3027,10 @@ def read_with_two_engines(
 
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
+        from . import repeat_signs
+        again = repeat_signs.renewed(tree)
+        if again:
+            say(f"{again} bar(s) under a repeat sign written out again as the bar they repeat now stands")
         # Keep this last: each bar of the file as it is written held against the page.
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
@@ -3433,7 +3437,7 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
     for each stretch that is still short or long.  Before that the bars the
     original does not print are taken out, where its numbers count them
     (`extra_bars.as_counted`)."""
-    from . import drawn, extra_bars, line_numbers, noteheads, ruled
+    from . import begins_again, drawn, extra_bars, line_numbers, noteheads, ruled
 
     try:
         numbers, rows, end = main.line_numbers, main.line_rows, None
@@ -3441,11 +3445,13 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
         layers = drawn.layers(source, main.pages, noteheads.page_images(readings, pages, main.pages))
         staves = [_staves_in(part) for part in tree.getroot().findall("part")]
         if layers and len(layers) == len(main.pages):
-            drawn_numbers, drawn_rows, last = line_numbers.from_drawing(
-                ruled.lines_of(layers, seen_boxes(pages, main.pages), [span.page for span in main.pages]),
-                sum(staves))
+            lines = ruled.lines_of(layers, seen_boxes(pages, main.pages), [span.page for span in main.pages])
+            drawn_numbers, drawn_rows, last = line_numbers.from_drawing(lines, sum(staves))
             if len(drawn_numbers) >= max(len(numbers), 2):
                 numbers, rows, end = drawn_numbers, drawn_rows, last
+            if lines:
+                doubts.extend(Doubt(**fields) for fields in begins_again.not_counted(
+                    tree, main.pages, numbers, sum(bar.count for bar in lines[0].bars), doubts, say))
         gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
         if gone:
             main = bars_taken_out(tree, main, gone, doubts, front, text)
@@ -3765,12 +3771,15 @@ def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
 
     try:
         trial = copy.deepcopy(tree)
-        found, asked = jumps.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+        pictures = repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans)
+        begins = jumps.corners(trial, spans, pictures)
+        found, asked = jumps.as_printed(trial, spans, pictures)
         def page_of(index: int) -> int | None:
             return next((span.page for span in spans
                          if span.first_measure <= index < span.first_measure + span.measures), None)
 
         found += jumps.unanswered(trial, page_of, asked)
+        found += jumps.brackets(trial, page_of, begins)
         found += jumps.unended(trial, page_of)
     except Exception as exc:
         warnings.append(f"the segno and coda signs were not held against the original ({exc})")

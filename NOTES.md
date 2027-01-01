@@ -23334,6 +23334,10 @@ kept, rests where only the others play (`share.py` makes the music, `server/shar
 Playback, found on the way: "To Coda", D.S., D.C. and Fine over a counted rest act at the end of the rest's last bar (`sounding._jumps`).  They stand on its
 first bar in the file, and every bar of the rest but that one was left out.
 
+Brackets over endings in playback (`sounding.played`): one whose number has no digit ("x") is no bracket, and one that no time through comes to (a "2" with no
+repeat before it, a "3" after one repeat) is none either.  Its bars used to be left out without a word: seven of 155 kept readings lost one or two bars so, none does now,
+and the other 148 play as before.
+
 ## What was wrong and said by nothing (2027-01-01)
 
 A percussionist compared a dozen finished readings with their pages. The figures
@@ -23461,3 +23465,64 @@ signs put in, also where more stood there than were asked for (`sign_bars._each_
 **One doubt for many bars** (`grouped`). One cause on every bar is one doubt with its
 bars listed, kept apart where the offers differ: 406 heads in one piece were 406
 doubts. The app shows it at each bar and one answer holds for all.
+
+**A publisher that does not count the first bar** (`begins_again.not_counted`). On
+about 18 of sv-116's 56 parts every number came one too high: a whole first bar is
+printed, and the number at the second line counts from the bar after it. Such a bar is
+bar 0 (`implicit="yes"`), as a pickup is, where two lines or more are numbered so,
+none the other way, and the drawing's first line holds just the reading's bars.
+
+**A bar put in twice** (`drawn_bars._put_in_since`), this round's own fault. A repeat
+sign found by its ink gets its bar, and that bar has nothing read in it, so the step
+that works from the drawing found it missing and put it in again: a part of 95 bars
+came to 107. Bars put in now count between the bars beside them; where they are fewer
+or more than drawn there, the line is left.
+
+**A last bar with no barline after it** (`line_numbers.from_drawing`). The drawing's
+last bar was then the one before, and three parts were said to hold a bar too many. A
+staff that goes on more than two spaces past its last barline names no last bar.
+
+**Counts that one reader alone vouches for** (`barnum.ByOne`). tesseract reads a
+copyist's 3 as 5 and is as sure of it as of a right one, and the shapes of free fonts
+know no hand. Such a count is still written, and asked about, unless the numbers at the
+lines prove the stretch (sv-063: bars 1 and 126, one open doubt).
+
+**A worn rest line in pieces** (`rest_cells._whole`). The thick line of a rest of 8 was
+white for a space's width and became two rests with no number; of a rest of 11 three
+quarters were left and its number was looked for beside where it stands. Pieces inside
+one boxed sign, no more than four spaces apart, are one line, as long as the sign; all
+sixteen counts of sv-145 are then the printed ones.
+
+**Smaller ones.** A frame drawn close round its number was taken for a line of text of
+its own (`staff_text.FRAMED`, mark 90 of sv-021). A bar boxed at half its height lost
+what stood over it (`places._as_high`). A dynamic between two lines stands near some
+note of either where one is a run of sixteenths: what counts is how near for notes that
+far apart (`dynamics._by_chance`).
+
+**Brackets over first and second endings** (`jumps.brackets`, `jumps.corners`). The
+engine writes each over one bar, whatever it is printed over: of 72 first brackets in
+the readings of the server's pieces 32 stopped short of their repeat, so the other bars
+of the first time were played both times. Nine held a number it has no name for
+("1-3.", "1.-2.", "1st", "1.Hus."), written "x", and a player that finds no number plays such a bar
+never. A first bracket now runs to its repeat; one with no number is every time before
+the bracket after it. The engine also takes the bar over which the bracket's corner
+stands, and the corner is printed before its barline (sv-012, sv-043, sv-079, looked
+at): the bracket begins at the barline nearest its corner. A bracket alone is one
+question.
+
+**Three things a small drawn card lost** (sv-009, all silent). A repeat sign's thick
+line had to be 12 points tall, and a staff of 11.2 points has none: two printed repeats
+were taken out as not drawn (`drawn._thick_uprights`, now 3.5 spaces). One character can be two strokes
+of a roll, and was counted as one where it stood off its usual place
+(`drawn_rolls._whole`: all seven rolls of the page are two strokes). And the middle
+head of a triplet is boxed as the figure 3, so the bar could not be paired and kept
+one ordinary head among its crosses (`drawn._by_character`).
+
+**Bars under repeat signs** (`repeat_signs.renewed`) kept the notes their bar had before
+it was mended. Playback copies the bar and never heard it; an exported file did.
+
+**A page with no staves** is not music unread. The step that looks for one-line drum
+staves took a cover and a list of parts for staves whose music was lost, two false
+questions (bk-034). Beside a real clef its staff line is ruled over 0.92 of the
+width and more (28 staves), beside the five false ones over 0.38 at most
+(`detect/single.ruled_beside`).

@@ -12,7 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from sheeets import dynamics, vector
+from sheeets import dynamics, places, vector
 from sheeets.transcribe import PageRead
 
 TOP, SPACE = 100.0, 14.0
@@ -329,6 +329,17 @@ def test_a_dynamic_over_the_next_line_and_in_line_with_no_note_above_it_stays():
     the line over it, nothing says it is that line's."""
     held, found = _run_lines(_ink("sfz", 3, 2, left=-8 + STEP / 2 - 6), (2, _dyn("sfz")))
     assert held == [(15, 2, "sfz")] and found == []
+
+
+def test_near_a_note_of_a_run_is_no_nearer_than_near_one_that_stands_alone():
+    """An `f` hung 0.65 of a space beside the last note of its bar, and 0.32
+    beside one of sixteen sixteenths on the line below, where nothing is ever
+    further than 0.9 from a note.  It was left on the line below, silently."""
+    bar = places.Bar(0, 0, 0.0, 300.0, 100.0, 180.0)
+    alone = dynamics._by_chance((1, -0.65, [7.8, -0.65]), bar)
+    run = dynamics._by_chance((2, 0.32, [3.92, 2.12, 0.32, -1.48]), bar)
+    assert alone < 0.1 < run
+    assert dynamics._by_chance((0, 3.0, [3.0]), bar) == 0.2      # one note: the bar's width
 
 
 # ------------------------------------------------------------ on a drawn page

@@ -18,6 +18,7 @@ SPACE = 10.0
 TOP = 100.0                     # the staff's top line; its bottom line is at 140
 ZOOM = 4
 STROKE, HEAD, ZED = ("Music", 0xe6), ("Music", 0xcf), ("Music", 0x37)
+TWO = ("Music", 0x40)           # two strokes in one character
 
 
 def _glyph(key, x, y, width=1.5 * SPACE):
@@ -54,6 +55,13 @@ def _paint(layer, wavy=()):
             for k in range(-24, 24):          # a bar that rises to the right
                 x = middle + k / 4
                 ink(x, g.y - 0.6 * SPACE - k / 16, x + 0.3, g.y - 0.2 * SPACE - k / 16)
+        elif g.key == TWO:
+            for k in range(-24, 24):
+                for up in (0.2, 0.9):
+                    ink(middle + k / 4, g.y - (up + 0.4) * SPACE - k / 12, middle + k / 4 + 0.3,
+                        g.y - up * SPACE - k / 12)
+        elif g.key == HEAD:
+            ink(g.x, g.y - 5, g.x + 12, g.y + 5)
         elif g.key == ZED:                     # two bars and the slant between them
             ink(g.x, g.y - 12, g.x + 14, g.y - 10)
             ink(g.x, g.y, g.x + 14, g.y + 2)
@@ -266,3 +274,15 @@ def test_four_corners_with_upright_ends_are_a_slab_and_others_are_not():
     assert (bar.x0, bar.x1, bar.left, bar.right, bar.thick) == (0, 12, 12, 9, 4)
     assert vector.slab([(0, 0), (12, 4), (14, 11), (1, 14)]) is None
     assert vector.slab([(0, 0), (12, 4), (14, 11)]) is None
+
+
+def test_a_character_of_two_strokes_is_the_same_roll_wherever_it_stands(write):
+    """2027-01-01: counted from the picture note by note, the one character a
+    part draws its rolls with was two strokes on five notes and one on two."""
+    tree = _tree(_note("quarter", 4, more=_rolled(1)) + _note("quarter", 4, more=_rolled(2)))
+    heads = [(150, 135), (200, 135)]
+    layer = _layer([*(_glyph(TWO, x + 7 - 0.75 * SPACE, y - 14) for x, y in heads),
+                    *(_glyph(HEAD, x - 6, y) for x, y in heads)],
+                   [_stem(x + 7, 100, 135) for x, _y in heads], [vector.Slab(157, 207, 102, 102, 5)])
+    write(tree, layer, [_bar(0, [_token("note_quarter", x, y) for x, y in heads])])
+    assert _marks(tree) == [("single", "2"), ("single", "2")]

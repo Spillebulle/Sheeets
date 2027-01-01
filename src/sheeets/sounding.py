@@ -84,7 +84,8 @@ def _repeats(parts: list[list[ET.Element]], count: int):
             for line in measures[k].findall("barline"):
                 repeat, ending = line.find("repeat"), line.find("ending")
                 if ending is not None and ending.get("type") == "start":
-                    now = {int(n) for n in re.findall(r"\d+", ending.get("number") or "1")}
+                    # A number that was not read ("x") names no time: taken for a bracket, its bars were never played.
+                    now = {int(n) for n in re.findall(r"\d+", ending.get("number") or "")} or None
                 if repeat is not None and repeat.get("direction") == "forward":
                     begins.add(k)
                 if repeat is not None and repeat.get("direction") == "backward":
@@ -108,6 +109,16 @@ def played(tree: ET.ElementTree) -> list[int]:
     for measures in parts:
         for k, said in _jumps(measures).items():
             jumps.setdefault(k, {}).update(said)
+    out = _walk(count, begins, ends, over, jumps)
+    missed = over.keys() - set(out)
+    if missed:
+        # A bracket no time through comes to (a "2" with no repeat before it) is none: its bars are printed music,
+        # and three of 226 parts read lost such a bar without a word (2027-01-01).
+        out = _walk(count, begins, ends, {k: over[k] for k in over if k not in missed}, jumps)
+    return out
+
+
+def _walk(count: int, begins: set[int], ends: dict[int, int], over: dict[int, set[int]], jumps: dict[int, dict]) -> list[int]:
     out: list[int] = []
     at, start, turn, again, gone = 0, 0, 1, False, set()
     while at < count and len(out) < MOST_BARS:

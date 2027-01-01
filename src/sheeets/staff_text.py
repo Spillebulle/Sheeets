@@ -58,6 +58,7 @@ KINDS = ("tempo", "expression", "instrument")
 # three lines).  Measured on the first real part, six pages: the furthest
 # plain line that is the music's on its own stands 5.2 spaces off its staff,
 # and the nearest plain line that is not (the page's running header) 14.2.
+FRAMED = 0.15          # of the type's size: how far a text's box may stand out of the frame round its letters
 REACH = 5.5
 # A tempo, set bold, is printed over everything else its bar has, a rehearsal
 # letter's box included: on the same part they stand up to 8.5 spaces off on
@@ -332,8 +333,12 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
         pieces.remove(right)
     # The lines inside one drawn frame are one text.
     for frame in [*frames, *rings]:
-        inside = [p for p in pieces if frame[0] <= p["x0"] + 0.5 and frame[1] <= p["y0"] + 0.5
-                  and frame[2] >= p["x1"] - 0.5 and frame[3] >= p["y1"] - 0.5]
+        # A text's box goes from the top of its type to the foot, higher than its
+        # letters: the frame round one bar number lay 0.501 pt inside it, and
+        # the number was taken out as not printed (2027-01-01).
+        inside = [p for p in pieces if frame[0] <= p["x0"] + 0.5 and frame[2] >= p["x1"] - 0.5
+                  and frame[1] <= p["y0"] + max(0.5, FRAMED * p["size"])
+                  and frame[3] >= p["y1"] - max(0.5, FRAMED * p["size"])]
         if not inside or frame[3] - frame[1] > (len(inside) + 1.5) * 1.6 * inside[0]["size"] \
                 or frame[2] - frame[0] > max(p["x1"] for p in inside) - min(
                     p["x0"] for p in inside) + 4 * inside[0]["size"]:

@@ -457,6 +457,15 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
   },
   "playing-order": (d, doubt) => {
     const at = /\b(?:at|over) (bars? [\d, ]*\d)/.exec(d)?.[1] ?? "here", sign = /\b(segno|coda)\b/.exec(d)?.[1] ?? "sign";
+    if (/\bbracket\b/.test(d)) {
+      const time = /is time ([\d, ]*\d)/.exec(d)?.[1] ?? /for time ([\d, ]*\d)/.exec(d)?.[1] ?? "1", times = `${time.includes(",") ? "times" : "time"} ${time.replace(/, (?=\d+$)/, " and ")}`;
+      if (/number in it was not read/.test(d)) return { title: "Which time is this bracket for?", text: `There is a bracket over ${at}, as over a first or second ending, and its number could not be read. The reading has it as the first time's, and no other bracket follows it.`, ask: "Is it the first time's, with no other after it?" };
+      if (/no end of a repeat was read/.test(d)) return { title: "Where does this first ending go back?", text: `There is a bracket for the first time at ${at}, and no repeat sign was read after it. Until one is written, these bars are played once.`, ask: "Is it right that no repeat sign follows?" };
+      if (/none for the second was read/.test(d)) return { title: "Where is the second ending?", text: `There is a bracket for the first time at ${at}, and none for the second was read after its repeat.`, ask: "Is it right that there is no second bracket?" };
+      if (/none for the time before it was read/.test(d)) return { title: "Where is the ending before this one?", text: `There is a bracket for ${times} at ${at}, and none for the time before it. The bars that belong to that time alone are played every time.`, ask: "Is it right that there is no bracket before it?" };
+      if (/^the bracket of the first time written/.test(d)) return { title: `A bracket for the first time was put in over ${at}.`, text: "The words there begin with its number, and the second ending follows the repeat. Playback goes by it.", ask: "Does the original have this bracket?" };
+      return { title: `The bracket over ${at} was set to ${times}.`, text: `${/runs to its repeat sign/.test(d) ? "It now runs to its repeat sign. " : ""}Playback goes by it.`, ask: "Does the original have the bracket so?" };
+    }
     if (/had been missed: written in/.test(d)) return { title: `A ${sign} sign was put in at ${at}.`, text: "It was found on the original by its shape. Playback goes by it.", ask: `Is there a ${sign} sign on the original?` };
     if (/shape \(most often a number/.test(d)) return { title: `A ${sign} sign was taken out at ${at}.`, text: "What the original has there does not look like one. It is most often a number in a circle or over a rest.", ask: `Is it right that there is no ${sign} sign?` };
     if (/has the shape of a/.test(d)) return { title: `Is this a ${sign} sign?`, text: `What is printed over ${at} looks like one, and nothing else in this part says to go there. It was not written.`, ask: `Is it right that there is no ${sign} sign in the reading?` };
@@ -517,6 +526,7 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     if (!doubt.resolved) return /hairpin/.test(d) ? { title: "A hairpin on the original is missing from the reading.", text: "It could not be told which bar it starts or ends in. Add it in the editor.", ask: "Is it right to leave it out?" } : {};
     const m = /^a rest of (\d+) bars/.exec(d);
     if (m) return { title: `A rest of ${many(m[1], "bar")}.`, text: `The number ${m[1]} over it was read off the original. If it is wrong, every bar after it has the wrong number.`, ask: `Does the original print ${m[1]}?` };
+    if (/does not count its first bar/.test(d)) return { title: "The first bar is not counted.", text: "The numbers the original prints at its lines begin with the bar after it, which is bar 1.", ask: "Do the bar numbers match the original now?" };
     return { title: `Changed to what the original prints: ${renamed(doubt.resolved)}.`, text: "The reading had something else here at first." };
   },
 };

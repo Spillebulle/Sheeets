@@ -584,6 +584,14 @@ MARGIN = 0.08
 TESS_SURE = 50.0
 
 
+class ByOne(str):
+    """A count only tesseract vouches for: the shapes are of no font known here.
+
+    It is right for most such figures, and it reads a copyist's 3 as a 5 and is
+    sure of it (two of a part's three rests of 3 that were read at all,
+    2027-01-01), so a length written from one is asked about."""
+
+
 def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
                  under: bool = False) -> str | None:
     """The digits of the count over a multi-bar rest; "" where nothing is
@@ -630,7 +638,7 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
             if _framed(image, box, 2 * pad, under):
                 return None
             if _alone(image, box):
-                return text
+                return ByOne(text)
     # Digits that cannot be vouched for stop the search; a word tesseract
     # made digits of does not (a count printed under "poco piu" was found
     # only past the words).

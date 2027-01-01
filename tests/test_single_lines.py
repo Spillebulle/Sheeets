@@ -243,3 +243,16 @@ def test_a_staff_bent_a_little_keeps_its_five_lines():
     page[410:500] = 255                                    # and where one line is left, it is one
     thin = single._thin_rows(single.binarise(page, 160), SPACE)
     assert not single._five_lines(thin, line, 200, 1200, SPACE)
+
+
+def test_a_clef_with_no_line_beside_it_is_no_clef_of_a_staff():
+    """2027-01-01: two strokes of a cover's drawing, and of the numerals in a
+    list of players, had a clef's shape, and both pages were said to be music
+    that was not read."""
+    page = paper()
+    line_of_rests(page, 600)
+    ink = single.binarise(page, 160)
+    (clef,) = single.clefs(ink)
+    assert single.ruled_beside(ink, clef)
+    ink[:, int(clef[1]) + 4:] = False
+    assert not single.ruled_beside(ink, clef)
