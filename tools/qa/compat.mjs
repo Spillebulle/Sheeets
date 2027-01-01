@@ -24,7 +24,7 @@ async function open(web, base, look = {}) {
   const page = await context.newPage(), refused = [];
   page.on("requestfailed", (q) => refused.push(`${q.failure()?.errorText} ${q.url()}`.slice(0, 160)));
   page.on("pageerror", (e) => wrong.push("page error: " + e.message.slice(0, 200)));
-  page.on("response", (r) => { if (r.status() >= 400 && !/\/sounds\/builtin\/[0-9a-f]{64}/.test(r.url()))   /* (a test server has no recordings) */ wrong.push(`${r.status()} ${r.request().method()} ${r.url().replace(base, "")}`.slice(0, 160)); });
+  page.on("response", (r) => { if (r.status() >= 400 && !([403, 429].includes(r.status()) && r.url().startsWith("https://api.github.com/"))   /* (GitHub's own limit, for the address this machine shares) */ && !/\/sounds\/builtin\/[0-9a-f]{64}/.test(r.url()))   /* (a test server has no recordings) */ wrong.push(`${r.status()} ${r.request().method()} ${r.url().replace(base, "")}`.slice(0, 160)); });
   page.on("dialog", (d) => d.accept());
   return { page, context, wrong, refused, go: async (hash, wait, ms = 60000) => { await page.goto("http://tauri.localhost/#/" + hash); await page.waitForFunction(wait, null, { timeout: ms }); } };
 }
