@@ -292,3 +292,21 @@ def test_the_last_stroke_of_a_roll_counts_where_a_hand_ends_its_stem_at_it():
         _bar(ink, x - 9, x + 12, y, 6, slope=-0.15)
     ink[:126, x - 2:x + 3] = False
     assert strokes.across(ink, box, "up")[0] == 3
+
+
+def test_a_chords_stem_is_found_past_its_outermost_head():
+    """The first engine names no stem direction for the heads of a chord, so
+    none was looked at and no chord got its roll: 45 of 46 missing rolls of
+    two parts, every one silent (2027-01-01)."""
+    ink = _page()
+    low, high = _head(ink, 100, 240), _head(ink, 100, 180)
+    x = _stem_up(ink, low, 100)
+    for y in (110, 125, 140):
+        _bar(ink, x - 9, x + 12, y, 9, slope=-0.15)
+    assert strokes.direction(ink, high, [low]) == "up" == strokes.direction(ink, low, [high])
+    assert strokes.across(ink, high, "up", [low])[0] == 3
+
+
+def test_a_head_with_no_stem_has_no_direction():
+    ink = _page()
+    assert strokes.direction(ink, _head(ink, 100, 180)) is None

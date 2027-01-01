@@ -971,6 +971,21 @@ def test_a_rolled_chord_gets_one_tremolo_on_its_first_note():
     assert marks == ["3", None] and doubt["resolved"] == rhythm.ROLLS
 
 
+def test_one_or_two_strokes_on_a_chord_are_asked_about_and_not_written():
+    """The detector names no stem for a head of a chord, so its stem and the
+    strokes on it are both found in the ink.  Three were a printed roll on 46
+    chords of 46 with a key; one or two on a scan were a smudge or a third
+    head about as often as a roll."""
+    tokens = [_head(100, "half", pos=0), _head(100, "half", pos=2)]
+    tokens[1]["roll"], tokens[1]["faint_roll"] = [0, 0], 2
+    tree = _score(_note("C", duration=2 * DIVISIONS, value="half")
+                  + _note("E", duration=2 * DIVISIONS, value="half", chord=True))
+    (doubt,) = rhythm.mark_rolls(tree, _page(1), {1: _reading([tokens])})
+    assert tree.getroot().find(".//tremolo") is None
+    assert doubt["kind"] == rhythm.ROLL_UNPLACED and not doubt["resolved"]
+    assert doubt["detail"].startswith("a chord of this bar may carry")
+
+
 def _one_note_short():
     tokens = _run(8, group=4)
     heads = [t for t in tokens if t["cls"]["v"] != "beam"]
