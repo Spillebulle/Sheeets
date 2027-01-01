@@ -18,13 +18,14 @@ import { itemsOf, plan, targetOf, type Deps, type Plan, type PlannedPage, type T
 import { glancesOf, loadPictures, renewPictures, wholePicture } from "./flatpic";
 import { keptOnce } from "./kept";
 import { nameOf } from "./nearby";
+import { scanPicture, scanShape } from "./scanpic";
 import { dropPicture, keepBitmap, KEPT_BYTES, watchChip } from "./pictures";
 
 const read = async <T>(path: string): Promise<T | null> => { const r = await way.kept(path).catch(() => null); return r ? (await r.json()) as T : null; };
 const deps: Deps = {
   read, stands: (path) => way.stands(path),
   said: (piece) => { let edits: string | null = null; try { edits = localStorage.getItem(UNSENT + piece); } catch { /* none */ } return `${prefsText()}|${bookmarkText(piece)}|${edits}`; },
-  prefs: () => keptPrefs(), bookmark: loadBookmark, edits: keptEdits, kept: keptOnce, marks: heldMarkings, glances: glancesOf,
+  prefs: () => keptPrefs(), bookmark: loadBookmark, edits: keptEdits, kept: keptOnce, marks: heldMarkings, glances: glancesOf, shape: scanShape,
   room: () => (loadSettings().full ? { width: screen.width, height: screen.height } : { width: innerWidth, height: innerHeight }), density: () => density.now,
 };
 
@@ -78,11 +79,14 @@ function hold(p: PlannedPage, bitmap: ImageBitmap): void {
   pictures.set(named(p), bitmap);
   holding += bytes(p);
 }
-/** The picture of a page of a plan, no longer held here. */
-async function take(p: PlannedPage): Promise<ImageBitmap | null> {
+/** The finished picture of a page of a plan, got from the device. */
+const fetched = async (p: PlannedPage, surface: Plan["surface"]): Promise<ImageBitmap | null> =>
+  (surface === "scan" ? scanPicture(p.id, p.picture.width, p.picture.height) : ((await wholePicture(p.id, p.picture.width, p.picture.height))?.bitmap ?? null));
+/** The same, no longer held here where it was. */
+async function take(p: PlannedPage, surface: Plan["surface"]): Promise<ImageBitmap | null> {
   const had = pictures.get(named(p));
   if (had) { pictures.delete(named(p)); holding -= bytes(p); return had; }
-  return (await wholePicture(p.id, p.picture.width, p.picture.height))?.bitmap ?? null;
+  return fetched(p, surface);
 }
 
 // ------------------------------------------------------------- in quiet moments
@@ -113,11 +117,11 @@ async function look(): Promise<void> {
       for (const q of p.pages) {
         if (pictures.has(named(q))) continue;
         for (const name of pictures.keys()) if (holding + bytes(q) > KEPT_BYTES && !mineToo.has(name)) letGo(name);
-        const got = await wholePicture(q.id, q.picture.width, q.picture.height);
-        if (got) { if (over()) dropPicture(got.bitmap); else hold(q, got.bitmap); }
+        const got = await fetched(q, p.surface);
+        if (got) { if (over()) dropPicture(got); else hold(q, got); }
         if (over()) return;
       }
-    } else if (p) { room = 0; packed.push(...p.pages.map((q) => ({ page: q.id, size: `${q.picture.width}x${q.picture.height}` }))); }
+    } else if (p?.surface === "scan") room = 0; else if (p) { room = 0; packed.push(...p.pages.map((q) => ({ page: q.id, size: `${q.picture.width}x${q.picture.height}` }))); }
     await new Promise<void>((go) => whenQuiet(go, 10, 150));
     if (over()) return;
   }
@@ -140,7 +144,7 @@ function disarm(): void {
   armed = null;
   a.slide?.cancel();
   void unmount(a.made);
-  if (!a.given) a.plan.pages.forEach((p, k) => hold(p, a.bitmaps[k]));
+  if (!a.given) a.plan.pages.forEach((p, k) => { if (a.on.state === "aside") hold(p, a.bitmaps[k]); else dropPicture(a.bitmaps[k]); });
 }
 function arm(hash: string): Arming {
   if (arming?.hash === hash) return arming;
@@ -155,7 +159,7 @@ function arm(hash: string): Arming {
     if (!one.plan) { const t = await resolve(hash); one.plan = t && await ready(t); step("first: known"); }
     const p = one.plan;
     if (!p || arming !== one) return null;
-    const got = await Promise.all(p.pages.map(take));
+    const got = await Promise.all(p.pages.map((q) => take(q, p.surface)));
     step("first: picture here");
     await answered;
     const items = arming === one && got.every((g) => g) && p.still() ? itemsOf(p, heldMarkings(p.piece)) : null;
@@ -184,9 +188,9 @@ function show(a: Armed): void {
   clearTimeout(unused);
   if (a.slide) { a.slide.currentTime = 500; a.slide.play(); } else a.on.state = "in";
   covering = a.hash;
-  // The stand finds the very pictures, and makes none of its own.
-  a.given = true;
-  a.plan.pages.forEach((p, k) => keepBitmap(nameOf(p.id, ""), p.picture.width, p.picture.height, a.bitmaps[k]));
+  // The stand finds the very pictures, and makes none of its own.  (An original's it draws itself.)
+  a.given = a.plan.surface === "score";
+  if (a.given) a.plan.pages.forEach((p, k) => keepBitmap(nameOf(p.id, ""), p.picture.width, p.picture.height, a.bitmaps[k]));
   performance.mark?.("first page shown");
   catching(true);
   const began = performance.now();

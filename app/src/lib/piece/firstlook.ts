@@ -16,7 +16,7 @@
 import { printAddress } from "../desk";
 import type { Markings } from "../markstore";
 import { laidOut, untold, type PageIndex, type Placed, type ScoreView } from "../marks";
-import { indexPath, pictureCoarse, pictureSize } from "../pages";
+import { canvasSize, indexPath, pictureCoarse, pictureSize, SCAN_WIDTH, scanPath } from "../pages";
 import { inForce, placeOf, printOf, standSize, surroundOf, viewOf, type AllPrefs, type Prefs } from "../prefs";
 import { leaves, leafOf, screens, type Bookmark } from "../viewer";
 import type { Op } from "../editor";
@@ -24,9 +24,9 @@ import { pageKey, type KeptStore } from "./kept";
 import { spots, type Boxes } from "./stack";
 
 export type Size = { width: number; height: number };
-/** A page of the plan: which drawing it is (`KeptStore.idOf`), where it stands and how large its picture is. */
+/** A page of the plan: which drawing it is (`KeptStore.idOf`; of an original, the address of its picture), where it stands and how large its picture is. */
 export type PlannedPage = { page: number; id: string; left: number; top: number; width: number; height: number; aspect: number; picture: Size };
-export type Plan = { piece: string; version: string; room: Size; paper: Prefs["paper"]; surround: string | null; pages: PlannedPage[];
+export type Plan = { piece: string; surface: "score" | "scan"; version: string | null; room: Size; paper: Prefs["paper"]; surround: string | null; pages: PlannedPage[];
   /** What its markings are placed by; null where it has none. */
   view: ScoreView | null; hidden: string[];
   /** What it was worked out from besides the version: another now, and it is not used (`stampOf`). */
@@ -34,7 +34,7 @@ export type Plan = { piece: string; version: string; room: Size; paper: Prefs["p
   /** It is still THE page: nothing it was worked out from has been written anew.  Told at once, nothing is read. */
   still(): boolean };
 /** What an address opens: a piece by itself, or an entry of a set list. */
-export type Target = { piece: string; setlist?: string; cards?: boolean };
+export type Target = { piece: string; setlist?: string };
 
 export type Deps = {
   /** An answer the device's copy has and can vouch for (`way.kept`). */
@@ -49,6 +49,8 @@ export type Deps = {
   edits(piece: string): { on: string; ops: Op[] } | null;
   kept(): Promise<Pick<KeptStore, "has" | "idOf" | "spanOf">>;
   marks(piece: string): Markings;
+  /** The size of a page of the original, as its picture is kept. */
+  shape(path: string): Promise<Size | null>;
   glances(ids: string[]): Promise<{ page: string; aspect: number; sizes: string[]; staves?: Boxes | null }[]>;
   /** The room the stand will have, once the screen is its own. */
   room(): Size;
@@ -72,17 +74,34 @@ function sameStaves(index: PageIndex, page: number, staves: Boxes): boolean {
 
 export async function plan(d: Deps, t: Target): Promise<Plan | null> {
   const stamp = stampOf(d, t), prefs = d.prefs(), edits = d.edits(t.piece);
-  // (a page with edits on it is another drawing, whose bars only the editor can name)
-  if (!prefs || edits?.ops.length) return null;
+  if (!prefs) return null;
   const rowPath = `/api/pieces/${t.piece}`, rowStands = d.stands(rowPath);
   if (!rowStands) return null;
-  const row = await d.read<{ current_version_id: string | null }>(rowPath), version = row?.current_version_id;
-  if (!version || (edits && edits.on !== version)) return null;
+  const row = await d.read<{ current_version_id: string | null; scan_pages?: number }>(rowPath), version = row?.current_version_id ?? null, scans = row?.scan_pages ?? 0;
+  if (!row) return null;
   const values = inForce(prefs, t.setlist ?? null, t.piece).values, mark = d.bookmark(t.piece);
   const surface = values.surface === "last" ? mark?.surface ?? "score" : values.surface;
-  if (surface !== "score") return null;
   const room = d.room(), two = values.two && room.width > room.height && values.fit === "page";
   if (t.setlist && two) return null;                // (beside it may stand another piece's card)
+  const marks = d.marks(t.piece), hidden = mark?.hidden ?? [], paper = values.paper, surround = surroundOf(values);
+  // On its original (`Entries.load` says when): one not read yet always is.
+  if (scans && (!version || surface === "scan")) {
+    const page = !t.setlist && mark?.surface === "scan" ? mark.page : 1;
+    if (page < 1 || page > scans) return null;
+    const all = leaves([scans]), list = screens(all, two, values.step === "one"), at = leafOf(all, 0, page), shown = list.find((s) => s.includes(at))!;
+    const pages = shown.map((l) => (all[l] as { page: number }).page), paths = pages.map((p) => scanPath(t.piece, p, SCAN_WIDTH)), stands = paths.map((p) => d.stands(p));
+    const shapes = await Promise.all(paths.map((p, k) => (stands[k] ? d.shape(p) : null)));
+    if (shapes.some((s) => !s)) return null;
+    const sizes = new Map(shown.map((l, k) => [l, standSize(values, shapes[k]!.height / shapes[k]!.width, room, two, shown.length)]));
+    const placed = spots("stand", shown.map((leaf) => ({ ...all[leaf], leaf, screen: 0 })), shown, sizes, room, null);
+    await marks.recalled();
+    if (!marks.known || placed.some((s) => s.width < 2)) return null;
+    return { piece: t.piece, surface: "scan", version, room, paper, surround, view: null, hidden, stamp,
+      pages: placed.map(({ left, top, width, height }, k) => ({ page: pages[k], id: paths[k], left, top, width, height, aspect: height / width, picture: canvasSize(width, height, d.density()) })),
+      still: () => d.stands(rowPath) === rowStands && paths.every((p, k) => d.stands(p) === stands[k]) && stampOf(d, t) === stamp };
+  }
+  // (a page with edits on it is another drawing, whose bars only the editor can name)
+  if (!version || edits?.ops.length || (edits && edits.on !== version)) return null;
   const print = printOf(values, placeOf(values, room.width, room.height)), address = printAddress(viewOf(print)), store = await d.kept();
   const listing = indexPath(version, print), listingStands = d.stands(listing), index = await d.read<PageIndex>(listing);
   let page = !t.setlist && mark?.surface === "score" ? mark.page : 1;
@@ -107,7 +126,6 @@ export async function plan(d: Deps, t: Target): Promise<Plan | null> {
     if (width < 2 || pictureCoarse(width, width * g!.aspect, d.density()) || !g!.sizes.includes(`${picture.width}x${picture.height}`)) return null;
     out.push({ page: pages[k], id: ids[k]!, left, top, width, height, aspect: g!.aspect, picture });
   }
-  const marks = d.marks(t.piece);
   await marks.recalled();
   if (!marks.known) return null;
   let view: ScoreView | null = null;
@@ -121,21 +139,21 @@ export async function plan(d: Deps, t: Target): Promise<Plan | null> {
       view = { surface: "score", version, index: { ...index, width: 1, height: out[0].aspect, unit: glanced[0].staves!.unit, boxes, numbers: [] }, maps: {} };
     }
   }
-  const made: Plan = { piece: t.piece, version, room, paper: values.paper, surround: surroundOf(values), pages: out, view, hidden: (t.setlist ? d.bookmark(t.piece) : mark)?.hidden ?? [], stamp,
+  const made: Plan = { piece: t.piece, surface: "score", version, room, paper, surround, pages: out, view, hidden, stamp,
     still: () => d.stands(rowPath) === rowStands && d.stands(listing) === listingStands && stampOf(d, t) === stamp && pages.every((p, k) => store.idOf(pageKey(version, address, p)) === ids[k]) };
   return itemsOf(made, marks) ? made : null;
 }
 
 /** What is written on each page of a plan just now, those not sent yet too; null where that cannot be told for certain. */
 export function itemsOf(p: Plan, marks: Markings): Placed[][] | null {
-  if (!marks.known || marks.loose.length) return null;
-  const on = [...marks.live.values()].filter((m) => m.anchor.surface === "score" && !p.hidden.includes(m.layer));
-  if (!on.length) return p.pages.map(() => []);
-  if (!p.view || !marks.knows(p.version)) return null;
+  if (!marks.known || (p.surface === "score" && marks.loose.length)) return null;
+  const on = [...marks.live.values()].filter((m) => m.anchor.surface === p.surface && !p.hidden.includes(m.layer)), by = (pages: Map<number, Placed[]>) => p.pages.map(({ page }) => pages.get(page) ?? []);
+  if (!on.length) return by(new Map());
+  if (p.surface === "scan") return by(laidOut(on, { surface: "scan" }).pages);
+  if (!p.view || !p.version || !marks.knows(p.version)) return null;
   const view = { ...p.view, maps: marks.mapsTo(p.version) };
   if (marks.unsure(p.version) && on.some((m) => untold(view, m.anchor))) return null;
-  const { pages } = laidOut(on, view);
-  return p.pages.map(({ page }) => pages.get(page) ?? []);
+  return by(laidOut(on, view).pages);
 }
 
 /** The piece or set list an address opens in Play, null for any other. */

@@ -37,7 +37,7 @@ beforeEach(async () => {
   row = document.querySelector("a")!;
   row.getBoundingClientRect = () => ({ height: 40, top: 10, bottom: 50 }) as DOMRect;
   made.now = true;
-  made.plan = { piece: "p", version: "v", paper: "white", surround: null, view: null, hidden: [], stamp: "", room: { width: 800, height: 1280 }, still: () => made.now,
+  made.plan = { piece: "p", surface: "score", version: "v", paper: "white", surround: null, view: null, hidden: [], stamp: "", room: { width: 800, height: 1280 }, still: () => made.now,
     pages: [{ page: 1, id: "id1", left: 0, top: 0, width: 800, height: 1131, aspect: 1.41, picture: { width: 1200, height: 1697 } }] };
   document.elementsFromPoint = () => [document.querySelector(".viewer") ?? document.body];
   await turn();

@@ -30,9 +30,17 @@ function device() {
     kept: async () => ({ has: (k) => w.ids.has(k), idOf: (k) => w.ids.get(k) ?? null, spanOf: () => null }),
     marks: () => w.marks as unknown as Markings,
     glances: async (ids) => ids.map((id) => ({ page: id, aspect: 1131 / 800, sizes: [w.size], staves: { unit: 0.01, boxes: w.drawn[id === "id1" ? 0 : 1] } })),
+    shape: async (path) => (w.answers.get(path)?.is ?? null) as { width: number; height: number } | null,
     room: () => w.room, density: () => w.density,
   };
   return { w, deps, listing };
+}
+
+const sheet = (n: number) => `/api/pieces/p/scan/${n}.png?width=2200`;
+/** It has an original of three pages, the first of which is on the device. */
+function original(w: ReturnType<typeof device>["w"], version: string | null = "v1") {
+  w.answers.set("/api/pieces/p", { stands: {}, is: { current_version_id: version, scan_pages: 3 } });
+  w.answers.set(sheet(1), { stands: {}, is: { width: 2200, height: 3300 } });
 }
 
 describe("the page a piece opens on, known before it is opened", () => {
@@ -46,7 +54,7 @@ describe("the page a piece opens on, known before it is opened", () => {
   it("is not told where anything of it is not certain: the piece opens as it did", async () => {
     const wrong: Record<string, (d: ReturnType<typeof device>) => void> = {
       "edits not sent": ({ w }) => { w.edits = { on: "v1", ops: [{}] as never }; },
-      "left on its original": ({ w }) => { w.mark = { surface: "scan", page: 1, bar: null, hidden: [] }; },
+      "left on its original, which is not here": ({ w }) => { original(w); w.mark = { surface: "scan", page: 2, bar: null, hidden: [] }; },
       "a bar that is on another page by now": ({ w }) => { w.mark = { surface: "score", page: 1, bar: 3, hidden: [] }; },
       "no settings known": ({ w }) => { w.prefs = null; },
       "a row in doubt": ({ w }) => { w.answers.delete("/api/pieces/p"); },
@@ -86,6 +94,28 @@ describe("the page a piece opens on, known before it is opened", () => {
     expect(on(p)).toEqual([["here"]]);
     w.marks.loose.push({});
     expect(on(p)).toBeUndefined();
+  });
+
+  it("is the original's where it is left on that or not read yet, with what is written on it there, edits or not", async () => {
+    for (const read of [true, false]) {
+      const { w, deps } = device();
+      original(w, read ? "v1" : null);
+      if (read) { w.mark = { surface: "scan", page: 1, bar: null, hidden: [] }; w.edits = { on: "v1", ops: [{}] as never }; w.marks.loose.push({}); }
+      w.marks.live.set("s", { ...stamp("s", 0), anchor: { surface: "scan", page: 1, x: 0.5, y: 0.2 } });
+      w.marks.live.set("m", stamp("m", 0));
+      const p = (await plan(deps, { piece: "p" }))!;
+      expect([p.surface, p.pages.map((q) => [q.page, q.id, q.picture])]).toEqual(["scan", [[1, sheet(1), { width: 1200, height: 1800 }]]]);
+      expect(itemsOf(p, w.marks as unknown as Markings)!.map((l) => l.map((i) => i.m.id))).toEqual([["s"]]);
+      expect(p.still()).toBe(true);
+      w.answers.get(sheet(1))!.stands = {};
+      expect(p.still()).toBe(false);
+    }
+  });
+
+  it("is the reading's where nothing says otherwise, though it has an original", async () => {
+    const { w, deps } = device();
+    original(w);
+    expect((await plan(deps, { piece: "p" }))!.surface).toBe("score");
   });
 
   it("is asked for by the address of Play alone", () => {

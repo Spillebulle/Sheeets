@@ -21,7 +21,7 @@
 <div class="cover {on.state}" data-first-cover={on.state} aria-hidden="true">
   <div class="sheet" style:background={plan.surround}>
     {#each plan.pages as p, k (p.page)}
-      <div class="paper {plan.paper}" style:left={`${p.left}px`} style:top={`${p.top}px`} style:width={`${p.width}px`} style:height={`${p.height}px`}>
+      <div class="paper {plan.paper}" class:scan={plan.surface === "scan"} style:left={`${p.left}px`} style:top={`${p.top}px`} style:width={`${p.width}px`} style:height={`${p.height}px`}>
         <canvas class="ink" use:picture={bitmaps[k]}></canvas>
         {#if items[k].length}<MarkCanvas items={items[k]} night={plan.paper === "night"} paper={plan.paper} aspect={p.aspect} waiting={on.state === "aside"} width={p.width} height={Math.round(p.width * p.aspect)} />{/if}
       </div>
@@ -42,4 +42,5 @@
   .ink { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .warm .ink { mix-blend-mode: multiply; }
   .night .ink { filter: invert(1) hue-rotate(180deg); }
+  .night.scan .ink { mix-blend-mode: screen; }
 </style>
