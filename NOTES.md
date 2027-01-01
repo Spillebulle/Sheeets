@@ -23297,4 +23297,23 @@ A hole the second reading filled with nothing but a rest was right 32 times of 3
 pictures, so it is not asked about as such.  In the bass drum part it was wrong twice: the page
 prints the same bar eleven times with a roll there.  Where a like bar of the piece has a note in
 the rest's place the doubt is opened again: 15 of 122 on the owner's pieces, none of those the
-pictures could judge.
+pictures could judge(Looked at since: seven of the nine are right now, see the next section; the one real one is mended.).
+
+**The drawn bars that newly differed** (43 after the last round, 34 before).  One real fault: a
+line whose long rest `reconcile` had cut off the notes after it was no longer given to its
+drawing, because the cut-off end counted as a stray bar (`drawn_bars._put_in_since`), and 16 bars
+lost their 2/2.  Mended.  Seven are right now and were wrong before: the page prints a small
+percussion clef in the line, the reading has it, and the frozen scorer does not know that
+character.  The rest are old faults whose bars moved two numbers up.
+
+**Dynamics taken out though printed** (`dynamics.unnamed`).  A dynamic of the reading goes where
+the page draws none, and a character too seldom seen to have a name was taken for none: an sfz
+or ppp of one character in a font of its own, each f and fff of a part in a jazz font (some 16 of
+163 taken out on the owner's pieces, found by a musician with the page).  A dynamic the detector
+boxed on a lone such character stays.  Not where half or more of that character's places had no
+such box: the "2" over a rest is one.
+
+**Ties that cannot be** (`ringing.no_ties`).  A tie between two lines of a percussion staff, or two
+notes each under a name of its own, is the first one ringing on.  Different *heads* prove nothing:
+46 ties join a cymbal's hollow head (circled cross, diamond) to a cross, and ten other pairs were
+one cymbal too.  Nor does a name over the second note alone: names stand a note late now and then.
