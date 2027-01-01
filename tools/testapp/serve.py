@@ -12,4 +12,4 @@ async def over(scope, receive, send):
     if boxes is None or scope["method"] != "GET": return await app(scope, receive, send)
     await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
     await send({"type": "http.response.body", "body": json.dumps(boxes).encode()})
-uvicorn.run(over, host="127.0.0.1", port=port, log_level="warning")
+uvicorn.run(over, host="127.0.0.1", port=port, log_level="info")
