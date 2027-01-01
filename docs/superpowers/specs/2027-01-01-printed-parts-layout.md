@@ -17,13 +17,19 @@ split ... if in the same staff it should be that way in our reading too".
   counted, played or printed as the part's. One written into loses the id.
 
 ## How
-- **Server and desk.** `printed.py` (a leaf) reads the mark and gives one printed part alone. `viewer.Print` gets `sheet` (which printed part, none for an ordinary piece); every
-  method of it works on that part's own file, so the kept pages, the desk's views and the quick line of a press work as they are, keyed by the print. A layer above joins the parts'
-  pages: number of pages, and for each page its first bar and whose it is. Bars and notes keep the ids they have in the whole file (`m-0-<bar>` the system's bar, `n-<part>-...`).
-- **App.** One `Drawing`, one set of markings, one edit history. Beside `starts` a page has `whose`; a page is found by its bar and its part. A staff on a page is counted from the
-  part's first staff in the file. An ordinary piece has no `whose`, and not a step more is taken for it.
+- **Whole pages (done)**: `papers.py` (a leaf) reads the mark (`groups`) and gives one printed part's own file (`alone`: its parts, the very bars of the whole, filling bars behind its
+  end left out, those before its beginning kept so that a bar has one place in both; root marks `sheeets-before`, `sheeets-lead`). `viewer.Print.pages` lays out paper after paper and
+  stamps each page (`data-paper`). `viewer.index_of` adds `whose` (per page) and `sheets` (per paper: `parts`, `staff` = its first staff in the whole file, `first`, `bars`, `numbers`);
+  the boxes' staves are counted over the whole file. Ids: the system's bar is `m-0-<bar>`, a note `n-<part in the whole file>-<bar>-<n>`. No mark: to the byte as before.
+- **Desk**: per paper a `Desk` of its own on a shelf of its own (source: `papers.alone`; index: the paper's slice of the version's; page: the page's number among all), fed only the
+  edits of its parts (and those of the whole file). So `drawn`, `line`, `settle`, `plain` work as they are and cost what one part costs. The desk above replays the whole file for what is
+  told (bars, flags, selection), tells only the bars of the paper shown, finds page -> (paper, its page), and joins `starts`, `whose`, `sheets`. A paper with no edit is not
+  touched. `one_page.window_tree` gives notes their ids with `sheeets-before` added, and the page that begins at `sheeets-lead` is the paper's first (head, time shown).
+- **App**: one `Drawing`, one set of markings, one edit history. Beside `starts` there is `whose`; `span` ends at the paper's end and `pageOf` is asked with the part: `drawing.svelte.ts`,
+  `handover.ts` `deskPage`, `places.svelte.ts` (31, 208), `spans.ts`, `line.ts`, `kept.ts`, `entries.svelte.ts` 512, `PlayPanels` 118, `flat.worker.ts` 239. A staff on a page counts from
+  `sheets[k].staff`. An ordinary piece has no `whose`, and not a step more is taken for it.
 - **Edits** that go through a score go through the printed part (`alone`, as now).
-- **55 parts**: each is laid out by itself (0.1 s against 9.5 s together), and a new version lays out again only the part that changed.
+- **55 parts**: each is laid out by itself (0.1 s against 9.5 s together); a new version should lay out again only the part that changed (keep a paper's pages by what is in it).
 
 ## Order of work
 1. `printed.py`, `Print.sheet`, whole pages and index (server). 2. The desk: page, edit, save. 3. The app: whose page, Play, Edit, Check, print. 4. Splitting, with pages, doubts and
