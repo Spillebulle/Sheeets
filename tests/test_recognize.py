@@ -648,6 +648,7 @@ def test_copisteria_s_second_opinion_is_the_same_engine_with_its_small_detector(
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr("sheeets.recognize.engines.subprocess.run", run)
+    monkeypatch.delenv("COPISTERIA_DEVICE", raising=False)   # the GPU image sets it, and the card is asked for through the same run
     image = tmp_path / "page001.png"
     image.write_bytes(b"")
     plain = CopisteriaRecognizer()
@@ -670,6 +671,7 @@ def _copisteria_that_writes(monkeypatch, calls):
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr("sheeets.recognize.engines.subprocess.run", run)
+    monkeypatch.delenv("COPISTERIA_DEVICE", raising=False)   # the GPU image sets it, and the card is asked for through the same run
 
 
 def test_a_page_that_stops_with_an_error_is_read_again_and_at_last_on_the_processor(
