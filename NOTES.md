@@ -22871,6 +22871,19 @@ in a part that prints slashes, and a note over the bar is kept. About 270 whole
 bars on 13 pieces and 85 bars with slashes among notes. A stemmed slash loses
 its stem.
 
+**A bar the reading has no bar for** (2027-01-01). A bar of nothing but slashes
+is often no bar at all in the reading, and every later number is then too low.
+Where the drawing shows the bar and the numbers prove it, its slashes are counted
+in the picture and it is put in (`drawn_bars._slashes_in`), and the one-bar signs
+after it repeat it instead of the bar before. Four such bars on three of ten
+pieces, all printed so; no note lost. One more is left and said: its last two
+strokes are printed touching.
+
+Nine of the fourteen bars still missing on those pieces stood under a sign over
+two bars. It was only written where the bars it repeats are on its own line; a
+sign that opens a line now repeats the single bars before it on the line above
+(`drawn_bars._repeats`).
+
 ## Pedal marks read as octave lines (2027-01-01)
 
 Copisteria boxes "Ped." with its bracket as `octave_8b`: 44 times on 155
