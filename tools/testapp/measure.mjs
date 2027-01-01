@@ -34,7 +34,7 @@ const until = async (x, ms = 30000) => { const end = Date.now() + ms; for (;;) {
 async function attach() {
   ws?.close();
   for (let k = 0; k < 120; k++) { try { const pid = sh(`pidof ${PKG}`); if (pid) { adb("forward", `tcp:${CDP}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((x) => x.type === "page" && !x.url.startsWith("about:"));
-    if (t) { ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } else if (m.method === "Runtime.exceptionThrown") said.add(m.params.exceptionDetails.exception?.description?.slice(0, 160)); }; await send("Runtime.enable"); return; } } } catch { /* not yet */ } await sleep(250); }
+    if (t) { ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); { const mine = ws; mine.onclose = () => { if (mine === ws) for (const [k, w] of waiting) { waiting.delete(k); w({ error: { message: "the page went away" } }); } }; } ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } else if (m.method === "Runtime.exceptionThrown") said.add(m.params.exceptionDetails.exception?.description?.slice(0, 160)); }; await send("Runtime.enable"); return; } } } catch { /* not yet */ } await sleep(250); }
   throw new Error("the test app did not come up");
 }
 // What is seen, frame by frame: the page (the cover's or the stand's), its markings, and the page a turn went to.
@@ -54,11 +54,18 @@ async function calibrate() {
 }
 const px = (x, y) => `${Math.round((x + off[0]) * ratio)} ${Math.round((y + off[1]) * ratio)}`;
 async function start(rest) { sh(`am force-stop ${PKG}`); await sleep(600); sh(`am start -W -n ${PKG}/.MainActivity`); await attach(); await until(`document.querySelectorAll("[data-piece]").length`, 40000); await ev(WATCH); await sleep(rest); }
-const home = async (rest = 2500) => { await ev(`location.hash = "#/"; 1`); await until(`!document.querySelector(".viewer[data-leaf]") && document.querySelectorAll("[data-piece]").length`); await sleep(rest); };
+const home = (rest = 2500) => steady(() => goHome(rest));
+const goHome = async (rest) => { await ev(`location.hash = "#/"; 1`); await until(`!document.querySelector(".viewer[data-leaf]") && document.querySelectorAll("[data-piece]").length`); await sleep(rest); };
 const spot = async (sel) => { await until(`document.querySelector(${JSON.stringify(sel)})`, 20000); return ev(`(async () => { const e = document.querySelector(${JSON.stringify(sel)}); let b = e.getBoundingClientRect(); if (b.top < 80 || b.bottom > innerHeight - 40) { e.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 1500)); b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); } return [b.left + b.width / 2, b.top + b.height / 2]; })()`); };
 const row = (id) => `[data-piece="${id}"] [data-act="open"]`;
+/** One step; where Android ended the app under it, its reason is said, the app started again and the step made once more. */
+async function steady(step) {
+  try { return await step(); } catch (e) { if (ws.readyState === 1 && sh(`pidof ${PKG}; true`)) throw e; (all.gone ??= []).push(sh(`dumpsys activity exit-info ${PKG} | grep -m1 -A3 "reason="; true`).replace(/\s+/g, " ").slice(0, 300)); log(label, "THE APP WAS ENDED:", all.gone.at(-1)); await start(4000); return step(); }
+}
 /** The finger on `sel`, 80 ms down; `turn`: a tap at the right edge as soon as another finger can be sent. */
-async function press(name, sel, turn = false) {
+const press = (name, sel, turn = false) => steady(() => pressed(name, sel, turn));
+async function pressed(name, sel, turn) {
+  if (!sel.includes("play/") && (await ev("!!document.querySelector('.viewer[data-leaf]')"))) await home();
   const at = px(...(await spot(sel))), [w, h] = await ev("[innerWidth, innerHeight]"); await sleep(700);
   await ev(`Object.assign(__m, { on: true, down: undefined, second: undefined, click: undefined, page: 0, marks: 0, stand: 0, first: undefined, turned: 0, cover: 0 }); 1`);
   sh(`input swipe ${at} ${at} 80${turn ? `; input tap ${px(w * 0.93, h * 0.5)}` : ""}`);
@@ -88,6 +95,7 @@ try {
   if (!process.env.EMULATOR) { mkdirSync(LOCK); undo.push(() => rmSync(LOCK, { recursive: true })); writeFileSync(join(LOCK, "who"), "app, the test app beside the user's, about 15 minutes");
     if (!/mWakefulness=Awake/.test(sh("dumpsys power")) || /mDreamingLockscreen=true/.test(sh("dumpsys window"))) throw new Error("the tablet is asleep or locked: ask for it to be unlocked"); }
   const was = sh("settings get global low_power"); if (was !== "1") { sh("settings put global low_power 1"); undo.push(() => sh(`settings put global low_power ${was === "null" ? 0 : was}`)); }
+  if (process.env.EMULATOR) { sh("pm disable-user --user 0 com.google.android.gms; true"); sh("settings put global heads_up_notifications_enabled 0"); }   // (Play services die now and then there, and take every app with them that asked them for a font)
   const own = sh("pm list packages io.github.spillebulle.sheeets"); log("installed before:", own.replace(/\s+/g, " "));
   if (own.split(/\s+/).includes(`package:${PKG}`)) adb("uninstall", PKG);
   log(adb("install", apk).trim()); undo.push(() => adb("uninstall", PKG)); adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`); undo.push(() => adb("reverse", "--remove", `tcp:${PORT}`));

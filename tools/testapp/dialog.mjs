@@ -78,7 +78,7 @@ async function main() {
     const got = await run(`(() => { __w.on = false; const t = (o, names) => { if (!o) return; const seen = new Set(); let ms = 0; for (const [n, at, a, b] of __w.took) if (names.includes(n) && Math.abs(a - o.from) < 60 && !seen.has(n)) { seen.add(n); ms += b - a; } o.hands = seen.size ? Math.round(ms * 10) / 10 : null; }; t(__w.down, ["pointerdown", "touchstart", "pointerenter", "pointerover"]); t(__w.up, ["pointerup", "touchend", "mousedown", "mouseup", "click"]); return { down: __w.down, up: __w.up, long: __w.long, took: __w.took.map((x) => x.map((v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))) }; })()`); (all[tag + name] ??= []).push(got.up ? got : { failed: "the press did not arrive" }); if (!got.up) bad++;
   }
   const VISIBLE = (css) => `return [...document.querySelectorAll(${JSON.stringify(css)})].find((b) => { const q = b.getBoundingClientRect(); return q.width && b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)); });`;
-  const D = "document.querySelector('[data-split-dialog]')", BOX = (k) => `document.querySelectorAll('[data-some-rows] > .row input')[${k}]`;
+  const D = "document.querySelector('[data-split-dialog]')", BOX = (k) => `document.querySelectorAll('[data-some-rows] > .row:not([hidden]) input')[${k}]`;
   for (const [name, id] of Object.entries(ids)) {
     const tag = `${name}: `; await run(APP ? `location.hash = ${JSON.stringify(`#/piece/${id}/check`)}; 1` : `location.href = ${JSON.stringify(`${base}/?${mark}#/piece/${id}/check`)}; 1`); await sleep(300); await run("location.reload(); 1"); await sleep(2000);
     await until("document.querySelector('.page svg, .page canvas')", 60000); await sleep(4000); await run(WATCH);
@@ -93,15 +93,15 @@ async function main() {
       await press(tag, "tick an instrument", `return ${BOX(1)}`, `${BOX(1)}.checked`);
       await press(tag, "tick another", `return ${BOX(4)}`, `${BOX(4)}.checked`);
       await press(tag, "untick it", `return ${BOX(4)}`, `!${BOX(4)}.checked`);
-      await press(tag, "Leave out", "return [...document.querySelectorAll('[data-some-rows] .out[aria-pressed=false]')][0]", "document.querySelector('[data-some-rows] .out[aria-pressed=true]')");
+      await press(tag, "Leave out", "return [...document.querySelectorAll('[data-some-rows] .row:not([hidden]) > .out:not([hidden])[aria-pressed=false]')][0]", "document.querySelector('[data-some-rows] .row:not([hidden]) > .out:not([hidden])[aria-pressed=true]')");
       await press(tag, "show each place", "return document.querySelector('[data-some-rows] [aria-expanded=false]')", "document.querySelector('[data-some-rows] [aria-expanded=true]')");
       await press(tag, "close the places", "return document.querySelector('[data-some-rows] [aria-expanded=true]')", "!document.querySelector('[data-some-rows] [aria-expanded=true]')");
-      await press(tag, "look at the original", "return [...document.querySelectorAll('[data-some-rows] .eye[aria-pressed=false]')].at(-1)", "document.querySelector('[data-seen]')", "document.querySelector('[data-seen] img')?.complete");
+      await press(tag, "look at the original", "return [...document.querySelectorAll('[data-some-rows] .row:not([hidden]) > .eye[aria-pressed=false]')].at(-1)", "document.querySelector('[data-seen]')", "document.querySelector('[data-seen] img')?.complete");
       await press(tag, "close the original", "return document.querySelector('.eye[aria-pressed=true]')", "!document.querySelector('[data-seen]')");
       await press(tag, "Leave out the others", "[data-others]", "!document.querySelector('[data-others]')");
       if (ONLY) { await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1"); await sleep(300); if (await run("!!document.querySelector('[data-some-of]')")) { const e = await spot(VISIBLE("[data-more]")); if (e) await finger(e); } await sleep(500); continue; }
       // what may be a chosen one's is not left out by that press: each is, one by one, before the piece can be made
-      for (let m = 0; m < 12 && await run("document.querySelector('[data-some-make]').disabled"); m++) { const e = await spot("return [...document.querySelectorAll('[data-some-rows] .out[aria-pressed=false]')][0]"); if (!e) break; await finger(e); await sleep(350); }
+      for (let m = 0; m < 12 && await run("document.querySelector('[data-some-make]').disabled"); m++) { const e = await spot("return [...document.querySelectorAll('[data-some-rows] .row:not([hidden]) > .out:not([hidden])[aria-pressed=false]')][0]"); if (!e) break; await finger(e); await sleep(350); }
       await press(tag, "Make 1 piece", "[data-some-make]", "/Making/.test(document.querySelector('[data-sum]')?.textContent) || document.querySelector('[data-made]')", "document.querySelector('[data-made]')");
       await press(tag, "Done", "return [...document.querySelectorAll('[data-split-dialog] .ft button')].find((b) => b.textContent.trim() === 'Done')", `!${D}`, `!${D}`); await sleep(600);
     }
