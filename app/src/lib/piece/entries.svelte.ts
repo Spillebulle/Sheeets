@@ -44,7 +44,7 @@ import { drawingToShare, drawingsOf, entriesOf } from "./shared";
 
 export type Entry = {
   key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
-  version: Version | null; drawing: Drawing | null; doubts: number[]; scanPages: number;
+  version: Version | null; drawing: Drawing | null; doubts: { measure: number; part: string | null }[]; scanPages: number;
   /** How many pages it has where it has no drawing yet: from its index. */
   counted: number;
   surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
@@ -331,8 +331,8 @@ export class Entries {
     catch (error) { if (page > 1) await d.want(1); else throw error; }
   }
 
-  private doubtsOf(version: Version): number[] {
-    return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").map((d) => d.measure as number);
+  private doubtsOf(version: Version): Entry["doubts"] {
+    return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").map((d) => ({ measure: d.measure as number, part: d.part ?? null }));
   }
 
   /** What came of entries behind the one opened, put in together (`settle`):
@@ -480,7 +480,7 @@ export class Entries {
         const bookmark = loadBookmark(e.piece.id);
         if (bookmark) {
           page = bookmark.surface === e.surface ? bookmark.page : 1;
-          const at = e.surface === "score" && bookmark.bar !== null ? this.pageOfStored(e, bookmark.bar) : null;
+          const at = e.surface === "score" && bookmark.bar !== null ? this.pageOfStored(e, bookmark.bar, bookmark.paper) : null;
           if (at) page = at;
         }
       }
@@ -507,12 +507,12 @@ export class Entries {
 
   /** Where the bars of the version are among the drawing's (they differ by
    *  the edits not sent yet): a stored bar's page, or null. */
-  pageOfStored(e: Entry, stored: number): number | null {
+  pageOfStored(e: Entry, stored: number, paper = 0): number | null {
     const d = e.drawing;
     if (!d || !d.starts.length) return null;
-    const origins = [...d.shown.values()][0]?.origins ?? [];
+    const origins = d.sheets?.[paper]?.origins ?? [...d.shown.values()][0]?.origins ?? [];
     const at = origins.indexOf(stored);
-    return d.pageOf(at < 0 ? stored : at);
+    return d.pageOf(at < 0 ? stored : at, paper);
   }
 
   /** Another size or other settings: each drawing whose print they change

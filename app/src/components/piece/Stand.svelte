@@ -41,6 +41,7 @@
   import type { PlayPlace } from "../../lib/piece/handover";
   import { aheadPages, aspectOf, readyPages } from "../../lib/piece/stack";
   import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
+  import { paperOf as partOn } from "../../lib/piece/papers";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import { keepOut } from "../../lib/piece/pastlayer";
@@ -71,7 +72,7 @@
     /** The page of the reading Check opens on where Play shows the original. */
     checkPage?: number;
     /** What Check puts on every page of the reading: its colours and its taps. */
-    checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number, extend?: boolean) => void } | null;
+    checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number, extend?: boolean, page?: number) => void } | null;
     /** The piece's bar, given what Play puts in it and the line under the title. */
     bar: Snippet<[{ tools: Snippet; sub: string; away: boolean }]>;
     /** What stands at the foot of the screen, given whether the bar is shown
@@ -260,8 +261,9 @@
   $effect(() => {
     if (still || entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece || surfaceOf(entry) !== entry.surface) return;
     // (on the original, the bar last seen on the reading stays: Edit opens there)
+    const on = entry.surface === "score", had = on ? null : loadBookmark(entry.piece.id), paper = on ? partOn(entry.drawing, leaf.page) : had?.paper;
     saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
-      bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : loadBookmark(entry.piece.id)?.bar ?? null, hidden: entry.hidden });
+      bar: on ? firstStoredOn(entry, leaf.page) : had?.bar ?? null, hidden: entry.hidden, ...(paper ? { paper } : {}) });
   });
 
   // ------------------------------------------------------------- one page's extras
@@ -353,8 +355,8 @@
     untrack(() => {
       owed = false;
       if (at !== checkFrom || !entry) return;
-      const bar = entry.piece ? loadBookmark(entry.piece.id)?.bar ?? null : null;
-      at = checkFrom = leafOf(all, leaf?.entry ?? 0, (bar === null ? null : entries.pageOfStored(entry, bar)) ?? 1);
+      const last = entry.piece ? loadBookmark(entry.piece.id) : null, bar = last?.bar ?? null;
+      at = checkFrom = leafOf(all, leaf?.entry ?? 0, (bar === null ? null : entries.pageOfStored(entry, bar, last?.paper)) ?? 1);
     });
   });
   /** Opened straight into Check: a piece left on its original is there again in Play. */
@@ -451,11 +453,12 @@
 
   /** Go to a bar of an entry, by its number in the stored version: on the
    *  original, to the page of it the reading says the bar is on.  `known`, its
-   *  page where whoever asks knows it (of several printed parts, the part's own). */
-  export function goToBar(entryIndex: number, stored: number | null, known: number | null = null) {
+   *  page where whoever asks knows it (of several printed parts, the part's own);
+   *  `paper`, which of those the bar is in. */
+  export function goToBar(entryIndex: number, stored: number | null, known: number | null = null, paper = 0) {
     const e = pieces[entryIndex], p = e?.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!e) return;
-    const page = known ?? (e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1);
+    const page = known ?? (e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored, paper) ?? 1);
     jump(leafOf(all, entryIndex, page));
   }
 
@@ -488,7 +491,7 @@
 
   // The piece on the stand played back: the bar that sounds is marked, and the
   // pages follow it.  A tap on a bar goes on from there.
-  let listening = $state<{ entry: number; versionId: string } | null>(null);
+  let listening = $state<{ entry: number; versionId: string; paper: number } | null>(null);     // (of several printed parts, the one on the stand)
   let heard = $state<number | null>(null);      // the bar drawn for the one that sounds
   let goOn = $state<number | null>(null);       // where to begin: the bar tapped, or the one it was stopped in
   let listen: ReturnType<typeof Listen> | undefined = $state();
@@ -497,7 +500,7 @@
   async function startListening() {
     settleTurn();
     if (!entry?.versionId || !leaf) return;
-    listening = { entry: leaf.entry, versionId: entry.versionId };
+    listening = { entry: leaf.entry, versionId: entry.versionId, paper: leaf.kind === "page" && entry.surface === "score" ? partOn(entry.drawing, leaf.page) : loadBookmark(entry.pieceId)?.paper ?? 0 };
     heard = goOn = null; turned = 0; panel = null;
     if (entry.surface === "scan" && canScore) setSurface("score");
     await tick();
@@ -507,7 +510,7 @@
   function firstShown(): number {
     const e = listening ? pieces[listening.entry] : null, l = all[shown.find((i) => all[i]?.kind === "page") ?? -1];
     if (!e || l?.kind !== "page") return 0;
-    if (goOn !== null && shown.some((i) => { const s = all[i]; return s.kind === "page" && s.page === entries.pageOfStored(e, goOn!); })) return goOn;
+    if (goOn !== null && shown.some((i) => { const s = all[i]; return s.kind === "page" && s.page === entries.pageOfStored(e, goOn!, listening!.paper); })) return goOn;
     return firstStoredOn(e, l.page) ?? 0;
   }
   async function sounds(measure: number | null) {
@@ -515,15 +518,15 @@
     if (measure === null) { goOn = heard ?? goOn; heard = null; return; }
     const e = listening ? pieces[listening.entry] : null, index = e ? indexOf(e) : null;
     if (!e) return;
-    const bar = index ? drawnFor(index, measure) : null;
+    const paper = listening!.paper, bar = index ? drawnFor(index, measure, paper) : null;
     heard = bar ?? measure;
-    const page = entries.pageOfStored(e, measure);
+    const page = entries.pageOfStored(e, measure, paper);
     if (page !== null && page !== turned) {
       turned = page;
       const to = leafOf(all, listening!.entry, page);
       if (!shown.includes(to)) { jump(to); chrome = false; }
     }
-    const rect = index && heard !== null ? barRect(index, heard) : null;
+    const rect = index && heard !== null ? barRect(index, heard, paper) : null;
     if (rect && cur.fit === "width" && !two) {
       await tick();
       const box = stack?.scrollBox(), paper = stack?.pageEl();
@@ -535,7 +538,7 @@
   }
   function heardOn(l: Leaf): Rect | null {
     if (!listening || l.kind !== "page" || l.entry !== listening.entry) return null;
-    const e = pieces[l.entry], index = e ? indexOf(e) : null, b = heard ?? goOn, rect = index && b !== null ? barRect(index, b) : null;
+    const e = pieces[l.entry], index = e ? indexOf(e) : null, b = heard ?? goOn, rect = index && b !== null ? barRect(index, b, listening.paper) : null;
     return rect && rect.page === l.page ? rect : null;
   }
   const paperOf = (i: number) => stack?.element(i)?.querySelector<HTMLElement>(".paper") ?? null;
@@ -546,7 +549,7 @@
     for (const i of shown) {
       const l = all[i], r = paperOf(i)?.getBoundingClientRect();
       if (l.kind !== "page" || l.entry !== listening!.entry || !r) continue;
-      const b = barUnder(index, l.page, (x - r.left) / r.width, (y - r.top) / r.width);
+      const b = partOn(e!.drawing, l.page) === listening!.paper ? barUnder(index, l.page, (x - r.left) / r.width, (y - r.top) / r.width) : null;
       if (b !== null) { goOn = b; listen?.seek(b); return true; }
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { chrome = !chrome; return true; }      // no tap on the page turns it now
     }
@@ -690,7 +693,7 @@
     settleTurn();
     // Keep the player on the same music while what is turned through changes.
     const l = leaf, e = entry;
-    const bar = l?.kind === "page" && e?.surface === "score" ? firstStoredOn(e, l.page) : null;
+    const bar = l?.kind === "page" && e?.surface === "score" ? firstStoredOn(e, l.page) : null, paper = l?.kind === "page" ? partOn(e?.drawing, l.page) : 0;
     const was = e?.surface;
     await change();
     await tick();
@@ -701,7 +704,7 @@
     if (now?.surface === "score" && was === "score" && bar !== null && now.drawing) {
       // a drawing in another print knows where its pages begin once one is here
       if (!now.drawing.starts.length) await now.drawing.want(page).catch(() => {});
-      page = entries.pageOfStored(now, bar) ?? 1;
+      page = entries.pageOfStored(now, bar, paper) ?? 1;
     }
     at = l.kind === "card" ? all.findIndex((x) => x.kind === "card" && x.entry === l.entry) : leafOf(all, l.entry, page);
     if (at < 0) at = 0;

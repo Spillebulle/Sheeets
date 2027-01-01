@@ -11,6 +11,7 @@
 import type { Preview } from "../editor";
 import { barIn, barRect, laidOut, type Marking, type PageIndex, type Placed, type Rect, type View } from "../marks";
 import type { Entry } from "./entries.svelte";
+import { originsOf, paperOf, paperWith } from "./papers";
 import { aspectOf } from "./stack";
 
 type Boxes = { boxes: PageIndex["boxes"]; unit: number };
@@ -18,6 +19,7 @@ type Boxes = { boxes: PageIndex["boxes"]; unit: number };
 export function sameIndex(a: PageIndex, b: PageIndex): boolean {
   if (a.pages !== b.pages || a.height !== b.height || a.unit !== b.unit || a.boxes.length !== b.boxes.length) return false;
   if (JSON.stringify(a.ends ?? {}) !== JSON.stringify(b.ends ?? {})) return false;
+  if (a.whose !== b.whose && (a.whose ?? []).join() !== (b.whose ?? []).join()) return false;
   for (let k = 0; k < a.boxes.length; k++) {
     const x = a.boxes[k], y = b.boxes[k];
     for (let j = 0; j < 7; j++) if (x[j] !== y[j]) return false;
@@ -29,7 +31,7 @@ export function sameIndex(a: PageIndex, b: PageIndex): boolean {
  *  with the same say may be placed by the same staves. */
 function barsOn(p: Preview): string {
   const from = p.starts?.[p.page - 1] ?? 0, to = p.through ?? p.origins.length;
-  return `${from}:${to}:${p.origins.slice(from, to).join(",")}`;
+  return `${p.whose ? `${paperOf(p, p.page)}/` : ""}${from}:${to}:${p.origins.slice(from, to).join(",")}`;
 }
 /** The version's first bar after a drawn page, where the page says where it ends. */
 function endOf(p: Preview): number | undefined {
@@ -112,9 +114,11 @@ export class Places {
     if (had) return had;
     const got = this.rawOf(p);
     if (!got) return null;
+    // (a page of one printed part: its staves are counted over the whole piece, as the server's index has them)
+    const above = p.sheets?.[paperOf(p, p.page)]?.staff ?? 0;
     const boxes = got.boxes.flatMap((b) => {
       const s = p.origins[b[1]];
-      return s === null || s === undefined ? [] : [[b[0], s, b[2], b[3], b[4], b[5], b[6]] as PageIndex["boxes"][number]];
+      return s === null || s === undefined ? [] : [[b[0], s, b[2] + above, b[3], b[4], b[5], b[6]] as PageIndex["boxes"][number]];
     });
     const made = { boxes, unit: got.unit };
     this.geo.set(p, made);
@@ -149,7 +153,8 @@ export class Places {
     if (!unit && found && boxes.length) unit = found.index.unit;
     // (by page, each page's own order kept: an edit puts the page written last in `held`)
     boxes.sort((a, b) => a[0] - b[0]);
-    const made: PageIndex = { pages: d.pages, width: 1, height: tall, unit: unit || 0.03, boxes, numbers: [], ...(Object.keys(ends).length ? { ends } : {}) };
+    const made: PageIndex = { pages: d.pages, width: 1, height: tall, unit: unit || 0.03, boxes, numbers: [], ...(Object.keys(ends).length ? { ends } : {}),
+      ...(d.whose && d.sheets ? { whose: d.whose, sheets: d.sheets } : {}) };
     // The same object while nothing in it changed: what is laid out by it is not laid out again.
     const index = found && sameIndex(found.index, made) ? found.index : made;
     this.indexes.set(e.key, { at, held, index, bars });
@@ -187,9 +192,10 @@ export class Places {
   doubtsOn(e: Entry, page: number): Rect[] {
     const index = this.indexOf(e);
     if (!index) return [];
-    const out: Rect[] = [];
-    for (const measure of e.doubts) {
-      const rect = barRect(index, measure);
+    const out: Rect[] = [], paper = paperOf(index, page);
+    for (const { measure, part } of e.doubts) {
+      if (e.drawing?.sheets && paperWith(e.drawing, part) !== paper) continue;
+      const rect = barRect(index, measure, paper);
       if (rect && rect.page === page) out.push(rect);
     }
     return out;
@@ -207,18 +213,19 @@ export class Places {
 export function firstStoredOn(e: Entry, page: number): number | null {
   const d = e.drawing, k = d?.starts[page - 1];
   if (!d || k === undefined) return null;
-  return d.now(page)?.origins[k] ?? [...d.shown.values()][0]?.origins[k] ?? k;
+  return d.now(page)?.origins[k] ?? (d.sheets ? originsOf(d, paperOf(d, page)) : [...d.shown.values()][0]?.origins)?.[k] ?? k;
 }
 
-/** Every drawn bar printed with this number: where the numbers begin again with a tune there are several. */
-export function barsNamed(e: Entry, number: string): number[] {
+/** Every drawn bar printed with this number: where the numbers begin again with a tune there are several.
+ *  Of several printed parts, those of `paper`. */
+export function barsNamed(e: Entry, number: string, paper = 0): number[] {
   const wanted = number.trim();
   if (!wanted) return [];
-  return ([...(e.drawing?.shown.values() ?? [])][0]?.numbers ?? []).flatMap((n, i) => (n === wanted ? [i] : []));
+  return (e.drawing?.sheets?.[paper]?.numbers ?? [...(e.drawing?.shown.values() ?? [])][0]?.numbers ?? []).flatMap((n, i) => (n === wanted ? [i] : []));
 }
 
 /** The first of them at or after `from`, else the first anywhere. */
-export function barNamed(e: Entry, number: string, from: number): number | null {
-  const all = barsNamed(e, number);
+export function barNamed(e: Entry, number: string, from: number, paper = 0): number | null {
+  const all = barsNamed(e, number, paper);
   return all.find((k) => k >= from) ?? all[0] ?? null;
 }

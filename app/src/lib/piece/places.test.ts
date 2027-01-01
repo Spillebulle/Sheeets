@@ -73,13 +73,13 @@ describe("markings placed by bar on a drawing that is written on", () => {
     const { e, drawing } = entry(new Map([[1, one], [2, two]]), [stamp(0), stamp(3)]);
     places.keep(one, staves(1)); places.keep(two, staves(2));
     expect(places.layoutOf(e).pages.get(2)).toHaveLength(1);
-    expect(places.doubtsOn({ ...e, doubts: [3] } as unknown as Entry, 2)).toHaveLength(1);
+    expect(places.doubtsOn({ ...e, doubts: [{ measure: 3, part: null }] } as unknown as Entry, 2)).toHaveLength(1);
     // A bar put in on page 2: its drawn bars now stand for other stored bars.
     const written = { ...page(2, SVG2), measures: 5, origins: [0, 1, null, 2, 3], through: 5 } as Preview;
     drawing.state = "v/b";
     drawing.shown = new Map([[1, { ...one, measures: 5, origins: [0, 1, null, 2, 3] }], [2, written]]);
     expect(places.layoutOf(e).pages.get(2) ?? []).toHaveLength(0);
-    expect(places.doubtsOn({ ...e, doubts: [3] } as unknown as Entry, 2)).toHaveLength(0);
+    expect(places.doubtsOn({ ...e, doubts: [{ measure: 3, part: null }] } as unknown as Entry, 2)).toHaveLength(0);
     // page 1, measured, is placed as it was, and the bar not placed on page 2 is not taken
     // for part of page 1's last bar either (a bar is placed in the rest drawn before it)
     expect(places.layoutOf(e).pages.get(1)).toHaveLength(1);

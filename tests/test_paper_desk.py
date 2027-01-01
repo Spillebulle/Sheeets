@@ -117,6 +117,14 @@ def test_the_numbers_told_are_each_part_s_own(three):
     assert [s["bars"] for s in sheets] == [60, 51, 9] and [s["staff"] for s in sheets] == [0, 1, 2]
     assert sheets[1]["origins"][:6] == [0, 1, 2, 3, None, 4] and sheets[0]["origins"][:6] == [0, 1, 2, 3, 4, 5]
     assert shown["printed"] == [["P1"], ["P2"], ["P3"]]
+    for page in range(1, shown["pages"] + 1):       # and what a page says of its bars is of the part it is of
+        one = desk.Desk().preview(three, [], page)
+        own = one["sheets"][one["whose"][page - 1]]
+        assert (one["measures"], one["origins"], one["numbers"]) == (own["bars"], own["origins"], own["numbers"])
+    assert desk.Desk().preview(three, [], focus={"part": 1, "measure": 2})["whose"][:1] == [0]
+    shown = desk.Desk().preview(three, [], focus={"part": 1, "measure": 2})
+    assert shown["whose"][shown["page"] - 1] == 1
+    assert desk.Desk().quick(three, [write("P3", 2)])["measures"] == 9
 
 
 def test_the_bars_that_fill_a_part_up_stay_known(three):

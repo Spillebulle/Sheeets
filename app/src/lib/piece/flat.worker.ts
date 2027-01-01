@@ -236,7 +236,7 @@ async function textOf(key: string): Promise<{ svg: string; span: string } | null
   if (!db) return null;
   const body = await new Promise<Body | undefined>((ok, no) => { const q = db.transaction("pages").objectStore("pages").get(key); q.onsuccess = () => ok(q.result as Body | undefined); q.onerror = () => no(q.error); });
   if (!body) return null;
-  if (!("packed" in body)) return { svg: body.svg, span: spanText(body.starts, body.origins?.length, body.page) };
+  if (!("packed" in body)) return { svg: body.svg, span: spanText(body, body.page) };
   const text = new TextDecoder().decode(await unpack(body.packed));
   return { svg: (JSON.parse(text) as { svg: string }).svg, span: spanIn(text) };
 }

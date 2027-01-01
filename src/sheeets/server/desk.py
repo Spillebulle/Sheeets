@@ -645,8 +645,9 @@ class Desk:
                            state["context"])
         if len(self.bars) > 4000:
             self.bars.clear()
+        found = self.several(state)
         return {"bars": bars, "said": state["said"], "flags": flagged(state),
-                "measures": len(counted(state)),
+                "measures": found[self.papers.pressed(found, ops)].end if found else len(counted(state)),
                 "select": [edits.note_id(parts.index(p), m, n) for p, m, n in state["select"] if p in parts]}
 
     def line(self, shelf, ops: list[dict], how: viewer.Print, where: dict) -> dict | None:

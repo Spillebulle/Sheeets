@@ -144,7 +144,10 @@ class PaperDesk:
             while local >= len(begin[k]):
                 local, k = local - len(begin[k]), k + 1
         elif focus is not None:
-            k, measure = self._whose(found, focus.get("part")) or 0, focus["measure"]
+            parts, part = [p for paper in sorted(found, key=lambda paper: paper.at) for p in paper.parts], focus.get("part")
+            if isinstance(part, int):           # (its place in the file)
+                part = parts[part] if 0 <= part < len(parts) else None
+            k, measure = self._whose(found, part) or 0, focus["measure"]
         elif state["select"]:
             k, measure = self._whose(found, state["select"][0][0]) or 0, state["select"][0][1]
         elif ops:
@@ -157,9 +160,16 @@ class PaperDesk:
         begin[k] = got["starts"] or begin[k]
         if got["svg"] and papers.stamp_of(got["svg"]) is None:
             got["svg"] = papers.stamped(got["svg"], k)
-        return {**self.whole._tell(shelf, state, got.pop("places"), found[k].parts), **got,
+        return {**self.told(shelf, state, got.pop("places"), k), **got,
                 "pages": sum(map(len, begin)), "page": sum(map(len, begin[:k])) + got["page"],
                 "starts": [s for one in begin for s in one], "whose": [j for j, one in enumerate(begin) for _ in one]}
+
+    def told(self, shelf, state: dict, places, k: int) -> dict:
+        """What is told of a state beside a page of one paper: the bars' numbers
+        and where they were are that paper's, which every page is read by."""
+        told = self.whole._tell(shelf, state, places, state["papers"][k].parts)
+        own = told["sheets"][k]
+        return {**told, "measures": own["first"] + own["bars"], **{key: own[key] for key in ("origins", "numbers", "scan_pages")}}
 
     def along(self, name: str, shelf, state: dict, ops: list[dict], how: viewer.Print, where: dict, *more):
         """`line`, `settle` and `plain` of the paper on the screen (`where["paper"]`)."""
@@ -172,7 +182,7 @@ class PaperDesk:
         for one in (got, (got or {}).get("page")):
             if isinstance(one, dict) and "told" in one:
                 now = self.whole.replay(shelf, ops)
-                one["told"] = self.whole._tell(shelf, now, range(where["from"], where["through"]), found[k].parts)
+                one["told"] = self.told(shelf, now, range(where["from"], where["through"]), k)
         return got
 
     def ready(self, state: dict, version_id: str, ops: list[dict]) -> None:

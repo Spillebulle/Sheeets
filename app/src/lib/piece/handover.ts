@@ -2,6 +2,7 @@
 // Edit opens on that page with the same music under the middle of the screen,
 // and Play comes back to the bar Edit left.  Pure functions.
 import type { Zoom } from "../viewer";
+import { pageWith, type Laid } from "./papers";
 
 /** `card`: a set list's card before the entry is on the stand, not its page. */
 export type PlayPlace = { entry: number; page: number; surface: "score" | "scan"; zoom: Zoom; two: boolean; card?: boolean };
@@ -11,12 +12,9 @@ type Box = { width: number; height: number };
  *  shows; on the original, the page of the bar last seen on the reading (a
  *  bar drawn, from 0), and the first page where none was or the drawing does
  *  not know yet where its pages begin. */
-export function deskPage(place: PlayPlace, starts: number[], bookmarkBar: number | null): number {
+export function deskPage(place: PlayPlace, drawn: Laid, bookmarkBar: number | null, paper = 0): number {
   if (place.surface === "score") return place.page;
-  if (bookmarkBar === null || !starts.length) return 1;
-  let at = 0;
-  for (let k = 0; k < starts.length && starts[k] <= bookmarkBar; k++) at = k;
-  return at + 1;
+  return bookmarkBar === null || !drawn.starts?.length ? 1 : pageWith(drawn, bookmarkBar, paper);
 }
 
 /** The stored bar a drawn bar came from (`Preview.origins`), or, for a bar

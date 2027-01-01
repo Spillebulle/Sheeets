@@ -18,6 +18,7 @@
   import { spanDef, stampDef } from "../../lib/stamps";
   import { LAYERS, leafOf, type Leaf, type Settings } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
+  import { paperOf } from "../../lib/piece/papers";
   import { barNamed, barsNamed, type Places } from "../../lib/piece/places.svelte";
   import ViewerPrefs from "../viewer/ViewerPrefs.svelte";
   import Toggle from "../Toggle.svelte";
@@ -116,9 +117,9 @@
     if (!leaf || !entry) return;
     if (gotoBar.trim() && entry.surface === "score" && entry.drawing) {
       const from = leaf.kind === "page" ? entry.drawing.starts[leaf.page - 1] ?? 0 : 0;
-      const k = barNamed(entry, gotoBar, from);
+      const paper = leaf.kind === "page" ? paperOf(entry.drawing, leaf.page) : 0, k = barNamed(entry, gotoBar, from, paper);
       if (k === null) { entries.notice = `There is no bar numbered ${gotoBar.trim()} in this piece.`; return; }
-      onjump(leafOf(all, leaf.entry, entry.drawing.pageOf(k)));
+      onjump(leafOf(all, leaf.entry, entry.drawing.pageOf(k, paper)));
     } else if (gotoPage.trim()) {
       const page = Number.parseInt(gotoPage, 10);
       if (!(page >= 1 && page <= pagesOf(entry))) { entries.notice = `This piece has pages 1 to ${pagesOf(entry)}.`; return; }
@@ -129,8 +130,9 @@
 
   /** The pages with a bar of the number asked for, where there are several such bars: one button each. */
   const sameNumber = $derived.by(() => {
-    const drawing = panel === "goto" && entry?.surface === "score" ? entry.drawing : null, found = drawing ? barsNamed(entry!, gotoBar) : [];
-    return found.length > 1 ? [...new Set(found.map((k) => drawing!.pageOf(k)))] : [];
+    const drawing = panel === "goto" && entry?.surface === "score" ? entry.drawing : null;
+    const paper = leaf?.kind === "page" ? paperOf(drawing, leaf.page) : 0, found = drawing ? barsNamed(entry!, gotoBar, paper) : [];
+    return found.length > 1 ? [...new Set(found.map((k) => drawing!.pageOf(k, paper)))] : [];
   });
 
   // ---------------------------------------------------------------- markings

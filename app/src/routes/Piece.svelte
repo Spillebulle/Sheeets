@@ -31,6 +31,7 @@
   import type { Doubt } from "../lib/doubts";
   import { draftIndex, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
+  import { paperOf, paperWith } from "../lib/piece/papers";
   import { pageOfBar, sameOf } from "../lib/piece/printed";
   import { Scans } from "../lib/pages";
   import { Checking } from "../lib/piece/checking.svelte";
@@ -236,12 +237,12 @@
     if (onStand && mode !== route.mode) untrack(() => replaceRoute(addressFor(mode)));
   });
 
-  /** The bar last seen on the reading, as the drawing numbers its bars. */
-  function bookmarkBar(): number | null {
-    const stored = pieceId ? loadBookmark(pieceId)?.bar ?? null : null, d = entry?.drawing;
-    if (stored === null || !d) return null;
-    const origins = [...d.shown.values()][0]?.origins ?? [], k = origins.indexOf(stored);
-    return k < 0 ? stored : k;
+  /** The bar last seen on the reading, as the drawing numbers its bars, and of which printed part. */
+  function bookmarkBar(): [number | null, number] {
+    const last = pieceId ? loadBookmark(pieceId) : null, stored = last?.bar ?? null, d = entry?.drawing, paper = last?.paper ?? 0;
+    if (stored === null || !d) return [null, paper];
+    const origins = d.sheets?.[paper]?.origins ?? [...d.shown.values()][0]?.origins ?? [], k = origins.indexOf(stored);
+    return [k < 0 ? stored : k, paper];
   }
   // The desk's page follows Play's, so that entering Edit only shows it.
   // In Play it is made ready once the bar is shown, which is where Edit is
@@ -275,7 +276,7 @@
     void d.starts; void d.pages;
     let cancel = () => {};
     const ready = () => untrack(() => {
-      const to = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages));
+      const to = Math.min(Math.max(1, deskPage(p, d, ...bookmarkBar())), Math.max(1, d.pages));
       // as large as Play's, already: a page laid out again at another width at the change was most of it
       const zoom = mode === "play" ? deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 }) : deskZoom;
       if (to === deskAt && zoom === deskZoom && editedAt === p.entry) return;
@@ -347,7 +348,7 @@
     const e = entries.list[p.entry] ?? null, d = e?.drawing;
     if (editedAt !== p.entry) editedAt = p.entry;
     if (e) session = (d && e.version ? editing.sessionOf(e) : null) ?? editing.session(e.pieceId);
-    if (d) deskAt = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages || 1));
+    if (d) deskAt = Math.min(Math.max(1, deskPage(p, d, ...bookmarkBar())), Math.max(1, d.pages || 1));
     const middle = p.surface === "score" && box && rect ? centreOf(p.zoom, { width: box.clientWidth, height: box.clientHeight }, rect) : { fx: 0, fy: 0 };
     deskZoom = deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 });
     // The page drawn and laid out for this is the one shown, in this frame:
@@ -371,14 +372,14 @@
     if (shownPreview) deskAt = shownPreview.page;
     const p = stand?.place();
     if (now === "edit" || left.measure === null || !shownPreview || !p || !entry) return;
-    const stored = storedOf(shownPreview.origins, left.measure);
+    const stored = storedOf(shownPreview.origins, left.measure), paper = paperWith(shownPreview, left.part);
     if (p.surface === "score") {
-      const page = entry.drawing?.pageOf(left.measure) ?? shownPreview.page;
+      const page = entry.drawing?.pageOf(left.measure, paper) ?? shownPreview.page;
       // (a bar of a printed part changed since the save has no place in the version yet: its page is known)
       const known = shownPreview.printed?.length && shownPreview.origins[left.measure] === null ? page : null;
-      if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored, known);
+      if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored, known, paper);
     } else {
-      if (pieceId) { const b = loadBookmark(pieceId); if (b) saveBookmark(pieceId, { ...b, bar: stored }); }
+      if (pieceId) { const b = loadBookmark(pieceId); if (b) saveBookmark(pieceId, { ...b, bar: stored, paper }); }
       const own = stored === null ? null : pageOfBar(entry.version?.printed, left.part, stored);
       if ((own ?? shownPreview.scan_pages[left.measure] ?? p.page) !== p.page) stand?.goToBar(at, stored, own);
     }
@@ -530,7 +531,7 @@
     // what made it slower than the next (Task 21, PC profile at x6).
     const next = (k: number) => { if (k < previews.length) undo = whenIdle(() => {
       const pv = previews[k], b = svgBoxes(pv.svg, pv.page);
-      if (b) for (const span of spannedOf(b.boxes, pv.through, b.unit).spans) toneOf(span);
+      if (b) for (const span of spannedOf(b.boxes, pv.through, b.unit).spans) toneOf(span, pv.page);
       next(k + 1);
     }); };
     next(0);
@@ -627,42 +628,49 @@
     if (now === was || (now.length === was.length && now.every((o, k) => o === was[k]))) return was;
     return (originsHeld = now);
   });
+  /** Those of one of several printed parts; of any other piece, all there are. */
+  const originsIn = (paper: number): (number | null)[] => entry?.drawing?.sheets?.[paper]?.origins ?? origins;
   // What is said about each stored bar, worked out once per change of what is
   // said rather than once per span per page drawn: a span's tone is its bars'.
   type BarSaid = { state: string | null; critical: boolean; ask: boolean; noted: boolean; edited?: boolean };
+  // (of several printed parts each on its own: bar 12 of one is not bar 12 of another.  Any other piece is one)
+  const sheets = $derived(entry?.drawing?.sheets);
+  const paperIn = (part: string | null | undefined) => paperWith({ sheets }, part);
+  const saidOf = (said: Map<number, BarSaid>[], paper: number) => (said[paper] ??= new Map<number, BarSaid>());
   const barsSaid = $derived.by(() => {
-    const c = checking, out = new Map<number, BarSaid>();
+    const c = checking, out: Map<number, BarSaid>[] = [];
     if (!c) return out;
     const f = c.feedback;
-    const at = (m: number): BarSaid => {
-      let b = out.get(m);
-      if (!b) out.set(m, b = { state: f ? columnState(f, m) : null, critical: false, ask: false, noted: false });
+    const at = (m: number, part: string | null | undefined): BarSaid => {
+      const paper = paperIn(part), said = saidOf(out, paper);
+      let b = said.get(m);
+      if (!b) said.set(m, b = { state: f ? columnState(f, m, sheets?.[paper]?.parts) : null, critical: false, ask: false, noted: false });
       return b;
     };
     for (const d of c.version.doubts) {
       if (d.measure === null || d.measure === undefined) continue;
-      const b = at(d.measure);
+      const b = at(d.measure, d.part);
       if (d.state === "wrong" || d.state === "suggestion") b.critical = true;
       if (toAnswer(d)) b.ask = true;
     }
-    if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure).noted = true;
+    if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure, r.part).noted = true;
     // (changed since the reading: a right bar among them is one the owner corrected)
-    if (f) for (const ch of f.changes ?? []) if (typeof ch.new === "number") at(ch.new).edited = true;
+    if (f) for (const ch of f.changes ?? []) if (typeof ch.new === "number") at(ch.new, ch.part).edited = true;
     return out;
   });
   // Held behind Play from the time Check is made ready, so that what the idle
   // work above fills in (`toneOf`) is still there at the first entry: a
   // derived nothing reads is worked out again when it is next read.
   $effect(() => { if (checking) void barsSaid; });
-  function toneOf(span: Span): { tone: Tone; noted: boolean; corrected: boolean } {
-    const c = checking, first = storedOf(origins, span.first);
+  function toneOf(span: Span, page: number): { tone: Tone; noted: boolean; corrected: boolean } {
+    const paper = paperOf(entry?.drawing, page), origins = originsIn(paper), c = checking, first = storedOf(origins, span.first);
     if (!c || first === null) return { tone: null, noted: false, corrected: false };
-    const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback, said = barsSaid;
+    const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback, said = saidOf(barsSaid, paper);
     let critical = false, unclear = false, ask = false, noted = false, open = false, any = false, edited = false;
     for (let m = first; m <= last; m++) {
       // (a bar nothing is said of has its column's state worked out once, here)
       let b = said.get(m);
-      if (!b && f) said.set(m, b = { state: columnState(f, m), critical: false, ask: false, noted: false });
+      if (!b && f) said.set(m, b = { state: columnState(f, m, sheets?.[paper]?.parts), critical: false, ask: false, noted: false });
       const state = b ? b.state : null;
       if (state !== null) { any = true; if (state === "wrong") critical = true; else if (state === "unclear") unclear = true; else if (state === "open") open = true; }
       if (b) { critical ||= b.critical; ask ||= b.ask; noted ||= b.noted; edited ||= !!b.edited; }
@@ -673,21 +681,22 @@
   /** A tap on a bar of the reading: that bar, of the part whose staff it fell
    *  on; with Shift (or "Up to…" pressed) the selection up to it; where a
    *  text waits for its bar, written there (`Checking.tapBar`). */
-  function tapMusic(span: Span, staff: number, extend = false) {
-    const c = checking, first = storedOf(origins, span.first);
+  function tapMusic(span: Span, staff: number, extend = false, page = place?.page ?? 1) {
+    const paper = paperOf(entry?.drawing, page), origins = originsIn(paper), c = checking, first = storedOf(origins, span.first);
     if (!c || first === null) return;
-    const part = (c.feedback ? partOfStaff(c.feedback.bars, staff) : null) ?? c.version.doubts.find((d) => d.part)?.part ?? "P1";
+    const part = (c.feedback ? partOfStaff(c.feedback.bars, (sheets?.[paper]?.staff ?? 0) + staff) : null) ?? c.version.doubts.find((d) => d.part)?.part ?? "P1";
     pin = null;
     c.tapBar({ part, measure: first, upTo: Math.max(first, storedOf(origins, span.last) ?? first) }, extend);
   }
-  const chosenDrawn = $derived(checking?.bar ? draftIndex(origins, checking.bar.measure) : null);
+  const chosenPaper = $derived(paperIn(checking?.bar?.part));
+  const chosenDrawn = $derived(checking?.bar ? draftIndex(originsIn(chosenPaper), checking.bar.measure) : null);
   // (several bars selected together are all outlined; a multi-bar rest is one drawn bar already)
-  const chosenTo = $derived(checking?.bar?.wide ? draftIndex(origins, checking.bar.upTo) : null);
+  const chosenTo = $derived(checking?.bar?.wide ? draftIndex(originsIn(chosenPaper), checking.bar.upTo) : null);
   // The bars' colours come a frame after Check is entered: a rectangle for every
   // bar was the largest part of the press's own frame (36 of 52 ms of script on
   // the PC at x6, 2026-12-22).  Left, they go at once (`Stand.perPage` asks for Check).
   const toned = following(() => mode === "check");
-  const checkMarks = $derived(checking && toned.now ? { tones: { look: toneOf, chosen: chosenDrawn, chosenTo }, ontapbar: tapMusic } : null);
+  const checkMarks = $derived(checking && toned.now ? { tones: { look: toneOf, chosen: chosenDrawn, chosenTo, ...(chosenPaper ? { paper: chosenPaper } : {}) }, ontapbar: tapMusic } : null);
 
   // Where the bars are on the original, as rows CheckLayout taps through:
   // a part's staves counted from the top, as the reading's.
@@ -756,12 +765,12 @@
     const there = placeOf(shownCheck, b)?.page ?? pageOfBar(shownCheck.checking.version.printed, b.part, b.measure);
     void (there && there !== scanPage ? showScan(there) : Promise.resolve()).then(() => tick()).then(() => layoutEl?.showMark());
     if (checkEditing) {
-      const m = draftIndex(origins, b.measure), p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b.part) ?? 0);
+      const m = draftIndex(originsIn(paperIn(b.part)), b.measure), p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b.part) ?? 0);
       if (m !== null) void surface?.jumpTo(p, m);
       return;
     }
-    const page = entries.pageOfStored(entry, b.measure), p = stand?.place();
-    if (page !== null && p && page !== p.page) stand?.goToBar(at, b.measure);
+    const paper = paperIn(b.part), page = entries.pageOfStored(entry, b.measure, paper), p = stand?.place();
+    if (page !== null && p && page !== p.page) stand?.goToBar(at, b.measure, null, paper);
     // (as the frame begins, when all that changed for the press is in: asked before, the page was laid out twice)
     requestAnimationFrame(() => barInSight(b.measure));
   }

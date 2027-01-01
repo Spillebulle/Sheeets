@@ -21,7 +21,7 @@
     tones?: PageTones | null;
     doubts?: PageRect[];
     heard?: PageRect | null;
-    ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
+    ontapbar?: (bars: Span, staff: number, extend?: boolean, page?: number) => void;
     onpresented?: () => void;
     /** A page of the original: its picture, drawn into a canvas, instead of the reading. */
     scan?: { picture: Picture | null; problem?: string };

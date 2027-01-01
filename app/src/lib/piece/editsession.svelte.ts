@@ -14,6 +14,7 @@
 // The page a press drew goes to the live drawing (`drawing.edited`), which
 // keeps every other page the press could not have changed.  So the session's
 // `view` must be the drawing's print.
+import { paperOf } from "./papers";
 import { ApiError } from "../api";
 import { printAddress } from "../desk";
 import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
@@ -29,6 +30,8 @@ import { whenQuiet } from "../quiet";
  *  now, the same bar in the parts beside it and the part's bars round it. */
 export type Ahead = { was: Bar; now: Foreseen; others: Bar[]; around: [Bar | null, Bar | null] };
 
+/** Which of several printed parts a page is of, for the editor to draw its line (`paper_desk.along`). */
+const ofPaper = (p: Preview) => (p.whose ? { paper: paperOf(p, p.page) } : {});
 export type Where = { page?: number; focus?: { part: number; measure: number } };
 export const UNREACHABLE = "Editing needs the server or this device's editor, and neither can be reached. Play still works.";
 
@@ -624,7 +627,7 @@ export class EditSession {
     this.notMeasured = whenQuiet(() => {
       const e = this.exact, { version, ops, from } = this.target(), since = this.since(from);
       if (!e || !since || !this.stood || !e.preview.frame) return;
-      const where = { from: since.lines[0], through: e.preview.through, first: since.lines[0], end: since.lines[1] ?? e.preview.through, ...since };
+      const where = { from: since.lines[0], through: e.preview.through, first: since.lines[0], end: since.lines[1] ?? e.preview.through, ...since, ...ofPaper(e.preview) };
       void this.desk.ruler!(version, ops, this.view, where).then((plain) => {
         // (as long as no other page was drawn meanwhile: the ones put together from it since say so themselves)
         if (this.exact === e && plain) { e.preview.frame = { ...(e.preview.frame as object), plain }; this.unmeasured = false; }
@@ -688,7 +691,7 @@ export class EditSession {
           const on = this.preview, bars = this.unshown, now = this.history, at = this.asked, moves = this.moves;
           const where = on && bars?.size ? lineOf(on.svg, bars, on.through) : null;
           if (!on || !where) continue;
-          const { version, ops, from } = this.target(), drawn = [...bars!], since = this.since(from), asked = { ...where, ...since };
+          const { version, ops, from } = this.target(), drawn = [...bars!], since = this.since(from), asked = { ...where, ...since, ...ofPaper(on) };
           const still = () => !this.past(now) && at === this.asked && moves === this.moves;
           const got = await this.desk.line!<Line<Bar>>(version, ops, this.view, asked).finally(() => after);
           if (!got && still()) { this.misses += 1; performance.mark?.("page not settled: no line"); }
@@ -789,7 +792,9 @@ export class EditSession {
     const steps = [...was.slice(same), ...now.slice(same)], local = steps.every((step) => step.every(inside));
     const bars = local ? steps.flat().map((o) => o.measure) : [];
     this.drawnFor = of;
-    this.drawing.edited(got, { local, bars: local && bars.every((b) => typeof b === "number") ? bars as number[] : null });
+    const named = steps.flat().map((o) => (o.alone as string[] | undefined) ?? (o.part ? [o.part] : null));
+    this.drawing.edited(got, { local, bars: local && bars.every((b) => typeof b === "number") ? bars as number[] : null,
+      parts: got.sheets && named.every((p) => !!p) ? (named as string[][]).flat() : null });
   }
 
   private refusedOp(e: unknown): number | null {

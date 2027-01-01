@@ -190,7 +190,7 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
       const body = await shelf.page(key);
       if (!body) { if (shelf.metas.get(key) === meta) take(key); return null; }
       let page = "packed" in body ? JSON.parse(await unpacked(body.packed)) as Preview : body;
-      if (!meta.span && !("over" in body && body.over)) { const span = spanText(page.starts, page.origins?.length, page.page); if (span) meta.span = span; }
+      if (!meta.span && !("over" in body && body.over)) { const span = spanText(page, page.page); if (span) meta.span = span; }
       if ("over" in body && body.over) page = { ...page, ...body.over };
       meta.read = ++tick;
       delete meta.spare;
@@ -225,9 +225,9 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
       const body = await shelf.page(from);
       if (!body || shelf.metas.get(from) !== meta) return false;
       const packed = "packed" in body;
-      const was = meta.span ?? (packed ? spanIn(await unpacked(body.packed)) : spanText(body.starts, body.origins?.length, body.page));
+      const was = meta.span ?? (packed ? spanIn(await unpacked(body.packed)) : spanText(body, body.page));
       if (was !== span) return false;
-      const now: Meta = { bytes: meta.bytes, read: ++tick, id: meta.id ?? newId(), span: spanText(over.starts, over.origins?.length, over.page ?? 0) || span, ...(meta.by ? { by: meta.by } : {}), ...(meta.glance ? { glance: meta.glance } : {}) };
+      const now: Meta = { bytes: meta.bytes, read: ++tick, id: meta.id ?? newId(), span: spanText(over, over.page ?? 0) || span, ...(meta.by ? { by: meta.by } : {}), ...(meta.glance ? { glance: meta.glance } : {}) };
       add(to, now);
       try { await shelf.write(to, packed ? { packed: body.packed, over: { ...body.over, ...over } } : { ...body, ...over }, now); }
       catch (error) { if (shelf.metas.get(to) === now) take(to); throw error; }
@@ -235,7 +235,7 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
     },
     async put(key, page) {
       const text = JSON.stringify(page);
-      const span = spanText(page.starts, page.origins?.length, page.page);
+      const span = spanText(page, page.page);
       if (!shelf.pack) { await put(key, page, text.length, {}, span); return; }
       const body = await shelf.pack(text);
       await put(key, { packed: body }, body.byteLength, {}, span);

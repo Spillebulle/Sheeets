@@ -62,6 +62,9 @@ export type Preview = {
   printed?: string[][];
   /** The first bar of each page drawn this way, from 0 (`desk.Desk.preview`). */
   starts: number[];
+  /** Of a piece of several printed parts one after another: which of them each page is of, and the
+   *  bars of each (`piece/papers.ts`).  `origins`, `numbers`, `measures` and `scan_pages` are then the page's own part's. */
+  whose?: number[]; sheets?: import("./piece/papers").Sheet[];
   /** How it was laid out, from an editor that can tell a page by its lines (`desk.Desk.settle`). */
   frame?: unknown;
   select: string[]; scan_pages: (number | null)[];
@@ -78,10 +81,12 @@ const WHOLE = new Set(["insert-bar", "duplicate-bar", "delete-bar", "delete-bars
  *  part is a paper of its own, so what would go through a whole score goes into
  *  the ones chosen (`alone`, `edits._in_one_printed_part`).  `ids` are the parts
  *  the selection is in.  Any other piece's edits come back as they are. */
-export function inPrinted(step: Op[], printed: string[][] | undefined, ids: () => string[]): Op[] {
-  if (!printed?.length || !step.some((o) => WHOLE.has(o.op))) return step;
+export function inPrinted(step: Op[], printed: string[][] | undefined, ids: () => string[], apart = false): Op[] {
+  // (`apart`: each on pages of its own, where a line or a page begins in one of them only)
+  const whole = (o: Op) => WHOLE.has(o.op) || (apart && (o.op === "break" || o.op === "movement"));
+  if (!printed?.length || !step.some(whole)) return step;
   return step.map((o) => {
-    if (!WHOLE.has(o.op) || (o.op === "key" && o.part)) return o;
+    if (!whole(o) || (o.op === "key" && o.part)) return o;
     const chosen = o.part ? [o.part] : ids(), alone = printed.filter((p) => p.some((id) => chosen.includes(id))).flat();
     // (music of several staves laid over as many parts stays what it was)
     if (o.op === "paste" && (!o.new || ((o.passage as { staves?: unknown[] } | undefined)?.staves?.length ?? 1) > alone.length)) return o;

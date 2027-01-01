@@ -20,6 +20,7 @@ import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
 import { between, whenQuiet } from "../quiet";
 import { pageKey, stateKey, type KeptStore } from "./kept";
+import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, type Laid } from "./papers";
 import { spanText } from "./spans";
 
 /** Page drawings held in memory at most, over every drawing (the plan's
@@ -72,9 +73,26 @@ type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op
   fills?: boolean; fillQuiet?: number; againQuiet?: number };
 type Asked = { page: number; kept: boolean };
 
-/** The bars of page `p` (from 1): first, and the first after it. */
-const span = (starts: number[], total: number, p: number): [number, number] | null =>
-  p >= 1 && p <= starts.length ? [starts[p - 1], starts[p] ?? total] : null;
+/** Whether page `p` holds the very same bars of the stored version as it did. */
+function sameBars(was: Laid, now: Laid, p: number): boolean {
+  const before = barsOn(was, p), after = barsOn(now, p), k = paperOf(was, p);
+  if (!before || !after || k !== paperOf(now, p) || before[0] !== after[0] || before[1] !== after[1]) return false;
+  const old = originsOf(was, k), fresh = originsOf(now, k);
+  for (let m = before[0]; m < before[1]; m++) if (old[m] !== fresh[m]) return false;
+  return true;
+}
+/** Whether it begins and ends where it did. */
+function sameSpan(was: Laid, now: Laid, p: number): boolean {
+  const before = barsOn(was, p), after = barsOn(now, p);
+  return !!before && !!after && paperOf(was, p) === paperOf(now, p) && before[0] === after[0] && before[1] === after[1];
+}
+
+/** What a page says of the whole, as an edit left it: where the pages begin, and its own part's bars. */
+function toldOf(got: Preview, now: Laid, page: number): Partial<Preview> {
+  const own = ownOf(now, page);
+  return { starts: now.starts, origins: got.origins, measures: got.measures, numbers: got.numbers, ...(own ? { ...own, whose: now.whose, sheets: now.sheets } : {}),
+    through: barsOn(now, page)?.[1] ?? got.measures };
+}
 
 export class Drawing {
   /** The state drawn: the version, and a hash of the edits not sent yet (`stateKey`). */
@@ -82,6 +100,9 @@ export class Drawing {
   pages = $state(0);
   /** The first bar of each page, from 0. */
   starts = $state.raw<number[]>([]);
+  /** Of a piece of several printed parts: which of them each page is of, and their bars (`papers.ts`). */
+  whose = $state.raw<number[] | undefined>(undefined);
+  sheets = $state.raw<Preview["sheets"]>(undefined);
   /** The pages drawn and held, by number from 1. */
   shown = $state.raw(new Map<number, Preview>());
   /** The print drawn in (`printAddress`): an edit session draws its pages in the same one. */
@@ -93,7 +114,7 @@ export class Drawing {
   private version: string;
   private viewNow: Record<string, string>;
   private print: string;
-  private origins: (number | null)[] = [];
+  origins: (number | null)[] = [];
   private ready: number[] = [];                 // the pages a turn can reach
   private queue: Asked[] = [];
   private pumping: Promise<void> | null = null;
@@ -114,8 +135,8 @@ export class Drawing {
   private notAgain: () => void = () => {};
   // Pages no edit since `state` has touched, whose drawings on the device
   // under that state's name are those of this one too (`untouched`).
-  private since: { state: string; pages: Set<number>; starts: number[]; total: number } | null = null;
-  private whole: Partial<Preview> = {};
+  private since: { state: string; pages: Set<number>; laid: Laid } | null = null;
+  private whole: (page: number) => Partial<Preview> = () => ({});
   private edits = false;                        // Edit is on the screen
   private made = false;                         // a version was made here
   private ids = new Map<number, string>();      // what the store calls each page held (`KeptStore.idOf`)
@@ -200,7 +221,7 @@ export class Drawing {
     if (!id || !this.starts.length) return id;
     const span = this.kept.spanOf(key);
     // (kept from before the pages moved: another page's bars are on it)
-    return span === null || span === spanText(this.starts, this.origins.length, page) ? id : null;
+    return span === null || span === spanText(this.laid, page) ? id : null;
   }
   /** The name of a page no edit has touched, not put under this state's name
    *  yet: the one it had, which it keeps (`carry`).  They are put there one
@@ -210,7 +231,7 @@ export class Drawing {
     const s = this.since;
     if (!s?.pages.has(page)) return null;
     const key = pageKey(s.state, this.print, page), id = this.kept.idOf(key);
-    return id && this.kept.spanOf(key) === spanText(s.starts, s.total, page) ? id : null;
+    return id && this.kept.spanOf(key) === spanText(s.laid, page) ? id : null;
   }
   /** The picture worker read the page and says which bars it holds. */
   spanIs(page: number, id: string, span: string): void { this.kept.spanIs(this.keyOf(page), id, span); }
@@ -246,11 +267,12 @@ export class Drawing {
     this.fillSoon();
   }
 
-  pageOf(measure: number): number {
-    let at = 0;
-    for (let k = 0; k < this.starts.length && this.starts[k] <= measure; k++) at = k;
-    return at + 1;
-  }
+  /** The page a bar is on: of several printed parts, a bar of `paper`. */
+  pageOf(measure: number, paper = 0): number { return pageWith(this.laid, measure, paper); }
+
+  /** Where the pages begin and whose they are. */
+  private get laid(): Laid { return { starts: this.starts, origins: this.origins, whose: this.whose, sheets: this.sheets }; }
+  private lay(l: Laid): void { this.starts = l.starts ?? []; this.origins = l.origins ?? []; this.whose = l.whose; this.sheets = l.sheets; }
 
   /** A press drew its page: that page replaced, and another page kept only
    *  where it begins at the same bar, ends at the same bar and its bars are
@@ -269,26 +291,22 @@ export class Drawing {
    *  drawing now is.  The ready pages let go are asked again.  Nothing is
    *  written to the kept store here: the press is what can least afford it
    *  (`saved` does). */
-  edited(got: Preview, opts: { local?: boolean; bars?: number[] | null } = {}): void {
-    this.untouched(got, opts.bars ?? null);
+  edited(got: Preview, opts: { local?: boolean; bars?: number[] | null; parts?: string[] | null } = {}): void {
+    // Of several printed parts, a page of one no edit was made in is as it was (`parts`: those edited; null where it may be any).
+    const into = opts.parts && got.sheets ? new Set(opts.parts.map((id) => paperWith(got, id))) : null;
+    const reached = (p: number) => !into || into.has(paperOf(got, p));
+    this.untouched(got, opts.bars ?? null, into && reached);
     this.state = stateKey(this.version, this.unsent());
-    const was = this.starts, wasOrigins = this.origins;
-    const now = got.starts ?? was, nowOrigins = got.origins;
-    const mine = span(now, nowOrigins.length, got.page);
+    const was = this.laid, now: Laid = { starts: got.starts ?? was.starts, origins: got.origins, whose: got.whose, sheets: got.sheets };
+    const mine = barsOn(now, got.page);
     const at = this.editedBar(got);
     // (no bar known: the page before may have been reached)
     const reachesBack = !mine || at === null || at === mine[0] || !!opts.bars?.includes(mine[0]);
     const held = new Map<number, Preview>();
     for (const [p, page] of this.shown) {
       if (p === got.page || this.stale.has(p)) continue;
-      if (p > got.page && !opts.local) continue;
-      if (p === got.page - 1 && reachesBack) continue;
-      const before = span(was, wasOrigins.length, p), after = span(now, nowOrigins.length, p);
-      if (before && after && before[0] === after[0] && before[1] === after[1]
-        && wasOrigins.slice(before[0], before[1]).every((o, k) => o === nowOrigins[before[0] + k])) {
-        held.set(p, { ...page, pages: got.pages, starts: now, origins: nowOrigins, measures: got.measures,
-          numbers: got.numbers, flags: got.flags, through: now[p] ?? got.measures });
-      }
+      if (reached(p) && ((!opts.local && (p > got.page || paperOf(now, p) !== paperOf(now, got.page))) || (p === got.page - 1 && reachesBack))) continue;
+      if (sameBars(was, now, p)) held.set(p, { ...page, pages: got.pages, flags: got.flags, ...toldOf(got, now, p) });
     }
     held.set(got.page, got);
     this.ids.clear();
@@ -301,8 +319,7 @@ export class Drawing {
     this.stored.clear();
     this.order = this.order.filter((p) => held.has(p) && p !== got.page).concat(got.page);
     this.pages = got.pages;
-    this.starts = now;
-    this.origins = nowOrigins;
+    this.lay(now);
     this.shown = held;
     this.touch(got.page);
     Drawing.makeRoom(this, got.page);
@@ -360,8 +377,7 @@ export class Drawing {
     for (const p of this.shown.keys()) this.stale.add(p);
     // where the old version's pages began is not where the new one's do:
     // taken again from the first page drawn or kept for it
-    this.starts = [];
-    this.origins = [];
+    this.lay({});
     this.queue = [];
     this.open();
     const ready = [...this.ready];
@@ -392,8 +408,7 @@ export class Drawing {
     this.order = [];
     this.stale.clear();
     this.stored.clear();
-    this.starts = [];
-    this.origins = [];
+    this.lay({});
     this.pages = 0;
     this.queue = [];
     this.open();
@@ -407,20 +422,17 @@ export class Drawing {
    *  A page keeps its drawing only where it holds the very same bars, and
    *  neither they nor the one before or after them were among those changed
    *  (a tie, a slur, a sign's meaning reach over a barline). */
-  private untouched(got: Preview, bars: number[] | null): void {
-    const was = this.starts, wasOrigins = this.origins, now = got.starts ?? was;
-    this.whole = { pages: got.pages, starts: now, origins: got.origins, measures: got.measures, numbers: got.numbers, flags: got.flags };
-    if (!bars || !was.length) { this.since = null; if (!bars) this.barred = stateKey(this.version, this.unsent()); return; }
+  private untouched(got: Preview, bars: number[] | null, reached: ((page: number) => boolean) | null): void {
+    const was = this.laid, now: Laid = { starts: got.starts ?? was.starts, origins: got.origins, whose: got.whose, sheets: got.sheets };
+    this.whole = (page) => ({ pages: got.pages, flags: got.flags, ...toldOf(got, now, page) });
+    if ((!bars && !reached) || !was.starts!.length) { this.since = null; if (!bars) this.barred = stateKey(this.version, this.unsent()); return; }
     if (!this.since) {
       if (this.barred === this.state) { this.barred = stateKey(this.version, this.unsent()); return; }
-      this.since = { state: this.state, pages: new Set(was.map((_, k) => k + 1)), starts: was, total: wasOrigins.length };
+      this.since = { state: this.state, pages: new Set(was.starts!.map((_, k) => k + 1)), laid: was };
     }
     for (const p of [...this.since.pages]) {
-      const before = span(was, wasOrigins.length, p), after = span(now, got.origins.length, p);
-      const same = before && after && before[0] === after[0] && before[1] === after[1]
-        && wasOrigins.slice(before[0], before[1]).every((o, k) => o === got.origins[before[0] + k])
-        && !bars.some((b) => b >= before[0] - 1 && b <= before[1]);
-      if (!same) this.since.pages.delete(p);
+      const on = barsOn(was, p);
+      if (!on || !sameBars(was, now, p) || ((!reached || reached(p)) && (!bars || bars.some((b) => b >= on[0] - 1 && b <= on[1])))) this.since.pages.delete(p);
     }
   }
   // (an edit that may have reached anywhere: no page is known to be as it was until its state is a version)
@@ -432,9 +444,7 @@ export class Drawing {
     if (!s?.pages.has(page) || s.state === to) return false;
     const key = pageKey(to, print, page);
     if (this.kept.has(key)) return true;
-    const starts = this.whole.starts ?? this.starts, total = this.whole.origins?.length ?? 0;
-    const done = await this.kept.carry(pageKey(s.state, print, page), key,
-      { ...this.whole, page, through: starts[page] ?? this.whole.measures }, spanText(s.starts, s.total, page)).catch(() => false);
+    const done = await this.kept.carry(pageKey(s.state, print, page), key, { ...this.whole(page), page }, spanText(s.laid, page)).catch(() => false);
     if (done) stock.n += 1;
     return done;
   }
@@ -581,17 +591,17 @@ export class Drawing {
       // held whose bars that moves is drawn again: kept as it was, it
       // showed bars the page before now holds too (the owner, 2026-12-12:
       // a page break taken out, its bars on "end of page 3 and start of page 4").
-      const total = got.origins.length, again: number[] = [];
+      const was = this.laid, again: number[] = [];
+      const now: Laid = { starts: got.starts, origins: got.origins, whose: got.whose, sheets: got.sheets };
       for (const p of this.shown.keys()) {
         if (p === page || this.stale.has(p)) continue;
-        const before = span(this.starts, total, p), after = span(got.starts, total, p);
-        if (!before || !after || before[0] !== after[0] || before[1] !== after[1]) {
+        if (!sameSpan({ ...was, origins: now.origins }, now, p)) {
           this.stale.add(p);
           this.stored.delete(p);
           if (this.ready.includes(p)) again.push(p);
         }
       }
-      this.starts = got.starts;
+      this.lay(now);
       if (again.length) this.askAgain(again);
     }
     if (!fromKept || !this.origins.length) this.origins = got.origins;
@@ -607,9 +617,7 @@ export class Drawing {
   /** A page kept that begins or ends elsewhere than the pages now do. */
   private movedSince(page: number, got: Preview): boolean {
     if (!this.starts.length || !got.starts) return false;
-    const total = got.origins.length;
-    const was = span(got.starts, total, page), now = span(this.starts, total, page);
-    return !was || !now || was[0] !== now[0] || was[1] !== now[1];
+    return !sameSpan(got, { ...this.laid, origins: got.origins }, page);
   }
 
   /** Ready pages drawn again after what is still to ask, not in its place. */

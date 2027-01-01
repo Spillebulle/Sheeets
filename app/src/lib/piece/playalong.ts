@@ -3,6 +3,7 @@
 // moves by itself, so the bars in view: the first of them, the others' sounds
 // offered beside it.  Pure but for the entry's drawing, which it only reads.
 import type { Entry } from "./entries.svelte";
+import { paperOf } from "./papers";
 import { firstStoredOn } from "./places.svelte";
 import { barsRead } from "./printed";
 
@@ -10,7 +11,7 @@ import { barsRead } from "./printed";
  *  with) the second; on the original, by the page of it each bar is read from. */
 export function barsOnPages(e: Entry, pages: readonly number[]): [number, number] | null {
   if (!pages.length) return null;
-  const low = Math.min(...pages), high = Math.max(...pages);
+  const low = Math.min(...pages);
   if (e.surface === "scan") {
     if (e.version?.printed?.length) return barsRead(e.version.printed, pages);
     const p = e.drawing ? [...e.drawing.shown.values()][0] : null;
@@ -20,7 +21,9 @@ export function barsOnPages(e: Entry, pages: readonly number[]): [number, number
   }
   const from = firstStoredOn(e, low);
   if (from === null) return null;
-  return [from, firstStoredOn(e, high + 1) ?? Number.MAX_SAFE_INTEGER];
+  // (the next printed part counts its bars from its own first)
+  const paper = paperOf(e.drawing, low), last = pages.filter((p) => paperOf(e.drawing, p) === paper).reduce((a, b) => Math.max(a, b), low);
+  return [from, (paperOf(e.drawing, last + 1) === paper ? firstStoredOn(e, last + 1) : null) ?? Number.MAX_SAFE_INTEGER];
 }
 
 /** The bar the keys follow. */

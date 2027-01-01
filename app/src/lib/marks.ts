@@ -41,6 +41,9 @@ export type PageIndex = {
    *  across the end of its page, so a bar on a page not measured yet is in no
    *  place rather than in the last bar of the page before (Task 21 review). */
   ends?: Record<number, number>;
+  /** Of a piece of several printed parts one after another: which of them each page is of,
+   *  and each one's first staff, counted over the whole piece as the boxes' staves are. */
+  whose?: number[]; sheets?: { staff: number; numbers?: (string | null)[] }[];
 };
 
 export type ScoreView = { surface: "score"; version: string; index: PageIndex; maps: Record<string, (number | null)[]> };
@@ -50,18 +53,31 @@ export type View = ScoreView | ScanView;
 export type Spot = { page: number; x: number; y: number; unit: number };
 
 type BoxRow = PageIndex["boxes"][number];
-const lookups = new WeakMap<PageIndex, { by: Map<string, BoxRow>; bars: number[]; first: Map<number, BoxRow> }>();
+type Lookup = { by: Map<string, BoxRow>; bars: number[]; first: Map<number, BoxRow> };
+const lookups = new WeakMap<PageIndex, Lookup[]>();
 
-function lookup(index: PageIndex) {
-  let found = lookups.get(index);
+/** The printed part a page is of, and the one a staff is in: 0 in a piece like any other. */
+const paperAt = (index: PageIndex, page: number): number => index.whose?.[page - 1] ?? 0;
+function paperIn(index: PageIndex, staff: number): number {
+  let at = 0;
+  for (let k = 1; k < (index.sheets?.length ?? 0); k++) if (index.sheets![k].staff <= staff) at = k;
+  return at;
+}
+
+/** The boxes of one printed part, by bar: each counts its bars from its own first. */
+function lookup(index: PageIndex, paper: number): Lookup {
+  const every = lookups.get(index) ?? [];
+  let found = every[paper];
   if (!found) {
     const by = new Map<string, BoxRow>(), first = new Map<number, BoxRow>();
     for (const box of index.boxes) {
+      if (paperAt(index, box[0]) !== paper) continue;
       by.set(`${box[1]}/${box[2]}`, box);
       if (!first.has(box[1])) first.set(box[1], box);
     }
     found = { by, first, bars: [...first.keys()].sort((a, b) => a - b) };
-    lookups.set(index, found);
+    every[paper] = found;
+    lookups.set(index, every);
   }
   return found;
 }
@@ -74,7 +90,7 @@ function band(box: BoxRow, unit: number): [number, number] {
 /** The box a bar is drawn in.  A bar inside a multi-bar rest is not drawn by
  *  itself: it is at the bar the rest is drawn as, the nearest one before. */
 function boxOf(index: PageIndex, measure: number, staff: number): BoxRow | null {
-  const { by, first, bars } = lookup(index);
+  const { by, first, bars } = lookup(index, paperIn(index, staff));
   let at = measure;
   if (!first.has(at)) {
     let lo = 0, hi = bars.length - 1, best = -1;
@@ -277,22 +293,22 @@ export function spanBetween(view: View, page: number, x1: number, y1: number, x2
 }
 
 /** The page a bar is on, for "go to bar": by its place in the file. */
-export function pageOfBar(index: PageIndex, measure: number): number | null {
-  return boxOf(index, measure, 0)?.[0] ?? null;
+export function pageOfBar(index: PageIndex, measure: number, staff = 0): number | null {
+  return boxOf(index, measure, staff)?.[0] ?? null;
 }
 
 /** The bars drawn on a page, in order.  A multi-bar rest is drawn as one and
  *  stands for the bars up to the next one drawn. */
 export function spansOf(index: PageIndex, page: number): { first: number; last: number }[] {
-  const { first, bars } = lookup(index);
-  const end = index.ends?.[page] ?? Infinity;
-  return bars.map((bar, k) => ({ first: bar, last: Math.max(bar, Math.min(bars[k + 1] ?? index.numbers.length, end) - 1) }))
+  const paper = paperAt(index, page), { first, bars } = lookup(index, paper);
+  const end = index.ends?.[page] ?? Infinity, numbers = index.sheets?.[paper]?.numbers ?? index.numbers;
+  return bars.map((bar, k) => ({ first: bar, last: Math.max(bar, Math.min(bars[k + 1] ?? numbers.length, end) - 1) }))
     .filter((span) => first.get(span.first)![0] === page);
 }
 
 /** The bar that is drawn for one: itself, or the multi-bar rest it is in. */
-export function drawnFor(index: PageIndex, measure: number): number | null {
-  const { bars } = lookup(index);
+export function drawnFor(index: PageIndex, measure: number, paper = 0): number | null {
+  const { bars } = lookup(index, paper);
   let best: number | null = null;
   for (const bar of bars) if (bar <= measure) best = bar; else break;
   return best;
@@ -302,7 +318,7 @@ export function drawnFor(index: PageIndex, measure: number): number | null {
 export function barUnder(index: PageIndex, page: number, x: number, y: number): number | null {
   let best: number | null = null, near = 0.06;
   for (const span of spansOf(index, page)) {
-    const r = barRect(index, span.first);
+    const r = barRect(index, span.first, paperAt(index, page));
     if (!r || x < r.x0 || x > r.x1) continue;
     const off = Math.max(r.y0 - y, y - r.y1, 0);
     if (off < near) { best = span.first; near = off; }
@@ -357,10 +373,10 @@ export function foldAt(index: PageIndex | null, page: number, next: number, targ
 
 /** Every staff box of a bar on its page, as one rectangle (for marking a
  *  doubtful bar). */
-export function barRect(index: PageIndex, measure: number): (Rect & { page: number }) | null {
+export function barRect(index: PageIndex, measure: number, paper = 0): (Rect & { page: number }) | null {
   let out: (Rect & { page: number }) | null = null;
   for (const box of index.boxes) {
-    if (box[1] !== measure) continue;
+    if (box[1] !== measure || paperAt(index, box[0]) !== paper) continue;
     const [top, bottom] = band(box, index.unit);
     if (!out) out = { page: box[0], x0: box[3], x1: box[4], y0: top, y1: bottom };
     else if (box[0] === out.page) { out.y0 = Math.min(out.y0, top); out.y1 = Math.max(out.y1, bottom); }

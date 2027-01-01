@@ -390,7 +390,7 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
   "part-begins-later": (d) => {
     const m = /^(.+?) begins at bar (\d+) in the original/.exec(d);
     return m
-      ? { title: `${m[1]} begins at bar ${m[2]}.`, text: "The page with the bars before it is not in the original you added, so they are missing from the reading.", ask: `Does the original have the number ${m[2]} at this bar?` }
+      ? { title: `${m[1]} begins at bar ${m[2]}.`, text: "A page with the bars before it is missing from the original you added, so they are not in the reading.", ask: `Does the original have the number ${m[2]} at this bar?` }
       : { text: "No number was found at its first bar, so the reading counts from 1.", ask: "Is this bar 1 of the part?" };
   },
   "several-parts": (d) => {

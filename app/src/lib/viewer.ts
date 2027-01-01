@@ -239,7 +239,9 @@ export function used(recent: string[], id: string, keep = 8): string[] {
 }
 
 /** Where the player was in a piece, on this device. */
-export type Bookmark = { surface: "score" | "scan"; page: number; bar: number | null; hidden: string[] };
+export type Bookmark = { surface: "score" | "scan"; page: number; bar: number | null; hidden: string[];
+  /** Of a piece of several printed parts, which of them the bar is in. */
+  paper?: number };
 
 const BOOKMARK = "sheeets.view.";
 

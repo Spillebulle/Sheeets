@@ -143,8 +143,9 @@ export function barSentence(state: BarState, how: string): string {
  * The state of a whole column of the score (one bar through every part), for
  * tinting the reading: wrong if any part is, right only when every part is.
  */
-export function columnState(feedback: PieceFeedback, measure: number): BarState {
-  const states = feedback.bars.filter((b) => measure < b.numbers.length)
+export function columnState(feedback: PieceFeedback, measure: number, parts?: string[]): BarState {
+  // (`parts`: of several printed parts, those of the one the bar is in)
+  const states = feedback.bars.filter((b) => measure < b.numbers.length && (!parts || parts.includes(b.part)))
     .map((b) => barState(feedback, b.part, measure).state);
   if (!states.length) return "open";
   if (states.includes("wrong")) return "wrong";

@@ -41,6 +41,7 @@
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
   import { afterFrame } from "../../lib/after.svelte";
+  import { paperOf } from "../../lib/piece/papers";
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
@@ -88,7 +89,9 @@
   /** Check's colours on the bars, by the page's own (drawn) bars: what is said
    *  of a span of them, and the bar chosen (up to `chosenTo` where several
    *  are selected together).  Laid over a flat picture too. */
-  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
+  export type PageTones = { look: (b: Span, page: number) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null;
+    /** Of several printed parts, which of them the chosen bars are in. */
+    paper?: number };
 
   let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, known = null }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
@@ -104,7 +107,7 @@
     known?: string | null;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
-    onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
+    onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean, page?: number) => void;
   } = $props();
 
   let root: HTMLDivElement | undefined = $state();
@@ -649,7 +652,7 @@
   const toned = $derived(tones && index && spanned ? spans.map((span, k) => {
     const r = spanned.rects[k];
     if (!r) return null;
-    return { span, ...tones.look(span), on: spanChosen(span.first, span.last, tones.chosen, tones.chosenTo),
+    return { span, ...tones.look(span, preview.page), on: (tones.paper ?? 0) === paperOf(preview, preview.page) && spanChosen(span.first, span.last, tones.chosen, tones.chosenTo),
       x: r.x0, y: r.y0 - index.unit * 0.45, w: r.x1 - r.x0, h: r.y1 - r.y0 + index.unit * 0.9 };
   }).filter((t) => t !== null) : []);
 
@@ -670,13 +673,13 @@
   function tapBar(e: MouseEvent) {
     if (edit || !ontapbar) return;
     const b = barUnder(e.clientX, e.clientY);
-    if (b) ontapbar(b.span, b.staff, e.shiftKey);
+    if (b) ontapbar(b.span, b.staff, e.shiftKey, preview.page);
   }
   // A bar held reaches the selection up to it (`lib/hold.ts`), as Shift and a click does.
   $effect(() => {
     if (edit || !ontapbar || !root) return;
     const tap = ontapbar;
-    return holds(root, (x, y) => { const b = barUnder(x, y); if (b) tap(b.span, b.staff, true); });
+    return holds(root, (x, y) => { const b = barUnder(x, y); if (b) tap(b.span, b.staff, true, preview.page); });
   });
 
   // ------------------------------------------------------------- pointers

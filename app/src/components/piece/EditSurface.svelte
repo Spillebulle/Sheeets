@@ -16,6 +16,7 @@
   // with them made, on this device where that can be and else by the server
   // (`lib/desk.ts`).  They are done in the order they were pressed, so typing
   // faster than the page is drawn loses nothing (`queue`).
+  import { originsOf, paperOf, paperWith } from "../../lib/piece/papers";
   import type { Snippet } from "svelte";
   import { flushSync, tick, untrack } from "svelte";
   import { AFTER_PRESS, inSlices } from "../../lib/quiet";
@@ -150,7 +151,9 @@
 
   const ops = $derived(history.done.flat());
   const bars = $derived(preview?.bars ?? []);
-  const all = $derived([...known.values()]);
+  /** Of several printed parts, each on pages of its own, the one on the page: nothing here reaches over to another. */
+  const own = $derived(preview?.sheets?.[paperOf(preview, preview.page)] ?? null);
+  const all = $derived(own ? [...known.values()].filter((b) => own.parts.includes(b.part)) : [...known.values()]);
   const rows = $derived<Row[]>(rowsOf(all));
   const pickedIds = $derived(range ? within(all, rows, range) : ids);
   /** These notes, those of them that are there: a page changes under the selection (an undo, another page) before it is mended. */
@@ -187,12 +190,14 @@
     const held = sign, there = all.find((b) => b.p === held.p && b.measure === held.measure);
     return there?.dashed?.find((d) => d.from === held.measure && d.i === held.said.i) ?? null;
   });
+  /** Whether a part is on the page (one not named is the first printed part's). */
+  const onSheet = (part: string | null | undefined) => !own || own.parts.includes(part ?? preview!.sheets![0].parts[0]);
   const flags = $derived(preview?.flags ?? []);
   $effect(() => { const b = bar; untrack(() => onbar?.(b)); });
 
   const values = $derived(inForce(prefs, null, piece.id).values);
   const doubtBars = $derived(!values.doubts || !version || !preview ? [] : version.doubts
-    .filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
+    .filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number" && onSheet(d.part))
     .map((d) => draftIndex(preview!.origins, d.measure)).filter((m): m is number => m !== null));
 
   function remembered(key: string, otherwise: string) { try { return localStorage.getItem(key) ?? otherwise; } catch { return otherwise; } }
@@ -291,7 +296,7 @@
   }
   /** The page a bar is on, shown. */
   async function showBar(part: number, measure: number): Promise<Preview | null> {
-    if (drawnNow() && drawing.starts.length) return showPage(drawing.pageOf(measure));
+    if (drawnNow() && drawing.starts.length) return showPage(drawing.pageOf(measure, paperWith(preview, part)));
     return refresh({ focus: { part, measure } });
   }
 
@@ -308,7 +313,7 @@
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
-    step = inPrinted(step, preview?.printed, () => partsChosen(step));
+    step = inPrinted(step, preview?.printed, () => partsChosen(step), !!own);
     timed("edit: asked");
     note = ""; session.note = "";
     const no = session.refusal(step);
@@ -425,7 +430,7 @@
     for (let m = of.measure; m <= of.last; m++) {
       if (all.some((b) => b.measure === m)) continue;
       const { version: from, ops: edits } = target();
-      const got = await desk.post<Preview>(from, "preview", { ops: edits, view: session.view, focus: { part: 0, measure: m } });
+      const got = await desk.post<Preview>(from, "preview", { ops: edits, view: session.view, focus: { part: bars[0]?.p ?? 0, measure: m } });
       session.known = new Map([...session.known, ...got.bars.map((b) => [b.id, b] as const)]);
     }
   }
@@ -441,7 +446,7 @@
     if (measure === null || !preview) return;
     if (bars.some((b) => b.measure === measure)) { tick().then(() => sheet()?.show(measure)); return; }
     const of = history;
-    void showBar(0, measure).then(async () => {
+    void showBar(bars[0]?.p ?? 0, measure).then(async () => {
       if (heard === null || history !== of) return;
       await tick();
       if (heard !== null) sheet()?.show(heard);
@@ -519,7 +524,7 @@
     return jump(rows[row]?.p ?? 0, from === undefined ? bars[0]?.measure ?? 0 : Math.min(Math.max(from + by, 0), most), row);
   }
   async function jump(p: number, measure: number, row?: number) {
-    if (!bars.some((b) => b.measure === measure)) await showBar(p, measure);
+    if (!bars.some((b) => b.measure === measure && (!own || b.p === p))) await showBar(p, measure);
     const top = row ?? rowOf(rows, p, 1);
     if (write) { clear(); cursor = { row: top, measure, at: ZERO }; } else pickRange(barsRange(top, top, measure, measure));
     await settle();
@@ -527,7 +532,7 @@
 
   async function pickDoubt(d: Doubt) {
     if (!preview) return;
-    const at = draftIndex(preview.origins, barOf(d));
+    const at = draftIndex(originsOf(preview, paperWith(preview, d.part)), barOf(d));
     if (d.measure === null) note = "This doubt is about the whole page or piece, not one bar.";
     if (at === null) {
       note = d.measure === null ? note : "The bar this doubt was about has been taken out in these edits.";
@@ -1442,7 +1447,7 @@
           value: what === "rehearsal" && /^[A-Y]$/.test(before) ? String.fromCharCode(before.charCodeAt(0) + 1) : "" },
         ...(score ? [] : [{ name: "placement", label: "Where", value: what === "expression" ? "below" : "above", options: [["above", "Above"], ["below", "Below"]] as [string, string][], short: true }])],
       go: ({ text, placement, instrument }) => {
-        if (text.trim()) answer(() => act([{ op: "text", part: score ? preview!.parts[0] : b.part, measure: here, text: text.trim(), kind: what, ...(instrument ? { instrument } : {}), placement: placement ?? "above", ...(lone && !score ? { note: lone.i } : {}) }], { keep: true }));
+        if (text.trim()) answer(() => act([{ op: "text", part: score ? own?.parts[0] ?? preview!.parts[0] : b.part, measure: here, text: text.trim(), kind: what, ...(instrument ? { instrument } : {}), placement: placement ?? "above", ...(lone && !score ? { note: lone.i } : {}) }], { keep: true }));
       },
     };
   }
@@ -1464,7 +1469,7 @@
       case "key":
         question = { title: "Key signature", done: `Write from bar ${name} on`, hint: "Notes with no accidental of their own follow the new signature.",
           fields: [{ name: "fifths", label: "Key", value: String(b.keys["1"] ?? 0), options: Array.from({ length: 15 }, (_, k) => [String(k - 7), keyName(k - 7)]) },
-            ...(preview!.parts.length > 1 ? [{ name: "who", label: "Where", value: "all", options: [["all", "Every instrument"], ["one", preview!.names[b.p] || "This instrument"]] as [string, string][] }] : [])],
+            ...((own ?? preview!).parts.length > 1 ? [{ name: "who", label: "Where", value: "all", options: [["all", "Every instrument"], ["one", preview!.names[b.p] || "This instrument"]] as [string, string][] }] : [])],
           go: (v) => answer(() => act([{ op: "key", measure: here, fifths: Number(v.fifths), ...(v.who === "one" ? { part: b.part } : {}) }], keep)) };
         return;
       case "clef": {
@@ -1487,10 +1492,10 @@
         return;
       case "bars":
         question = { title: "Empty bars", done: "Put them in", fields: [{ name: "count", label: "How many", value: "1", kind: "number", short: true },
-            { name: "where", label: "Where", value: "after", options: [["after", `After bar ${barName(last)}`], ["before", `Before bar ${name}`], ["end", "At the end of the piece"]] }],
+            { name: "where", label: "Where", value: "after", options: [["after", `After bar ${barName(last)}`], ["before", `Before bar ${name}`], ["end", own ? "At the end of this part" : "At the end of the piece"]] }],
           go: (v) => {
             const n = count(v.count), at = v.where === "end" ? preview!.measures - 1 : v.where === "after" ? last : here, where = v.where === "before" ? "before" : "after";
-            if (n && n <= 500) answer(() => act(Array.from({ length: n }, () => ({ op: "insert-bar", measure: at, where })), v.where === "end" && preview!.printed?.length ? {} : { then: () => showing(where === "before" ? at : at + 1, n) }));
+            if (n && n <= 500) answer(() => act(Array.from({ length: n }, () => ({ op: "insert-bar", measure: at, where })), v.where === "end" && !own && preview!.printed?.length ? {} : { then: () => showing(where === "before" ? at : at + 1, n) }));
           } };
         return;
       case "pickup":
@@ -1642,7 +1647,7 @@
   const shownRange = $derived(range ?? (write || loose || ids.length <= 1 ? null : stretch));
 
   const editProps = $derived<SheetEditProps>({
-    selection: pickedIds, range: shownRange, sign, caret: write ? cursor : null, short: flags.map((f) => f.measure), doubts: doubtBars, heard,
+    selection: pickedIds, range: shownRange, sign, caret: write ? cursor : null, short: flags.filter((f) => onSheet(f.part)).map((f) => f.measure), doubts: doubtBars, heard,
     writing: write, ontap: tapped, onwriting, onrange: pickRange, aim, pitched, onpitch, onturn: (by) => run({ do: "page", by }),
   });
 
