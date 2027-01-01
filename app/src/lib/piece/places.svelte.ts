@@ -8,8 +8,8 @@
 // version's own bar numbers (`Preview.origins`).  So an index here holds the
 // pages drawn and measured, and a bar the edits not sent yet put in has no
 // stored number and carries no marking.
-import type { Preview } from "../editor";
-import { barIn, barRect, laidOut, type Marking, type PageIndex, type Placed, type Rect, type View } from "../marks";
+import { storedBars, type Preview } from "../editor";
+import { barIn, barRect, laidOut, type Marking, type PageIndex, type Placed, type Rect, type ScoreView, type View } from "../marks";
 import type { Entry } from "./entries.svelte";
 import { aspectOf } from "./stack";
 
@@ -27,14 +27,14 @@ export function sameIndex(a: PageIndex, b: PageIndex): boolean {
 
 /** Which of the version's bars a drawn page holds, in its order: two pages
  *  with the same say may be placed by the same staves. */
-function barsOn(p: Preview): string {
-  const from = p.starts?.[p.page - 1] ?? 0, to = p.through ?? p.origins.length;
-  return `${from}:${to}:${p.origins.slice(from, to).join(",")}`;
+function barsOn(p: Preview, bars: (number | null)[]): string {
+  const from = p.starts?.[p.page - 1] ?? 0, to = p.through ?? bars.length;
+  return `${from}:${to}:${bars.slice(from, to).join(",")}`;
 }
 /** The version's first bar after a drawn page, where the page says where it ends. */
-function endOf(p: Preview): number | undefined {
+function endOf(p: Preview, bars: (number | null)[]): number | undefined {
   if (p.through === undefined) return undefined;
-  for (let k = p.through; k < p.origins.length; k++) { const s = p.origins[k]; if (s !== null && s !== undefined) return s; }
+  for (let k = p.through; k < bars.length; k++) { const s = bars[k]; if (s !== null && s !== undefined) return s; }
   return undefined;
 }
 
@@ -65,6 +65,8 @@ export function kept(before: Map<number, Placed[]>, now: Map<number, Placed[]>):
   return out;
 }
 
+const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, k) => x === b[k]);
+
 export class Places {
   /** Goes up whenever a page is measured: what is placed by bar is placed again. */
   rev = $state(0);
@@ -75,10 +77,10 @@ export class Places {
   // each write (a picture laid out aside, ~100 ms each at x6) and everything
   // placed by bar was placed again.
   private raw = new WeakMap<Preview, Boxes>();
-  private geo = new WeakMap<Preview, Boxes>();          // by the version's bar, for a Preview
+  private geo = new WeakMap<Preview, { by: (number | null)[]; made: Boxes }>();          // by the version's bar, for a Preview
   private indexes = new Map<string, { at: string; held: Map<number, Preview>; index: PageIndex; bars: Map<number, string> }>();
-  private layouts = new Map<string, { index: PageIndex | null; rev: number; surface: string; hidden: string; version: string | null;
-    maps: unknown; pages: Map<number, Placed[]>; unplaced: Marking[] }>();
+  private layouts = new Map<string, { index: (PageIndex | null)[]; rev: number; surface: string; hidden: string; version: string;
+    maps: unknown[]; pages: Map<number, Placed[]>; unplaced: Marking[] }>();
 
   /** Whether a page of a drawing has been measured. */
   has(p: Preview): boolean { return !!this.rawOf(p); }
@@ -107,31 +109,47 @@ export class Places {
   }
 
   /** A page's staves by the version's bar, if its drawing has been measured. */
-  private boxesOf(p: Preview): Boxes | null {
+  private boxesOf(p: Preview, bars: (number | null)[]): Boxes | null {
     const had = this.geo.get(p);
-    if (had) return had;
+    if (had?.by === bars) return had.made;
     const got = this.rawOf(p);
     if (!got) return null;
     const boxes = got.boxes.flatMap((b) => {
-      const s = p.origins[b[1]];
+      const s = bars[b[1]];
       return s === null || s === undefined ? [] : [[b[0], s, b[2], b[3], b[4], b[5], b[6]] as PageIndex["boxes"][number]];
     });
     const made = { boxes, unit: got.unit };
-    this.geo.set(p, made);
+    this.geo.set(p, { by: bars, made });
     return made;
   }
 
-  /** The bars of an entry's pages drawn and measured, as the server's index has them. */
-  indexOf(e: Entry): PageIndex | null {
+  /** The version a page's bars are spoken of in: what is drawn on it is stored
+   *  so, and what is stored is placed so.  The entry's, where the page is known
+   *  to be that one's and the markings' bars in it have come; for the moment
+   *  after a save until then, the version the page was drawn from. */
+  private tongue(e: Entry, p: Preview): string {
+    if (p.is && (e.marks.knows(p.is) || !p.of || !e.marks.knows(p.of))) return p.is;
+    return p.of ?? e.versionId ?? "";
+  }
+  /** Those of the pages shown: one, but for that moment. */
+  private tongues(e: Entry): string[] {
+    const out: string[] = [];
+    for (const p of e.drawing?.shown.values() ?? []) { const v = this.tongue(e, p); if (!out.includes(v)) out.push(v); }
+    return out.length ? out : [e.versionId ?? ""];
+  }
+
+  /** The bars of an entry's pages drawn and measured, as the server's index has
+   *  them, in a version's count: a page not known to be counted from it is left out. */
+  indexOf(e: Entry, version: string | null = e.versionId): PageIndex | null {
     const d = e.drawing;
     if (!d || e.surface !== "score") return null;
-    const at = `${this.rev}/${d.state}/${d.pages}`, held = d.shown, found = this.indexes.get(e.key);
+    const name = `${e.key}|${version}`, at = `${this.rev}/${d.state}/${d.pages}`, held = d.shown, found = this.indexes.get(name);
     if (found && found.at === at && found.held === held) return found.index;
     const boxes: PageIndex["boxes"] = [], bars = new Map<number, string>(), ends: Record<number, number> = {};
     let unit = 0, tall = 1.414;
     for (const p of held.values()) {
       tall = aspectOf(p.svg) ?? tall;
-      const g = this.boxesOf(p), on = barsOn(p);
+      const by = storedBars(p, version), g = this.boxesOf(p, by), on = barsOn(p, by);
       // (a page drawn again and not measured yet, the page just written: its
       // staves as they were stand in until it is measured, which it is when
       // it is next shown, as it was not before; so a write that moves no bar
@@ -143,7 +161,7 @@ export class Places {
       const was = g || found?.bars.get(p.page) !== on ? null : found?.index.boxes.filter((b) => b[0] === p.page);
       if (g) { boxes.push(...g.boxes); unit ||= g.unit; bars.set(p.page, on); }
       else if (was?.length) { boxes.push(...was); bars.set(p.page, on); }
-      const end = endOf(p);
+      const end = endOf(p, by);
       if (end !== undefined) ends[p.page] = end;
     }
     if (!unit && found && boxes.length) unit = found.index.unit;
@@ -152,14 +170,23 @@ export class Places {
     const made: PageIndex = { pages: d.pages, width: 1, height: tall, unit: unit || 0.03, boxes, numbers: [], ...(Object.keys(ends).length ? { ends } : {}) };
     // The same object while nothing in it changed: what is laid out by it is not laid out again.
     const index = found && sameIndex(found.index, made) ? found.index : made;
-    this.indexes.set(e.key, { at, held, index, bars });
+    this.indexes.delete(name);
+    this.indexes.set(name, { at, held, index, bars });
+    // (one a version: those left behind by a save go)
+    const mine = [...this.indexes.keys()].filter((k) => k.startsWith(`${e.key}|`));
+    for (const k of mine.slice(0, -3)) this.indexes.delete(k);
     return index;
   }
 
-  viewOf(e: Entry): View | null {
+  /** What is on a page is placed, and stored, by this. */
+  viewOf(e: Entry, page?: number): View | null {
     if (e.surface === "scan") return { surface: "scan" };
-    const index = this.indexOf(e);
-    return index && e.versionId ? { surface: "score", version: e.versionId, index, maps: e.marks.maps } : null;
+    const p = page === undefined ? undefined : e.drawing?.shown.get(page);
+    return this.viewIn(e, p ? this.tongue(e, p) : this.tongues(e)[0]);
+  }
+  private viewIn(e: Entry, version: string): ScoreView | null {
+    const index = this.indexOf(e, version);
+    return index && version ? { surface: "score", version, index, maps: e.marks.mapsTo(version) } : null;
   }
 
   /** An entry's markings by page, and those with no bar in this version. */
@@ -167,16 +194,24 @@ export class Places {
     // Keyed on what placing depends on: the markings, the entry's surface and
     // layers hidden, and the index (the same object while no staff moved), not
     // the drawing's state, which every write changes (Task 21).
-    const index = e.surface === "score" ? this.indexOf(e) : null, hidden = e.hidden.join(), version = e.versionId, maps = e.marks.maps;
+    const spoken = e.surface === "score" ? this.tongues(e) : [], index = spoken.map((v) => this.indexOf(e, v)), maps = spoken.map((v) => e.marks.mapsTo(v));
+    const hidden = e.hidden.join(), version = `${e.versionId}|${spoken.join()}`;
     let found = this.layouts.get(e.key);
-    if (!found || found.index !== index || found.rev !== e.rev || found.surface !== e.surface || found.hidden !== hidden
-      || found.version !== version || found.maps !== maps) {
-      const view = this.viewOf(e);
+    if (!found || !same(found.index, index) || found.rev !== e.rev || found.surface !== e.surface || found.hidden !== hidden
+      || found.version !== version || !same(found.maps, maps)) {
+      const view = spoken.length ? this.viewIn(e, spoken[0]) : this.viewOf(e);
       const seen = [...e.marks.live.values()].filter((m) => !e.hidden.includes(m.layer));
       const placed = view ? laidOut(seen, view) : { pages: new Map<number, Placed[]>(), unplaced: [] };
       // Only a marking with no bar in this version is unplaced: a bar on a
       // page not drawn yet has one.
-      const unplaced = view?.surface === "score" ? seen.filter((m) => m.anchor.surface === "score" && barIn(view, m.anchor) === null) : placed.unplaced;
+      // (nor while it is not known yet where the other versions' bars are in it)
+      const now = view?.surface === "score" && e.versionId ? { ...view, version: e.versionId, maps: e.marks.mapsTo(e.versionId) } : null;
+      const unplaced = !now ? placed.unplaced : !e.marks.knows(now.version) ? [] : seen.filter((m) => m.anchor.surface === "score" && barIn(now, m.anchor) === null);
+      // (each page by what it speaks of)
+      if (spoken.length > 1) for (const v of spoken) {
+        const other = this.viewIn(e, v), by = other ? laidOut(seen, other).pages : null;
+        for (const [page, p] of e.drawing!.shown) if (this.tongue(e, p) === v) { const list = by?.get(page); if (list) placed.pages.set(page, list); else placed.pages.delete(page); }
+      }
       found = { index, rev: e.rev, surface: e.surface, hidden, version, maps, pages: found ? kept(found.pages, placed.pages) : placed.pages, unplaced };
       this.layouts.set(e.key, found);
     }
@@ -185,7 +220,7 @@ export class Places {
 
   /** The doubtful bars on a page, as rectangles in page widths. */
   doubtsOn(e: Entry, page: number): Rect[] {
-    const index = this.indexOf(e);
+    const index = this.indexOf(e, e.version?.id ?? e.versionId);          // (they are that row's)
     if (!index) return [];
     const out: Rect[] = [];
     for (const measure of e.doubts) {
@@ -207,7 +242,8 @@ export class Places {
 export function firstStoredOn(e: Entry, page: number): number | null {
   const d = e.drawing, k = d?.starts[page - 1];
   if (!d || k === undefined) return null;
-  return d.now(page)?.origins[k] ?? [...d.shown.values()][0]?.origins[k] ?? k;
+  const at = (p: Preview | null | undefined) => (p ? storedBars(p, e.versionId)[k] : undefined);
+  return at(d.now(page)) ?? at([...d.shown.values()][0]) ?? k;
 }
 
 /** The first drawn bar at or after `from` printed with this number, else the first anywhere. */

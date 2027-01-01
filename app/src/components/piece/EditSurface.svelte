@@ -26,7 +26,7 @@
   import { besideBar, isHeld, signName, stepped, type Beside } from "../../lib/beside";
   import { barOf, type Doubt } from "../../lib/doubts";
   import { beatName, drumAt, headAt, KIT, nextDrum, overBottom, placeName, staffKind } from "../../lib/kit";
-  import type { Piece } from "../../lib/types";
+  import type { Piece, Version } from "../../lib/types";
   import { inForce, type AllPrefs } from "../../lib/prefs";
   import { offer, until } from "../../lib/measure.svelte";
   import { step as timed } from "../../lib/timing";
@@ -40,7 +40,7 @@
   import { modeKey } from "../../lib/piece/modes";
   import type { Mode } from "../../lib/piece/route";
   import {
-    between, chordEnd, draftIndex, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour, stillSelected,
+    between, chordEnd, draftIndex, storedBars, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour, stillSelected,
     LENGTHS, noteOps, pitchOf, placeAt, positionOf, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
   } from "../../lib/editor";
   import type { Autosave } from "../../lib/piece/autosave.svelte";
@@ -65,9 +65,11 @@
   import SaveState from "./SaveState.svelte";
   import type { Aimed, SheetEditProps, Tap } from "./Page.svelte";
 
-  let { session, autosave, piece, prefs, active, side = $bindable(null), onbar, drawing, sheet, page, doubt = "", hasCheck,
+  let { session, row = null, autosave, piece, prefs, active, side = $bindable(null), onbar, drawing, sheet, page, doubt = "", hasCheck,
     zoom = $bindable(1), inset = $bindable(null), head, onmode, onsave }: {
-    session: EditSession; autosave: Autosave; piece: Piece; prefs: AllPrefs; active: boolean;
+    session: EditSession; autosave: Autosave;
+    /** The entry's version as it is now: an edit saved makes another than the session began on. */
+    row?: Version | null; piece: Piece; prefs: AllPrefs; active: boolean;
     side?: Side | null;
     /** The bar the selection is in, for what shows a bar's facts beside the music (Check's sidebar, Task 14). */
     onbar?: (b: Bar | null) => void;
@@ -191,9 +193,11 @@
   $effect(() => { const b = bar; untrack(() => onbar?.(b)); });
 
   const values = $derived(inForce(prefs, null, piece.id).values);
-  const doubtBars = $derived(!values.doubts || !version || !preview ? [] : version.doubts
+  /** The doubts shown are the version's the edits have made by now, once its row is here. */
+  const doubted = $derived(row && (preview?.is === row.id || preview?.of === row.id) ? row : version);
+  const doubtBars = $derived(!values.doubts || !doubted || !preview ? [] : doubted.doubts
     .filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
-    .map((d) => draftIndex(preview!.origins, d.measure)).filter((m): m is number => m !== null));
+    .map((d) => draftIndex(storedBars(preview!, doubted.id), d.measure)).filter((m): m is number => m !== null));
 
   function remembered(key: string, otherwise: string) { try { return localStorage.getItem(key) ?? otherwise; } catch { return otherwise; } }
   const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* this visit only */ } };
@@ -229,7 +233,7 @@
    *  for, not only on the first entry (review, Task 12 fix round 1). */
   export function toDoubt(which: string): Promise<unknown> {
     return tick().then(() => entered).then(() => {
-      const named = /^\d+$/.test(which) ? version.doubts.find((d) => d.index === Number(which)) : undefined;
+      const named = /^\d+$/.test(which) ? doubted.doubts.find((d) => d.index === Number(which)) : undefined;
       if (named) return queue(() => pickDoubt(named));
       // (a bar's number from before the edits here means another bar after them)
       if (!/^b\d+\.\d+$/.test(which) || history.done.length) return;
@@ -521,7 +525,7 @@
 
   async function pickDoubt(d: Doubt) {
     if (!preview) return;
-    const at = draftIndex(preview.origins, barOf(d));
+    const at = draftIndex(storedBars(preview, doubted.id), barOf(d));
     if (d.measure === null) note = "This doubt is about the whole page or piece, not one bar.";
     if (at === null) {
       note = d.measure === null ? note : "The bar this doubt was about has been taken out in these edits.";

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Action } from "./history";
-import { Markings, type Keeper, type Kept, type Op, type Pulled, type Said, type Seen } from "./markstore";
+import { Markings, marksSender, type Keeper, type Kept, type Op, type Pulled, type Said, type Seen } from "./markstore";
 import type { Marking, Stamp } from "./marks";
 
 const mark = (id: string): Stamp => ({ id, kind: "stamp", layer: "mine", colour: "red", stamp: "breath", size: 1,
@@ -440,5 +440,22 @@ describe("the app, which keeps what it has seen", () => {
     await later.recalled();
     await later.sync(async (_, after) => ({ cursor: after, added: [], removed: [] }));
     expect(k.seen.p.live.map((m) => m.id).sort()).toEqual(["mine", "other"]);
+  });
+
+  describe("where the bars of other versions are", () => {
+    it("is known of the versions asked about, and of no other", async () => {
+      const k = keeper(), m = new Markings("p", k), told = (of: string, v: number[]) => async () => ({ cursor: 1, added: [], removed: [], maps: { v }, of });
+      await m.sync(told("v1", [0, 1]));
+      expect([m.knows("v1"), m.knows("v2"), m.mapsTo("v2")]).toEqual([true, false, {}]);
+      await m.sync(told("v2", [0, 2]));                                 // a save: the pages are v1's for a moment yet
+      expect([m.mapsTo("v1"), m.mapsTo("v2")]).toEqual([{ v: [0, 1] }, { v: [0, 2] }]);
+      const later = new Markings("p", k);                               // the app begun again, with no network
+      await later.recalled();
+      expect([later.mapsTo("v2"), later.knows("v3")]).toEqual([{ v: [0, 2] }, false]);
+    });
+    it("is asked of the version shown, and the answer says which that was", async () => {
+      const api = { get: async () => ({ cursor: 0, added: [], removed: [], maps: {} }), post: async () => ({}) };
+      expect((await marksSender(api as never, "p", "v7")([], 0, 0)).of).toBe("v7");
+    });
   });
 });

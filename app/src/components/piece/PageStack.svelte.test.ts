@@ -483,6 +483,15 @@ describe("the page stack", () => {
     expect(looked.get(4)).toBe(before);
   });
 
+  it("its staves are those of the drawing asked about, and none while the one before is still on the screen", () => {
+    music = `<svg class="definition-scale" viewBox="0 0 700 990">${oneBar}</svg>`;
+    stack();
+    type Measured = { staffBoxes(of?: string): { boxes: unknown[] } | null };
+    const leaf = all.findIndex((l) => l.kind === "page" && l.page === 5), page = (made as unknown as { sheet(leaf: number): Measured }).sheet(leaf);
+    expect(page.staffBoxes(preview(5).svg)?.boxes).toHaveLength(1);
+    expect(page.staffBoxes(`${preview(5).svg} `)).toBeNull();
+  });
+
   it("another drawing in its place is asked for the pages, and the one before lets its pages go", () => {
     const s = stack();
     const other = fakeDrawing();

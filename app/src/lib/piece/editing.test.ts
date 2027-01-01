@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHistory, push, type History, type Op } from "../editor";
 import type { Entries } from "./entries.svelte";
 import { Editing } from "./editing.svelte";
+import { EditSession } from "./editsession.svelte";
+import type { DeskLike } from "./drawing.svelte";
+import type { Version } from "../types";
 
 const steps: Op[][] = Array.from({ length: 6 }, (_, k) => [{ op: "move", part: "P1", measure: k }]);
 function hist(n: number): History {
@@ -128,5 +131,22 @@ describe("opened from the device's copy, and the server has a newer version", ()
     a.pressed(hist(2));
     entries.elsewhere("p1", "v7");
     expect(a.unsent?.base).toBe("v0");
+  });
+});
+
+describe("an undo back past a save", () => {
+  it("has the drawing asked with the edits that version lacks, not with those it holds once more", async () => {
+    // (a bar put in and saved, something else saved, that undone: the pages beside the one shown had the bar twice)
+    const entries = fakeEntries();
+    editing = new Editing(api as never, entries, "");
+    const desk = { saved: async () => {}, post: async () => ({}), ready: () => false, open: async () => {}, quick: async () => null };
+    const [put, note] = [{ op: "insert-bar", part: "P1", measure: 6 }, { op: "pitch", part: "P1", measure: 2, notes: [0] }] as Op[];
+    const s = new EditSession({ desk: desk as unknown as DeskLike, drawing: null, base: { id: "v1" } as Version, onpush: () => {} });
+    (editing as unknown as Inside).sessions.set("p1", s);
+    s.push([put]); await s.saved("v2", [put]);
+    s.push([note]); await s.saved("v3", [put, note]);
+    expect(entries.editsOf("p1")).toEqual({ on: "v3", ops: [] });
+    void s.stepBack();
+    expect(entries.editsOf("p1")).toEqual({ on: "v2", ops: [] });
   });
 });

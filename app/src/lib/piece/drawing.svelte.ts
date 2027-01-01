@@ -272,6 +272,7 @@ export class Drawing {
   edited(got: Preview, opts: { local?: boolean; bars?: number[] | null } = {}): void {
     this.untouched(got, opts.bars ?? null);
     this.state = stateKey(this.version, this.unsent());
+    if (this.state === this.version) got.is = this.version;
     const was = this.starts, wasOrigins = this.origins;
     const now = got.starts ?? was, nowOrigins = got.origins;
     const mine = span(now, nowOrigins.length, got.page);
@@ -286,7 +287,7 @@ export class Drawing {
       const before = span(was, wasOrigins.length, p), after = span(now, nowOrigins.length, p);
       if (before && after && before[0] === after[0] && before[1] === after[1]
         && wasOrigins.slice(before[0], before[1]).every((o, k) => o === nowOrigins[before[0] + k])) {
-        held.set(p, { ...page, pages: got.pages, starts: now, origins: nowOrigins, measures: got.measures,
+        held.set(p, { ...page, pages: got.pages, starts: now, origins: nowOrigins, of: got.of, is: got.is, measures: got.measures,
           numbers: got.numbers, flags: got.flags, through: now[p] ?? got.measures });
       }
     }
@@ -317,8 +318,11 @@ export class Drawing {
   }
 
   /** The edits were saved as a new version: the same drawing under the new
-   *  state's name, here and in the kept store.  Nothing is drawn. */
-  saved(newVersion: string): Promise<void> {
+   *  state's name, here and in the kept store.  Nothing is drawn.
+   *  `behind`: a press it holds is not on the pages here yet (its page is
+   *  still being drawn), and they are not that version's: nothing of them is
+   *  kept as its, and their bars stay counted from the version before. */
+  saved(newVersion: string, behind = false): Promise<void> {
     const from = this.state;
     this.version = newVersion;
     const to = stateKey(newVersion, this.unsent());
@@ -326,6 +330,8 @@ export class Drawing {
     this.made = true;
     const print = this.print;
     this.fillQuiet = Math.max(this.fillQuiet, FILL_QUIET_EDITING);
+    if (behind) { this.since = null; this.ids.clear(); this.stored.clear(); return this.writes; }
+    if (to === newVersion) this.shown = new Map([...this.shown].map(([p, page]) => [p, this.stale.has(p) ? page : { ...page, is: newVersion }]));
     const unstored = [...this.shown].filter(([p]) => !this.stored.has(p) && !this.stale.has(p));
     const all = [...this.shown.keys()];
     const before = [...this.shown];
@@ -409,7 +415,7 @@ export class Drawing {
    *  (a tie, a slur, a sign's meaning reach over a barline). */
   private untouched(got: Preview, bars: number[] | null): void {
     const was = this.starts, wasOrigins = this.origins, now = got.starts ?? was;
-    this.whole = { pages: got.pages, starts: now, origins: got.origins, measures: got.measures, numbers: got.numbers, flags: got.flags };
+    this.whole = { pages: got.pages, starts: now, origins: got.origins, of: got.of, is: undefined, measures: got.measures, numbers: got.numbers, flags: got.flags };
     if (!bars || !was.length) { this.since = null; if (!bars) this.barred = stateKey(this.version, this.unsent()); return; }
     if (!this.since) {
       if (this.barred === this.state) { this.barred = stateKey(this.version, this.unsent()); return; }
@@ -574,6 +580,10 @@ export class Drawing {
   /** A page drawn for this state held: the oldest let go past sixteen, never a ready page. */
   private hold(page: number, got: Preview, fromKept: boolean): void {
     this.pages = got.pages;
+    // (a saved version's page has that version's bars, whatever it was counted from when it was drawn: those kept on the
+    // device by an app before 0.9.3 say nothing of it, and were taken for counted from the new version)
+    got.of ??= this.version;
+    got.is = this.state === this.version ? this.version : undefined;
     // a page kept from last time does not overrule where the pages begin as
     // drawn now: the editor finds a page holding less than thought as it draws
     if (got.starts && (!fromKept || !this.starts.length)) {

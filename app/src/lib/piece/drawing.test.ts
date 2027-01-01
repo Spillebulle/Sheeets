@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Op, Preview } from "../editor";
+import { storedBars, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
 import { Drawing, IN_MEMORY, type DeskLike } from "./drawing.svelte";
 import { memoryStore, pageKey, stateKey, type KeptStore } from "./kept";
@@ -563,5 +563,61 @@ describe("what a page's pictures are found by", () => {
     await kept.put(pageKey("v1", "page", 9), pageOf(9, evenStarts.map((s) => (s ? s + 1 : 0))));
     const d = await drawingWith([1], { kept });
     expect(d.pictureId(9)).toBeNull();
+  });
+});
+
+// A page is counted from the version it was drawn from.  Under the name of the version a save made, it was taken for
+// counted from that one: after a bar put in, every marking, doubt and remark behind it stood, and was stored, one bar off,
+// until the page was drawn again, a new start of the app included (all versions up to 0.9.2; found 2027-01-01).
+describe("which bar is which after a bar was put in and saved", () => {
+  const PUT = { op: "insert-bar", part: "P1", measure: 6 } as Op;
+  const put = [...identity.slice(0, 7), null, ...identity.slice(7)], through = Array.from({ length: BARS + 1 }, (_, k) => k);
+  const page = (n: number, of?: string) => ({ ...pageOf(n, evenStarts, [...put]), ...(of ? { of } : {}) });
+  async function saved(behind = false) {
+    const kept = memoryStore(), d = await drawingWith([1, 2], { kept });
+    unsent = [PUT];
+    d.edited(page(1, "v1"));
+    unsent = [];
+    await d.saved("v2", behind);
+    return { kept, d };
+  }
+  it("the page is the new version's, bar for bar, and still says what it was counted from", async () => {
+    const { d } = await saved();
+    expect(storedBars(d.now(1)!, "v2")).toEqual(through);
+    expect(storedBars(d.now(1)!, "v1")).toEqual(put);
+    expect(storedBars(d.now(1)!, "v3").every((b) => b === null)).toBe(true);
+  });
+  it("so is one opened again from the device, also where an older app kept it and said nothing of it", async () => {
+    const { kept } = await saved();
+    expect(storedBars(await drawing({ kept, version: "v2" }).want(1), "v2")).toEqual(through);
+    await kept.put(pageKey("v9", "page", 1), page(1));
+    expect(storedBars(await drawing({ kept, version: "v9" }).want(1), "v9")).toEqual(through);
+  });
+  it("one kept with edits not sent yet is not", async () => {
+    const kept = memoryStore();
+    unsent = [PUT];
+    await kept.put(pageKey(stateKey("v2", unsent), "page", 1), { ...page(1, "v2"), is: "v2" });
+    const got = await drawing({ kept, version: "v2" }).want(1);
+    expect(storedBars(got, "v2")).toEqual(put);
+  });
+  it("pages without the last press on them are neither taken nor kept for the new version's", async () => {
+    const { kept, d } = await saved(true);
+    expect(storedBars(d.now(1)!, "v2").every((b) => b === null)).toBe(true);
+    expect(storedBars(d.now(1)!, "v1")).toEqual(put);
+    expect(kept.has(pageKey("v2", "page", 1))).toBe(false);
+    d.edited(page(1, "v1"));                                       // the page of that press, asked for before the save
+    expect(storedBars(d.now(1)!, "v2")).toEqual(through);
+  });
+  it("a page held from the version before is not the next one's while it is drawn again", async () => {
+    const d = await drawingWith([1, 2]);
+    let come!: () => void;
+    const post = desk.post.bind(desk), gate = new Promise<void>((done) => { come = done; });
+    desk.post = async (...asked) => { await gate; return post(...asked); };
+    const moving = d.reload("v2");                                 // another device saved
+    await settle();
+    expect(storedBars(d.now(1)!, "v2").every((b) => b === null)).toBe(true);
+    expect(storedBars(d.now(1)!, "v1")).toEqual(identity);
+    come(); await moving;
+    expect(storedBars(d.now(1)!, "v2")).toEqual(identity);
   });
 });

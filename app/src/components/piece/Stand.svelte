@@ -31,7 +31,7 @@
   import { picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, type Live, type Picked } from "../../lib/pages";
   import { inForce, standSize, surroundOf, type Prefs } from "../../lib/prefs";
   import { isSpan } from "../../lib/stamps";
-  import type { Preview } from "../../lib/editor";
+  import { storedBars, type Preview } from "../../lib/editor";
   import type { Sound } from "../../lib/player";
   import {
     draws, dragTurns, gesture, penPicksUp, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, saveBookmark,
@@ -167,7 +167,7 @@
   // a page is in the document, and only where something is placed by bar.
   const places = new Places();
   const indexOf = (e: Entry) => places.indexOf(e);
-  const viewOf = (e: Entry) => places.viewOf(e);
+  const viewOf = (e: Entry, page: number) => places.viewOf(e, page);
   const layoutOf = (e: Entry) => places.layoutOf(e);
   const needsPlaces = (e: Entry | undefined | null): boolean => !!e && e.surface === "score" && !!e.drawing
     && (tool !== "none" || listening?.entry === e.n || (!!effs[e.n]?.doubts && e.doubts.length > 0) || places.marked(e));
@@ -178,7 +178,7 @@
     if (l?.kind !== "page") return;
     const e = pieces[l.entry], p = e?.drawing?.now(l.page);
     if (!p || places.has(p) || !needsPlaces(e)) return;
-    const got = stack?.sheet(i)?.staffBoxes();
+    const got = stack?.sheet(i)?.staffBoxes(p.svg);
     // (kept in a task of its own: it places every marking of the piece again)
     if (got) later(() => { if (!gone && !places.has(p)) places.keep(p, got); });
   }
@@ -454,7 +454,7 @@
   export function goToBar(entryIndex: number, stored: number | null) {
     const e = pieces[entryIndex], p = e?.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!e) return;
-    const page = e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
+    const page = e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, storedBars(p, e.versionId).indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
     jump(leafOf(all, entryIndex, page));
   }
 
@@ -836,7 +836,7 @@
     const l = all[best.i];
     const e = l?.kind === "page" ? pieces[l.entry] : null;
     if (e && l?.kind === "page") measureLeaf(best.i);
-    const view = e ? viewOf(e) : null;
+    const view = e && l?.kind === "page" ? viewOf(e, l.page) : null;
     if (!l || l.kind !== "page" || !e || !view) return null;
     return { leaf: best.i, entry: l.entry, page: l.page, rect: best.el.getBoundingClientRect(), view };
   }
@@ -1231,7 +1231,7 @@
     writing = null;
     if (!w) return;
     const text = w.value.replace(/\s+$/g, "");
-    const e = pieces[w.entry], view = e ? viewOf(e) : null;
+    const e = pieces[w.entry], view = e ? viewOf(e, w.page) : null;
     if (!view) return;
     const old = w.replaces as Text | null;
     if (!text) { if (old) act(w.entry, [], [old], "remove", w.page); return; }
@@ -1247,7 +1247,7 @@
     const found = selectedPlaced();
     if (!found || found.p.m.kind !== "text" || !stage) return;
     const el = paperOf(found.leaf);
-    const e = pieces[all[found.leaf].entry], view = e ? viewOf(e) : null;
+    const e = pieces[all[found.leaf].entry], view = e ? viewOf(e, found.p.page) : null;
     if (!el || !view) return;
     beginText({ leaf: found.leaf, entry: all[found.leaf].entry, page: found.p.page, rect: el.getBoundingClientRect(), view },
       found.p.x, found.p.y, found.p.m);
