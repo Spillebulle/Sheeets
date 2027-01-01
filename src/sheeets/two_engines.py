@@ -237,6 +237,36 @@ def offer_other_staves(doubts: Sequence[Doubt], tree: ET.ElementTree, other: ET.
     return offered
 
 
+def rest_beside(tree: ET.ElementTree, spans: Sequence[PageRead],
+                other: ET.ElementTree) -> set[str]:
+    """Give the second engine's file `other` the parts a later page added to
+    `tree` (`transcribe._widen`), resting: their ids, none where nothing was
+    added or the files differ in some other way.
+
+    A file with one part more than the other's was compared with nothing at
+    all, and every rule that pairs staves by position stood down with it: two
+    pieces, 960 and 204 bars checked before the part was kept and none after
+    (2027-01-01).  The parts both have stand in the same places, since pages are
+    joined from the top; the added ones are left out of the comparison."""
+    from .transcribe import _blank_measure
+
+    parts, theirs = tree.getroot().findall("part"), other.getroot().findall("part")
+    opened = next((span.parts for span in spans if span.measures), 0)
+    if not theirs or not opened == len(theirs) < len(parts) \
+            or [p.get("id") for p in parts[:opened]] != [p.get("id") for p in theirs] \
+            or any(p.find(".//staves") is not None for p in (*parts, *theirs)):
+        return set()
+    listed = other.getroot().find("part-list")
+    for part in parts[opened:]:
+        name = part.get("id", "")
+        if listed is not None:
+            ET.SubElement(ET.SubElement(listed, "score-part", id=name), "part-name").text = name
+        resting = ET.SubElement(other.getroot(), "part", id=name)
+        for measure in theirs[0].findall("measure"):
+            resting.append(_blank_measure(measure))
+    return {part.get("id", "") for part in parts[opened:]}
+
+
 def not_checked_doubts(tree: ET.ElementTree, spans, unchecked, why: str) -> list[Doubt]:
     """One doubt for each line of each part holding bars no second engine checked.
 
@@ -384,6 +414,7 @@ def reread_doubts(tree: ET.ElementTree, again: ET.ElementTree, unchecked,
 def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
                    spans, unread: set[int] | frozenset = frozenset(),
                    readings: str | Path | None = None,
+                   added: set[str] | frozenset = frozenset(),
                    ) -> tuple[list[Doubt], int, int, list[tuple[str, int, int]]]:
     """Doubts for the bars the engines read differently, how many were
     compared and agreed, and the bars that were not compared at all.
@@ -402,11 +433,20 @@ def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
     how they were matched is one doubt on the whole file.  The last value
     returned is (part id, staff number, measure index) of every bar of the
     file nothing was compared with: a staff with no match, a page in `unread`.
+
+    `added`: the parts `other` was given to stand beside a later page's
+    (`rest_beside`).  They are compared with nothing, and are unchecked on the
+    pages that print them.
     """
     mine, theirs = notes_mod.staves(tree), notes_mod.staves(other)
-    everything = [(s.part, s.number, bar.source) for s in mine for bar in s.bars]
+    place = {part.get("id"): at for at, part in enumerate(tree.getroot().findall("part"))}
+    printed = {(name, m) for name in added for span in spans if span.parts > place[name]
+               for m in range(span.first_measure, span.first_measure + span.measures)}
+    everything = [(s.part, s.number, bar.source) for s in mine for bar in s.bars
+                  if s.part not in added or (s.part, bar.source) in printed]
     out: list[Doubt] = []
-    a, b = mine, theirs
+    a = [s for s in mine if s.part not in added]
+    b = [s for s in theirs if s.part not in added]
     if len(mine) != len(theirs):
         pairs, how = _lined_up(mine, theirs)
         counts = f"{STAVES_COUNTED} {len(mine)} and {len(theirs)} staves"
@@ -2476,6 +2516,10 @@ def read_with_two_engines(
                 unread_why = exc
             else:
                 other = ET.parse(check.musicxml)
+                read_as = len(tree.getroot().findall("part")), len(other.getroot().findall("part"))
+                added = rest_beside(tree, main.pages, other)
+                if added:       # the later page's parts do not say which file to keep
+                    read_as = read_as[1], read_as[1]
         if stretches:   # before anything is held against the file
             try:
                 doubts = five_lines_as_printed(source, holder, first, tree, main, doubts,
@@ -2574,9 +2618,7 @@ def read_with_two_engines(
             heads_as_printed(tree, holder, main.pages, None, doubts, warnings, say)
         else:
             warnings.extend(f"{SECOND}: {line}" for line in check.warnings)
-            why = uneven_grouping(main.pages, check.pages,
-                                  len(tree.getroot().findall("part")),
-                                  len(other.getroot().findall("part")),
+            why = uneven_grouping(main.pages, check.pages, *read_as,
                                   getattr(first, "name", first), getattr(second, "name", second))
             if why:
                 say(why)
@@ -2602,7 +2644,7 @@ def read_with_two_engines(
                                     signature, warnings, say, SECOND)
             unread = {d.page for d in check.doubts if d.kind == PAGE_FAILED and d.page}
             found, compared, agreed, unchecked = compare_staves(
-                tree, other, main.pages, unread, readings=holder / "first" / "xml")
+                tree, other, main.pages, unread, readings=holder / "first" / "xml", added=added)
             try:  # a suggestion only; see `offer_other_staves`
                 offer_other_staves(found, tree, other, main.pages, check.pages)
             except Exception as exc:

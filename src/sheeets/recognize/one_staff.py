@@ -17,16 +17,26 @@ from __future__ import annotations
 #: How near each other, in staff spaces, the middles of one staff's two halves are.
 LEVEL = 1.5
 #: The widest gap between the two: two pages side by side on one sheet have a
-#: margin between them.
+#: margin between them.  A wider gap that most of the page's staves run across is
+#: no margin (most: a false staff can cross one).
 APART = 4.0
 
 
+def _one_line(a, b, staves: list) -> bool:
+    """Nothing but a hole in one line lies between `a` and `b`, which are level."""
+    start, end = min(a.x1, b.x1), max(a.x0, b.x0)
+    if end - start <= APART * a.sp:
+        return True
+    others = [st for st in staves if st is not a and st is not b]
+    return 2 * sum(st.x0 < start and st.x1 > end for st in others) > len(others)
+
+
 def joined(syms: list, staves: list) -> list:
-    """`staves` with those of one height that meet or overlap as one."""
+    """`staves` with those of one height that meet, overlap or lie in one line as one."""
     out: list = []
     for staff in sorted(staves, key=lambda st: st.mid):
         twin = next((st for st in out if abs(st.mid - staff.mid) < LEVEL * min(st.sp, staff.sp)
-                     and max(st.x0, staff.x0) - min(st.x1, staff.x1) <= APART * st.sp), None)
+                     and _one_line(st, staff, staves)), None)
         if twin is None:
             out.append(staff)
             continue

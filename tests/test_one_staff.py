@@ -49,6 +49,26 @@ def test_two_pages_side_by_side_on_one_sheet_keep_their_staves():
     assert len(one_staff.joined(syms, [left, right])) == 2
 
 
+def test_one_false_staff_across_the_margin_does_not_make_two_pages_one():
+    syms = []
+    rows = [_staff(syms, 400 + 200 * k + d, x0, x1, (x0, x1, .9))
+            for k in range(3) for d, x0, x1 in ((0, 100, 1000), (1, 1180, 2100))]
+    false = _staff(syms, 1100, 300, 1900, (300, 1900, .5))
+    assert len(one_staff.joined(syms, [*rows, false])) == 7
+
+
+def test_a_hole_in_a_line_that_the_other_staves_run_across_is_no_margin():
+    # boxes only at the two ends of a snare drum line, 818 px apart: a fourth,
+    # empty staff in a system of three, and the line under it a part of its own
+    syms = []
+    above = _staff(syms, 1494, 198, 2240, (198, 1100, .9), (1100, 2240, .9))
+    left = _staff(syms, 1700, 444, 930, (444, 667, .9), (664, 930, .9))
+    right = _staff(syms, 1700, 1748, 2240, (1748, 1998, .9), (1998, 2240, .9))
+    out = one_staff.joined(syms, [above, left, right])
+    assert len(out) == 2
+    assert _spans(syms, out[1]) == [(444, 667), (664, 930), (1748, 1998), (1998, 2240)]
+
+
 def test_staves_of_a_system_are_left_alone():
     syms = []
     staves = [_staff(syms, 400 + 110 * k, 100, 2000, (100, 2000, .9)) for k in range(4)]
