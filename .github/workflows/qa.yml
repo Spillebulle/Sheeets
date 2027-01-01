@@ -97,8 +97,8 @@ jobs:
   while:
     if: "contains(github.event.head_commit.message, '[only while]')"
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { build: [PRIOR, NEW, OLD], n: [1, 2, 3] } }
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { build: [PRIOR, NEW], n: [1, 2, 3, 4, 5, 6] } }
     name: while (${{ matrix.build }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
@@ -115,7 +115,7 @@ jobs:
         run: |
           export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8442 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8442/api/health && break; sleep 1; done; echo
           python tools/qa/stroke_while.py app/tools/save-places-walk.mjs t/app/app/tools/stroke-while.mjs; W=src/sheeets/server/web
-          for k in 1 2 3 4; do P=$(node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker other other other); (cd t/app/app; NEW= timeout 120 node tools/stroke-while.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/$k $P) >> out.log 2>&1 || true; done
+          for k in 1 2 3 4; do P=$(node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker other other other in out move offline); (cd t/app/app; NEW= timeout 180 node tools/stroke-while.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/$k $P) >> out.log 2>&1 || true; done
           grep -E "STROKE|page error" out.log; echo "ok  kept $(grep -c 'STROKE kept' out.log), lost $(grep -c 'STROKE LOST' out.log)"
       - uses: actions/upload-artifact@v4
         if: always()
