@@ -84,6 +84,11 @@ ENOUGH, TOGETHER = 12, 0.4
 HANGS, IN_LINE, ALIKE, APART = 7.0, 0.8, 0.3, 2.5
 
 
+# A rest's count read as a dynamic stands over the middle of its rest to within
+# `OVER`, no higher than `HIGH`, in staff spaces; the detector was not sure of it.
+OVER, HIGH, SURE = 1.5, 6.0, 0.5
+COUNTED = "the number over a multi-bar rest, read as a dynamic: taken out"
+
 # What `alignment` says where it cannot tell: the middles over each other.
 LEVELLED = ("middle", 0.0)
 
@@ -517,8 +522,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     if not trusted:
         words = {}
     by_page = {span.page: places.on_page(tree, span, readings.get(span.page)) for span in spans}
+    counts: list[dict] = []
     for span in spans:
         if span.page not in words:
+            counts += counts_taken_out(staves, span, by_page[span.page])
             words[span.page] = _boxes(by_page[span.page])
 
     under = _under(by_page)
@@ -533,7 +540,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         ways[sort] = alignment([(word, bar) for span in spans
                                 if (trusted and span.page in drawn) is sort
                                 for word, bar in standing[span.page] if bar is not None])
-    out: list[dict] = []
+    out: list[dict] = counts
     for span in spans:
         certain = trusted and span.page in drawn
         lifted = _lift(staves, span, standing[span.page], ways[certain], under,
@@ -605,6 +612,43 @@ def _read(bars: Sequence[places.Bar]) -> list[tuple[str, Sequence[float], places
             for bar in bars for token in bar.tokens
             if "box" in token and witness._real(token) >= witness.REAL
             and _dynamic(str(witness._value(token, "cls") or ""))]
+
+
+def counts_taken_out(staves, span, bars: Sequence[places.Bar]) -> list[dict]:
+    """Take out a dynamic that is the number over a rest of several bars.
+
+    The detector called four of a page's printed "2"s a `p` at 0.20 to 0.31,
+    the reader kept them, and nothing said so (2027-01-01).  Only where the
+    file's bar is such a rest, the reading has nothing but its sign in it, and
+    the dynamic stands over the middle of that sign, where the number does."""
+    gone = []
+    for bar in bars:
+        if not 0 <= bar.row < len(staves):
+            continue
+        measures = staves[bar.row][0].findall("measure")
+        if bar.index >= len(measures) or measures[bar.index].find("attributes/measure-style/multiple-rest") is None:
+            continue
+        kept = [t for t in bar.tokens if "box" in t and witness._real(t) >= witness.REAL]
+        kinds = [str(witness._value(t, "cls") or "") for t in kept]
+        if any(kind.startswith(("note_", "rest_")) for kind in kinds):
+            continue
+        signs = [(t["box"][0] + t["box"][2]) / 2 for t, kind in zip(kept, kinds) if kind.startswith("multiRest")]
+        for token, kind in zip(kept, kinds):
+            name, box = _dynamic(kind), token["box"]
+            if name is None or witness._confidence(token) >= SURE \
+                    or not bar.top - HIGH * bar.space <= box[1] or (box[1] + box[3]) / 2 >= bar.top \
+                    or not any(abs((box[0] + box[2]) / 2 - x) <= OVER * bar.space for x in signs):
+                continue
+            written = [d for d in measures[bar.index].findall("direction")
+                       if [mark.tag for group in d.iter("dynamics") for mark in group] == [name]]
+            if len(written) != 1:
+                continue
+            measures[bar.index].remove(written[0])
+            bar.tokens = [t for t in bar.tokens if t is not token]
+            gone.append(f"{name} in bar {measures[bar.index].get('number')}")
+    return [{"kind": KIND, "page": span.page, "resolved": COUNTED, "suggestions": [],
+             "detail": f"the number over a multi-bar rest was read as a dynamic: taken out, {', '.join(gone)}"}] \
+        if gone else []
 
 
 def _under(by_page: Mapping[int, Sequence[places.Bar]]) -> bool | None:
