@@ -74,7 +74,7 @@ def test_it_is_shown_beside_the_reading_with_how_many_bars_it_is(piece):
     client, _made, version = piece
     choices = client.get(f"/api/versions/{version}/doubts/0/choices").json()["choices"]
     assert [c["id"] for c in choices] == ["file", "heads-as-printed"]
-    assert choices[1]["take"] and choices[1]["note"] == "Written in all 4 bars." and choices[1]["differs"] == 1
+    assert choices[1]["take"] and choices[1]["note"] == "This puts it in all 4 bars." and choices[1]["differs"] == 1
 
 
 def test_a_note_changed_since_is_left_and_said():

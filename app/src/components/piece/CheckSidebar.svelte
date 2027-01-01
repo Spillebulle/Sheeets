@@ -242,7 +242,7 @@
       </div>
     {:else if picked || current}
       <div class="row-head pad">
-        <b class="which">{picked ? named : current?.number ? `Bar ${current.number}` : current?.page ? `Page ${current.page}` : "The whole piece"}{partName(picked?.part ?? null)}{#if count > 1}<span class="count" data-count> · {count} bars selected</span>{/if}</b>
+        <b class="which">{picked ? named : current?.number ? `Bar ${current.number}` : current?.page ? `Page ${current.page}` : "The whole piece"}{partName(picked?.part ?? null)}{#if count > 1}<span class="count" data-count>{" · "}{count} bars selected</span>{/if}</b>
       </div>
       {#if editing && bar && line}
         <div class="facts pad" data-bar-facts>
@@ -260,7 +260,7 @@
             <!-- (one cause in many bars: one answer, and each bar to look at) -->
             <div class="steps" data-steps>
               <button class="btn outline" onclick={() => checking.step(-1)} title="The one before of the bars this is about." aria-label="The bar before"><ChevronLeft size={16} strokeWidth={1.75} /></button>
-              <span class="step-said">Bar {numberOf(picked.part, picked.measure)}<span class="dim"> · {d.bars.indexOf(picked.measure) + 1} of {d.bars.length}</span></span>
+              <span class="step-said">Bar {numberOf(picked.part, picked.measure)}<span class="dim">{" · "}{d.bars.indexOf(picked.measure) + 1} of {d.bars.length}</span></span>
               <button class="btn outline" onclick={() => checking.step(1)} title="The next of the bars this is about." aria-label="The next bar"><ChevronRight size={16} strokeWidth={1.75} /></button>
               <span class="hint">One answer holds for all {d.bars.length} bars.</span>
             </div>

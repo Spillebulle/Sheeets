@@ -320,7 +320,7 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
             continue        # a drawing is never a reason to fail the screen
         if moved is None:
             bars = len(many_bars.of(doubts[i]))
-            made.append((action, i, True, f"Written in all {bars} bars." if bars > 1 else "", after, at, at, None, None, None))
+            made.append((action, i, True, f"This puts it in all {bars} bars." if bars > 1 else "", after, at, at, None, None, None))
         elif i == index:
             # A bar goes in or comes out: each side is drawn with the bars
             # round the place, and the bar itself is what differs.  Nothing

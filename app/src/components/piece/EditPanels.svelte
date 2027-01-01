@@ -54,7 +54,7 @@
     {#if side === "bar"}
       <div class="rows pad">
         {#if bar && line}
-          <div class="bar-title">Bar {bar.number ?? bar.measure + 1}<span class="dim"> · {preview.names[bar.p] || bar.part}</span>{#if bar.edited}<span class="badge">Edited</span>{/if}{#if bar.was === null}<span class="badge">New</span>{/if}</div>
+          <div class="bar-title">Bar {bar.number ?? bar.measure + 1}<span class="dim">{" · "}{preview.names[bar.p] || bar.part}</span>{#if bar.edited}<span class="badge">Edited</span>{/if}{#if bar.was === null}<span class="badge">New</span>{/if}</div>
           <p class="fact" class:warn={line.warn}>{line.text}</p>
           {#if bar.voices.length > 1}
             <p class="fact dim">{#each bar.voices as v, k}{k ? " · " : ""}voice {v.voice}: {v.length} quarter notes{/each}</p>

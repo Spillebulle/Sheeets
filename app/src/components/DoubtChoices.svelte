@@ -55,9 +55,34 @@
   // Pressing the answer already given takes it back.
   const answer = (state: Answer) => onstate(doubt.state === state ? "open" : state);
   const writes = $derived(done ? [] : doubt.write ?? []);
+  /** Its bar is known, so writing it is one press and one of the answers: beside them, not under the picture where it is out of sight. */
+  const writesNear = $derived(open && !cards.length && doubt.measure !== null && !!doubt.part && !!onwritehere);
   const waitsHere = (text: string) => writing?.doubt === doubt.index && writing.text === text;
   const most = $derived(large ? 210 : 124);
 </script>
+
+{#snippet writeRow()}
+  {#if writes.length && onwrite}
+    <div class="more" class:near={writesNear} data-write>
+      <p class="ask">Or write {writes.length === 1 ? "it" : "one"} in the reading</p>
+      {#each writes as text, k (k)}
+        {#if waitsHere(text)}
+          <div class="waits" data-writing>
+            <p class="hint">Tap the bar of the reading, or of the original, where “{text}” is printed. It is written over the staff there.</p>
+            <button class="btn outline" onclick={(e) => { e.stopPropagation(); oncancelwrite?.(); }} title="Do not write it. (Esc)"><X size={16} strokeWidth={1.5} />Cancel</button>
+          </div>
+        {:else}
+          {#if doubt.measure !== null && doubt.part && onwritehere}
+            <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwritehere(text); }} data-write-here
+              title="Write it in the reading at this bar. Playback follows it. The reading as it was is kept as an earlier version.">Write “{text}” here</button>
+          {/if}
+          <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwrite(text); }}
+            title={doubt.measure !== null ? "Then tap the bar it belongs to." : "Then tap the bar it belongs to. It is written as a change of instrument where it names one."}>Write “{text}” at {doubt.measure !== null ? "another" : "a"} bar…</button>
+        {/if}
+      {/each}
+    </div>
+  {/if}
+{/snippet}
 
 <div class="work" class:large>
   {#if waiting}
@@ -71,6 +96,7 @@
     <ReadingAnswers state={doubt.state} {edited} {busy} {large} onanswer={(s) => answer(s)}
       onfix={doubt.measure !== null ? onfix : undefined} />
   {/if}
+  {#if writesNear}{@render writeRow()}{/if}
   {#if why}<p class="hint why" data-why>{why}</p>{/if}
 
   <!-- Wide and low (the tablet upright, the sidebar under the music) and readings to choose: the original
@@ -133,26 +159,7 @@
         <p class="hint">{doubt.written === false ? "Its name is written over the staff here, and it is played back with that sound." : "The words stay as they are printed. From here on it is played back with the sound you choose."}</p>
       </div>
     {/if}
-    {#if writes.length && onwrite}
-      <div class="more" data-write>
-        <p class="ask">Or write {writes.length === 1 ? "it" : "one"} in the reading</p>
-        {#each writes as text, k (k)}
-          {#if waitsHere(text)}
-            <div class="waits" data-writing>
-              <p class="hint">Tap the bar of the reading, or of the original, where “{text}” is printed. It is written over the staff there.</p>
-              <button class="btn outline" onclick={(e) => { e.stopPropagation(); oncancelwrite?.(); }} title="Do not write it. (Esc)"><X size={16} strokeWidth={1.5} />Cancel</button>
-            </div>
-          {:else}
-            {#if doubt.measure !== null && doubt.part && onwritehere}
-              <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwritehere(text); }} data-write-here
-                title="Write it in the reading at this bar. Playback follows it. The reading as it was is kept as an earlier version.">Write “{text}” here</button>
-            {/if}
-            <button class="btn outline write" disabled={busy} onclick={(e) => { e.stopPropagation(); onwrite(text); }}
-              title={doubt.measure !== null ? "Then tap the bar it belongs to." : "Then tap the bar it belongs to. It is written as a change of instrument where it names one."}>Write “{text}” at {doubt.measure !== null ? "another" : "a"} bar…</button>
-          {/if}
-        {/each}
-      </div>
-    {/if}
+    {#if !writesNear}{@render writeRow()}{/if}
   {/if}
 </div>
 
@@ -189,6 +196,8 @@
   /* What the doubt asks besides the answers: under them, after a line. */
   .more { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
   .more .ask { margin: 0; }
+  .more.near { flex-flow: row wrap; padding-top: 0; border-top: 0; }
+  .more.near .ask, .more.near .waits { flex-basis: 100%; }
   .write { align-self: flex-start; min-height: var(--h-button); height: auto; white-space: normal; text-align: left; }
   .waits { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s2); border-radius: var(--r-ctl); background: var(--control); }
   .waits .hint { flex: 1 1 180px; color: var(--text-strong); }

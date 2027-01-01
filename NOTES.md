@@ -23279,3 +23279,18 @@ opening bar it read short a pickup and numbers it 0. Of 13 such pieces the
 numbers at the lines count that bar on four (two a full bar of slashes read one
 short, two a real pickup the page does count), which were one too low from end
 to end (`begins_again.first_bar`).
+
+## One doubt about many bars (2027-01-01)
+
+One cause in many bars of one staff (an odd notehead on one line of the staff, bars all short by the same) is one doubt, not one for each bar.
+
+- *The shape*: `bars`, places in the part, ascending, with `measure` the first of them; `heads`, `[bar, pitch as the file has it, onset in quarters]`, and
+  `shape`, the MusicXML notehead; `detail` ends "Bars: 3, 7, 12-15.", which the app leaves out. A doubt of one bar has no `bars`. What puts a bar in or
+  takes one out moves all three (`many_bars.moved`), and so does joining parts (`several_parts._moved`).
+- *In the app*: every bar of it is marked, two arrows step through them, one answer holds for all. "With the printed notehead" writes it in all of
+  them in one version, so Undo takes all back (`offers.write_heads`). What replaces a whole bar is not offered for such a doubt: it would mend one of many.
+- *As feedback*: one answer counts for all its bars, and a correction in one of them proves nothing about the others.
+- A Dal Segno or the like that was not read surely (`playing-order`) is written at its own bar by one press, and playback goes by it.
+- Seen and walked through on an invented piece (`app/tools/seed_many_bars.py`, `many-bars-walk.mjs`): ten bars, one press, ten crosses, Undo, none; the
+  Dal Segno at bar 41 then plays on from the sign. Not yet seen on a real reading. The write button was under the picture, out of sight at every size
+  tried: where the bar is known it stands beside the answers now.

@@ -1620,6 +1620,7 @@ actually writes one.
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |
 | `test_begins_again.py` | 7 | Bar numbers beginning again at a headed movement as the page prints them, the doubts' words with them. |
 | `test_numbers_again.py` | 5 | The same music numbered through and from 1 again at its second tune, put through the same presses: markings, answers, remarks, pages, playback, exports and a new reading differ in the numbers alone. |
+| `test_many_bars.py` | 9 | One doubt about many bars: its bars and note places moved with the music, the printed notehead written in all of them at once, one answer for all, and no offer that would mend only one. |
 | `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
