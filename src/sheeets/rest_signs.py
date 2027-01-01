@@ -53,12 +53,13 @@ def is_barline(box: Sequence[float], top: float, space: float) -> bool:
 
 
 def count(gray: np.ndarray, left: float, right: float, top: float, space: float,
-          known: Sequence[Sequence[float]] = ()) -> tuple[int, tuple] | None:
+          known: Sequence[Sequence[float]] = (), least: int = 2) -> tuple[int, tuple] | None:
     """(bars, box) of the rest drawn with the old signs between `left` and
     `right` on the staff whose top line is at `top`; None where there is no
     block, or anything else stands on the staff with them.  `known`: boxes of
     what is there and is no rest (a clef, a signature); not what the engine
-    calls a barline and is no taller than two spaces, a block of four."""
+    calls a barline and is no taller than two spaces, a block of four.
+    `least=1` takes one whole rest alone as well."""
     a, b = int(max(left, 0)), int(min(right, gray.shape[1]))
     if b - a < 1.5 * space:
         return None
@@ -94,7 +95,7 @@ def count(gray: np.ndarray, left: float, right: float, top: float, space: float,
                 signs.append((x0, x1, bars))
                 taken[max(0, x0 - int(0.35 * space)):x1 + int(0.35 * space) + 1] = True
     signs.sort()
-    if not any(bars > 1 for *_x, bars in signs):
+    if not any(bars >= least for *_x, bars in signs):
         return None
     if ((some[1] | some[2]) & ~taken).sum() > 0.2 * space:
         return None                         # and something that is none of them

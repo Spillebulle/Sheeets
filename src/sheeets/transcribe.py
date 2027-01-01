@@ -1924,7 +1924,12 @@ def _detected_bars(holder: Path | None, indices: list[int]) -> dict[int, list[tu
 class _StretchesDrawn:
     """A source whose pages have a staff drawn round each one-line stretch
     (`render.staff_round_single_lines`), for the staff finder.  A page with
-    no five-line staff at all is given as printed, as it always was."""
+    no five-line staff at all is given as printed, as it always was, unless
+    its clefs say which lines are staves.
+
+    Turned level first, as the page the engine is given: on a scan a hair
+    crooked one of nine lines was not found as it lay, and then no number the
+    page prints could be used (2027-01-01)."""
 
     def __init__(self, source) -> None:
         self._source = source
@@ -1942,14 +1947,15 @@ class _StretchesDrawn:
     def load(self, index: int, dpi: float):
         from dataclasses import replace as _replace
 
-        from .render import staff_round_single_lines
+        from .render import get, staff_round_single_lines
 
         page = self._source.load(index, dpi)
         try:
-            drawn = staff_round_single_lines(page.array, whole_pages=False)
+            level = get("deskew")(page.array)
+            drawn = staff_round_single_lines(level, whole_pages=False)
         except Exception:
             return page
-        return page if drawn is page.array else _replace(page, array=drawn)
+        return page if drawn is level else _replace(page, array=drawn)
 
 
 AS_PRINTED = "written-as-printed"     # `frame.KIND`, not imported: frame imports later stages

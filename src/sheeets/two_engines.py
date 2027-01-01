@@ -2875,6 +2875,7 @@ def read_with_two_engines(
                                      text_block, warnings, say)
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
+        empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
@@ -3507,6 +3508,29 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         say(f"{len(put)} rest(s) whose number was not read given the length the boxed bar "
             "numbers want")
     return main
+
+
+def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                          doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The bars that hold nothing at all, looked at on the picture again
+    (`empty_bars`, which has the rule).  After every step that puts bars in or
+    fills one.  On a copy: a failure leaves the file and the doubts."""
+    from . import empty_bars, rest_counts, rhythm
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+        found = empty_bars.as_printed(trial, spans, rhythm.load(readings, pages, spans),
+                                      rest_counts.images(readings, pages, spans), told)
+    except Exception as exc:
+        warnings.append(f"the bars nothing was read in were not looked at again ({exc})")
+        return
+    if not found:
+        return
+    tree._setroot(trial.getroot())
+    doubts[:] = told
+    doubts.extend(Doubt(**fields) for fields in found)
+    say(f"bars nothing was read in: {len(found)} doubt(s)")
 
 
 def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,
