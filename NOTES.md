@@ -22833,3 +22833,23 @@ sixth page came back with nothing, as it did before).
 **Not solved.** Cut sheets have no per-bar boxes (the card is shown instead),
 and an offer to write a rhythm as printed is refused there. The app's jump from
 a bar to its place in the scan goes by the first part's pages.
+
+## Several printed parts in one piece, and bar numbers that begin again: the app (2027-01-01)
+
+A file of several printed parts is one piece with the parts under one another, each from its own bar 1 (`several_parts`). What took such a piece for a score was
+wrong in the app. Tried on invented pieces of 2, 6 and 55 parts and a part of four tunes (`app/tools/parts-walk.mjs`), on the PC; nothing on the tablet.
+
+- **One map of bars for all parts put markings on the wrong bar.** A later version with a bar less in one of three parts kept that part's markings where they were,
+  a bar off from there on, whichever part it was. `part_maps.places` lines each printed part up by itself, the most alike with each other, and a piece read before as
+  one long part with the parts end to end. What is not certain has no place, and is listed. The server sends a map for each staff (`<version>/<staff>`, two entries
+  to a bar: staff, bar) beside the old one, which holds only the bars that are the same on every staff: an older app shows a marking nowhere rather than wrong.
+  55 parts take about 4 s, most of it reading the two files, once for a pair of versions.
+- **An edit that goes through a whole score** (a bar put in or taken out, time, repeats, endings) goes into the printed part chosen: the app names it (`alone`,
+  `editor.inPrinted`), `edits._in_one_printed_part` does it on a view of the file with that part only, and the parts are made equally long at their ends. A bar that only
+  fills a part up is its measure rest and nothing else; a part's own last bar has its barline. Until the edit is saved, a bar that is not the same one in every part has
+  no origin, so nothing is drawn, marked or listed at a wrong one. In a score it goes into every staff, as before.
+- **Numbers that begin again**: one bar put in anywhere in an 8-bar tune made the next tune's 1-8 into 10-17 (`edits._put`; `dropped_bars._renumber` after the
+  tune's last bar). Both now stop where the numbers go down. Everything kept goes by a bar's place in the file, never by its number; "Go to bar" lists the pages
+  where a number occurs more than once. Not changed: `drawn_bars.py`, where two bars that were one rest are joined, lowers every later number, past a new beginning too.
+- **The page of the original** is the part's own (`whose_pages` in the version's row, `piece/printed.ts`); a bar with no known place is never shown at another paper's.
+- 55 parts at once cannot be read or edited: one line of music to a page as a thin column, 9.5 s to draw, 6.2 s for the page after an edit, where one part alone takes 0.1 s.

@@ -9,6 +9,9 @@ import pytest
 from sheeets import dropped_bars, edits, page_spans
 from sheeets.server import desk, viewer
 from test_part_maps import file_of, music
+from tests.test_server_actions import finish
+from tests.test_server_api import client, settings, signed_in, upload, worker  # noqa: F401
+from tests.test_server_viewer import ink, push
 
 
 def notes_of(tree, part):
@@ -157,3 +160,24 @@ def test_the_printed_parts_of_a_file():
     spans = [{"page": 1, "part": "P1", "parts": 2}, {"page": 2, "part": "P3", "parts": 1}]
     assert page_spans.printed(spans, ["P1", "P2", "P3"]) == [["P1", "P2"], ["P3"]]
     assert page_spans.printed([{"page": 1}], ["P1", "P2"]) == []
+
+
+def test_a_marking_stays_on_its_part_s_bar_through_an_edit_and_the_app_knows_each_part_s_pages(signed_in, worker):
+    client = signed_in
+    piece = upload(client).json()["piece"]["id"]
+    tree, pages = file_of(music([12, 9]))
+    first = finish(client, worker, tree, [{"kind": "engines-differ", "part": "P2", "staff": 1, "measure": 6, "number": "7",
+                                           "page": 2, "detail": "", "suggestions": [], "resolved": ""}], pages=pages)
+    row = client.get(f"/api/versions/{first}").json()
+    assert row["printed"] == [{"parts": ["P1"], "pages": [[1, 0, 12]]}, {"parts": ["P2"], "pages": [[2, 0, 9]]}]
+    upper, lower = ink("upper001", first, 6), ink("lower001", first, 6)
+    upper["anchor"]["staff"], lower["anchor"]["staff"] = 0, 1
+    assert push(client, piece, {"op": "add", "annotation": upper}, {"op": "add", "annotation": lower}).status_code == 200
+    done = client.post(f"/api/versions/{first}/edits", json={"ops": [{"op": "insert-bar", "measure": 2, "alone": ["P2"]}]})
+    second = done.json()["version"]
+    maps = client.get(f"/api/pieces/{piece}/annotations", params={"version": second}).json()["maps"]
+    assert maps[f"{first}/0"][12:14] == [0, 6] and maps[f"{first}/1"][12:14] == [1, 7]
+    assert maps[first][:3] == [0, 1, 2] and maps[first][6] is None         # an app that reads only this one shows it nowhere
+    after = client.get(f"/api/versions/{second}").json()
+    assert after["printed"][1]["pages"] == [[2, 0, 10]]
+    assert (after["doubts"][0]["measure"], after["doubts"][0]["number"]) == (7, "8")
