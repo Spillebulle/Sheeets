@@ -126,8 +126,8 @@ jobs:
     if: "contains(github.event.head_commit.message, '[only hold]')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [OLD, PRIOR, NEW], n: [1, 2] } }
-    name: hold (${{ matrix.build }}, ${{ matrix.n }})
+    strategy: { fail-fast: false, matrix: { build: [OLD, PRIOR, NEW], what: [gap, ink, text stamp], n: [1, 2] } }
+    name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -142,11 +142,11 @@ jobs:
       - name: The pen down while the new page comes, and the markings after each edit
         run: |
           export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8442 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8442/api/health && break; sleep 1; done; echo
-          P="$(node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker gap ink text stamp)"; W=t/app/src/sheeets/server/web; r=0
-          timeout 300 node tools/qa/hold_and_gap.mjs http://127.0.0.1:8442 token $W shots $(tr " " "\n" <<< $P | grep gap=) || r=1; timeout 420 node tools/qa/lift.mjs http://127.0.0.1:8442 token $W shots $(tr " " "\n" <<< $P | grep -v gap=) || r=1; exit $r
+          P="$(node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker ${{ matrix.what }})"; [ "${{ matrix.what }}" = gap ] && T=hold_and_gap || T=lift
+          timeout 300 node tools/qa/$T.mjs http://127.0.0.1:8442 token t/app/src/sheeets/server/web shots $P
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "hold-${{ matrix.build }}-${{ matrix.n }}", path: "shots\nout.log", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "hold-${{ matrix.build }}-${{ matrix.what }}-${{ matrix.n }}", path: "shots\nout.log", retention-days: 3, if-no-files-found: ignore }
 
   # NEW as a beta for the tablet: DevTools on, arm64, UNSIGNED (signed by hand, where the key is: no secret here)
   beta:

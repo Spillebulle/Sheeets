@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // What is put on a page just as its new drawing arrives (found on the tablet, 2027-01-01: 4 strokes of 45 gone without a word).  Another device has changed the piece; Play shows
-// the page as it was; the pen goes down; the new drawing's answer is let through, and the pen is lifted so many ms after that, graded, so that some lift falls in every moment.
-//   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 20] [--to 300]
+// the page as it was; the pen goes down; the new drawing's answer is let through, and the pen is lifted so many ms after that drawing is on the page, graded (on the tablet it was about 30 ms).
+//   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 10] [--to 150]
 // Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 const { chromium } = createRequire(resolve("app/package.json"))("playwright-core"), args = process.argv.slice(2), option = (n, d) => { const i = args.indexOf(`--${n}`); return i < 0 ? d : Number(args.splice(i, 2)[1]); };
-const CPU = option("cpu", 4), STEP = option("step", 20), TO = option("to", 300), [base, tokenFile, web, out, ...asked] = args, token = readFileSync(tokenFile, "utf8").trim(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CPU = option("cpu", 4), STEP = option("step", 10), TO = option("to", 150), [base, tokenFile, web, out, ...asked] = args, token = readFileSync(tokenFile, "utf8").trim(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 if (!/^http:\/\/127\.0\.0\.1/.test(base)) throw new Error("only against a local server");
 mkdirSync(out, { recursive: true });
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".ttf": "font/ttf", ".json": "application/json", ".svg": "image/svg+xml", ".mjs": "text/javascript", ".wasm": "application/wasm", ".zip": "application/zip" };
@@ -19,7 +19,7 @@ const api = async (path, body) => {
 // In the page: which drawing is shown, each time it changes, and when the pen or the key that ends it came.
 const LOG = () => {
   const log = (window.__lift = []); let was;
-  const look = () => { const d = document.querySelector(".spot.seen .page")?.dataset.drawn; if (d !== was) { was = d; log.push(["drawn", d, Math.round(performance.now())]); } requestAnimationFrame(look); };
+  const look = () => { const d = document.querySelector(".spot.seen .page")?.dataset.drawn; if (d !== was) { was = d; log.push(["drawn", d, Math.round(performance.now())]); if (Number(d) > 1) window.__came?.(d); } requestAnimationFrame(look); };
   requestAnimationFrame(look);
   for (const t of ["pointerdown", "pointerup"]) addEventListener(t, () => log.push([t, was, Math.round(performance.now())]), true);
   addEventListener("keydown", (e) => e.key === "Enter" && log.push(["enter", was, Math.round(performance.now())]), true);
@@ -39,6 +39,7 @@ async function one(kind, piece) {
   });
   const p = await context.newPage(), cdp = await context.newCDPSession(p), sum = { kind, kept: 0, lost: [], missed: 0 }; totals.push(sum); p.setDefaultTimeout(20000);
   p.on("pageerror", (e) => console.log("BAD", `${kind}: page error`, e.message.slice(0, 200)));
+  let came_now = () => {}; await p.exposeFunction("__came", () => came_now());
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
   const current = async () => (await api(`/api/pieces/${piece}`)).current_version_id, live = async () => (await api(`/api/pieces/${piece}/annotations?version=${await current()}`)).added.map((m) => m.id);
   const pen = (type, x, y) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.5 });
@@ -66,7 +67,9 @@ async function one(kind, piece) {
       await pen("mousePressed", x, y);
       if (kind === "text") { await pen("mouseReleased", x, y); await p.waitForSelector("textarea.typing"); await p.keyboard.type("dolce"); }
       else for (let j = 1; j <= 5; j++) await pen("mouseMoved", x + j * 8, y + (j % 2) * 3);
-      let_through(); await sleep(d);
+      const shown = Promise.race([new Promise((r) => (came_now = () => r(true))), sleep(9000)]); let_through();
+      if (!(await shown)) { sum.missed++; console.log("   ", `${act}: the new drawing did not come in 9 s`); }
+      await sleep(d);
       if (kind === "text") await p.keyboard.press("Enter"); else await pen("mouseReleased", x + 40, y);
       gate = null;
       let fresh = []; for (let j = 0; j < 14 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
