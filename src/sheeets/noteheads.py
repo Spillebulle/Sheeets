@@ -271,6 +271,95 @@ def hollow_shape(page: np.ndarray, box: Sequence[float]) -> str | None:
     return found[0] if found and found[1] == HOLLOW else None
 
 
+SLASH = "slash"                     # MusicXML's names for a stroke as a head,
+CIRCLED = "circled"                 # and for an ordinary head in a ring
+HALF_CROSS = "half a cross"         # a cross above or below, another head's ink in the other half
+
+
+def _ringed(page: np.ndarray, box: Sequence[float]) -> float:
+    """How much of the way round a black middle there is white and then a
+    ring, looked at from the middle out and not where a staff line goes."""
+    x1, y1, x2, y2 = box
+    out, seen, looked = np.arange(0, 1.2, .03), 0, 0
+    for angle in np.radians(np.arange(0, 360, 10)):
+        if abs(math.sin(angle)) < .35:
+            continue
+        x = np.round((x1 + x2) / 2 + math.cos(angle) * (x2 - x1) / 2 * out).astype(int)
+        y = np.round((y1 + y2) / 2 + math.sin(angle) * (y2 - y1) / 2 * out).astype(int)
+        if min(x.min(), y.min()) < 0 or x.max() >= page.shape[1] or y.max() >= page.shape[0]:
+            return 0.0
+        ink = page[y, x] < INK
+        looked += 1
+        white = np.flatnonzero(~ink)
+        if ink[:6].all() and len(white) and out[white[0]] < .95:
+            after, far = ink[white[0]:], out[white[0]:]
+            seen += bool(after[far >= .8].any() and (~after[far < 1]).sum() >= 2)
+    return seen / looked
+
+
+def _half_a_cross(page: np.ndarray, box: Sequence[float], value: str) -> bool:
+    """Whether the upper or the lower half of the box, mirrored over the
+    other, is a cross: one a third over a round head has that head's ink in
+    its lower half."""
+    x1, y1, x2, y2 = (int(round(v)) for v in box)
+    half, aside = (y2 - y1) // 2, max(4, x2 - x1)
+    left, right = max(0, x1 - aside), min(page.shape[1], x2 + aside)
+    near = page[max(0, y1):y2, left:right]
+    if half < 3 or y1 < 0 or y2 > page.shape[0]:
+        return False
+    for upper in (True, False):
+        mirrored = near.copy()
+        if upper:
+            mirrored[len(near) - half:] = near[:half][::-1]
+        else:
+            mirrored[:half] = near[len(near) - half:][::-1]
+        if shape(mirrored, (x1 - left, 0, x2 - left, len(near)), value) == CROSS:
+            return True
+    return False
+
+
+def second_look(page: np.ndarray, box: Sequence[float], value: str) -> tuple[str, bool]:
+    """(what it is, whether it is hollow) for a black head `shape` calls
+    `OTHER`: `SLASH`, `DIAMOND`, `CIRCLED`, `HALF_CROSS`, `ROUND` or still `OTHER`.
+
+    On the 105 tuning pieces 2,202 black heads of 25,560 were `OTHER`
+    (2027-01-02), and every sort was looked at, a dozen of each line of each
+    piece.  429 slashes: one slanted stroke and white beside it.  334 hollow
+    diamonds and 31 black ones: no ink in the box's corners (an ordinary head
+    has 0.19 at least).  120 ordinary heads in a ring.  261 with a cross in
+    one half: 216 were crosses, most of them printed a third over a round
+    head, and the rest blots, which is why `as_printed` asks for a line of
+    them.  703 ordinary heads, by hand or smudged: as black in the middle and
+    leaning to the right as an ordinary head is.  324 stay unsaid."""
+    found, unit = features(page, box), _unit_box(page, box)
+    if found is None or unit is None or any(math.isnan(v) for v in found.values()):
+        return OTHER, False
+    core, kept, u, v = unit
+    kept = kept & (abs(u) < .8)
+    away, out = abs(u) + abs(v), np.hypot(u, v)
+
+    def part(mask) -> float:
+        return _fraction(core, mask & kept)
+
+    rising, falling = part(abs(u + v) < .3), part((abs(u - v) < .3) & (away > .5))
+    if found["notch"] <= .2 and falling <= .1 and rising >= .5 and found["fill"] < .6:
+        return SLASH, False
+    corners, edges, middle = part(away > 1.3), part((away > .75) & (away < 1.15)), part(away < .35)
+    if edges >= .4 and found["notch"] >= .55 and found["fill"] <= .85 and (
+            corners <= .12 and middle <= .35 or corners <= .03 and max(found["tl"], found["br"]) <= .45):
+        if middle < .9:
+            return DIAMOND, True
+        return (DIAMOND, False) if found["fill"] > .6 else (OTHER, False)
+    if middle >= .9 and part((out > .72) & (out < .84)) <= .5 and _ringed(page, box) >= .6:
+        return CIRCLED, False
+    if _half_a_cross(page, box, value):
+        return HALF_CROSS, False
+    if middle >= .95 and found["notch"] >= .45 and found["fill"] >= .7 and edges >= .5 \
+            and found["tr"] + found["bl"] - found["tl"] - found["br"] >= .35:
+        return ROUND, False
+    return OTHER, False
+
+
 # ---------------------------------------------------------------- the rule
 
 WRITTEN = "noteheads-as-printed"      # resolved: heads written as the page prints them
@@ -423,9 +512,10 @@ SECOND_ENGINE = frozenset({CROSS, TRIANGLE, DIAMOND})
 # prints no diamond or triangle at all, and 1 where it does.
 LONE = frozenset({TRIANGLE_UP, DIAMOND})
 _SAID = {CROSS: "cross", TRIANGLE: "triangle (point down)", TRIANGLE_UP: "triangle (point up)",
-         DIAMOND: "diamond"}
+         DIAMOND: "diamond", SLASH: "slash", CIRCLED: "circled"}
 _PLURAL = {CROSS: "crosses", TRIANGLE: "triangles", TRIANGLE_UP: "triangles (point up)",
-           DIAMOND: "diamonds"}
+           DIAMOND: "diamonds", SLASH: "slashes", CIRCLED: "circled heads"}
+WRITES = (*SHAPES, SLASH, CIRCLED)
 
 
 def _seen(page: np.ndarray, token: dict) -> str | None:
@@ -520,6 +610,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     showing `REPEATED` of them on that line of a percussion staff is its
     witness whether or not a second engine read the page.  A hollow head is
     judged only for those two shapes (`hollow_shape`).
+
+    A head of no shape so far is looked at again (`second_look`), and what it
+    is then is written where the original shows `REPEATED` of them on that
+    line: a slash whatever the clef, a diamond or a circled head on a
+    percussion staff.  Half a cross is a cross where most heads on its line
+    are crosses.  One alone is said as before.
     """
     from . import notes as notes_mod
     from . import witness
@@ -540,6 +636,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     divisions = {id(part): _divisions(part) for part, _n in staves}
     looked: list[tuple] = []
     repeated: Counter = Counter()   # heads of each shape seen per staff and line of percussion
+    lines: Counter = Counter()      # the same of every black head, and by the second look
+    hollow: set[int] = set()
     for span in spans:
         reading, image = readings.get(span.page), images.get(span.page)
         if not reading or image is None:
@@ -560,7 +658,18 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if not paired:
                 continue
             percussion = index < len(clefs[row]) and clefs[row][index] == "percussion"
-            heads = [(_seen(page, token), onset, note) for token, (onset, note) in paired]
+            heads = []
+            for token, (onset, note) in paired:
+                seen = _seen(page, token)
+                if seen == OTHER and _head(note) == ROUND:
+                    sort, empty = second_look(page, token["box"], str(_value(token, "cls"))[5:])
+                    seen = (sort,) if sort in (SLASH, HALF_CROSS) or percussion and sort != OTHER else OTHER
+                    if empty:
+                        hollow.add(id(note))
+                heads.append((seen, onset, note))
+                if seen is not None:
+                    lines[row, _line(note), seen] += 1
+                    lines[row, _line(note)] += 1
             looked.append((span, row, index, percussion, heads))
             for seen, _onset, note in heads:
                 if seen == CROSS or seen in SHAPES and percussion:
@@ -569,12 +678,28 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     for span, row, index, percussion, heads in looked:
         part, number = staves[row]
         measure = part.findall("measure")[index]
-        written: dict[str, list] = {head: [] for head in SHAPES}
-        held = []
+        written: dict[str, list] = {head: [] for head in WRITES}
+        held, repeatedly = [], False
         unsure: dict[str, list] = {head: [] for head in (*SHAPES, ROUND, OTHER)}
         for seen, onset, note in heads:
             now, line = _head(note), _line(note)
-            if seen in SHAPES and now != seen:
+            if isinstance(seen, tuple):             # by the second look
+                (sort,), many = seen, lines[row, line, seen]
+                if sort == ROUND:
+                    continue
+                if sort == HALF_CROSS:
+                    sort, many = CROSS, many + lines[row, line, CROSS]
+                    many *= 2 * many > lines[row, line]
+                if many >= REPEATED:
+                    _set_head(note, sort)
+                    if id(note) in hollow:
+                        note.find("notehead").set("filled", "no")
+                    written[sort].append((onset, line))
+                    held.append(now)
+                    repeatedly = True
+                elif percussion:
+                    unsure[OTHER].append((onset, line))
+            elif seen in SHAPES and now != seen:
                 again = repeated[row, line, seen] >= REPEATED and (
                     seen == CROSS or other is None and seen != TRIANGLE
                     or seen not in SECOND_ENGINE)
@@ -597,20 +722,20 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                  "number": measure.get("number")}
         if any(written.values()):
             was = " and ".join(sorted(set(held)))
-            names = [_PLURAL[head] for head in SHAPES if written[head]]
+            names = [_PLURAL[head] for head in WRITES if written[head]]
             printed = "; and ".join(
                 f"{len(written[head])} {_SAID[head]} notehead(s)"
                 + (f" at {_say(written[head])}" if len(names) > 1 else "")
-                for head in SHAPES if written[head])
+                for head in WRITES if written[head])
             at = "" if len(names) > 1 else \
-                f", at {_say(next(written[head] for head in SHAPES if written[head]))}"
+                f", at {_say(next(written[head] for head in WRITES if written[head]))}"
             out.append({**where, "kind": WRITTEN, "suggestions": [],
                         "resolved": f"{' and '.join(names)} written as the original prints them",
                         "detail": f"the original prints {printed} here "
                                   f"that the reading had as {was} heads{at}; "
                                   f"written as {' and '.join(names)}, " + (
                                       "the original showing them on that line again and again"
-                                      if other is None else
+                                      if other is None or repeatedly else
                                       "the second engine, the staff's other notes on that "
                                       "line or the original again and again on that line "
                                       f"having {' and '.join(names)} too")})

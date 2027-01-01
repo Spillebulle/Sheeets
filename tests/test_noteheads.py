@@ -587,3 +587,104 @@ def test_a_lone_diamond_or_triangle_point_up_is_not_offered():
                                  {1: _up_page(bars)}, None)
     assert _heads(tree) == ["normal"] * 4
     assert not any("triangle" in d["detail"] for d in found)
+
+
+# ------------------------------------------------------------ the second look
+
+
+def _slash(page, x, y):
+    x1, y1, x2, y2 = _box(x, y)
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    inside = (xx >= x1) & (xx <= x2) & (yy >= y1) & (yy <= y2)
+    page[inside & (abs((xx - x) / W + (yy - y) / H) * W < 4)] = 0
+
+
+def _small_diamond(page, x, y, hollow=True):
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    away = abs(xx - x) / (W / 2) + abs(yy - y) / (H / 2)
+    page[(away <= 1) & (away >= (.62 if hollow else 0))] = 0
+
+
+def _in_a_ring(page, x, y):
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    out = np.hypot((xx - x) / (W / 2), (yy - y) / (H / 2))
+    page[((out <= 1) & (out >= .9)) | (np.hypot((xx - x) / (W / 2), (yy - y) / (H / 2)) <= .72)] = 0
+
+
+def _cross_over_a_head(page, x, y):
+    _cross(page, x, y)
+    _round(page, x, y + GAP / 2 - 4)
+
+
+def _once_more(draw):
+    page = _page()
+    draw(page, 100, 87)
+    assert noteheads.shape(page, _box(100, 87), "eighth") == noteheads.OTHER
+    return noteheads.second_look(page, _box(100, 87), "eighth")
+
+
+def test_a_head_of_no_known_shape_is_looked_at_again():
+    """2,202 black heads of 25,560 on the 105 tuning pieces: 429 slashes, 365
+    diamonds, 120 ordinary heads in a ring, 261 with a cross in one half."""
+    assert _once_more(_slash) == (noteheads.SLASH, False)
+    assert _once_more(_small_diamond) == (noteheads.DIAMOND, True)
+    assert _once_more(lambda *at: _small_diamond(*at, hollow=False)) == (noteheads.DIAMOND, False)
+    assert _once_more(_in_a_ring) == (noteheads.CIRCLED, False)
+    assert _once_more(_cross_over_a_head) == (noteheads.HALF_CROSS, False)
+    assert _once_more(_triangle) == (noteheads.OTHER, False)
+
+
+def _written(draw, bars=2, clef="<clef><sign>percussion</sign></clef>"):
+    page = _page(width=120 + 260 * bars, height=200)
+    for b in range(bars):
+        for x, pos, what in _BAR:
+            (draw if what == "x" else _round)(page, x + 260 * b, 150 - pos * GAP / 2)
+    tree = _score(*[_plain_bar()] * bars, clef=clef)
+    return tree, noteheads.as_printed(tree, _spans(bars), {1: _reading(*_tokens([_BAR] * bars))}, {1: page},
+                                      _score(*[_plain_bar()] * bars))
+
+
+def test_slashes_diamonds_and_ringed_heads_shown_again_and_again_are_written():
+    for draw, head in ((_slash, "slash"), (_small_diamond, "diamond"), (_in_a_ring, "circled")):
+        tree, found = _written(draw)
+        assert _heads(tree) == [head, "normal", head, "normal"] * 2
+        assert [d["kind"] for d in found] == [noteheads.WRITTEN] * 2 and "again and again" in found[0]["detail"]
+        assert {n.get("filled") for n in tree.iter("notehead")} == ({"no"} if head == "diamond" else {None})
+        few, (doubt,) = _written(draw, bars=1)
+        assert _heads(few) == ["normal"] * 4 and doubt["kind"] == noteheads.UNSURE
+
+
+def test_on_a_pitched_staff_only_the_slash_is_written():
+    treble = "<clef><sign>G</sign><line>2</line></clef>"
+    assert _heads(_written(_slash, clef=treble)[0]) == ["slash", "normal", "slash", "normal"] * 2
+    for draw in (_small_diamond, _in_a_ring):
+        tree, found = _written(draw, clef=treble)
+        assert _heads(tree) == ["normal"] * 8 and found == []
+
+
+def test_half_a_cross_is_a_cross_only_on_a_line_of_crosses():
+    """A cross a third over a round head has that head's ink in its lower
+    half (100 on one part's hi-hat line); a blot among ordinary heads has
+    it too, one in hundreds on its line."""
+    tree, found = _written(_cross_over_a_head)
+    assert _heads(tree) == ["x", "normal", "x", "normal"] * 2
+    bars = 4
+    page = _page(width=120 + 260 * bars, height=200)
+    for b in range(bars):
+        for k, (x, pos, _w) in enumerate(_BAR):
+            (_cross_over_a_head if k == 0 and b < 3 else _round)(page, x + 260 * b, 150 - pos * GAP / 2)
+    mixed = _score(*[_plain_bar()] * bars)
+    found = noteheads.as_printed(mixed, _spans(bars), {1: _reading(*_tokens([_BAR] * bars))}, {1: page}, None)
+    assert _heads(mixed) == ["normal"] * 16 and [d["kind"] for d in found] == [noteheads.UNSURE] * 3
+
+
+def test_an_ordinary_head_written_by_hand_is_no_question():
+    def by_hand(page, x, y):
+        yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+        dx, dy = xx - x, yy - y
+        c, s = np.cos(.5), np.sin(.5)
+        page[((dx * c - dy * s) / (W / 2)) ** 2 + ((dx * s + dy * c) / (H / 2.8)) ** 2 <= 1] = 0
+
+    assert _once_more(by_hand) == (noteheads.ROUND, False)
+    tree, found = _written(by_hand)
+    assert _heads(tree) == ["normal"] * 8 and found == []
