@@ -161,6 +161,7 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence) -> dict[int, 
     """page -> its reading with boxes (`boxed`), for the pages that have both
     a reading and the detections it was made from (the file of the same name:
     `page001-deskew.reading.json` and `page001-deskew.dets_*.json`)."""
+    from . import other_staff
     from .recognize.engines import page_file
 
     out = {}
@@ -179,7 +180,7 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence) -> dict[int, 
         except (OSError, ValueError):
             continue
         if isinstance(reading, dict) and isinstance(dets, list):
-            out[span.page] = boxed(reading, dets)
+            out[span.page] = other_staff.measured(boxed(reading, dets))
             picture = found[-1].parent / f"{stem}.png"
             if picture.exists():
                 from PIL import Image

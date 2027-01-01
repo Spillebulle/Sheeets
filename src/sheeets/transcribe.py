@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 from xml.etree import ElementTree as ET
 
+from . import instruments
 from . import notes as notes_mod
 from . import reconcile as reconcile_mod
 from . import render, review, score_xml
@@ -535,6 +536,62 @@ def _fold_into_staves(others: list[ET.Element], staves: int) -> ET.Element | Non
     if len({len(part.findall("measure")) for part in others}) != 1:
         return None
     return _as_staves(others)
+
+
+def one_player(trees: dict, names, divisions: int) -> bool:
+    """Write two parts as one part's two staves, where they are one player's:
+    on every page the engine read two parts of one staff each with as many
+    bars, treble over bass from the first bar, and `names()`, the names over
+    the first page's music, name one instrument and one that is written on two
+    staves (a marimba, a piano, a celesta).  True where it was done.
+
+    Four voices on their own staves, or a glockenspiel over timpani, are
+    named for what they are or not at all, and stay parts.  Found on a book
+    of mallet parts (2027-01-01): a marimba whose beams go from one staff to
+    the other came back as two players."""
+    held = []
+    for tree in trees.values():
+        parts = tree.getroot().findall("part")
+        if len(parts) != 2 or any(_staves_in(part) != 1 for part in parts) \
+                or len({len(part.findall("measure")) for part in parts}) != 1 \
+                or [_first_clef(part) for part in parts] != ["G", "F"]:
+            return False
+        held.append((tree.getroot(), parts))
+    if not held:
+        return False
+    named = {key for name in names() for key in instruments.in_text(name)}
+    if len(named) != 1 or not {"treble", "bass"} <= set(instruments.BY_KEY[named.pop()].clefs):
+        return False
+    for root, parts in held:
+        for part in parts:
+            movements._rescale(part, divisions)
+        both = _as_staves(parts)
+        root.insert(list(root).index(parts[0]), both)
+        for part in parts:
+            root.remove(part)
+        for entry in root.findall("part-list/score-part"):
+            if entry.get("id") == parts[1].get("id"):
+                root.find("part-list").remove(entry)
+        score_xml.declare_staves(ET.ElementTree(root))
+        first = both.find("measure")      # the lower staff's clef stands at the head now
+        for later in first.findall("attributes")[1:]:
+            for clef in later.findall("clef")[:1]:
+                later.remove(clef)
+            if not len(later):
+                first.remove(later)
+    return True
+
+
+def _names_over(source, index: int) -> list[str]:
+    """The part's names a page prints over its music."""
+    from . import printed_parts, several_parts
+
+    return printed_parts.names_of(several_parts.head_of(source, index))
+
+
+def _first_clef(part: ET.Element) -> str:
+    clef = part.find("measure/attributes/clef")
+    return (clef.findtext("sign") or "").strip() if clef is not None else ""
 
 
 def _widen(root: ET.Element, pages: Sequence[tuple[int, ET.Element]], widest: int) -> int:
@@ -1643,6 +1700,11 @@ def transcribe(
     # One `divisions` for everything, so that a bar can be moved from one
     # reading into another without its notes changing length.
     divisions = movements._common_divisions([t.getroot() for t in trees.values()])
+    if one_player(trees, lambda: _names_over(src, indices[0]), divisions):
+        doubts.append(Doubt(
+            ONE_INSTRUMENT, "two staves under one instrument's name, treble over bass; they were "
+            "read as two parts and are one player's", page=indices[0] + 1,
+            resolved="written as one part on two staves"))
 
     # Which reading is the main one is decided page by page: the first of the
     # wanted renderings that the engine returned anything for.  It has to be,

@@ -2274,18 +2274,28 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
     else:
         failed = None
     found = []
+    if boxed:       # notes measured from the staff beside their own
+        from . import other_staff
+        before = copy.deepcopy(trial)
+        try:
+            found = other_staff.as_printed(trial, spans, boxed)
+        except Exception as exc:
+            trial, found = before, []
+            if warnings is not None:
+                warnings.append(f"the notes under beams between two staves were not looked at ({exc})")
     if boxed:       # octave lines and clefs by the figure the original has at them
         from . import drum_clef, noteheads, octave_ink
         before = copy.deepcopy(trial)
         try:
             pictures = noteheads.page_images(
                 Path(readings), Path(readings).parent / "pages", spans)
-            found = octave_ink.as_printed(trial, spans, boxed, pictures)
+            octaves = octave_ink.as_printed(trial, spans, boxed, pictures)
             for page, reading in boxed.items():
                 if pictures.get(page) is not None:
                     drum_clef.mark(reading, noteheads._picture(pictures[page]))
+            found += octaves
         except Exception as exc:
-            trial, found = before, []
+            trial = before
             if warnings is not None:
                 warnings.append(f"the octave signs were not held against the original ({exc})")
     found += frame.as_printed(trial, spans,
