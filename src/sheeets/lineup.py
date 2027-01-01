@@ -199,13 +199,14 @@ def agreement(placed: dict[int, tuple[int, int]], read: Sequence[tuple[bool, lis
     return same, holding
 
 
-def partly(reading: dict, rows: Sequence[Row], bars: Sequence[int]
+def partly(reading: dict, rows: Sequence[Row], bars: Sequence[int], by_place: bool = False
            ) -> dict[tuple[int, int], list[dict]] | None:
     """(staff from the top, measure index) -> the tokens of that bar, for the
     bars of the page that can be lined up (see the module); None where none
     can.  `rows` are the file's staves this page has, top to bottom, and
     `bars` the measure index of each bar the page prints.  A printed bar that
-    is not in the answer was not lined up: nothing is known about it."""
+    is not in the answer was not lined up: nothing is known about it.  With
+    `by_place`, its place in `bars` instead of the measure index."""
     if not rows or not bars:
         return None
     read = _bars(reading)
@@ -218,4 +219,4 @@ def partly(reading: dict, rows: Sequence[Row], bars: Sequence[int]
     if len(good) != 1 or any(s is not good[0] and (not s[1] or s[0] * 3 >= s[1])
                              for s in scored):
         return None
-    return {(row, bars[at]): read[k][1] for k, (row, at) in good[0][2].items()}
+    return {(row, at if by_place else bars[at]): read[k][1] for k, (row, at) in good[0][2].items()}

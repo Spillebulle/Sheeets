@@ -736,6 +736,19 @@ def test_boxed_numbers_of_their_own_bars_are_rehearsal_marks():
     assert not any(d.get("id") for d in tree.iter("direction"))
 
 
+def test_a_bar_the_reading_has_as_several_does_not_lose_the_page():
+    """A rest read in three pieces and made one left the page's other bars
+    with no place, and seven boxed numbers over no known bar (2027-01-01)."""
+    tree = _score(*[QUARTERS] * 4)
+    tree.getroot().find("part").find("measure").set("id", "read-as-3-0")
+    bars = places.on_page(tree, _spans(4)[0], _reading([3, 3]))
+    assert [b.index for b in bars] == [0, 1, 2, 3]
+    assert bars[0].x1 - bars[0].x0 > 2 * (bars[1].x1 - bars[1].x0)
+    found = [(1, _letter(text, bar, row=1)) for text, bar in (("2", 0), ("3", 1), ("4", 2))]
+    drawn.numbers_under(tree, _spans(4), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {1: "2", 2: "3", 3: "4"}
+
+
 def test_boxed_numbers_that_are_not_their_bars_numbers_are_taken_out_and_said():
     tree, out = _numbered(("12", 1, 0), ("14", 0, 1), ("16", 2, 1))
     assert _marks(tree) == {} and "12 14 16" in out[0]["detail"] and not out[0]["resolved"]

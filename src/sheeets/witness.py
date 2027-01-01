@@ -43,6 +43,10 @@ SEEN = 0.5
 # The `id` of a measure the file has and the first engine's reading of the page
 # has no bar for (`drawn_bars`): put in, or the second half of one cut in two.
 PUT_IN = "not-read-"
+# The `id` of a measure that is several bars of that reading: the thick line of
+# one multi-bar rest read as bars of its own (`rest_counts._with_empties`).
+# The number of bars comes after it.
+READ_AS = "read-as-"
 
 _TUPLET = re.compile(r"tuplet_(\d+)$")
 # What is said of a tuplet the file writes where no figure was seen.
@@ -115,6 +119,29 @@ def printed_bars(part: ET.Element, first: int, measures: int) -> list[int]:
         if count and count.strip().isdigit():
             skip = max(int(count) - 1, 0)
     return out
+
+
+def read_bars(part: ET.Element, first: int, measures: int) -> list[int]:
+    """`printed_bars` as the first engine's reading has them: a bar it read
+    as several (`READ_AS`) stands there that many times."""
+    every = part.findall("measure")
+    out: list[int] = []
+    for index in printed_bars(part, first, measures):
+        said = every[index].get("id") or ""
+        many = said[len(READ_AS):].split("-")[0] if said.startswith(READ_AS) else ""
+        out += [index] * max(int(many) if many.isdigit() else 1, 1)
+    return out
+
+
+def tokens_by_place(reading: dict, rows: Sequence[tuple[ET.Element, int]], bars: Sequence[int]
+                    ) -> dict[tuple[int, int], list[dict]] | None:
+    """`tokens_by_bar` with each bar's place in `bars` (`read_bars`) for its
+    measure index, so that the several bars of one measure stay apart."""
+    found = tokens_by_bar(reading, len(rows), range(len(bars)))
+    if found is None:
+        from . import lineup
+        found = lineup.partly(reading, rows, bars, by_place=True)
+    return found
 
 
 def staves_on(staves: Sequence[tuple[ET.Element, int]], span) -> list[tuple[ET.Element, int]]:

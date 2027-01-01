@@ -918,6 +918,11 @@ def _with_empties(measures: Sequence[ET.Element], index: int, held: int, count: 
         at = next((n for n, c in enumerate(measures[k]) if c.tag == "barline"
                    and c.get("location", "right") == "right"), len(measures[k]))
         measures[k].insert(at, copy.deepcopy(rest))
+    # Whoever lines the file up with the reading finds its bars there still.
+    own = [m for m in measures[first:index + 1] + measures[end:end + after]
+           if not (m.get("id") or "").startswith(witness.PUT_IN)]
+    if len(own) > 1 and not measures[first].get("id") and not measures[index].get("id"):
+        measures[first].set("id", f"{witness.READ_AS}{len(own)}-{first}")
     if before:
         measures[index].find("attributes").remove(style)
         attributes = measures[first].find("attributes")

@@ -35,6 +35,9 @@ SAID = "said by the doubt at the first bar of these lines"
 _SYSTEM = re.compile(r"^page (\d+) system (\d+): ")
 LACKING = "missing-bars"
 _LINE = re.compile(r"\bin line (\d+) of page (\d+)")     # a bar lacking on one line, as `drawn_bars` says it
+UNREAD = "rest-count-unread"
+# A thick line the first engine has no sign for, as `rest_counts` says it.
+_THICK = re.compile(r"^line (\d+) of this page shows a multi-bar rest")
 MOST = 400           # a step of more bars than this between two lines is no count
 
 
@@ -138,6 +141,12 @@ def _within(stretch: Stretch, page: int, row: int) -> bool:
     return (a.page, a.row) <= (page, row) and (stretch.end or (page, row) < (b.page, b.row))
 
 
+def _rests(measures: Sequence[ET.Element], stretch: Stretch) -> bool:
+    """Whether the bars of a stretch hold a rest of several bars."""
+    return any(measure.find("attributes/measure-style/multiple-rest") is not None
+               for measure in measures[stretch.first.at:stretch.last.at])
+
+
 def _whole_page(found: Sequence[Stretch], part_lines: Mapping[tuple[int, int], int], page: int) -> bool:
     """Whether every line of a page lies in a stretch of `found`."""
     rows = [row for p, row in part_lines if p == page]
@@ -187,6 +196,14 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
                 doubt.resolved, doubt.suggestions = AGREES, []
             elif doubt.resolved and any(s.short > 0 and s.first.page <= doubt.page <= s.last.page for s in wrong):
                 doubt.resolved = SAID
+        elif doubt.kind == UNREAD and doubt.page and not doubt.resolved and doubt.measure is None:
+            # A rest with no sign of its own, whose bars were written in by
+            # another way since (2027-01-01: two such doubts on a line that
+            # held its rest and all its bars).
+            thick = _THICK.match(doubt.detail or "")
+            if thick is not None and any(_within(s, doubt.page, int(thick[1]) - 1) and _rests(measures, s)
+                                         for s in right):
+                doubt.resolved, doubt.suggestions = AGREES, []
     out = []
     for stretch in wrong:
         many = abs(stretch.short)

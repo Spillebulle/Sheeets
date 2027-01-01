@@ -6,7 +6,7 @@ are tokens in Copisteria's order, as in `test_rhythm.py`.
 """
 from xml.etree import ElementTree as ET
 
-from sheeets import rest_counts
+from sheeets import rest_counts, witness
 from sheeets.transcribe import PageRead
 
 
@@ -525,3 +525,6 @@ def test_a_rest_the_file_holds_beside_empty_bars_is_one_rest_of_the_printed_coun
     assert [m.findtext("attributes/measure-style/multiple-rest") for m in measures] == [
         None, "4", None, None, None, None]
     assert all(m.find("note/rest") is not None and m.find("forward") is None for m in measures[1:5])
+    part = tree.getroot().find("part")      # the reading has the two empty bars still
+    assert witness.printed_bars(part, 0, 6) == [0, 1, 5]
+    assert witness.read_bars(part, 0, 6) == [0, 1, 1, 1, 5]

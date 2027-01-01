@@ -80,6 +80,7 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
              if "box" in t and witness._detected(t).startswith("clef")]
     kept = [_box(t) for t in repeat_ink._kept_barlines(reading)]
     out: list[Slot] = []
+    before: list[tuple[float, float, float]] = []       # where each bar so far ends, and its line
     for (row, index), tokens in sorted(bars.items(), key=lambda kv: kv[0][1]):
         lines = sorted(_box(t) for t in repeat_ink._closing(tokens)
                        if witness._real(t) >= witness.REAL)
@@ -95,6 +96,9 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
                 closes[-1][1] = max(box[2], closes[-1][1])
             else:
                 closes.append([box[0], box[2]])
+        follows = any(x <= closes[0][1] and min(bottom, low) - max(top, high) > 0.7 * (bottom - top)
+                      for x, high, low in before)
+        before.append((closes[-1][1], top, bottom))
         level = [b for b in (*clefs, *kept) if not (b[3] < top or b[1] > bottom)]
         things = [(repeat_ink._family(t), (_box(t)[0] + _box(t)[2]) / 2) for t in tokens
                   if "box" in t and witness._real(t) >= witness.REAL
@@ -112,9 +116,11 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
         if left is None:
             continue
         opens = not any(b[2] < closes[own][0] - space for b in level if b not in clefs)
-        # A bar before its own, at the head of the line: after the clef.
+        # A bar before its own, at the head of the line: after the clef.  Where
+        # a bar of this line went before, the first barline is the start of a
+        # repeat, and no bar stands before it (2027-01-01).
         heads = [b[2] for b in clefs if b in level and b[2] < closes[0][0] - space]
-        begin = 0 if own and heads else own
+        begin = 0 if own and heads and not follows else own
         if begin < own:
             left = max(heads)
             opens = not any(b[2] < closes[0][0] - space for b in level if b not in clefs)

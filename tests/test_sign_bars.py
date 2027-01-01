@@ -197,6 +197,22 @@ def test_a_sign_at_the_head_of_a_line_takes_the_break_and_the_repeat_it_ends():
     assert made.find("barline/repeat").get("direction") == "backward"
 
 
+def test_no_bar_stands_before_the_start_of_a_repeat_in_the_middle_of_a_line():
+    """A repeat's start put to the bar after it closed a bar of its own, the
+    sign before it a second time (2027-01-01: one bar too many at a letter)."""
+    page = _page()
+    _sign(page, 250)
+    x = BARLINES[0]
+    sign = _token("mRpt", [230, MIDDLE - 20, 270, MIDDLE + 20])
+    start = _token("barLine_repeat_start", [x - 2, TOP, x + 14, BOTTOM + 2])
+    tree = _score(A, A, B)
+    spans = [PageRead(page=1, first_measure=0, measures=1, parts=1),
+             PageRead(page=2, first_measure=1, measures=2, parts=1)]
+    reading = _reading(([sign], 1), ([start, *_head(page, 550)], 1))
+    assert sign_bars.put_in(tree, spans, {2: (reading, page)}, [])[1] == []
+    assert _bars(tree) == ["C", "C", "E"]
+
+
 def test_a_sign_read_among_others_run_together_does_not_hide_them():
     page = _page()
     first = _head(page, 200)

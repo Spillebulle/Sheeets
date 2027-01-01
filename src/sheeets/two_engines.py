@@ -3001,7 +3001,6 @@ def read_with_two_engines(
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
-        numbers_proved(tree, doubts)
 
         try:  # a first bar the page counts, numbered 0
             from . import begins_again
@@ -3017,6 +3016,7 @@ def read_with_two_engines(
             warnings.append(f"the movements' own bar numbers were not looked for ({exc})")
 
         main = lines_held(tree, holder, main, source, doubts, warnings, say, front_block, text_block)
+        numbers_proved(tree, doubts)    # no step after this puts a bar in or takes one out
 
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)

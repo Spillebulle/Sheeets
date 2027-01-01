@@ -98,3 +98,20 @@ def test_a_bar_said_to_be_lacking_on_one_line_is_answered_by_that_lines_numbers(
                   "number 4 of them", page=1, measure=6) for row in (2, 3)]
     line_numbers.held(tree, spans, numbers(1, 5, 10), {1: 3}, said)
     assert [d.resolved for d in said] == [line_numbers.AGREES, ""]
+
+
+def test_a_rest_without_a_sign_is_answered_where_its_line_holds_a_rest_and_every_bar():
+    def lacking():
+        return Doubt("rest-count-unread", "line 2 of this page shows a multi-bar rest (a thick line across the "
+                     "staff) that the first engine has no sign for", page=1)
+    tree, spans = part(4, 5, 4)
+    doubts = [lacking()]
+    line_numbers.held(tree, spans, numbers(1, 5, 10), {1: 3}, doubts)
+    assert not doubts[0].resolved           # the bars are there, and no rest among them
+    style = ET.SubElement(ET.SubElement(tree.getroot().find("part").findall("measure")[5], "attributes"),
+                          "measure-style")
+    ET.SubElement(style, "multiple-rest").text = "3"
+    line_numbers.held(tree, spans, numbers(1, 5, 11), {1: 3}, doubts)
+    assert not doubts[0].resolved           # a bar short
+    line_numbers.held(tree, spans, numbers(1, 5, 10), {1: 3}, doubts)
+    assert doubts[0].resolved == line_numbers.AGREES
