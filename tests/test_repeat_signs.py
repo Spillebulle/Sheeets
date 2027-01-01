@@ -576,3 +576,16 @@ def test_the_rest_counts_renumber_the_bars_a_repeat_doubt_names(monkeypatch, tmp
     assert not warnings
     assert (doubt.measure, doubt.number) == (5, "6")
     assert doubt.suggestions == ["repeat the previous bar (bar 5): C5@0+1"]
+
+
+def test_a_bar_under_a_sign_is_written_out_again_when_its_bar_has_changed_since():
+    """2027-01-01: a head written in from the drawing, after the signs of two
+    bars had been written out, was missing from every bar that repeats it."""
+    tree = _score(_n("C"), _n("D"), _n("C"), _n("D"), _n("E"))
+    repeat_signs.mark_longer(tree, [(0, 2, 2)])
+    measures = tree.getroot().find("part").findall("measure")
+    measures[0].extend(ET.fromstring(f"<m>{_n('G')}</m>"))
+    assert repeat_signs.renewed(tree) == 1
+    assert repeat_signs._shape(measures[2].findall("note")) == repeat_signs._shape(measures[0].findall("note"))
+    assert len(measures[3].findall("note")) == len(measures[4].findall("note")) == 1
+    assert repeat_signs.renewed(tree) == 0
