@@ -126,7 +126,7 @@ jobs:
     if: "contains(github.event.head_commit.message, '[only hold]')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [OLD, PRIOR, NEW], what: [down, downstamp], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { build: [PRIOR, NEW], what: [down, downstamp, text, own], n: [1, 2, 3, 4] } }
     name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
@@ -143,7 +143,7 @@ jobs:
         run: |
           export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8442 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8442/api/health && break; sleep 1; done; echo
           P="$(node tools/qa/places_seed.mjs http://127.0.0.1:8442 token worker ${{ matrix.what }})"; [ "${{ matrix.what }}" = gap ] && T=hold_and_gap || T=lift
-          timeout 300 node tools/qa/$T.mjs http://127.0.0.1:8442 token t/app/src/sheeets/server/web shots $P
+          timeout 420 node tools/qa/$T.mjs http://127.0.0.1:8442 token t/app/src/sheeets/server/web shots $P
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "hold-${{ matrix.build }}-${{ matrix.what }}-${{ matrix.n }}", path: "shots\nout.log", retention-days: 3, if-no-files-found: ignore }

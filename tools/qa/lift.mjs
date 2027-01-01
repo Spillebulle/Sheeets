@@ -2,7 +2,8 @@
 // What is put on a page just as its new drawing arrives (found on the tablet, 2027-01-01: 4 strokes of 45 gone without a word).  Another device has changed the piece; Play shows
 // the page as it was; the pen goes down; the new drawing's answer is let through, and the pen is lifted so many ms after that drawing is on the page, graded (on the tablet it was about 30 ms).
 //   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 10] [--to 150]
-// With down=<piece> and downstamp=<piece> the pen comes DOWN so many ms after the answer was let through (0-900, a stroke of 60 ms): a stroke takes its page as it is at pen-down.
+// With down=<piece> and downstamp=<piece> the pen comes DOWN so many ms after the answer was let through (0-320, a stroke of about 100 ms): a stroke takes its page as it is at pen-down.
+// own=<piece>: no other device; a note moved in Edit, then Play, and the pen down so many ms after that press (0-960).
 // Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -49,8 +50,23 @@ async function one(kind, piece) {
   try {
     await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN); await sleep(4000);
     const rounds = []; for (let d = 0; d <= TO; d += kind === "ink" ? STEP : 2 * STEP) rounds.push(d);
-    const down = kind.startsWith("down"), tool = down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 900; d += tool === "ink" ? 50 : 100) rounds.push(d); }
-    for (const [k, d] of rounds.entries()) {
+    const down = kind.startsWith("down"), tool = down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 320; d += tool === "ink" ? 13 : 20) rounds.push(d); }
+    if (kind === "own") for (let d = 0; d <= 960; d += 40) {
+      const act = `own ${d} ms`, had = await live(), y = 480 + ((d / 40) % 8) * 70; await go(`piece/${piece}/edit`);
+      await p.waitForFunction(`!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, null, { timeout: 60000 }); await sleep(800);
+      await p.evaluate(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); document.activeElement?.blur(); });
+      const at = await p.evaluate((n) => { const q = [...document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")][n].getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; }, 20 + d / 40);
+      const was = await current(); await p.mouse.click(...at); await sleep(400); await p.keyboard.press(d % 80 ? "ArrowDown" : "ArrowUp"); await sleep(d % 120 ? 150 : 1500);
+      await p.evaluate(() => { window.__lift.length = 0; [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Play").click(); }); await sleep(d);
+      await pen("mousePressed", 300, y); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", 300 + j * 8, y + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", 332, y);
+      let fresh = []; for (let j = 0; j < 20 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
+      const log = await p.evaluate(() => window.__lift), inPlay = await p.evaluate(() => !!document.querySelector(".viewer.annotating")), saved = (await current()) !== was;
+      // A pen that came before Play was there to take it drew nothing: no ink, no loss.
+      if (fresh.length) sum.kept++; else if (!inPlay) sum.missed++; else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-own-${d}.png` }); }
+      console.log(fresh.length ? "    kept" : inPlay ? "    LOST" : "    early", act, saved ? "" : "(the edit is not saved)", JSON.stringify(log));
+      if (await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); return !!b; })) await sleep(200);
+    }
+    else for (const [k, d] of rounds.entries()) {
       await go("library"); await sleep(900);
       const v = await current(), had = await live();
       await api(`/api/versions/${v}/edits`, { ops: [{ op: k % 2 ? "delete-bar" : "insert-bar", part: "P1", measure: 6 }], previous: v, since: 0 });
