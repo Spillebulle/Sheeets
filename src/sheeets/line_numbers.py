@@ -34,6 +34,7 @@ AGREES = "the numbers the original prints at its lines are the reading's own her
 SAID = "said by the doubt at the first bar of these lines"
 _SYSTEM = re.compile(r"^page (\d+) system (\d+): ")
 LACKING = "missing-bars"
+_LINE = re.compile(r"\bin line (\d+) of page (\d+)")     # a bar lacking on one line, as `drawn_bars` says it
 MOST = 400           # a step of more bars than this between two lines is no count
 
 
@@ -72,16 +73,25 @@ def heads(part: ET.Element, spans: Sequence, numbers: Mapping[tuple[int, int], i
           rows: Mapping[int, int]) -> list[Head]:
     """The numbered lines, in order.  `numbers` is (page, its line) -> number,
     `rows` how many lines each page was seen to have: a page the file gives
-    another number of lines has none that can be told apart."""
+    another number of lines has none that can be told apart.
+
+    Where the line's first bar carries a mark in a frame that is the bar's own
+    number, that is its number, whatever was read at the line's head: of one
+    part's five lines two were read as 1 and 31 under the frames of 11 and 34,
+    and a part with every bar in its place was said to lack 18 (2027-01-01)."""
     lines = begins_again.lines_of(part, spans)
     held: dict[int, int] = {}
     for page, _row in lines:
         held[page] = held.get(page, 0) + 1
+    measures = part.findall("measure")
+    marks = ["".join("".join(mark.itertext()) for mark in m.iter("rehearsal")).strip() for m in measures]
     first = part.find("measure")
     pickup = first is not None and first.get("number") == "0"
     out = []
     for (page, row), at in sorted(lines.items(), key=lambda item: item[1]):
         number = numbers.get((page, row))
+        if number is not None and marks[at].isdigit() and marks[at] == measures[at].get("number"):
+            number = int(marks[at])
         if number is not None and rows.get(page) == held[page]:
             out.append(Head(page, row, at, 0 if pickup and at == 0 and number == 1 else number))
     return out
@@ -169,7 +179,11 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
             if answer == SAID or not doubt.resolved:
                 doubt.resolved, doubt.suggestions = answer, []
         elif doubt.kind == LACKING and doubt.page:
-            if not doubt.resolved and _whole_page(right, lines, doubt.page):
+            one = _LINE.search(doubt.detail or "")
+            if one is not None:
+                if not doubt.resolved and any(_within(s, int(one[2]), int(one[1]) - 1) for s in right):
+                    doubt.resolved, doubt.suggestions = AGREES, []
+            elif not doubt.resolved and _whole_page(right, lines, doubt.page):
                 doubt.resolved, doubt.suggestions = AGREES, []
             elif doubt.resolved and any(s.short > 0 and s.first.page <= doubt.page <= s.last.page for s in wrong):
                 doubt.resolved = SAID

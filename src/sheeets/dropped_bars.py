@@ -66,7 +66,7 @@ SHORT = re.compile(r"about (\d+) bars? of this page")
 PUT_IN = f"put in the bar {SECOND} read"
 ENGINES_DIFFER = "engines-differ"
 TWO_BAR = "two-bar-repeat"
-_BARS = re.compile(r"\b(bars? |bar\(s\) )(\d+(?:(?:, | and | to |-)\d+(?![\d/]| more))*)")
+_BARS = re.compile(r"\b(bars? |bar\(s\) |Bars: )(\d+(?:(?:, | and | to |-)\d+(?![\d/]| more))*)")
 # A number the page prints, not one of the file's: "bar 35 as the original
 # counts", "begins at bar 150 in the original", "system 3: bar 1 is a 14-bar
 # rest on the original", "this system ... (it starts at bar 58)".

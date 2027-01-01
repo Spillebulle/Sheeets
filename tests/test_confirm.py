@@ -376,12 +376,14 @@ def test_the_hook_reads_the_file_and_touches_no_note_of_it(page, tmp_path, monke
 
 def test_the_bars_are_held_against_the_page_after_every_step_that_writes():
     """A step put after it would change bars already confirmed.  A new step
-    goes before `held_against_drawing`; only the file itself is written after."""
+    goes before `held_against_drawing`; after it only doubts are put together
+    (`grouped`) and the file itself is written."""
     import inspect
 
     body = inspect.getsource(two_engines.read_with_two_engines)
     after = body.split("held_against_drawing(", 1)[1]
-    assert after[after.index("say)") + 4:].strip().startswith("tree.write(out")
+    assert after[after.index("say)") + 4:].strip().startswith("# And the doubts of one cause")
+    assert after.split("grouped.together(tree, doubts)", 1)[1].strip().startswith("tree.write(out")
 
 
 def test_a_page_that_cannot_be_held_against_costs_only_that(tmp_path, monkeypatch):
@@ -505,6 +507,17 @@ def test_the_number_of_a_line_s_first_bar_standing_on_its_clef_is_no_clef(page):
         page.glyph("Times", 55, LEFT + 10, y - 2.6 * SPACE, size=30.0, wide=8.0)
     names = confirm.learn({1: page.layer}, {1: page.boxes}).names
     assert ("Times", 55) not in names and names[(MUSIC, GCLEF)] == "clef_G2"
+
+
+def test_two_strokes_boxed_as_a_double_barline_are_a_percussion_clef_where_one_was_seen(page):
+    """The clef of a bass drum part, a character of the music font, was boxed
+    as a double barline at five line heads of six."""
+    for row in range(3):
+        y = TOP + row * DOWN
+        page.glyph(MUSIC, 47, LEFT + 50, y + SPACE, size=56.0, wide=SPACE)
+        page.boxes.append(("clef_perc" if row == 0 else "barLine_double",
+                           [LEFT + 48, y - SPACE, LEFT + 52 + SPACE, y + SPACE + 2]))
+    assert confirm.learn({1: page.layer}, {1: page.boxes}).names[(MUSIC, 47)] == "clef_perc"
 
 
 # ------------------------------------------------- naming a character by its shape

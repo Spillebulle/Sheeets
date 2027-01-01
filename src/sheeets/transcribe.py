@@ -106,6 +106,21 @@ class Doubt:
     instruments: list[str] | None = None
     written: bool | None = None
     placement: str | None = None
+    # Of a doubt with one cause on many bars (`grouped`, which has the rules):
+    # all its bars, `measure` the first of them; the noteheads it is about and
+    # the head to write for them.
+    bars: list[int] | None = None
+    heads: list[list] | None = None
+    shape: str | None = None
+    # While a reading is made only: what this bar's doubt has in common with
+    # others', and the noteheads as the ink shows them.
+    cause: str | None = None
+    seen: list[tuple] | None = None
+
+    def as_dict(self) -> dict:
+        """As the sidecar has it: what only some doubts have is left out of the rest."""
+        return {key: value for key, value in asdict(self).items()
+                if key not in ("cause", "seen") and not (value is None and key in ("bars", "heads", "shape"))}
 
 
 @dataclass
@@ -239,7 +254,7 @@ class TranscribeResult:
             "staff_text": self.staff_text,
             **({"drawing": self.drawing} if self.drawing else {}),
             **({"printed_parts": self.printed_parts} if self.printed_parts else {}),
-            "doubts": [asdict(d) for d in self.doubts],
+            "doubts": [d.as_dict() for d in self.doubts],
             # The doubts stay as they were found (a review is kept by a doubt's
             # place in that list); this is the order to read them in.
             "review_order": review.order(self.doubts),

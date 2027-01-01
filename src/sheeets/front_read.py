@@ -836,7 +836,7 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
         if k and usual and 1.3 * usual < gaps[k - 1] < 3.0 * usual and len(gaps) > 1:
             cues.append("a wider gap above it")
         if k == 0:
-            cues.append("the top of a page")
+            cues.append(TOP_OF_A_PAGE)
         over = [line for line in lines if line.system == k and id(line) not in used
                 and line.region in ("head", "gap")
                 and (staff.top - line.box[3] <= 12 * space or numbered(line.text))
@@ -845,7 +845,9 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
             above = systems[k - 1].staves[-1].bottom
             over = [line for line in over
                     if line.box[1] - above > 0.35 * (staff.top - above) or numbered(line.text)]
-        strong = [line for line in over if numbered(line.text) and not line.boxed]
+        laid_out = any(cue != TOP_OF_A_PAGE for cue in cues)
+        strong = [line for line in over if numbered(line.text) and not line.boxed
+                  and (laid_out or not _an_ending(line.text))]
         plain = [line for line in over if not numbered(line.text)
                  and _align(line, left, right) in ("centre", "left")
                  and line.height >= 0.9 * space and not instrument_in(line.text)
@@ -1310,6 +1312,19 @@ def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading
 
 
 _ROMAN = {"I": 1, "V": 5, "X": 10}
+
+
+TOP_OF_A_PAGE = "the top of a page"
+
+
+def _an_ending(text: str) -> bool:
+    """A number that is no movement's where the layout does not say so: one
+    with no words after it ("1." and "2." under the brackets of an ending,
+    "18." of a page), and a first after the music has begun ("1. Opt.
+    Repeat", "1. Pl." of a player).  Of 27 starts said on the user's pieces
+    four were written and five asked about for these (2027-01-01)."""
+    number, title = numbered(text) or ("", "")
+    return not title and number.strip(" .").isdigit() or _count(number) == 1
 
 
 def _count(number: str) -> int | None:

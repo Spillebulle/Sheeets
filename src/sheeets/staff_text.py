@@ -108,6 +108,9 @@ _TO_AN_INSTRUMENT = re.compile(r"^\(?\s*(to|take|change to|muta in|switch to|pic
                                r"prendre|nimmt)\b", re.I)
 _FOOT = re.compile(r"©|\(c\)|copyright|rights reserved|www\.|https?:|@"
                    r"|\bis[mbs]n\b|\border\s*(?:no|num|nr)|\bordren", re.I)
+# The same under a page's last staff, where a line is the music's or the page's
+# own small print: a web address, an order number, a year a copyist signs with.
+_SMALL_PRINT = re.compile(_FOOT.pattern + r"|all rights|\.(?:com|no|net|org|de|dk)\b|\b(?:19|20)\d\d\b", re.I)
 _ABOUT = re.compile(rf"^\s*(?:(?:c|ca|circa|approx)\.?\s*)?{NOTE}", re.I)
 # How the beats of a bar are grouped, printed over it: "2+2+3" over a 7/8
 # (2026-12-08, the owner's second part, four bars, all left out as digits).
@@ -1052,6 +1055,42 @@ def lyrics(placed: Sequence[Placed], bars: Sequence[Bar]) -> list[Placed]:
     return out
 
 
+def small_print(pages: Mapping[int, Sequence[Printed] | None], staves_of) -> dict[int, list[Printed]]:
+    """page -> its lines that are the page's own and not the music's:
+
+    - at the foot, under the last staff: a line of rights, an address or a
+      year, and every line from there down that is clear of the staff;
+    - four words or more that stand on another page too, in the same place: a
+      stamp or a running line.
+
+    On the user's pieces 22 such lines were written into the music, over the
+    bar they happened to stand under, and others were asked about on every
+    page (2027-01-01).  `staves_of(page)` gives (top line, bottom line)."""
+    out: dict[int, list[Printed]] = {}
+    places: dict[str, list[tuple[int, Printed]]] = {}
+    for page, lines in pages.items():
+        for line in lines or ():
+            if len(line.text.split()) >= 4:
+                places.setdefault(_letters(line.text), []).append((page, line))
+        staves = staves_of(page)
+        if not staves or not lines:
+            continue
+        bottom = max(low for _top, low in staves)
+        space = (staves[-1][1] - staves[-1][0]) / 4
+        under = [line for line in lines if line.box[1] > bottom + space]
+        first = min((line.box[1] - 1.5 * line.size for line in under if _SMALL_PRINT.search(line.text)),
+                    default=None)
+        if first is not None:
+            out[page] = [line for line in under if _SMALL_PRINT.search(line.text)
+                         or line.box[1] >= max(first, bottom + 2.5 * space)]
+    for same in places.values():
+        for page, line in same:
+            if any(other != page and all(abs(a - b) <= line.size for a, b in zip(line.box, there.box))
+                   for other, there in same) and not any(line is x for x in out.get(page, ())):
+                out.setdefault(page, []).append(line)
+    return out
+
+
 def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping],
           pages: Mapping[int, Sequence[Printed] | None], known: Sequence[str] = (),
           instrument=None, lines_at: Mapping[int, Sequence[tuple[float, float]]] | None = None
@@ -1095,6 +1134,17 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
             return sorted(lines_at[page])
         return sorted({(round(b.box[1], 1), round(b.box[3], 1)) for b in seen_bars[page]})
 
+    apart = small_print({page: lines for page, lines in pages.items() if lines and seen_bars.get(page)}, staves_of)
+    pages = {page: lines and [line for line in lines if not any(line is x for x in apart.get(page, ()))]
+             for page, lines in pages.items()}
+    for page, lines in sorted(apart.items()):
+        unsaid = [line for line in lines if not skip(line) and not _SMALL_PRINT.search(line.text)]
+        if unsaid:
+            doubts.append({
+                "kind": KIND, "page": page, "part": None, "measure": None,
+                "detail": f"{len(unsaid)} line(s) of the page's own small print, left out of the music: "
+                          + "; ".join(repr(shown(line)) for line in unsaid),
+                "suggestions": [], "resolved": "left out: not the music's"})
     texts = [line for lines in pages.values() for line in lines or () if line.boxed or line.bold]
     series = marks.lettered(line.text.strip() for line in texts)
     for line in texts:

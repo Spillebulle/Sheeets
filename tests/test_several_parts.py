@@ -352,3 +352,20 @@ def test_parts_of_one_movement_that_end_at_different_bars_are_said():
     found = _lengths(("One", "Morning", 84), ("Two", "Morning", 84), ("Three", "Morning", 86))
     assert [d.part for d in found] == ["P3"]
     assert _lengths(("One", "Morning", 84), ("Two", "Morning", 84), ("Four", "Evening", 12)) == []
+
+
+def test_a_count_of_barlines_is_answered_where_every_part_is_equally_long():
+    """"About 5 bars of this page may be missing" stood on a part as long as its two neighbours."""
+    from sheeets.printed_parts import Part
+    from sheeets.transcribe import TranscribeResult
+
+    def left(*bars, more=()):
+        read = [(Part([k], [str(k)], "Morning"), TranscribeResult("", "", "", "", None, [], n, [], [], []))
+                for k, n in enumerate(bars)]
+        said = [several_parts.Doubt("missing-bars", "about 5 bars of this page may be missing", page=2, part="P2"), *more]
+        several_parts.settle_lengths(read, bars, [None] * len(bars), ["P1", "P2", "P3"], said)
+        return said[0].resolved
+
+    assert left(55, 55, 55) == several_parts.EQUALLY_LONG
+    assert left(55, 50, 55) == "" and left(55) == ""
+    assert left(55, 55, 55, more=[several_parts.Doubt("bar-count", "2 bars missing", part="P2")]) == ""

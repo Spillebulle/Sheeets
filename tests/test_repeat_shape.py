@@ -59,6 +59,20 @@ def test_a_stroke_with_a_dot_either_side_is_the_repeat_sign(line, tilt, half, do
     assert found is not None and 110 < found[0] < 150 < found[1] < 190
 
 
+@pytest.mark.parametrize("half", [6, 7, 8, 9])
+def test_a_thick_stroke_is_taken_at_its_own_slope_and_not_at_the_first_that_is_dark(half):
+    """Of two signs side by side on one printed line, alike to the pixel, the
+    second was not found: a thick stroke is as dark at half its slope."""
+    page = _staff()
+    _sign(page, half=half, off=18)
+    ink = page[TOP - 2:TOP + 4 * SPACE + 3] < 128
+    for k in range(5):
+        ink[k * SPACE:k * SPACE + 6, :130] = ink[k * SPACE:k * SPACE + 6, 170:] = False
+    ink[:, :60] = ink[:, 240:] = False
+    _x, slope = repeat_shape._stroke(ink, MIDDLE - TOP + 2, SPACE)[0]
+    assert abs(slope - 0.9) <= 0.15 and _find(page) is not None
+
+
 def test_an_empty_bar_and_a_whole_rest_are_not_the_sign():
     page = _staff()
     assert _find(page) is None

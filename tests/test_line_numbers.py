@@ -76,3 +76,25 @@ def test_a_page_seen_to_have_other_lines_than_the_file_says_nothing():
 def test_a_pickup_is_not_counted():
     tree, spans = part(5, 4, pickup=True)
     assert line_numbers.held(tree, spans, numbers(1, 5), {1: 2}, []) == []
+
+
+def test_a_mark_in_a_frame_that_is_the_bars_own_number_is_the_lines_number():
+    """11 and 34 read as 1 and 31 at the heads of their lines: a part with every bar was said to lack 18."""
+    tree, spans = part(10, 12, 11, 11)
+    measures = tree.getroot().find("part").findall("measure")
+    for at in (10, 33):
+        measures[at].append(ET.fromstring(f"<direction><direction-type><rehearsal>{at + 1}</rehearsal>"
+                                          "</direction-type></direction>"))
+    read = numbers(0, 1, 23, 31)
+    assert line_numbers.held(tree, spans, read, {1: 4}, []) == []
+    measures[10].find(".//rehearsal").text = "3"            # a mark with a count of its own says nothing
+    assert line_numbers.held(tree, spans, read, {1: 4}, [])
+
+
+def test_a_bar_said_to_be_lacking_on_one_line_is_answered_by_that_lines_numbers():
+    """Put in since by its sign's ink, and still said to be unknown."""
+    tree, spans = part(4, 5, 4)
+    said = [Doubt("missing-bars", f"the original draws 5 bars in line {row} of page 1, and the reading has none for "
+                  "number 4 of them", page=1, measure=6) for row in (2, 3)]
+    line_numbers.held(tree, spans, numbers(1, 5, 10), {1: 3}, said)
+    assert [d.resolved for d in said] == [line_numbers.AGREES, ""]

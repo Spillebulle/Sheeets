@@ -344,6 +344,24 @@ def test_nothing_is_done_where_the_printed_numbers_do_not_prove_the_bars():
     assert ET.tostring(tree.getroot()) == before and not written.doubts and not written.whole
 
 
+def test_a_line_is_proved_by_a_file_that_holds_exactly_its_bars():
+    """A part that numbers its bars only in frames over the staff proved no
+    line, and its drawing, whole heads of chords the reading lacked, was not
+    asked (2027-01-01)."""
+    def given(*lines):
+        page = Page()
+        for k, _bars in enumerate(lines):
+            page.line(k, [4, 4], **({"first": (4, 4)} if not k else {}))
+        tree = score(*[[FOUR] * bars for bars in lines])
+        bars = len(measures(tree))
+        layers, boxes = {1: page.layer}, {1: page.boxes}
+        return [placed and [(one.index, one.line.first) for one in placed] for _line, placed in drawn_bars.place(
+            tree, [PageRead(page=1, first_measure=0, measures=bars, parts=1)], {1: page.reading()},
+            drawn_bars.ruled.lines_of(layers, boxes), drawn_bars.ruled.classes_of(layers, boxes))]
+
+    assert given(2, 2) == [[(0, 1), (1, 1)], [(2, 3), (3, 3)]]
+
+
 def test_two_printed_bars_the_file_ran_into_one_are_cut_at_the_barline():
     page = Page()
     y = page.line(0, [4, 3, ["eighth"] * 3, 4], first=(4, 4))

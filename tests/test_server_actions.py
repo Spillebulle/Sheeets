@@ -436,7 +436,7 @@ def test_the_other_reading_of_a_bar_read_two_ways_can_be_taken(signed_in, worker
     from sheeets.transcribe import PageRead
 
     tree, again = score([A, B, C]), score([A, D, C])
-    doubts = [asdict(d) for d in two.reread_doubts(
+    doubts = [d.as_dict() for d in two.reread_doubts(
         tree, again, [("P1", 1, m) for m in range(3)],
         [PageRead(page=1, first_measure=0, measures=3, parts=1, readings=1)], asked=False)]
     assert [d["measure"] for d in doubts] == [1]

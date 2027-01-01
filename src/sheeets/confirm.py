@@ -236,6 +236,13 @@ def learn(layers: Mapping[int, vector.Layer],
         total = sum(sorts.values())
         if sorts.get("dot") and sorts["dot"] + sorts["harmless"] >= PURE * total:
             sorts = Counter({"dot": total})        # the dots of a repeat sign, a staccato
+        # Two thick strokes side by side are a percussion clef, and the detector
+        # takes them for a double barline: at five of one part's six line
+        # heads (2027-01-01), and no bar of the part was held against its
+        # drawing.  Where it saw the clef in them once they are the clef.
+        if counted["clef_perc"] and counted["clef_perc"] + sum(
+                n for name, n in counted.items() if name.startswith("barLine")) == total:
+            sorts = Counter({"clef_perc": total})
         # A key signature's box holds every accidental drawn in it, the
         # naturals that cancel the old key too: its votes go to the accidental
         # the character's own boxes call it, where they call it one.  A natural

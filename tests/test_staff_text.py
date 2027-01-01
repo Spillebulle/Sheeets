@@ -523,3 +523,23 @@ def test_a_music_font_no_list_names_is_known_by_what_it_is_used_for():
              {"text": "\uf0cf\uf071\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf\uf0cf", "font": "TT226t00"}]
     told = staff_text.named_as_music(signs + words)
     assert [staff_text._is_music(s["font"]) for s in told] == [True, True, False, False, False]
+
+
+def test_small_print_at_the_foot_of_a_page_is_not_the_music_s():
+    """A line of rights stood over bar 51 of three parts, and the lines beside
+    it were asked about on each (2027-01-01)."""
+    _tree, doubts, block = _write([
+        _line("Copyright © 1987 A PUBLISHER, INC.", 300, BOTTOM + 42), _line("Audio Demo", 700, BOTTOM + 46, bold=True),
+        _line("All Rights Administered by A PUBLISHER", 300, BOTTOM + 64), _line("Somewhere.com", 700, BOTTOM + 64, bold=True),
+        _line("Choke", 610, BOTTOM + 12)])
+    assert [item["text"] for item in block["items"] if item["written"]] == ["Choke"]
+    (left,) = [d for d in doubts if "small print" in d["detail"]]
+    assert left["resolved"] and "'Audio Demo'" in left["detail"] and "1 line(s)" in left["detail"]
+    assert not [d for d in doubts if not d["resolved"]]
+
+
+def test_the_same_line_at_the_same_place_on_two_pages_is_a_stamp():
+    stamp = lambda page: _line("For use in the exam of June only.", 320, TOP - 42)  # noqa: E731
+    other = _line("hold for the next player here", 320, TOP - 42)
+    apart = staff_text.small_print({1: [stamp(1)], 2: [stamp(2), other]}, lambda page: [(TOP, BOTTOM)])
+    assert [len(apart[1]), [line.text for line in apart[2]]] == [1, ["For use in the exam of June only."]]

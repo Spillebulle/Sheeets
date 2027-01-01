@@ -30,7 +30,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from . import beside, dropped_bars, printed_parts, sheets, transcribe as transcribe_mod
+from . import beside, dropped_bars, missing_bars, printed_parts, sheets, transcribe as transcribe_mod
 from .recognize import movements
 from .transcribe import PAGE_FAILED, Doubt, PageRead, TranscribeResult
 
@@ -320,7 +320,9 @@ def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
         doubt = replace(doubt)
         dropped_bars.retell([doubt], {str(k): str(k + more) for k in range(2000)})
     return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
-                   measure=None if doubt.measure is None else doubt.measure + lead, number=number)
+                   measure=None if doubt.measure is None else doubt.measure + lead, number=number,
+                   bars=None if doubt.bars is None else [k + lead for k in doubt.bars],
+                   heads=None if doubt.heads is None else [[head[0] + lead, *head[1:]] for head in doubt.heads])
 
 
 def _later(block: Mapping | None, lead: int) -> dict | None:
@@ -385,6 +387,44 @@ def later_doubts(read, begins: Sequence[tuple[int | None, bool]], made: Transcri
     return out
 
 
+EQUALLY_LONG = "every part of this movement holds equally many bars: none is missing here"
+
+
+def _movements(read: Sequence[tuple[printed_parts.Part, TranscribeResult]],
+               begins: Sequence[int | None]) -> list[list[int]]:
+    """The parts, by their place in `read`, that stand under one title."""
+    groups: list[list[int]] = []
+    for k, (part, _result) in enumerate(read):
+        if not part.title or not part.opens and not begins[k]:
+            continue
+        mine = next((g for g in groups if printed_parts._same_text(read[g[0]][0].title, part.title)), None)
+        if mine is None:
+            groups.append([k])
+        else:
+            mine.append(k)
+    return groups
+
+
+def settle_lengths(read: Sequence[tuple[printed_parts.Part, TranscribeResult]], bars: Sequence[int],
+                   begins: Sequence[int | None], firsts: Sequence[str], doubts: Sequence[Doubt]) -> None:
+    """Answer, in place, "about 5 bars of this page may be missing" (a count of
+    the barlines the detector saw, `missing_bars`, which names no bar) where
+    every other part of the movement is as long as this one.
+
+    A part's last line has no number after it, so nothing else here answers
+    it.  Not where another check says the part's own bars are not as the
+    original counts them."""
+    for group in _movements(read, begins):
+        if len(group) < 2 or len({(begins[k] or 1) + bars[k] for k in group}) > 1:
+            continue
+        mine = {firsts[k] for k in group}
+        off = {d.part for d in doubts if d.kind == transcribe_mod.BAR_COUNT and not d.resolved}
+        for doubt in doubts:
+            if doubt.kind == missing_bars.KIND and not doubt.resolved and doubt.measure is None \
+                    and doubt.part in mine - off:
+                doubt.resolved, doubt.suggestions = EQUALLY_LONG, []
+
+
 def length_doubts(read: Sequence[tuple[printed_parts.Part, TranscribeResult]], bars: Sequence[int],
                   begins: Sequence[int | None], firsts: Sequence[str]) -> list[Doubt]:
     """Players of one movement count the same bars: a part that ends at another
@@ -396,17 +436,8 @@ def length_doubts(read: Sequence[tuple[printed_parts.Part, TranscribeResult]], b
     movement where the title over them is the same.  Where more than half end
     at one bar the others are said; otherwise every part shorter than the
     longest, since bars are lost far oftener than made up."""
-    groups: list[list[int]] = []
-    for k, (part, _result) in enumerate(read):
-        if not part.title or not part.opens and not begins[k]:
-            continue
-        mine = next((g for g in groups if printed_parts._same_text(read[g[0]][0].title, part.title)), None)
-        if mine is None:
-            groups.append([k])
-        else:
-            mine.append(k)
     out = []
-    for group in groups:
+    for group in _movements(read, begins):
         ends = {k: (begins[k] or 1) + bars[k] - 1 for k in group}
         if len(set(ends.values())) < 2:
             continue
@@ -709,6 +740,7 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
             resolved=f"read as {len(named)} parts"))
         made.doubts += length_doubts(read, bars, [number for number, _ in begins],
                                      [ids[0] for ids in groups])
+        settle_lengths(read, bars, [number for number, _ in begins], [ids[0] for ids in groups], made.doubts)
         made.doubts[1:1] = later_doubts(read, begins, made, leads, [ids[0] for ids in groups])
     made.doubts[:0] = cut_doubts(printed, parts)
     made.doubts += failed

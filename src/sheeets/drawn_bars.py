@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -327,11 +327,39 @@ def _give(line: ruled.Line, row: int, indices: Sequence[int], bars: Mapping[int,
     return out
 
 
+def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mapping[int, Sequence[dict]],
+           classes: Mapping[ruled.Key, str], part: ET.Element) -> tuple[ruled.Line, list[Placed] | None]:
+    """A drawn line with the file's bars `group` given to its printed ones.
+
+    The line's count has to be proved.  The numbers printed at the lines do
+    that (`Line.checked`).  Where the page prints none, the file does, if it
+    holds exactly the bars drawn on the line, each with its own heads inside
+    its own barlines: two readers that know nothing of each other.  A page
+    that numbers its bars only in frames over the staff proved nothing before
+    (2027-01-01: a part with a head missing in ten of its chords, each of them
+    drawn, and the drawing not asked)."""
+    if not group:
+        return line, None
+    if line.checked:
+        return line, _give(line, row, group, bars, classes)
+    if len(line.bars) != len(group) or any(bar.count != 1 for bar in line.bars):
+        return line, None
+    placed = _give(line, row, group, bars, classes)
+    if placed is None or any(one.index is None or one.cut for one in placed):
+        return line, None
+    number = part.findall("measure")[group[0]].get("number") or ""
+    first = int(number) if number.isdigit() else group[0] + 1
+    known = replace(line, first=first)
+    for one in placed:
+        one.line = known
+    return known, placed
+
+
 def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str]
           ) -> list[tuple[ruled.Line, list[Placed] | None]]:
     """Every drawn line with its printed bars given to the file's bars, or
-    None for one whose bars are not given: the page's count was not proved,
+    None for one whose bars are not given: the page's count was not proved (`_given`),
     the page's reading does not line up with the file, or there is more than
     one way."""
     staves = witness._staves(tree)
@@ -352,8 +380,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         if len(held) == 1 < len(mine):
             groups = _by_where(printed, bars, mine, classes)
             if groups is not None:
-                page = [(line, _give(line, k, group, bars, classes)
-                         if group and line.checked else None)
+                page = [_given(line, k, group, bars, classes, parts[0])
                         for k, (line, group) in enumerate(zip(mine, groups))]
                 out += _nothing_read(page, parts[0], span, printed, bars)
                 continue
@@ -367,8 +394,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         page = []
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
-            page.append((line, _give(line, k, group, bars, classes)
-                         if group and line.checked else None))
+            page.append(_given(line, k, group, bars, classes, parts[0]))
         out += _nothing_read(page, parts[0], span, printed, bars)
     return out
 
@@ -2054,6 +2080,9 @@ def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
         first = at[id(bars[0])]
         if [at[id(bar)] for bar in bars] != list(range(first, first + count)) or first < count:
             continue
+        if any(node.get("type") == "start" and (node.text or "").strip() == str(count)
+               for node in bars[0].iter("measure-repeat")):
+            continue                                       # marked, and said, by its ink (`sign_bars`)
         repeated = now[first - count:first]
         # One of them may hold the first engine's copy of the bar it repeats.
         # It stays: it is what that bar sounds, and a proofreader passed it.
