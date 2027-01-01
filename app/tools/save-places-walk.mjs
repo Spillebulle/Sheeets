@@ -42,7 +42,10 @@ async function walk(name, piece) {
     return kept.added.map((m) => ({ id: m.id, bar: m.anchor.version === v ? m.anchor.measure : kept.maps[m.anchor.version]?.[m.anchor.measure] ?? null })); };
   // zoomed in, Play has the notation and the markings in the document: the bars on the screen and the markings in them
   const near = async () => { await p.evaluate(() => document.activeElement?.blur()); if (!(await p.$(".spot.seen .page g.measure"))) await p.keyboard.press("Control+Equal");
-    await p.waitForFunction(() => document.querySelector(".spot.seen .page g.measure"), null, { timeout: 8000 }); await p.waitForTimeout(500); };
+    await p.waitForFunction(() => document.querySelector(".spot.seen .page g.measure"), null, { timeout: 8000 });
+    // (a page's lines are put in one after another: on a busy machine a marking was counted to the nearest line that was in)
+    await p.waitForFunction(() => { const d = [...document.querySelectorAll(".spot.seen .page g.measure")].map((g) => +g.id.split("-")[2]).sort((a, b) => a - b); return d.every((v, k) => !k || v - d[k - 1] < 2); }, null, { timeout: 15000 });
+    await p.waitForTimeout(500); };
   const far = async () => { await p.keyboard.press("Control+0"); await p.waitForTimeout(400); };
   const inSight = () => p.evaluate(() => { const at = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
     const page = [...document.querySelectorAll(".spot.seen .page")].filter((e) => e.querySelector("g.measure"));
