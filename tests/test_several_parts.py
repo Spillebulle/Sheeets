@@ -326,3 +326,10 @@ def test_a_titled_part_is_read_as_one_that_begins_at_its_bar_1(tmp_path, heads, 
     reader = Reader()
     several_parts.read(book, reader, tmp_path / "o.musicxml", workdir=tmp_path / "w", preview=False)
     assert [more for *_rest, more in reader.asked] == [{}, {"opens": True}]
+
+
+def test_a_doubt_of_one_part_that_names_none_is_that_parts():
+    """The list of its titles and names: taken out of a book of 55 as a piece
+    of its own, a part would otherwise be handed all 55 of them."""
+    doubt = several_parts.Doubt("text", "the titles and names read")
+    assert several_parts._moved(doubt, {"P1": "P7", "P2": "P8"}, 0, 0).part == "P7"

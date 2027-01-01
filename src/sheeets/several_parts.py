@@ -339,11 +339,13 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
 
 
 def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
-    """A doubt of one part, at its place in the file."""
+    """A doubt of one part, at its place in the file.  One that names no part
+    (the list of a part's titles and names) is that part's all the same: taken
+    out as a piece of its own, a part takes its own doubts with it."""
     number = doubt.number
     if more and (number or "").isdigit():
         number = str(int(number) + more)
-    return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else doubt.part,
+    return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
                    measure=None if doubt.measure is None else doubt.measure + lead, number=number)
 
 
@@ -396,8 +398,9 @@ def later_doubts(read, begins: Sequence[tuple[int | None, bool]], made: Transcri
         page = result.pages[0].page if result.pages else None
         if number:
             out.append(Doubt(
-                LATER, f"{name} begins at bar {number} in the original: the page its first "
-                f"{number - 1} bar(s) are on is not in this file, and they are not in the reading",
+                LATER, f"{name} begins at bar {number} in the original: its first "
+                f"{number - 1} bar(s) are on a page that is missing from the original, and they "
+                "are not in the reading",
                 page=page, part=first, measure=lead, number=str(number),
                 resolved=f"numbered from {number}, as the original prints" if sure else ""))
         else:

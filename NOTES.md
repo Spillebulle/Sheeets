@@ -22795,7 +22795,7 @@ comparable there (g0 records no device for it); the PC figures above stand
 for it. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
 on pancake (`tests/test_staves.py`, 11).
 
-## Several printed parts in one file (2026-12-31)
+## Several printed parts in one file (2026-12-31, finished 2027-01-01)
 
 A publisher's set, or a folder of parts scanned in one go, comes as one PDF:
 "Percussion 1" of three pages, then "Percussion 2" of three, then the timpani.
@@ -22803,9 +22803,11 @@ It was read as one part, so the parts were played one after the other and
 everything checked by a running count (bar numbers, rest counts, clefs, the
 staves of a joined page) was checked against another player's page. The owner's
 ruling (2026-12-31): "These cases should become separate parts on the same
-sheet as in the original (if transformed to how separate parts are usually
-done, each line twice, once for each part that is fine)". So one piece, a part
-for every printed part, and a card printed twice is a part each time.
+sheet as in the original". So one piece, a part for every printed part. And on
+the same part printed twice on a sheet (2027-01-01): "just when it's actually
+split ... if in the same staff it should be that way in our reading too". So a
+part printed twice is in the reading once, and one staff stays one part however
+many instruments it names.
 
 **What tells parts apart** (`printed_parts`, no note is looked at). A part's
 first page has a title in large type and the part's name at the left margin;
@@ -22818,24 +22820,43 @@ not a part's name (a name stands 4.5 spaces or more over the staff, words over
 a bar 0.5 to 4.1); "wooden mallets" says how, not who; "Timpani" with its last
 letter apart is not "Timpan I"; a movement's heading is not a new part while
 the name goes on; a title block printed again with a name nobody can read is
-still another part, since a part prints its title block once.
+still another part, since a part prints its title block once; a loose page of
+another player's is told by its page number; a page of one- or two-line drum
+staves has its heading read too. Names keep their second line and the
+abbreviations "Gl. Sp.", "T-ro", "P-ti"; where the titles differ the title goes
+in front of the name.
 
 **Sheets are cut before that** (`sheets`). A page can be a picture of two
 facing pages or of several framed cards; each becomes a page of its own. Where
-two are the same print (`same_page`), which pages go together is asked of the
-first of each alone, and the copies make a part beside it (`parts_of`): two
-copies of a part of two pages, side by side on two sheets, are two parts of two
-pages. A page with none of this is not touched, and a
-file that comes to one part with nothing cut is handed to the reader with the
-very same arguments as before, so nothing can change for it.
+two are the same print (`same_page`, mark for mark), the second is no part: it
+is read once more as a free second reading of the first (`beside.copy_doubts`),
+a bar the two prints were not read alike in is a `second-reading-differs`
+doubt, and one resolved `sheet-cut` doubt says what was left out. A page with
+none of this is not touched, and a file that comes to one part with nothing cut
+is handed to the reader with the very same arguments as before, so nothing can
+change for it.
 
 **How it is written** (`several_parts`). Each part is read by itself, as if it
 had been its own upload, and the readings are put under one another as parts
 P1, P2, ...; a shorter part is filled with empty bars, because MusicXML wants
-every part to have every bar. A `several-parts` doubt names the parts and their
-pages, `sheet-cut` the sheets that were cut. Every page
-of the sidecar says which part it is (`part`), and where it was cut from
-(`box`); `page_spans` is the one place that turns that into bars.
+every part to have every bar. Those bars are told from read ones by their
+measure id, `filled-P2-85`, and stand only at a part's beginning or end. A
+`several-parts` doubt names the parts and their pages. Every page of the
+sidecar says which part it is (`part`), and where it was cut from (`box`);
+`page_spans` is the one place that turns that into bars. Each part's second and
+other readings are kept and laid beside it (`beside.joined`): at first only the
+last part's were, and every "take the second reading" on such a file was
+refused.
+
+**A part whose own first page is not in the file** begins at the bar it prints
+(`begins_at`): a page numbered 4 whose lines begin 150, 172, 180 is bars 150 on,
+with the bars before it filled, in a resolved `part-begins-later` doubt. A lone
+number with no run after it is used and left open.
+
+**What was printed apart is said for whoever draws it**: `printed_parts` in the
+sidecar, and the same as JSON in the MusicXML's `<miscellaneous-field
+name="sheeets-printed-parts">`. Every part id is in exactly one entry, in the
+order printed; it is there only from two printed parts up.
 
 **The rule over every page there is** (607 pages, 122 files of more than one
 page: server pieces, backup finding side, owner's parts, fleet). 12 are sets
@@ -22844,23 +22865,27 @@ bk-005 (3), bk-008 (4), bk-044 (2), bk-071 (54, a book), sv-016 (3), sv-023
 (3), sv-049 (2), sv-061 (4), sv-075 (3), sv-116 (54, the book again), sv-160
 (2). The other 110 are left as one. Median 1.4 s a page, since only the upper half is read.
 
-**Read again**, bars per part:
+**Held against the scans by eye** (the cutting: name, own beginning, printed
+end, nothing of a neighbour, no page missing or twice): every page looked at
+went to the right part, and 19 files that are one part stayed one.
 
-| piece | before | now |
-|---|---|---|
-| sv-009 (three cards, each printed twice) | one part, all cards in a row | 51 / 55 / 10, and each again |
-| sv-016 | one part | 3 parts, 92 bars long |
-| sv-019 | one part | 39 / 131 |
-| sv-049 | one part | 161 / 61 |
-| sv-061 | one part | 310 / 331 / 331 / 318 |
-| sv-075 | one part | 39 / 39 / 39 |
-| sv-160 | one part | 101 / 100 |
+| piece | before | bars per part | the page prints |
+|---|---|---|---|
+| sv-016 | one part | 84 / 79 / 85 / 28 | 84 |
+| sv-019 | one part | 39 / 131, the second from bar 60 | |
+| sv-023 | one part | 186 / 189 / 190 | 190 |
+| sv-049 | one part | 163 / 69 | bass drum 69 |
+| sv-061 | one part | 310 / 331 / 331 / 318 | 331 |
+| sv-075 | one part | 39 / 39 / 39 | 39 |
+| sv-131 | one part | 153 / 52, the second from bar 150 | timpani 153 |
+| sv-160 | one part | 101 / 100 | 104 |
+| sv-116 | one part | 55 parts of a book of 90 pages | |
 
 Parts of one piece should be the same length, which nothing in the rule asks
-for, so their lengths are a check that does not grade itself: sv-075 agrees,
-sv-160 and sv-061 nearly do, sv-009, sv-019 and sv-049 do not. There bars are
-still lost inside the parts (sv-009's third card is a one-line staff; sv-016's
-sixth page came back with nothing, as it did before).
+for, so their lengths are a check that does not grade itself. sv-016's fourth
+part is on two-line staves, which are not read well. A marimba on two staves
+joined by a *bracket* is two parts of one printed part, as its page prints it;
+two staves joined by a brace are one.
 
 **Not solved.** Cut sheets have no per-bar boxes (the card is shown instead),
 and an offer to write a rhythm as printed is refused there. The app's jump from
@@ -22908,3 +22933,145 @@ when they went, half a minute, 2027-01-01). The owner: "go and inform sheets to 
 - The containers `docker/remote.py run` makes carry a label; one left by a script that was stopped goes after a day. One from before the label
   (19 December, made and never started) held an image on pancake until it was deleted by hand. Since then neither server has an unnamed one.
 - Cost: what a test image alone had in the cache is built again the next time, about 90 s.
+
+## Rests of many bars that were lost (2026-12-31)
+
+Every bar number after a lost rest is wrong, so this is what ruined most whole
+pieces of the triage. Pieces are numbered as in the server set.
+
+**What stands between two barlines** (`rest_cells`, run by `rest_counts`). A
+rest of many bars is a thick line across its whole bar with a number over it,
+and nothing else is ever printed there. Where the first engine took the line
+for the staff's own and the number for a note (an 11 came back as a whole
+note), or ran two rests into one bar (a 4 and a 5 became a rest of 55), the
+bar is looked at as it is printed: cells between its barlines, each with the
+thick line the *picture* shows. A cell with one is a rest whatever was read in
+it; one real note elsewhere in the cell and nothing is said of it. Bars:
+sv-126 30 -> 100, sv-119 17 -> 32, sv-147 972 -> 984.
+
+What reading the numbers had to be taught, each from a real page: the count may
+stand across the staff's top line; a worn digit's two halves are one digit; a
+foot just under the line is the digit's; where two enlargements differ the
+surer one is taken; a line of rests is searched from margin to margin, not in
+its boxed bars alone; "(28-30)" under a rest is its count; a number in a box a
+space away is a mark; a rest's line may be a whole space thick.
+
+**Rests written with the old signs** (`rest_signs`). Hand-copied and older
+music draws a rest of two to eight bars as the rests themselves side by side:
+a block two spaces tall is four bars, one of a single space two, a whole rest
+one. They say how many on their own, a second witness beside the number.
+sv-048 524 -> 676 bars, sv-111 275 -> 309, sv-063 174 -> 181, sv-049 222 ->
+322, sv-076 212 -> 408. *Tried and failed:* refusing a cell with any other ink
+between the staff lines. Worn copies have specks and ragged lines everywhere
+(30 of 33 signs of one piece refused); a quarter of the white is asked for.
+
+**Rests run into the bar beside them** (`rest_run_in`, 2027-01-01). Copisteria
+closes a bar with every barline up to the next thing it reads. A long rest its
+detector does not take for a sign is nothing to it, so the barline between the
+rest and the music goes to the music's bar and the rest is in no bar at all:
+the notes are right, the bar adds up, and eight bars are gone in silence. Of
+the 153 allowed server pieces 34 bars on 25 pieces were so; all 34, looked at,
+are a printed rest beside a bar of music. Where the PDF draws its music
+`drawn_bars` had put half of them in. The others are now cut at the barline the
+reading itself kept: one cell of music, as many heads in the file's bar as
+printed there, and nothing but rests over the metre's length, which go. 10
+pieces given 120-odd bars; sv-131's timpani now ends at 153, which is what its
+last line says. Words over the rest go with it by their place on the page; a
+rehearsal mark whose side is not known stays with the music and the doubt says
+so. A bar whose heads are not the printed ones is not cut, and said.
+
+**On a page that leans** the thick line leaves the rows it is looked for in: a
+fifth of a degree over 25 spaces. `rest_cells.levelled` pulls one line straight
+by the tops of its barlines first (three parts of one print, a rest of 9 each).
+
+**A count nobody could read, and boxed bar numbers** (`rest_by_marks`). Where a
+part boxes the bar's own number, every one after an unread rest is off by the
+same: three or more that agree, every one before it right and no other bar said
+to be missing between, and the rest is that long. One unread count is solved
+for; nothing that was read is changed. One piece so far, a hand-drawn 8 (every box
+17 to 65 then right); a second is refused, since another bar is said to be
+missing on the way.
+
+## Staves of one line, and mixed pages (2026-12-31)
+
+`detect.single` finds a one-line staff by the clef it prints first, and by the
+page's other lines; the line alone is not enough (pedal, trill and tie lines
+came with it). So pages of nothing but rests and lines of nothing else are
+found too, and a one-line staff on a page of five-line staves begins where the
+others do. On such pages the rests' counts are read off the page *as printed*:
+looked for with the four helper lines drawn in, the lines run through the
+digits. Bars: sv-088 0 -> 83, sv-092 59 -> 77, sv-155 88 -> 94, sv-159 36 ->
+48, sv-125 6 -> 95. Two-line staves are still not read well.
+
+## Rolls written as a wave (2026-12-31)
+
+A roll or trill drawn as "tr" and a wavy line, or in a hand as the wave alone,
+was read by neither engine (0 of 11 on one timpani part). `detect.wavy` finds
+the line, `waved` ties it to the notes it stands over; what cannot be tied is
+an open `roll-not-written` doubt. 36 found on nine server pieces, all 36 real.
+A lone "tr" without a wave is not found. Playback rolls only a note that itself
+carries the trill, not the later ones under the same wave.
+
+## Repeat signs known by their shape (2026-12-31)
+
+`repeat_ink` learns a page's repeat sign from one the detector was sure of,
+and many scans have none. `repeat_shape` knows it by what it is in every print:
+a thick stroke rising across the middle of the staff, two spaces high, a dot
+either side, nothing else on the staff in that bar. On the 153 allowed server
+pieces 616 bars had one the reading did not; 72 of them were looked at,
+all 72 real. Empty bars said as doubts on the backup's scans: 415 -> 257.
+
+**Bars of repeat signs the reading ran together** (`sign_bars`): bars holding
+only a faintly seen sign are in no bar of the file, as with the rests above.
+285 such bars on 38 pieces. Put in, written out as the bar before. Signs over
+two or four bars are found where they stand, on the barline, and the bars under
+them written out. Bars: sv-039 and sv-040 +17 each, sv-029 +8, sv-028 +7,
+sv-050 +7. Not done: signs under cued notes.
+
+## Rhythm slashes (2026-12-31)
+
+A plain stroke on each beat ("keep playing") has no class in either engine:
+Copisteria makes a quarter note of each, on whatever line its middle is, so the
+player heard notes that are not there. `slashes` knows one by its ink, as for
+the repeat sign and with nothing beside it. A bar of strokes that fill it is
+that many slash heads on the middle line; a stroke among notes is a slash only
+in a part that prints slashes, and a note over the bar is kept. About 270 whole
+bars on 13 pieces and 85 bars with slashes among notes. A stemmed slash loses
+its stem.
+
+## Pedal marks read as octave lines (2027-01-01)
+
+Copisteria boxes "Ped." with its bracket as `octave_8b`: 44 times on 155
+pieces, a "dim. - -" once, and not one real line under a staff was among them.
+Every note under it then sounded an octave off, with every bar adding up.
+`octave_ink` holds each line and each octave clef against the figure printed
+at it. A line with another sign than an 8 or a 15 is taken out, its notes put
+back where they are printed, and a pedal line written where it is a pedal;
+what it cannot tell is an open `octave-line-unsure` doubt. Notes put right:
+sv-071 64, sv-054 66, sv-063 55, and 43 bars of sv-052 and sv-053.
+
+## Clefs after a bar's rest, and a clef taken for a barline (2027-01-01)
+
+Copisteria drops a clef change whose line begins with a bar of rest, and the
+next notes stand under the old clef. `frame.clefs_as_printed` sets it: 34 on 22
+pieces, 34 of 34 real when looked at. The percussion clef's two strokes are
+boxed as a double barline; `drum_clef` knows them by shape (two upright strokes
+over the middle two spaces, clear beside them). 32 found over all the allowed
+pieces, all printed, 3 of them known to the engine.
+
+## A staff found twice, and parts a later page is the first to print (2027-01-01)
+
+Copisteria's front end can find one staff twice: cut where a clef stands in the
+middle of a line, or as two rows of boxes that lie on each other. Every staff
+under it then goes to the wrong part and the page has a part too many (4 pages,
+about 300 bars). `recognize/one_staff.py` joins them before the engine runs; it
+is loaded by `docker/copisteria-safe.py` and has to be installed beside it. A
+part that only a later page prints used to be left out of the file, since the
+first page decided how many there are (`transcribe._widen`).
+
+## Bar numbers that begin again at a movement (2027-01-01, switched off)
+
+Some parts number each movement from 1. `begins_again` finds the place by two
+or more of the lines' own numbers after a printed heading (one page prints 22,
+30 and after "II." 5, 9, 13) and writes them so. Off unless
+`SHEEETS_MOVEMENT_NUMBERS=1`, until the app bears two bars of one number.

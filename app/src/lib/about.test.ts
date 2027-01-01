@@ -51,7 +51,7 @@ describe("what a doubt is about, in words", () => {
   });
 
   it("a part whose first page was not added says where it begins", () => {
-    const later = of("part-begins-later", "Percussion 2 begins at bar 60 in the original: the page its first 59 bar(s) are on is not in this file, and they are not in the reading");
+    const later = of("part-begins-later", "Percussion 2 begins at bar 60 in the original: its first 59 bar(s) are on a page that is missing from the original, and they are not in the reading");
     expect(later.title).toBe("Percussion 2 begins at bar 60.");
     expect(later.ask).toContain("the number 60");
     expect(of("part-begins-later", "Percussion 2 begins on a later page of its own in the original, and no number was read over its first bar; it is numbered from 1").ask).toContain("bar 1");
