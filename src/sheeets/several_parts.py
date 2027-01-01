@@ -339,11 +339,13 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
 
 
 def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
-    """A doubt of one part, at its place in the file."""
+    """A doubt of one part, at its place in the file.  One that names no part
+    (the list of a part's titles and names) is that part's all the same: taken
+    out as a piece of its own, a part takes its own doubts with it."""
     number = doubt.number
     if more and (number or "").isdigit():
         number = str(int(number) + more)
-    return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else doubt.part,
+    return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
                    measure=None if doubt.measure is None else doubt.measure + lead, number=number)
 
 
