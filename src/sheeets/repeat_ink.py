@@ -131,7 +131,8 @@ def _same_confidence(reading: dict, dets: Sequence[dict]) -> dict:
             if abs(float(found.get("conf", said)) - float(said)) <= 0.0015:
                 continue
             del token["box"]
-        if witness._detected(token) not in repeat_signs.CLASSES:
+        if witness._detected(token) not in repeat_signs.CLASSES \
+                and not witness._detected(token).startswith("repeatMark_"):      # (segno and coda: `jumps`)
             continue
         same = index.get((witness._detected(token), round(float(said), 3)), [])
         if len(same) == 1:

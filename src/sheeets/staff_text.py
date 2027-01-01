@@ -1067,7 +1067,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     dictionaries, the sidecar's `staff_text` block).  One resolved doubt a
     page for what was written, one open doubt a page for what was not.
     """
-    from . import instrument_doubts       # which knows the texts of a file, as this module is known to them
+    from . import instrument_doubts, jumps       # which knows the texts of a file, as this module is known to them
 
     staves = witness._staves(tree)
     taken = {_letters(text) for text in known if _letters(text)}
@@ -1154,10 +1154,18 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 entry["why"] = "already in the reading"
                 seen["already"] += 1
                 continue
+            if line.unsure and jumps.cleaned(line.text):
+                # One of the few lines that say where to go on, letter for letter.
+                line.text, line.unsure = jumps.cleaned(line.text), ""
+                entry["text"] = line.text
             if line.unsure:
                 # What it seems to say, and where: a person's to confirm.
                 entry["why"], entry["offered"] = line.unsure, True
                 seen["offered"] += 1
+                if jumps.speaks_of(line.text):
+                    entry["asked"] = True
+                    doubts.append(jumps.unread(span.page, part, item.measure, shown(line), "above" if item.above else "below"))
+                    continue
                 if instrument_doubts.names_one(shown(line)) and instrument_doubts.percussion(tree, part):
                     entry["asked"] = True
                     doubts.append(instrument_doubts.unread(

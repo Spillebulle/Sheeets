@@ -42,11 +42,12 @@ def _ink(gray: np.ndarray) -> np.ndarray:
     return gray < 128
 
 
-def smufl(font: str, digit: int) -> np.ndarray:
+def smufl(font: str, digit: int | str) -> np.ndarray:
     import pymupdf
     import verovio
 
-    glyph = Path(verovio.__file__).parent / "data" / font / f"E08{digit}.xml"
+    code = digit if isinstance(digit, str) else f"E08{digit}"
+    glyph = Path(verovio.__file__).parent / "data" / font / f"{code}.xml"
     g = glyph.read_text(encoding="utf-8")
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" '
            'viewBox="-400 -900 1200 1200"><rect x="-400" y="-900" width="1200" '
@@ -121,6 +122,17 @@ def main() -> int:
         '`tools/digit_shapes.py`.  Do not edit by hand."""\n\n'
         "SHAPES = [\n" + "\n".join(lines) + "\n]\n", encoding="utf-8")
     print(f"{len(rows)} shapes -> {out}")
+    lines = []
+    for font in SMUFL:
+        for name, code in (("segno", "E047"), ("coda", "E048")):
+            bits = digits.shape_of(smufl(font, code)) > 0.5
+            packed = base64.b64encode(np.packbits(bits).tobytes()).decode()
+            lines.append(f'    ("{font}", "{name}", "{packed}"),')
+    (out.parent / "jump_shapes.py").write_text(
+        '"""The segno and the coda sign of free music fonts as small pictures\n'
+        f"({digits.SIZE} x {digits.SIZE}, black where ink, packed by row), written by\n"
+        '`tools/digit_shapes.py`.  Do not edit by hand."""\n\n'
+        "SHAPES = [\n" + "\n".join(lines) + "\n]\n", encoding="utf-8")
     return 0
 
 

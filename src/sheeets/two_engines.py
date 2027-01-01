@@ -2877,6 +2877,7 @@ def read_with_two_engines(
                             leave=[*(stretches or {}), *(drawn or {})])
         empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
+        playing_order(tree, holder, main.pages, doubts, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
         try:  # a first bar the page counts, numbered 0
@@ -3599,6 +3600,28 @@ def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[Pa
     doubts[:] = told
     doubts.extend(Doubt(**fields) for fields in found)
     say(f"bars nothing was read in: {len(found)} doubt(s)")
+
+
+def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                  doubts: list[Doubt], warnings: list[str], say) -> None:
+    """Segno and coda held against their shapes on the picture, and what sends
+    a player nowhere said (`jumps`).  After the words are written and every bar
+    is in its place.  On a copy: a failure leaves the file."""
+    from . import jumps, repeat_ink
+
+    try:
+        trial = copy.deepcopy(tree)
+        found, asked = jumps.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+        found += jumps.unanswered(trial, lambda index: next(
+            (span.page for span in spans if span.first_measure <= index < span.first_measure + span.measures), None),
+            asked)
+    except Exception as exc:
+        warnings.append(f"the segno and coda signs were not held against the original ({exc})")
+        return
+    tree._setroot(trial.getroot())
+    doubts.extend(Doubt(**fields) for fields in found)
+    if found:
+        say(f"segno, coda and the words that go with them: {len(found)} doubt(s)")
 
 
 def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,
