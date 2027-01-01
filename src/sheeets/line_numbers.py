@@ -229,6 +229,10 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
     return out
 
 
+#: The most spaces a staff goes on past its last barline where no bar is left open.
+UNCLOSED = 2.0
+
+
 def from_drawing(lines: Sequence, staves: int = 1) -> tuple[dict[tuple[int, int], int], dict[int, int], int | None]:
     """(the numbers, the lines of each page, the last bar's number) of a drawn
     original's lines (`ruled.lines_of`), its first staff's."""
@@ -242,5 +246,9 @@ def from_drawing(lines: Sequence, staves: int = 1) -> tuple[dict[tuple[int, int]
         number = line.number if line.number is not None else line.first
         if number is not None:
             numbers[(line.page, k // staves)] = number
-        last = line.first + sum(bar.count for bar in line.bars) - 1 if line.checked else None
+        # A last bar with no barline after it is not among the line's bars, and
+        # the staff goes on past them (2027-01-01: three parts of one book said
+        # to hold a bar too many, "to the end").
+        whole = line.checked and line.x1 - line.bars[-1].x1 <= UNCLOSED * line.space
+        last = line.first + sum(bar.count for bar in line.bars) - 1 if whole else None
     return numbers, {page: count // staves for page, count in rows.items() if not count % staves}, last
