@@ -125,6 +125,19 @@ def shape(page: np.ndarray, box: Sequence[float], value: str) -> str | None:
     another shape for corners of 0.29 to 0.55; no ordinary head, triangle
     or diamond of the tuning pieces, and none of the part's triangles.
 
+    The third way, after the triangles: white above and below the middle
+    (`notch` under 0.35), ink in the middle and some in all four corners.
+    Hair strokes end before the corners (0.07 to 0.33 there, a fifth of the
+    box filled), thick ones on a ledger line fill three quarters of it.  Of
+    235 heads on the drawn pieces, 261 on their clean pictures and 272 on the
+    damaged ones that the first two ways called another shape, every one of
+    the 67 looked at on five pieces was a cross and none was anything else
+    (2027-01-01); an ordinary head is over 0.6 in `notch`.  The two strokes
+    are each at least half as strong as the other: a slash, the head of a
+    rhythm to improvise on, is 0.19 to 0.43 there.  On the other 101 pieces
+    of the set 241 heads of 39,153 passed before that guard, on 15 pieces,
+    and it took out the 17 on slashes and one circled cross.
+
     A triangle pointing down (`TRIANGLE`) has the top band at least 0.6
     inked, the bottom at most 0.4 and 0.3 less, and both top corners over
     0.45 (an ellipse tilted up to the right leaves its top left white).
@@ -150,6 +163,12 @@ def shape(page: np.ndarray, box: Sequence[float], value: str) -> str | None:
     if found["top"] >= .6 and found["bottom"] <= .4 and found["top"] - found["bottom"] >= .3 \
             and min(found["tl"], found["tr"]) >= .45:
         return TRIANGLE
+    strokes = found["tl"] + found["br"], found["tr"] + found["bl"]
+    bold = found["centre"] >= .9 and min(corners) >= .35
+    if found["notch"] < (.4 if bold else .35) and found["centre"] >= .3 \
+            and min(corners) >= .05 and .15 <= found["fill"] <= .82 \
+            and min(strokes) >= .5 * max(strokes):
+        return CROSS                      # hair strokes, or thick ones on a ledger line
     return OTHER
 
 
@@ -466,10 +485,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
       the piece, or
     - the staff is a percussion staff and some other note on that line of it
       is a cross in the file as it stood before this, or
-    - no second engine has read the page, the staff is a percussion staff and
-      the page shows `REPEATED` crosses or more on that line of it.  Without
-      this a photocopied drum kit read by the first engine alone, which has
-      no cross of its own, came out with every head round (2026-12-04).
+    - the staff is a percussion staff and the page shows `REPEATED` crosses
+      or more on that line of it.  Without this a photocopied drum kit read
+      by the first engine alone, which has no cross of its own, came out with
+      every head round (2026-12-04).  Until 2027-01-01 a second engine that
+      read the page and saw none stopped it; all 127 heads that failed for
+      that on the tuning pieces were crosses.
 
     Measured on the 43 tuning pieces (finished files, `NOTES.md`): 58 heads
     clean and 60 photocopied written, every one whose note the key has a
@@ -555,7 +576,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             now, line = _head(note), _line(note)
             if seen in SHAPES and now != seen:
                 again = repeated[row, line, seen] >= REPEATED and (
-                    other is None and seen != TRIANGLE or seen not in SECOND_ENGINE)
+                    seen == CROSS or other is None and seen != TRIANGLE
+                    or seen not in SECOND_ENGINE)
                 if (line in theirs[seen].get(row, ())
                         or percussion and line in mine[seen].get(row, ())
                         or percussion and again):
