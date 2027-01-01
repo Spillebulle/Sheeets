@@ -152,7 +152,9 @@
   const ops = $derived(history.done.flat());
   const bars = $derived(preview?.bars ?? []);
   /** Of several printed parts, each on pages of its own, the one on the page: nothing here reaches over to another. */
-  const own = $derived(preview?.sheets?.[paperOf(preview, preview.page)] ?? null);
+  const paperOn = $derived(paperOf(preview, preview?.page ?? 1));
+  const own = $derived(preview?.sheets?.[paperOn] ?? null);
+  let heardPaper = 0;           // the one playback plays
   const all = $derived(own ? [...known.values()].filter((b) => own.parts.includes(b.part)) : [...known.values()]);
   const rows = $derived<Row[]>(rowsOf(all));
   const pickedIds = $derived(range ? within(all, rows, range) : ids);
@@ -442,8 +444,8 @@
 
   /** The page goes along with the music. */
   function playing(measure: number | null) {
-    heard = measure;
-    if (measure === null || !preview) return;
+    heard = heardPaper === paperOn ? measure : null;
+    if (heard === null || measure === null || !preview) return;       // (another printed part's page is looked at meanwhile)
     if (bars.some((b) => b.measure === measure)) { tick().then(() => sheet()?.show(measure)); return; }
     const of = history;
     void showBar(bars[0]?.p ?? 0, measure).then(async () => {
@@ -457,7 +459,10 @@
   // the selection anew, and seeking on that sent it back to the bar it was
   // on, over and over at the foot of a page — Task 12, score-walk)
   const takenBar = $derived(barAt?.measure);
-  $effect(() => { const to = takenBar; if (to !== undefined) untrack(() => listen?.seek(to)); });
+  $effect(() => { const to = takenBar, paper = paperOn; if (to !== undefined) untrack(() => {
+    if (!listening || heardPaper === paper) listen?.seek(to);
+    else { listen?.stop(); void listen?.toggle(); }         // a bar of another printed part: that one plays
+  }); });
   // What sounds is the file as it was when it began: an edit ends it.
   $effect(() => { void history; void version?.id; untrack(() => listen?.stop()); });
 
@@ -796,28 +801,30 @@
 
   // Hearing the key: the part's own sound, once the piece's sounds are known
   // (asked for when recording opens, never on a write's way).
-  let heardAs: string[] | null = null;
+  let heardAs: string[] | null = null, heardFrom = 0;       // (of several printed parts the one on the screen: its first part's place)
   // the live voices, loaded with the piece's sounds (not part of the app's start)
   let live: Live | null = null;
   function sound(key: number, velocity: number, stamp: number) {
     const b = all.find((x) => x.p === rows[cursor?.row ?? 0]?.p), staff = rows[cursor?.row ?? 0]?.staff ?? 1;
     if (!heardAs || !b || !live?.awake) return;
-    const drums = staffKind(b, staff) !== "pitched", what = drums ? (GM_DRUMS as Record<string, string>)[String(key)] : heardAs[b.p];
+    const drums = staffKind(b, staff) !== "pitched", what = drums ? (GM_DRUMS as Record<string, string>)[String(key)] : heardAs[b.p - heardFrom];
     // keys read as written: heard where the instrument sounds, as what they write (`keyWrites`)
     const shift = drums || entry.keys !== "written" ? 0 : writtenShift(preview?.names[b.p] ?? "", b.clefs[String(staff)]);
     if (what) live.press(key, what, drums ? null : key + shift, velocity, stamp);
   }
   async function readySound() {
-    if (heardAs) return;
+    if (heardAs && (!own || own.parts.includes(preview!.parts[heardFrom]))) return;
     try {
       const s = await soundNow();
-      heardAs = s.parts.map((x) => x.sound);
+      heardAs = s.parts.map((x) => x.sound); heardFrom = s.at ?? 0;
       const l = live ??= (await import("../../lib/instrument")).live;
       l.wake();
       await l.load([...new Set([...heardAs, ...Object.values(GM_DRUMS as Record<string, string>)])].filter(Boolean));
     } catch { /* heard as nothing: writing goes on */ }
   }
-  async function soundNow(): Promise<Sound> { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }
+  async function soundNow(): Promise<Sound> { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits, ...(own ? { paper: paperOn } : {}) }); }
+
+  $effect(() => { void paperOn; if (recordOpen && own) untrack(() => void readySound()); });
 
   /** Where a take starts: the bar of the writing place or the selection, from its start. */
   function takePlace(): Place | null {
@@ -1746,7 +1753,7 @@
     <!-- (there while resting too, so that entering Edit mounts nothing) -->
     <div class="pages">
         <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)} onplaying={(on) => (listening = on)}
-          load={async () => { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }} />
+          load={async () => { heardPaper = paperOn; return soundNow(); }} />
         <span class="sep"></span>
         <button class="vbtn small" disabled={shownPage <= 1} onclick={() => run({ do: "page", by: -1 })} title="Previous page (Page Up)" aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
         <span class="figure" class:busy={session.busy}>{shownPage} of {pageCount}</span>

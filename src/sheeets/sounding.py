@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import edits, front_matter, instruments, streams, texts
+from . import edits, front_matter, instruments, papers, streams, texts
 
 ZERO = Fraction(0)
 MOST_BARS = 6000
@@ -670,6 +670,19 @@ def _level(line, at: Fraction) -> float:
         now = one
     a, low, b, high = now
     return high if b <= a or at >= b else low + (high - low) * float((at - a) / (b - a))
+
+
+def sound_of(tree: ET.ElementTree, paper: int | None = None) -> dict:
+    """`sound`; of several printed parts (`papers`) one alone, with its own
+    repeats and tempos, as the player who has that paper plays.  Its bars are
+    counted as in the whole file, `at` is its first part's place there and
+    `papers` how many there are."""
+    found = papers.groups(tree)
+    if not found:
+        return sound(tree)
+    mine = found[paper if paper in range(len(found)) else 0]
+    made = sound(papers.by_itself(tree, mine))
+    return {**made, "bars": [[bar + mine.first, *rest] for bar, *rest in made["bars"]], "at": mine.at, "papers": len(found)}
 
 
 def sound(tree: ET.ElementTree) -> dict:

@@ -41,7 +41,7 @@
   import type { PlayPlace } from "../../lib/piece/handover";
   import { aheadPages, aspectOf, readyPages } from "../../lib/piece/stack";
   import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
-  import { paperOf as partOn } from "../../lib/piece/papers";
+  import { paperOf as partOn, soundPath } from "../../lib/piece/papers";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import { keepOut } from "../../lib/piece/pastlayer";
@@ -570,6 +570,9 @@
     return barsOnPages(e, pages);
   });
   const keysBar = $derived(followedBar({ playback: !!listening, playing: playingBar, stopped: goOn, inView: keysInView }));
+  // The printed part on the stand: the one heard, of several.
+  const onStand = $derived(leaf?.kind === "page" && entry?.surface === "score" ? partOn(entry.drawing, leaf.page) : 0);
+  $effect(() => { const paper = onStand; if (listening && !listenPlaying && leaf?.kind === "page" && paper !== listening.paper) untrack(() => { listening = { ...listening!, paper }; heard = goOn = null; turned = 0; }); });
   function toggleKeys() { keysOpen = !keysOpen; keysMade ||= keysOpen; }
   const transport = {
     play: () => { if (!listening) void startListening(); else if (!listenPlaying) void listen?.toggle(); },
@@ -1345,8 +1348,8 @@
   {#if keysMade && entry?.versionId}
     <div class="keys" class:hidden={!keysOpen || !active || tool !== "none"} bind:clientHeight={keysHigh}>
       {#await import("./PlayKeys.svelte") then made}
-        {#key entry.versionId}
-          <made.default load={() => remembered<Sound>(api, `/api/versions/${entry!.versionId}/sound`)} bar={keysBar} range={keysInView}
+        {#key `${entry.versionId}/${onStand}`}
+          <made.default load={() => remembered<Sound>(api, soundPath(entry!.versionId!, onStand))} bar={keysBar} range={keysInView}
             active={keysOpen && active && tool === "none"} playback={!!listening} {transport} onclose={() => (keysOpen = false)}
             onplayback={(on) => { if (on && !listening) void startListening(); else if (!on && listening) { listen?.stop(); stopListening(); } }} />
         {/key}
@@ -1374,8 +1377,8 @@
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
   {#if listening}
-    {#key listening}
-      <Listen bind:this={listen} onplaying={(on) => (listenPlaying = on)} load={() => remembered<Sound>(api, `/api/versions/${listening!.versionId}/sound`)} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
+    {#key listening.versionId}
+      <Listen bind:this={listen} onplaying={(on) => (listenPlaying = on)} load={() => remembered<Sound>(api, soundPath(listening!.versionId, listening!.paper))} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
         onfail={(why) => { told = why; chrome = true; stopListening(); }} onclose={stopListening} />
     {/key}
   {/if}

@@ -198,7 +198,7 @@ describe("the app's own sounds the pieces use", () => {
   // the parts the piece's notes play (a sound is fetched in parts, 2026-12-23), and the rest of those two sounds
   const wanted = partsWantedBy(all, piece).map((p) => `/api/sounds/builtin/${p.sha}`);
   const rest = ["marimba", "tomlow"].flatMap((k) => partsOf(all.sounds[k]).map(([sha]) => `/api/sounds/builtin/${sha}`)).filter((p) => !wanted.includes(p));
-  function played(fail = "") {
+  function played(fail = "", papers?: number) {
     const lib = library();
     const sound = { notes: [[0, 1, 60, 70, 0, "marimba"]], strokes: [[0, "floor", 60, 0, 0]], rolls: [] };
     // a device that keeps what passes and its facts, and a server of one version
@@ -206,6 +206,8 @@ describe("the app's own sounds the pieces use", () => {
     const api = new Api("", () => "t", () => {}, async (path) => {
       if (path !== "/api/health" && !path.includes("viewer-settings") && !path.includes("/annotations")) kept.add(path);
       if (path === "/api/health") return new Response(JSON.stringify({ version: "0.8.2" }));
+      if (path.startsWith("/api/versions/v/sound?paper=")) { lib.went.push(path); return new Response(JSON.stringify({ ...sound, papers })); }
+      if (path === "/api/versions/v/sound" && papers) { lib.went.push(path); return new Response(JSON.stringify({ ...sound, papers })); }
       if (path === "/api/versions/v/sound") { lib.went.push(path); return new Response(JSON.stringify(sound)); }
       return (lib.api as unknown as { fetcher: (p: string) => Promise<Response> }).fetcher(path);
     });
@@ -234,6 +236,12 @@ describe("the app's own sounds the pieces use", () => {
     await keepAll(api, local, GUESSED, () => {}, () => false);
     expect(asked).toBe(1);
     expect(went.filter((p) => p.endsWith("/sound")).length).toBe(1);
+  });
+  it("of several printed parts each one's sound is kept: any of them may be on the stand with no network", async () => {
+    const { api, local, went } = played("", 3);
+    await keepAll(api, local, GUESSED, () => {}, () => false);
+    expect(went.filter((p) => p.includes("/sound"))).toEqual(["/api/versions/v/sound", "/api/versions/v/sound?paper=1", "/api/versions/v/sound?paper=2"]);
+    expect(local.trusts("/api/versions/v/sound?paper=2")).toBe(true);
   });
   it("one the server does not have leaves the copy not whole, to be tried again", async () => {
     const { api, local } = played(wanted[0].split("/").pop());

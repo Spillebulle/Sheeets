@@ -41,6 +41,9 @@ export function paperWith(l: { sheets?: Sheet[]; parts?: string[] } | null | und
   return Math.max(0, l.sheets.findIndex((s) => s.parts.includes(id)));
 }
 
+/** Where a version's sound is asked for; of several printed parts that one's alone. */
+export const soundPath = (version: string, paper = 0): string => `/api/versions/${version}/sound${paper ? `?paper=${paper}` : ""}`;
+
 /** What a part of the file is called where a doubt or a bar names it: in a piece
  *  of several printed parts as the original names them, else by its place. */
 export function partSaid(l: { sheets?: Sheet[] } | null | undefined, part: string): string {

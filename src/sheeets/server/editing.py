@@ -26,7 +26,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, page_spans, part_maps, passages
+from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, page_spans, papers, part_maps, passages
 from .. import record, sounding, streams, texts
 from .. import notes as notes_mod
 from ..review import numbered
@@ -60,13 +60,13 @@ def made_by(*modules) -> str:
 # and the modules it names rather than a number to remember to change.  It is
 # 0.2 to 0.3 s of Python's lock for a part of 400 bars on this PC, asked for
 # every piece by every device's offline copy, and was worked out every time.
-SOUND = "sound." + made_by(sounding, edits, front_matter, instruments, streams, texts)
+SOUND = "sound." + made_by(sounding, edits, front_matter, instruments, papers, streams, texts)
 
 
-def sound_of(musicxml: str) -> bytes:
+def sound_of(musicxml: str, paper: int = 0) -> bytes:
     """A version's file (its path) as the times it sounds at, as the JSON
     that is sent.  Done in a laying-out process (`render.lay_out`)."""
-    return json.dumps(sounding.sound(ET.parse(musicxml)), ensure_ascii=False, allow_nan=False,
+    return json.dumps(sounding.sound_of(ET.parse(musicxml), paper), ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode()
 
 
@@ -126,6 +126,7 @@ class Copy(BaseModel):
 
 class Sounded(BaseModel):
     ops: list[dict] = []
+    paper: int | None = None                 # of several printed parts, the one to be heard
 
 
 class PartsWanted(BaseModel):
@@ -415,30 +416,34 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             raise HTTPException(409, str(refused)) from None
 
     @app.get("/api/versions/{version_id}/sound")
-    def version_sound(version_id: str, device: auth.Device = Depends(require_device)):
-        """A version as times, to be played back (`sounding.sound`): worked
-        out once, in a laying-out process, and kept (`SOUND`)."""
+    def version_sound(version_id: str, paper: int = 0, device: auth.Device = Depends(require_device)):
+        """A version as times, to be played back (`sounding.sound_of`): worked
+        out once, in a laying-out process, and kept (`SOUND`).  `paper`: of
+        several printed parts, the one to be heard."""
+        if not 0 <= paper < 1000:
+            raise HTTPException(422, "There is no such part.")
         row = version_row(device, version_id)
         with store.db(write=False) as db:
             found = db.execute("SELECT sha FROM renders WHERE version_id = ? AND kind = ? AND "
-                               "page = 0 AND width = 0", (version_id, SOUND)).fetchone()
+                               "page = ? AND width = 0", (version_id, SOUND, paper)).fetchone()
         if found and store.blob_path(found["sha"]).exists():
             data = store.blob_path(found["sha"]).read_bytes()
         else:
-            data = render.lay_out(sound_of, str(store.blob_path(row["musicxml_sha"])))
+            data = render.lay_out(sound_of, str(store.blob_path(row["musicxml_sha"])), paper)
             with store.db() as db:
                 db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
-                           (version_id, SOUND, 0, 0, store.put_blob(data)))
+                           (version_id, SOUND, paper, 0, store.put_blob(data)))
         return Response(data, media_type="application/json")
 
     @app.post("/api/versions/{version_id}/edit/sound")
     def sounds(version_id: str, body: Sounded, device: auth.Device = Depends(require_device)):
-        """The edited file as times, to be played back (`sounding.sound`)."""
+        """The edited file as times, to be played back (`sounding.sound_of`)."""
         row = version_row(device, version_id)
         state = replayed(row, body.ops)
-        if "sound" not in state:
-            state["sound"] = sounding.sound(state["tree"])
-        return state["sound"]
+        kept = state.setdefault("sound", {})
+        if body.paper not in kept:
+            kept[body.paper] = sounding.sound_of(state["tree"], body.paper)
+        return kept[body.paper]
 
     @app.post("/api/versions/{version_id}/edits")
     def save(version_id: str, body: Edit, device: auth.Device = Depends(require_device)):

@@ -272,9 +272,10 @@ def warm(asked: str) -> None:
 
 
 def sound(asked: str) -> str:
-    """The version with its edits as times, to be played (`sounding.sound`)."""
+    """The version with its edits as times, to be played (`sounding.sound_of`)."""
     body = json.loads(asked)
     state = _desk.replay(_from(body), body["ops"])
-    if "sound" not in state:
-        state["sound"] = sounding.sound(state["tree"])
-    return json.dumps(state["sound"])
+    kept, paper = state.setdefault("sound", {}), body.get("paper")
+    if paper not in kept:
+        kept[paper] = sounding.sound_of(state["tree"], paper)
+    return json.dumps(kept[paper])

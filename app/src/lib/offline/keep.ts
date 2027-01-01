@@ -35,6 +35,7 @@ import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import type { Local } from "./local";
 import type { Sound } from "../player";
+import { soundPath } from "../piece/papers";
 import { listed, partsOf, partsWantedBy } from "../samples";
 import { forgetOthers, keepAhead } from "../soundfiles";
 
@@ -134,6 +135,17 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   const heard: Record<string, [string, string[]]> = { ...((await local.fact<Record<string, [string, string[]]>>(SOUNDS).catch(() => undefined)) ?? {}) };
   const soundsOf = (sound: Partial<Sound> | null) => (sound && Array.isArray(sound.notes) && Array.isArray(sound.strokes) && Array.isArray(sound.rolls)
     ? partsWantedBy(recordings, sound as Sound).map((p) => p.sha) : []);
+  /** The sound of a version kept, of several printed parts each one's: the recordings they play.  (A server from before 0.4 has none.) */
+  const soundOf = async (version: string): Promise<string[] | null> => {
+    const out = new Set<string>();
+    for (let paper = 0, papers = 1; paper < papers; paper++) {
+      if (paper && stop()) return null;
+      const sound = await ask<Sound>(soundPath(version, paper)).catch((e) => { if (gone(e)) throw e; return null; });
+      papers = sound?.papers ?? 1;
+      for (const sha of soundsOf(sound)) out.add(sha);
+    }
+    return [...out];
+  };
   let unsaved = 0;
   const save = async (force = false) => {
     if (!unsaved || (!force && unsaved < SAVE_EVERY)) return;
@@ -193,8 +205,8 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
         for (const owner of current ? [row.id, current] : [row.id]) for (const path of byOwner.get(owner) ?? []) wanted.add(path);
         // (looked at before its sounds were remembered: asked once)
         if (current && heard[row.id]?.[0] !== mark) {
-          const sound = await ask<Sound>(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; return null; });
-          heard[row.id] = [mark, soundsOf(sound)];
+          const sounds = await soundOf(current);
+          if (sounds) heard[row.id] = [mark, sounds];
         }
       } else {
         const all: string[] = [];
@@ -213,8 +225,9 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
           // something missing, one such piece kept every look from being whole)
           for (const print of prints) await ask(indexPath(current, print)).catch((e) => { if ((e as { status?: number }).status !== 422) throw e; });
           await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
-          const sound = await ask<Sound>(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; return null; });    // nor one from before 0.4
-          heard[row.id] = [mark, soundsOf(sound)];
+          const sounds = await soundOf(current);
+          if (!sounds) return;
+          heard[row.id] = [mark, sounds];
         }
         for (const path of all) { if (stop()) return; await once(path); }
         await turn();

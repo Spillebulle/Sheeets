@@ -96,3 +96,29 @@ def test_without_a_mark_that_fits_the_file_it_is_drawn_as_ever(said):
     assert papers.groups(tree) == []
     a, b = drawn(tree), drawn(plain)
     assert "whose" not in a[1] and a[1]["boxes"] == b[1]["boxes"]
+
+
+def test_one_printed_part_is_played_alone_from_its_own_first_bar():
+    from sheeets import sounding
+    tree = marked([6, 9, 5], leads=[0, 0, 3])
+    first, last = sounding.sound_of(tree), sounding.sound_of(tree, 2)
+    assert [bar[0] for bar in first["bars"]] == list(range(6)) and (first["at"], first["papers"]) == (0, 3)
+    assert [bar[0] for bar in last["bars"]] == [3, 4, 5, 6, 7] and last["bars"][0][1] == 0 and last["at"] == 2
+    assert [part["name"] for part in last["parts"]] == ["Percussion 3"] and len(last["notes"]) == 20
+    assert {note[4] for note in last["notes"]} == {0}
+
+
+def test_a_repeat_in_one_printed_part_is_not_played_in_another():
+    from sheeets import sounding
+    tree = marked([4, 4])
+    bar = tree.getroot().findall("part")[1].findall("measure")[1]
+    ET.SubElement(ET.SubElement(bar, "barline", location="right"), "repeat", direction="backward")
+    assert [b[0] for b in sounding.sound_of(tree, 0)["bars"]] == [0, 1, 2, 3]
+    assert [b[0] for b in sounding.sound_of(tree, 1)["bars"]] == [0, 1, 0, 1, 2, 3]
+
+
+def test_a_piece_like_any_other_sounds_as_it_did():
+    from sheeets import sounding
+    tree = marked([4, 4])
+    tree.getroot().remove(tree.getroot().find("identification"))
+    assert sounding.sound_of(tree, 1) == sounding.sound(tree)

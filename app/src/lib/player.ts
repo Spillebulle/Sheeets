@@ -17,6 +17,8 @@ export type PartChange = {
 
 export type Sound = {
   seconds: number;
+  /** Of several printed parts one alone: the place of its first part in the file, and how many printed parts there are. */
+  at?: number; papers?: number;
   bars: [measure: number, start: number, end: number, beats: number][];      // in the order they are played
   /** `standin`: what the part is that has no recording of its own (a cornet): `sound` stands in for it. */
   parts: { name: string; sound: string; standin?: string }[];

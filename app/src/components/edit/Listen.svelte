@@ -63,6 +63,7 @@
       if (!got.notes.length && !got.strokes.length && !got.rolls.length) { onfail("There is nothing to play yet."); return; }
       const start = startOf(got, from());
       if (!(await ready(got, start, mine))) return;
+      if (sound?.at !== got.at) { for (const k of muted) player.mute(k, false); muted = new Set(); }     // another printed part's instruments
       sound = got;
       at = startOf(got, from());
       player.play(got, startOf(got, from()));
