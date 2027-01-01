@@ -1364,6 +1364,14 @@ def _rasterise(source, indices: list[int], folder: Path, dpi: float,
     return out
 
 
+def _under(im, most_pixels: int):
+    """The picture made small enough to hold no more than `most_pixels`."""
+    from PIL import Image
+
+    factor = (0.97 * most_pixels / (im.width * im.height)) ** 0.5
+    return im.resize((int(im.width * factor), int(im.height * factor)), Image.LANCZOS)
+
+
 def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = None,
               widths: list[int] | None = None, kept: Path | None = None) -> Path:
     """The same page prepared another way (`sheeets.render`), for another opinion.
@@ -1386,8 +1394,11 @@ def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = No
     from PIL import Image
 
     path = image if name == "plain" else folder / f"{image.stem}-{name}.png"
+    fitted = folder / f"{path.stem}-capped.png"
     drawn_in = "oneline" in name.split("-")
-    if drawn_in or not path.exists():
+    if most_pixels and not drawn_in and fitted.exists():
+        path = fitted
+    elif drawn_in or not path.exists():
         with Image.open(image) as im:
             page = np.asarray(im.convert("L"))
         made = render.get(name)(page)
@@ -1398,18 +1409,20 @@ def _rendered(image: Path, name: str, folder: Path, most_pixels: int | None = No
                                         *(kept.glob(f"{path.stem}*") if kept else ())]:
                 if old.is_file():
                     old.unlink()
-        if not path.exists():
+        if most_pixels and made.size > most_pixels and not drawn_in:
+            # Brought under the limit before it is written: a page of small
+            # print enlarged came to 242 million pixels, which the picture
+            # library refuses to open again, and the whole second engine was
+            # lost to that one page (2027-01-01).
+            _under(Image.fromarray(made), most_pixels).save(fitted)
+            path = fitted
+        elif not path.exists():
             Image.fromarray(made).save(path)
-    if most_pixels:
+    if most_pixels and path != fitted:
         with Image.open(path) as im:
-            pixels = im.width * im.height
-            if pixels > most_pixels:
-                factor = (0.97 * most_pixels / pixels) ** 0.5
-                fitted = folder / f"{path.stem}-capped.png"
+            if im.width * im.height > most_pixels:
                 if not fitted.exists():
-                    im.convert("L").resize(
-                        (int(im.width * factor), int(im.height * factor)),
-                        Image.LANCZOS).save(fitted)
+                    _under(im.convert("L"), most_pixels).save(fitted)
                 path = fitted
     # Two readings at the same size are one reading paid for twice.  It
     # happens when the limit above flattens two enlargements onto each other,

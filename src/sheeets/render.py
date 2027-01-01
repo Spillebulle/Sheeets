@@ -268,21 +268,13 @@ def staff_round_single_lines(page: np.ndarray, whole_pages: bool = True) -> np.n
     return out
 
 
-def _over_a_long_rest(page: np.ndarray, line, apart: float) -> np.ndarray:
-    """For each column of `line`, whether a number stands over it above the
-    thick bar of a rest of several bars.
+def _long_rests(page: np.ndarray, line, apart: float) -> list[tuple[int, int]]:
+    """The thick bars of `line`'s rests of several bars, each from column to column.
 
-    On one line the count is printed close over the bar: on the first
-    proofread part its foot is two spaces above the line, where the top line
-    of the drawn staff goes.  Struck through, a 2 and a 3 were not read by the
-    reader of rest counts and one came back from the first engine as a time
-    signature.  So the two upper lines are not drawn across the number: a
-    bar of ink on the line at least three spaces long and between a third of
-    a space and a space and a half thick is the rest, and the ink over its
-    middle, clear of it, between one and four and a half spaces up, is the
-    number.
+    A bar of ink on the line at least three spaces long and between a third
+    of a space and a space and a half thick.
     """
-    height, width = page.shape
+    height = page.shape[0]
     ink = page < 160
     xs = np.arange(int(line.x0), int(line.x1) + 1)
     thickness = np.zeros(xs.size)
@@ -299,18 +291,34 @@ def _over_a_long_rest(page: np.ndarray, line, apart: float) -> np.ndarray:
         if abs((y - top) - (bottom - y)) <= 0.3 * apart:
             thickness[i] = bottom - top + 1
     bar = (thickness >= apart / 3) & (thickness <= 1.5 * apart)
-    out = np.zeros(xs.size, dtype=bool)
     padded = np.concatenate(([False], bar, [False]))
     change = np.flatnonzero(padded[1:] != padded[:-1])
-    for lo, hi in zip(change[::2], change[1::2] - 1):
-        if hi - lo + 1 < 3 * apart:
-            continue
+    return [(int(xs[lo]), int(xs[hi])) for lo, hi in zip(change[::2], change[1::2] - 1)
+            if hi - lo + 1 >= 3 * apart]
+
+
+def _over_a_long_rest(page: np.ndarray, line, apart: float) -> np.ndarray:
+    """For each column of `line`, whether a number stands over it above the
+    thick bar of a rest of several bars.
+
+    On one line the count is printed close over the bar: on the first
+    proofread part its foot is two spaces above the line, where the top line
+    of the drawn staff goes.  Struck through, a 2 and a 3 were not read by the
+    reader of rest counts and one came back from the first engine as a time
+    signature.  So the two upper lines are not drawn across the number: the
+    ink over the middle of the rest's thick bar (`_long_rests`), clear of it,
+    between one and four and a half spaces up, is the number.
+    """
+    ink = page < 160
+    first, last = int(line.x0), int(line.x1)
+    out = np.zeros(last - first + 1, dtype=bool)
+    for lo, hi in _long_rests(page, line, apart):
         middle = (lo + hi) // 2
-        y = line.y_at(xs[middle])
-        left = max(0, middle - int(3 * apart))
-        right = min(xs.size - 1, middle + int(3 * apart))
+        y = line.y_at(middle)
+        left = max(first, middle - int(3 * apart)) - first
+        right = min(last, middle + int(3 * apart)) - first
         band = ink[max(0, int(y - 4.5 * apart)):max(0, int(y - 1.0 * apart)),
-                   xs[left]:xs[right] + 1]
+                   first + left:first + right + 1]
         columns = np.flatnonzero(band.any(axis=0))
         if not columns.size:
             continue
@@ -328,12 +336,20 @@ def _barlines_to_the_staff(out: np.ndarray, page: np.ndarray, line, apart: float
     "One-line staves on a real part").  A stroke through the line that ends a
     space above and a space below it, both ways alike, is drawn on to the
     outer lines; a stem runs one way from its head and is not touched.
+
+    Nor is the upright that ends the thick bar of a rest of several bars.  It
+    is as tall as some publishers' barlines, and drawn on it was read as one:
+    an empty bar more beside the rest, four on the first line of a part that
+    was right before (2027-01-01: three parts of the owner's).
     """
     from .detect import single
 
     height = out.shape[0]
     strokes = single.strokes_across(page < 160, line, apart)
+    ends = [x for rest in _long_rests(page, line, apart) for x in rest]
     for stroke in strokes:
+        if any(stroke[0][0] - 0.3 * apart <= x <= stroke[-1][0] + 0.3 * apart for x in ends):
+            continue
         if len(stroke) > single.TICK * apart:
             continue        # the two bars of a percussion clef are as tall and three times as thick
         for x, top, bottom in stroke:

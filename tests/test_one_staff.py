@@ -5,6 +5,8 @@ The staves and symbols are the few fields of its own that `joined` reads.
 
 from types import SimpleNamespace as N
 
+import numpy as np
+
 from sheeets.recognize import one_staff
 
 
@@ -78,9 +80,48 @@ def test_staves_of_a_system_are_left_alone():
 def test_patch_wraps_both_ways_of_finding_staves():
     syms = []
     pair = [_staff(syms, 400, 100, 900, (100, 900, .9)), _staff(syms, 402, 905, 1800, (905, 1800, .9))]
-    front = N(_staves=lambda syms: list(pair), _ink_staves=lambda gray, syms: list(pair) if gray else None)
+    front = N(_staves=lambda syms: list(pair), _ink_staves=lambda gray, syms: list(pair) if gray else None,
+              _ink_links=None)
     one_staff.patch(front)
     assert len(front._staves(syms)) == 1
     assert front._ink_staves(None, syms) is None
     pair[:] = [_staff(syms, 400, 100, 900, (100, 900, .9)), _staff(syms, 402, 905, 1800, (905, 1800, .9))]
     assert len(front._ink_staves(True, syms)) == 1
+
+
+def _gap(*columns):
+    """White between two staves at 400 and 500, with ink in columns: (x, from row, to row)."""
+    mask = np.zeros((900, 1000), bool)
+    for x, y0, y1 in columns:
+        mask[y0:y1, x:x + 3] = True
+    above, below = _staff([], 400, 100, 900), _staff([], 530, 100, 900)    # white from 436 to 494
+    return mask, above, below
+
+
+def _front(left, bars=0.0, braced=False):
+    return N(_staves=None, _ink_staves=None, INK_SPLIT=.4, INK_LINK=.85,
+             _ink_links=lambda *_: (left, bars), _braced=lambda *_: braced, _left_span=lambda *_: (60, 120))
+
+
+def test_the_frame_of_a_letter_between_two_lines_opens_no_system():
+    # a part on fifteen lines: a boxed C over one, and the page was two parts
+    # its frame is ink enough, and a beam of the line above hangs beside it
+    mask, above, below = _gap((66, 466, 492), (90, 466, 492), (96, 438, 444))
+    front = _front(.45)
+    one_staff.patch(front)
+    assert front._ink_links(mask, [], above, below, 100) == (0.0, 0.0)
+
+
+def test_a_worn_line_from_staff_to_staff_still_opens_a_system():
+    mask, above, below = _gap((100, 438, 450), (101, 462, 470), (102, 482, 494))
+    front = _front(.5)
+    one_staff.patch(front)
+    assert front._ink_links(mask, [], above, below, 100) == (.5, 0.0)
+
+
+def test_staves_a_brace_or_barlines_join_are_left_to_copisteria():
+    mask, above, below = _gap()
+    for front in (_front(.5, bars=.3), _front(.5, braced=True), _front(.9)):
+        was = front._ink_links()
+        one_staff.patch(front)
+        assert front._ink_links(mask, [], above, below, 100) == was

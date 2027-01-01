@@ -785,3 +785,22 @@ def test_a_page_with_staves_drawn_in_is_drawn_anew_and_an_older_pictures_reading
     assert np.asarray(Image.open(path)).max() == 20
     assert not list(xml.iterdir()) and sorted(p.name for p in pages.iterdir()) == [
         "page001-oneline.png", "page001.png"]
+
+
+def test_a_page_enlarged_past_what_can_be_opened_again_is_brought_under_the_limit(tmp_path, monkeypatch):
+    # a page of small print came to 242 million pixels; the picture library
+    # refuses to open that, and the whole second engine was lost to one page
+    import numpy as np
+    from PIL import Image
+
+    image = tmp_path / "page001.png"
+    Image.fromarray(np.full((100, 80), 255, np.uint8)).save(image)
+    monkeypatch.setattr(tr.render, "get",
+                        lambda _name: lambda page: np.repeat(np.repeat(page, 10, 0), 10, 1))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 200_000)    # twice this is refused
+    path = tr._rendered(image, "levels-fit30", tmp_path, most_pixels=100_000)
+    with Image.open(path) as im:
+        assert im.width * im.height <= 100_000 and im.height > im.width
+    kept = path.stat().st_mtime_ns
+    assert tr._rendered(image, "levels-fit30", tmp_path, most_pixels=100_000) == path
+    assert path.stat().st_mtime_ns == kept
