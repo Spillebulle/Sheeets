@@ -496,6 +496,10 @@ read differently, while all 90 bars they agreed on were right. So:
   false doubts). Held-out 3's five one-line pieces: 1 -> 849 of 1,333 notes
   clean, 1 -> 858 photocopied; the other 15 pieces byte-identical; no false
   page among 584. Engraved only: no real one-line staff has been read.
+  (Read on seventeen real parts on 2027-01-01, `NOTES.md`, "What the kept
+  pictures hid". The picture is drawn anew each time; a long rest's end
+  strokes are not barlines; `recognize/one_staff.py` keeps a letter's frame
+  from joining two lines and has to be copied beside `copisteria-safe.py`.)
 - **One-line stretches on a page that has five-line staves too** (2026-12-01;
   `NOTES.md`, "One-line staves on a real part"). A real part changes between
   five lines and one between systems and inside one, and `single.find` takes

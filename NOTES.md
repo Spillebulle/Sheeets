@@ -22928,6 +22928,38 @@ that cache, so the before and after of one-line staves looked smaller than it is
 Such a picture is now drawn each time, and where it differs the kept reading of
 it goes (`transcribe._rendered`).
 
+## What the kept pictures hid: one-line staves read afresh (2027-01-01)
+
+Seventeen server pieces with one-line staves, read again with their pictures
+drawn anew. Before it every run had read the base's pictures, so neither the
+gain nor the faults of the clef-based finder had been seen. Checked against the
+bar number printed at the head of each line.
+
+- **A long rest's end strokes were drawn as tall as barlines**
+  (`render._barlines_to_the_staff`). Each gave an empty bar beside the rest: +4 on
+  the first line of sv-021, +1 on sv-027, and sv-065 lost two bars to the
+  correction that followed. They are left as printed now (`render._long_rests`
+  says where the thick bars are). sv-021, 022, 027, 032, 065: every line of page 1
+  then begins at its printed number (sv-021 had 15 20 25 ... for 50 64 69 before
+  any of this). sv-122 too, whose page counts its first bar 0.
+- **A boxed letter between two lines made them one system**
+  (`recognize/one_staff.opens_both`). Copisteria looks for the line that opens a
+  system in the white between two staves at their left end; 40 to 85 per cent ink
+  is left to a learned guess. The frame of a C filled 47 per cent, the page came
+  back as two parts and no lines, and because the parts differed Audiveris was
+  called, which reads nothing on one line (sv-032: 148 bars twice for 153). The
+  ink has to come from staff to staff now, with no hole over a third.
+- **A pale line got no staff** (`detect.single.pale_ink`). The cut is 160, this
+  print's lines are 155 to 165. One line of five was missed, the page's numbers
+  were matched to four, and a rest was written as 79 bars (sv-128).
+- **A page enlarged past 179 million pixels lost the whole second engine**
+  (`transcribe._rendered`): the picture library refuses to open it again. It is
+  brought under the engine's limit before it is written. Any page of small print
+  could do this, not only one-line staves (sv-155: 242 million).
+
+Left: Copisteria cuts the first bar of three lines of sv-057 in three (a
+`split-bar` doubt each, never merged). On sv-155 six rest counts are not read.
+
 ## A staff found twice, and parts a later page is the first to print (2027-01-01)
 
 Copisteria's front end can find one staff twice: cut where a clef stands in the
