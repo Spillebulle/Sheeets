@@ -23089,7 +23089,7 @@ bars of 289 pages 33 signs more, all printed, none lost.
 
 **Final barlines inside a part** (`end_lines`): 20 of 45 were double barlines. Final
 is a thin stroke and a thick one, double is two alike. Where the strokes cannot be
-told apart the barline is left, and nothing says so (six known).
+told apart the barline is left as read and that is said (six known, all listed).
 
 **The second reading under another clef** (`same_clef`). Where a staff has no pitch a
 clef is no opinion about any note, and the second reading's notes stood 12 steps
@@ -23116,6 +23116,43 @@ written only where every staff gave it. Two staves that say the same, or one who
 signs and number agree, now speak for one that shows nothing, where no staff has a
 note: of ten rests on the first two pages of a three-staff score (sv-147) three were
 written before, nine now, all as printed.
+
+**Rehearsal marks** (`marks`). A box whose frame leans (a scan a little askew) lost its
+strokes; boxes with no letter read stood past the end of a run; and letters that
+begin at A again in the next movement were refused as out of order. Each run now
+stands for its own movement. Numbers in frames over the staves are marks where most
+equal the number of the bar they stand at: one part writes its bar numbers so, another
+its marks.
+
+**Bars that shifted what hangs on them** (`witness.READ_AS`, `sign_bars.slots`). Later
+steps line the reading's heads up with the file's bars. Where a rest of several bars
+had been read in pieces and was written as one, or a bar was put in at the head of a
+line, nothing on that page lined up any more, and its letters, words and numbers were
+lost without a word (sv-019: six letters and most words; sv-057: seven numbers). The
+bar now keeps how many bars of the reading it was. The start of a repeat in the middle
+of a line had made a second bar of the sign before it.
+
+**The number over a multi-bar rest read as a dynamic** (`dynamics.counts_taken_out`).
+Four of one page's printed 2s came back as `p`, at 0.20 to 0.31 of the detector's
+confidence. Taken out, and said, where the bar is such a rest with nothing else in it
+and the dynamic stands over the middle of its sign.
+
+**Let ring on a scan** (`ringing`). The curve from a note to nothing was written from a
+drawing only. The detector sees both halves of such a curve at 0.97 and more; it is
+written where a curve begins at a head, no head stands under it or at its end, and it
+ends over a rest or runs into a bar of nothing but rest. 23 on one piece's two pages (sv-145), each printed.
+
+**Time signatures printed before a repeat that opens a line** (`ruled.read`) belong to
+the bar after the repeat. They were given to a strip of no width, and 16 bars of one
+part stayed in the time before (sv-016).
+
+**A bent scan** (`detect/single`) drifts half a space from a straight line, and the
+outer line of a five-line staff then counted for a one-line staff. A stretch with the
+other four lines near it is no one-line staff; the four real ones on the sets stand.
+**A beam with heads in it** is no multi-bar rest (`rest_counts.thick_lines`: two false
+questions on sv-057). **A repeat that opens and never ends** is said (`drawn_signs`). A
+question after bars missing at named places is answered where each of them has its
+signs put in, also where more stood there than were asked for (`sign_bars._each_place`).
 
 **One doubt for many bars** (`grouped`). One cause on every bar is one doubt with its
 bars listed, kept apart where the offers differ: 406 heads in one piece were 406
