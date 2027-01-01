@@ -23356,3 +23356,33 @@ line is settled only by a rest on that line.
 **A long rest under an open bar-repeat** (`repeat_signs.ended_by_rests`).  A multi-bar rest put in
 where a repeat sign was running left the sign open, and three bars of printed rest played the bar
 before them.  The rest closes it.
+
+**Accidentals lost and made up** (`accidental_ink.py`).  Of 115 bars silently wrong on the clean
+pictures, 14 were a sharp or flat.  Two causes.  The detector boxes no sign where one is printed: the
+note comes back plain.  And the reading gives a note a flat or sharp with nothing behind it: no sign
+before it in the bar, none in the key, no tie.  Nothing said either.
+
+*Lost.*  The page is its own pattern: the signs the detector was sure of are held against the paper
+left of each other head.  Of 10,684 heads with no sign read (half the clean pictures, two thirds of
+the damaged ones, two fifths of the pieces as they are) 10,665 came to 0.75 or less and 19 to 0.85 or
+more; all 19 were looked at and each was a printed sign.  It is written, and the later notes on its
+line in the bar follow it.
+
+*Made up.*  20 such bars could be judged: 18 wrong, and in the other two the sign was printed and had
+been lost.  Where the paper before the head is clear the note is set to what the signs and the key
+say.  It is asked about and left where something stands there, where the bar before ends on that very
+sound (a tie the reading lost looks the same: an F sharp held over the barline), and where a sign in
+the bar has lost its own note.
+
+Tried on the finished readings: 13 bars better on the clean pictures and 7 on the damaged ones, none
+worse, 9 more right by eye, 7 asked.  Two faults of the first version, both found only by looking at
+the page: in a part written by hand the one flat the detector was "sure" of was the stave itself and
+matched the paper before 60 notes (45 bars spoilt), so a sign that turns up before more heads than the
+piece has sure ones is dropped; and a flat in brackets before two heads side by side belongs to the
+far one, so a place with another head in it is never called clear.
+
+*A sign with no note after it*: 7 bars of 10 with one were wrong, the note lost, and 6 of them said
+nothing.  Asked.
+
+**What the drawing calls an invented roll** (six bars of one part) is a printed one: its strokes are a
+character the drawing's reader does not know.  They are right.
