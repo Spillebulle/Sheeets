@@ -76,7 +76,7 @@ def test_a_movement_that_opens_with_a_pickup_is_counted_from_the_bar_after_it(mo
 def test_a_whole_first_bar_the_page_does_not_count_is_bar_0():
     """A rest of 4 opens the part and the next line is numbered 4; not where
     the drawing has a bar fewer on that line, nor where one line counts it."""
-    def counted(numbers, opening=9):
+    def counted(numbers, opening=(4, 9 - 4)):
         tree, doubts = part(45, HEADS), [Doubt("bar-length", "bar 37 is too long", part="P1", measure=36, number="37")]
         found = begins_again.not_counted(tree, SPANS, {(1, k): n for k, n in numbers.items()}, opening, doubts,
                                          lambda _line: None)
@@ -85,7 +85,8 @@ def test_a_whole_first_bar_the_page_does_not_count_is_bar_0():
     numbers, found, doubt = counted({1: 9, 2: 21, 3: 30})
     assert numbers == ["0", "1", "2"] and found[0]["resolved"]
     assert (doubt.number, doubt.detail) == ("36", "bar 36 is too long")
-    assert counted({1: 9, 2: 21}, opening=8)[0] == ["1", "2", "3"]
+    assert counted({1: 9, 2: 21}, opening=[8])[0] == ["1", "2", "3"]
+    assert counted({1: 9, 2: 21}, opening=[1, None])[1] == []      # a rest whose count is not known
     assert counted({1: 9, 2: 21, 3: 32})[1] == [] and counted({1: 9})[1] == []
 
 

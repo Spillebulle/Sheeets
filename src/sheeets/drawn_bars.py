@@ -375,7 +375,7 @@ def _rest_length(measure: ET.Element) -> int:
 
 
 def _put_in_since(placed: list[Placed] | None, group: Sequence[int], measures: Sequence[ET.Element],
-                  ends: tuple[int, int] | None) -> list[Placed] | None:
+                  ends: tuple[int, int] | None, stray: set[int] | None = None) -> list[Placed] | None:
     """The printed bars nothing was read in, given the bars an earlier step
     put in for them (`witness.PUT_IN`): those have no token, so the reading's
     bars alone (`group`) make them look missing still.
@@ -385,6 +385,9 @@ def _put_in_since(placed: list[Placed] | None, group: Sequence[int], measures: S
     more the line is not given, for which of them is there is not known.
     `ends` is where the file's line begins and ends; None where the file has
     no line breaks, and a put-in bar at either end could be the next line's.
+    Of a run of one sign any bar may be the one put in, so where one stands in
+    no gap the line is taken in order (`_in_order`), or not given; the bars
+    that stand in none are then added to `stray`.
 
     (2027-01-01: bars of a repeat sign found by its ink and put in, and put
     in once more from the drawing: a part of 95 bars came to 107.)"""
@@ -422,16 +425,71 @@ def _put_in_since(placed: list[Placed] | None, group: Sequence[int], measures: S
         if free:
             if len(free) != len(gap) or any(
                     one.bar.count not in (None, _rest_length(measures[k])) for one, k in zip(gap, free)):
+                if stray is not None and ends:
+                    stray.update(k for k in range(*ends) if put(k))
                 return None
             for one, k in zip(gap, free):
                 one.index = k
         at = stop
+    left = {k for k in range(*ends) if put(k)} - {one.index for one in placed} if ends else set()
+    if not left:
+        return placed
+    known = _in_order(placed, measures, ends)
+    if known is None and stray is not None:
+        stray.update(left)
+    return known
+
+
+def strays(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+           layers: Mapping[int, vector.Layer],
+           boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[int]:
+    """The bars put in for a repeat sign by its ink that stand in no gap of
+    their line as it is drawn, where the numbers prove the line's count.
+
+    The ink says that a bar is there and the reading's barlines say after
+    which; where the reading ran several together that place is a guess.  On a
+    line of signs over two bars the guess got the wrong bar of the two, and
+    the line, with one bar in the wrong place, could not be given to its
+    drawing at all (2027-01-01).  Out they come, and the drawing puts in its
+    own (`as_printed`).  Only bars that are the copy of another: a bar cut off
+    another's end holds notes of its own."""
+    from .sounding import copied
+
+    parts = tree.getroot().findall("part")
+    if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
+        return []
+    lines = ruled.lines_of(layers, boxes, [span.page for span in spans])
+    found: set[int] = set()
+    place(tree, spans, readings, lines, ruled.classes_of(layers, boxes), found)
+    under = copied(parts[0].findall("measure"))
+    return sorted(k for k in found if k in under)
+
+
+def _in_order(placed: list[Placed], measures: Sequence[ET.Element], ends: tuple[int, int]
+              ) -> list[Placed] | None:
+    """The printed bars of a line as the file's bars one after another, where
+    they are as many and as long, and a printed bar that changes its bar gets
+    one that holds the same; else None."""
+    bars, k = [], ends[0]
+    while k < ends[1]:
+        bars.append(k)
+        k += _rest_length(measures[k])
+    if len(bars) != len(placed) or any(one.cut for one in placed):
+        return None
+    for one, k in zip(placed, bars):
+        if one.bar.count not in (None, _rest_length(measures[k])) or one.index not in (None, k) \
+                and repeat_signs._shape(measures[one.index].findall("note")) \
+                != repeat_signs._shape(measures[k].findall("note")):
+            return None
+    for one, k in zip(placed, bars):
+        one.index = k
     return placed
 
 
 def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mapping[int, Sequence[dict]],
            classes: Mapping[ruled.Key, str], part: ET.Element,
-           ends: tuple[int, int] | None = None) -> tuple[ruled.Line, list[Placed] | None]:
+           ends: tuple[int, int] | None = None, stray: set[int] | None = None
+           ) -> tuple[ruled.Line, list[Placed] | None]:
     """A drawn line with the file's bars `group` given to its printed ones.
 
     The line's count has to be proved.  The numbers printed at the lines do
@@ -449,7 +507,7 @@ def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mappin
         return line, None
     measures = part.findall("measure")
     if line.checked:
-        return line, _put_in_since(_give(line, row, group, bars, classes), group, measures, ends)
+        return line, _put_in_since(_give(line, row, group, bars, classes), group, measures, ends, stray)
     line = _without_sliver(line, classes)
     placed = _give(line, row, group, bars, classes)
     if placed is None or any(one.cut for one in placed):
@@ -480,7 +538,7 @@ def _line_ends(measures: Sequence[ET.Element], group: Sequence[int], span) -> tu
 
 
 def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
-          lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str]
+          lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str], stray: set[int] | None = None
           ) -> list[tuple[ruled.Line, list[Placed] | None]]:
     """Every drawn line with its printed bars given to the file's bars, or
     None for one whose bars are not given: the page's count was not proved (`_given`),
@@ -520,7 +578,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
             page.append(_given(line, k, group, bars, classes, parts[0],
-                               _line_ends(measures, group, span) if group else None))
+                               _line_ends(measures, group, span) if group else None, stray))
         out += _nothing_read(page, parts[0], span, printed, bars)
     return out
 

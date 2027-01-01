@@ -3384,8 +3384,13 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
         if not layers:
             return main, doubts
         seen = seen_boxes(pages, main.pages)
-        trial = copy.deepcopy(tree)
         read = rhythm.load(readings, pages, main.pages)
+        stray = drawn_bars.strays(tree, main.pages, read, layers, seen)
+        if stray:
+            main = strays_taken_out(tree, main, stray, doubts, front, text)
+            say(f"{len(stray)} bar(s) of a repeat sign stood where the original draws none: "
+                "left to its drawing")
+        trial = copy.deepcopy(tree)
         written = drawn_bars.as_printed(trial, main.pages, read, layers, seen, pictures)
         spans, before = [], 0
         for span in main.pages:
@@ -3444,7 +3449,7 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
                 numbers, rows, end = drawn_numbers, drawn_rows, last
             if lines:
                 doubts.extend(Doubt(**fields) for fields in begins_again.not_counted(
-                    tree, main.pages, numbers, sum(bar.count for bar in lines[0].bars), doubts, say))
+                    tree, main.pages, numbers, [bar.count for bar in lines[0].bars], doubts, say))
         gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
         if gone:
             main = bars_taken_out(tree, main, gone, doubts, front, text)
@@ -3458,6 +3463,20 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
         say("the numbers printed at the lines: " + (
             f"{len(found)} stretch(es) with more or fewer bars than they count" if found else
             "the reading holds the bars they count"))
+    return main
+
+
+def strays_taken_out(tree: ET.ElementTree, main: TranscribeResult, stray: Sequence[int],
+                     doubts: list[Doubt], front: dict | None, text: dict | None) -> TranscribeResult:
+    """Bars put in by a repeat sign's ink at a guessed place
+    (`drawn_bars.strays`) taken out again, and what was said of them: they
+    were never the reading's."""
+    from . import sign_bars
+
+    doubts[:] = [d for d in doubts if not (d.resolved == sign_bars.PUT and d.measure in stray)]
+    said = {id(d) for d in doubts}
+    main = bars_taken_out(tree, main, [(k, None) for k in stray], doubts, front, text)
+    doubts[:] = [d for d in doubts if id(d) in said]
     return main
 
 

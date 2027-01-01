@@ -198,7 +198,8 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
                                            "may not have been read")}]
 
 
-def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, int], int], opening: int,
+def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, int], int],
+                opening: Sequence[int | None],
                 doubts: list, say: Callable[[str], None]) -> list[dict]:
     """A whole first bar the page does not count: bar 0.
 
@@ -206,9 +207,10 @@ def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, 
     as any other: a rest of 4 opens the part and the next line is numbered 4.
     Every bar of 19 parts had one number too many, and a doubt said that a bar of
     the first line was not printed (2027-01-01).  Two lines or more have to be
-    numbered so and none as if that bar counted; and `opening`, the bars the
-    page's own drawing has on its first line, has to be what the reading holds
-    there, or it is the reading that has a bar too many."""
+    numbered so and none as if that bar counted; and the bars the page's own
+    drawing has on its first line (`opening`: how many each is, None for a rest
+    with no count known) have to be what the reading holds there, or it is the
+    reading that has a bar too many."""
     parts = tree.getroot().findall("part")
     measures = parts[0].findall("measure") if parts else []
     if not measures or any(m.get("number") != str(k + 1) for k, m in enumerate(measures)):
@@ -216,7 +218,7 @@ def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, 
     lines = lines_of(parts[0], spans)
     starts = sorted(at for at in lines.values() if at)
     printed = [(lines[key], value) for key, value in numbers.items() if lines.get(key)]
-    if not starts or starts[0] != opening or sum(at == value for at, value in printed) < LINES \
+    if not starts or None in opening or starts[0] != sum(opening) or sum(at == value for at, value in printed) < LINES \
             or any(at + 1 == value for at, value in printed):
         return []
     for part in parts:
