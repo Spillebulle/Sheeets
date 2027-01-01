@@ -147,12 +147,14 @@ def _side(ink: np.ndarray, middle: float, x: float, slope: float, space: float) 
     return float(np.median(halves)) / space / float(np.hypot(1.0, slope)) if halves else STROKE
 
 
-def find(gray: np.ndarray, left: float, right: float, top: float, bottom: float
-         ) -> tuple[float, float] | None:
+def find(gray: np.ndarray, left: float, right: float, top: float, bottom: float,
+         one_dot: bool = False) -> tuple[float, float] | None:
     """The one-bar repeat sign standing alone on the staff between `left` and
     `right` (the barlines' inner sides), whose lines run from `top` to
     `bottom`: its left and right side on the picture; None where the ink
-    there is anything else."""
+    there is anything else.  With `one_dot` one of its dots may be missing:
+    printed on a staff line it goes with the line.  That is for a page whose
+    other signs are sure, since a slash with a dot is then the same sign."""
     space = (bottom - top) / 4
     if space < 4 or right - left < 1.8 * space:
         return None
@@ -176,13 +178,14 @@ def find(gray: np.ndarray, left: float, right: float, top: float, bottom: float
     middle_of = (ys.min() + ys.max()) / 2
     if abs(middle_of - middle) > MIDDLE * space:
         return None
-    if not any(_dotted(ink, middle_of, x, slope, space)
+    if not any(_dotted(ink, middle_of, x, slope, space, one_dot)
                for x, slope in _stroke(ink, middle_of, space)):
         return None
     return x0 + float(xs.min()), x0 + float(xs.max())
 
 
-def _dotted(ink: np.ndarray, middle_of: float, x: float, slope: float, space: float) -> bool:
+def _dotted(ink: np.ndarray, middle_of: float, x: float, slope: float, space: float,
+            one_dot: bool = False) -> bool:
     """Is the ink beside that stroke one dot before it, over the middle, and
     one after it, under the middle, and next to nothing else?"""
     ys, xs = np.nonzero(ink)
@@ -193,7 +196,8 @@ def _dotted(ink: np.ndarray, middle_of: float, x: float, slope: float, space: fl
     before = beside & (off < 0) & (up > -0.3)
     after = beside & (off > 0) & (up < 0.3)
     area = space * space
-    if not all(DOT[0] * area <= side.sum() <= DOT[1] * area for side in (before, after)):
+    whole = [DOT[0] * area <= side.sum() <= DOT[1] * area for side in (before, after)]
+    if not all(whole) and not (one_dot and any(whole) and min(before.sum(), after.sum()) < DOT[0] * area):
         return False
     return bool((beside & ~before & ~after).sum() <= ELSEWHERE * (before.sum() + after.sum()))
 

@@ -63,6 +63,8 @@ REPEAT = "multi-bar-repeat"
 #: A printed-signature doubt about a time signature, as `two_engines` and `frame` write it.
 TIME_SAID = re.compile(r"\d/\d+ time signature|changes the time to")
 HEAD_UNREAD = "head-not-read"
+#: The most spaces a strip between a clef and a repeat sign is wide; a bar is wider.
+SLIVER = 4.0
 SMALL = 0.85                # of the size of the bar's other heads: a grace note's
 SOUNDS = ("note_", "rest_", "mRest", "multiRest")
 
@@ -327,8 +329,49 @@ def _give(line: ruled.Line, row: int, indices: Sequence[int], bars: Mapping[int,
     return out
 
 
+def _without_sliver(line: ruled.Line, classes: Mapping[ruled.Key, str]) -> ruled.Line:
+    """A line without the strip between its clef and a repeat sign printed
+    after it, which is no bar: narrow, with no note or rest, and ended by a
+    barline of two strokes."""
+    if len(line.bars) < 2:
+        return line
+    first, second = line.bars[0], line.bars[1]
+    if first.x1 - first.x0 > SLIVER * line.space or second.x0 <= first.x1 or any(
+            classes.get(g.key, "").startswith(("note", "rest", "mRest", "mRpt", "multi"))
+            for g in first.glyphs):
+        return line
+    return replace(line, bars=line.bars[1:])
+
+
+def _as_held(placed: list[Placed], group: Sequence[int], measures: Sequence[ET.Element],
+             end: int | None) -> list[Placed] | None:
+    """The bars drawn on a line with every bar the file holds on it, up to
+    `end`: one each, and as many as it says for a rest of several bars.  None
+    where the two do not come out the same everywhere between two bars given."""
+    if end is None or placed[0].index not in (None, group[0]):
+        return None
+    out, at = [], group[0]
+    for one in placed:
+        if at >= end or one.index not in (None, at):
+            return None
+        said = measures[at].findtext("attributes/measure-style/multiple-rest") or ""
+        count = int(said) if said.isdigit() else 1
+        if one.bar.count not in (None, count) or one.bar.count is None and count == 1:
+            return None
+        if one.index is None:
+            # Nothing was read in it: it has to be a bar put in since.
+            if at in group:
+                return None
+            one.index = at
+        one.bar = replace(one.bar, count=count)
+        out.append(one)
+        at += count
+    return out if at == end else None
+
+
 def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mapping[int, Sequence[dict]],
-           classes: Mapping[ruled.Key, str], part: ET.Element) -> tuple[ruled.Line, list[Placed] | None]:
+           classes: Mapping[ruled.Key, str], part: ET.Element, end: int | None = None
+           ) -> tuple[ruled.Line, list[Placed] | None]:
     """A drawn line with the file's bars `group` given to its printed ones.
 
     The line's count has to be proved.  The numbers printed at the lines do
@@ -337,22 +380,40 @@ def _given(line: ruled.Line, row: int, group: Sequence[int] | None, bars: Mappin
     its own barlines: two readers that know nothing of each other.  A page
     that numbers its bars only in frames over the staff proved nothing before
     (2027-01-01: a part with a head missing in ten of its chords, each of them
-    drawn, and the drawing not asked)."""
+    drawn, and the drawing not asked).
+
+    With `end`, the bar the file's next line begins at, the file's bars may
+    also be ones nothing was read in, put in since, and a rest of several bars
+    whose count is not drawn in figures known here (`_as_held`)."""
     if not group:
         return line, None
     if line.checked:
         return line, _give(line, row, group, bars, classes)
-    if len(line.bars) != len(group) or any(bar.count != 1 for bar in line.bars):
-        return line, None
+    line = _without_sliver(line, classes)
     placed = _give(line, row, group, bars, classes)
-    if placed is None or any(one.index is None or one.cut for one in placed):
+    if placed is None or any(one.cut for one in placed):
         return line, None
-    number = part.findall("measure")[group[0]].get("number") or ""
+    measures = part.findall("measure")
+    if len(line.bars) != len(group) or any(bar.count != 1 for bar in line.bars):
+        placed = _as_held(placed, group, measures, end)
+        if placed is None:
+            return line, None
+        line = replace(line, bars=[one.bar for one in placed])
+    elif any(one.index is None for one in placed):
+        return line, None
+    number = measures[group[0]].get("number") or ""
     first = int(number) if number.isdigit() else group[0] + 1
     known = replace(line, first=first)
     for one in placed:
         one.line = known
     return known, placed
+
+
+def _line_end(measures: Sequence[ET.Element], group: Sequence[int], span) -> int:
+    """The bar after the last the file holds on a line: the next one with a
+    line break, or the page's end."""
+    end = span.first_measure + span.measures
+    return next((k for k in range(group[-1] + 1, end) if measures[k].find("print") is not None), end)
 
 
 def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -364,6 +425,7 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
     one way."""
     staves = witness._staves(tree)
     parts = tree.getroot().findall("part")
+    measures = parts[0].findall("measure") if parts else []
     out: list[tuple[ruled.Line, list[Placed] | None]] = []
     for span in spans:
         mine = [line for line in lines if line.page == span.page]
@@ -394,7 +456,8 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         page = []
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
-            page.append(_given(line, k, group, bars, classes, parts[0]))
+            page.append(_given(line, k, group, bars, classes, parts[0],
+                               _line_end(measures, group, span) if group else None))
         out += _nothing_read(page, parts[0], span, printed, bars)
     return out
 

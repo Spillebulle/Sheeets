@@ -1142,7 +1142,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         if unsaid:
             doubts.append({
                 "kind": KIND, "page": page, "part": None, "measure": None,
-                "detail": f"{len(unsaid)} line(s) of the page's own small print, left out of the music: "
+                "detail": f"{len(unsaid)} line(s) of the original's own small print, left out of the music: "
                           + "; ".join(repr(shown(line)) for line in unsaid),
                 "suggestions": [], "resolved": "left out: not the music's"})
     texts = [line for lines in pages.values() for line in lines or () if line.boxed or line.bold]

@@ -55,7 +55,10 @@ class Module:
                 inside = self.function(self.around.get(inside))
         if isinstance(node, (ast.Name, ast.Attribute)):
             value = importlib.import_module(self.name)
-            for part in ast.unparse(node).split("."):
+            first, *rest = ast.unparse(node).split(".")
+            # (a module the function itself imports is not in its own module's names)
+            value = getattr(value, first) if hasattr(value, first) or not rest else importlib.import_module(f"sheeets.{first}")
+            for part in rest:
                 value = getattr(value, part)
             if isinstance(value, str):
                 return {value}

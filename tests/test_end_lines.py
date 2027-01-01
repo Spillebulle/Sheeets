@@ -51,10 +51,15 @@ def test_two_strokes_alike_are_a_double_barline_and_that_is_said(monkeypatch):
     assert found[0]["resolved"] and "a double barline at bar 1" in found[0]["detail"]
 
 
-def test_a_true_final_barline_and_one_that_cannot_be_told_stay(monkeypatch):
-    for page in (_page((292, 296), (301, 311)), _page()):
-        tree, found = _held(monkeypatch, page)
-        assert tree.findtext(".//bar-style") == "light-heavy" and found == []
+def test_a_true_final_barline_stays(monkeypatch):
+    tree, found = _held(monkeypatch, _page((292, 296), (301, 311)))
+    assert tree.findtext(".//bar-style") == "light-heavy" and found == []
+
+
+def test_one_that_cannot_be_told_stays_and_is_said(monkeypatch):
+    tree, found = _held(monkeypatch, _page())
+    assert tree.findtext(".//bar-style") == "light-heavy"
+    assert [(d["number"], d["resolved"]) for d in found] == [("1", "")]
 
 
 def test_a_box_shorter_than_the_staff_is_no_barline(monkeypatch):

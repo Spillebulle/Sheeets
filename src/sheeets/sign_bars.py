@@ -41,6 +41,10 @@ KIND = "written-as-printed"
 PUT = "a bar-repeat sign the reading had no bar for: put in, the bar before it again"
 # Two barlines nearer than this many staff spaces are one double barline.
 DOUBLE = 1.5
+# So many sure signs on a page let one pass that has lost a dot to a staff line.
+SURE = 3
+# The barlines that end a repeat, by the detector's names for them.
+ENDS = ("barLine_repeat_end", "barLine_repeat_both")
 MUSIC = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt")
 SHORT_LINE = re.compile(r"^page (\d+) system (\d+): (\d+) bar\(s\) the original has and the recognition does not")
 
@@ -50,13 +54,15 @@ class Slot:
     """One bar the page prints, between two barlines the reading kept."""
     page: int
     index: int              # the measure that holds it, or that it was run into
-    after: int              # 0: that measure's own bar; 1, 2...: run into it, in order
+    after: int              # 0: that measure's own bar; 1, 2...: run into it, in order;
+    #                         -1, -2...: before it, at the head of its line
     left: float
     right: tuple[float, float]
     top: float
     bottom: float
     things: tuple[str, ...]  # the families of what the reading kept in it
     opens: bool             # the first of its line
+    ends: bool = False      # the barline after it ends a repeat
 
 
 def _box(token: dict) -> list[float]:
@@ -67,7 +73,9 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
     """The page's bars in order, on a part of one staff.  A measure whose
     barlines or contents cannot be told apart gives none, and neither does
     one with music between more than one pair of its barlines (bars of notes
-    run together are not this module's)."""
+    run together are not this module's).  A repeat sign is no music of its
+    own here: one read among several run together hid them all (2027-01-01:
+    five bars of six after a letter, the fourth one's sign read)."""
     clefs = [_box(t) for t in repeat_ink._tokens(reading)
              if "box" in t and witness._detected(t).startswith("clef")]
     kept = [_box(t) for t in repeat_ink._kept_barlines(reading)]
@@ -79,6 +87,8 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
             continue
         top, bottom = (float(np.median([b[k] for b in lines])) for k in (1, 3))
         space = (bottom - top) / 4
+        ending = [_box(t) for t in tokens if "box" in t and witness._real(t) >= witness.REAL
+                  and witness._detected(t) in ENDS]
         closes: list[list[float]] = []
         for box in lines:
             if closes and box[0] - closes[-1][1] < DOUBLE * space:
@@ -92,18 +102,26 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
         held = [[name for name, x in things
                  if (k == 0 or x > closes[k - 1][0]) and (k == len(closes) - 1 or x <= closes[k][0])]
                 for k in range(len(closes))]
-        full = [k for k, names in enumerate(held) if names]
+        full = [k for k, names in enumerate(held) if set(names) - {"mRpt"}] \
+            or [k for k, names in enumerate(held) if names]
         own = full[0] if full else 0
-        if len(full) > 1:
+        if len(full) > 1 and set(held[full[1]]) - {"mRpt"}:
             continue
         opened = [b[2] for b in level if b[2] < closes[own][0] - space]
         left = closes[own - 1][1] if own else max(opened, default=None)
         if left is None:
             continue
         opens = not any(b[2] < closes[own][0] - space for b in level if b not in clefs)
-        for k in range(own, len(closes)):
+        # A bar before its own, at the head of the line: after the clef.
+        heads = [b[2] for b in clefs if b in level and b[2] < closes[0][0] - space]
+        begin = 0 if own and heads else own
+        if begin < own:
+            left = max(heads)
+            opens = not any(b[2] < closes[0][0] - space for b in level if b not in clefs)
+        for k in range(begin, len(closes)):
             out.append(Slot(page, index, k - own, left, (closes[k][0], closes[k][1]), top, bottom,
-                            tuple(held[k]), opens and k == own))
+                            tuple(held[k]), opens and k == begin,
+                            any(closes[k][0] <= (b[0] + b[2]) / 2 <= closes[k][1] for b in ending)))
             left = closes[k][1]
     return out
 
@@ -148,9 +166,13 @@ def signs(reading: dict, gray: np.ndarray, found: Sequence[Slot]
             continue
         longer.append((first, count))
         taken |= set(under)
-    single = {k for k, slot in enumerate(found) if slot.after and k not in taken
-              and not slot.things
-              and repeat_shape.find(gray, slot.left, slot.right[0], slot.top, slot.bottom)}
+    sure = {k for k, slot in enumerate(found) if k not in taken and set(slot.things) <= {"mRpt"}
+            and repeat_shape.find(gray, slot.left, slot.right[0], slot.top, slot.bottom)}
+    if len(sure) >= SURE:
+        sure |= {k for k, slot in enumerate(found) if slot.after and k not in taken | sure
+                 and set(slot.things) <= {"mRpt"} and repeat_shape.find(
+                     gray, slot.left, slot.right[0], slot.top, slot.bottom, one_dot=True)}
+    single = {k for k in sure if found[k].after}
     return longer, single
 
 
@@ -240,10 +262,13 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
                 host = place.get(k - 1)
                 if k not in short_signs or slot.index in stopped or host is None \
                         or _counted(host) or not _plays(host, number):
-                    stopped.add(slot.index)
+                    if slot.after > 0:
+                        stopped.add(slot.index)
                 else:
                     made = place[k] = new_after(host, span.page)
                     repeat_signs._copy_bar(made, host)
+                    if slot.after < 0:
+                        _at_the_head(made, now[slot.index], slot.ends)
                     single.append(made)
                     if said and said[-1][2] and said[-1][2][-1] is host and said[-1][3] == PUT:
                         said[-1][2].append(made)
@@ -287,6 +312,19 @@ def _at(part: ET.Element, old: Sequence[ET.Element], index: int) -> int:
     if index >= len(old):
         return len(part.findall("measure"))
     return next(k for k, m in enumerate(part.findall("measure")) if m is old[index])
+
+
+def _at_the_head(made: ET.Element, after: ET.Element, ends: bool) -> None:
+    """A bar put in before the first the reading has on a line takes the
+    line's break, and the repeat that ends with it: the reading had no bar for
+    that sign to stand on."""
+    for printing in after.findall("print"):
+        after.remove(printing)
+        made.insert(0, printing)
+    if ends and made.find("barline/repeat[@direction='backward']") is None:
+        line = ET.SubElement(made, "barline", {"location": "right"})
+        ET.SubElement(line, "bar-style").text = "light-heavy"
+        ET.SubElement(line, "repeat", {"direction": "backward"})
 
 
 def _write_longer(part, number, found, place, k, count, stopped, first_here, new_after,

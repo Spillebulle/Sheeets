@@ -362,6 +362,27 @@ def test_a_line_is_proved_by_a_file_that_holds_exactly_its_bars():
     assert given(2, 2) == [[(0, 1), (1, 1)], [(2, 3), (3, 3)]]
 
 
+def test_a_line_with_a_rest_of_several_bars_and_no_number_is_proved_by_the_file():
+    """A part that numbers nothing but its frames had one line of five proved:
+    the others held a rest of two bars, and the let-ring curves, accents and
+    words on them were not asked of the drawing (2027-01-01)."""
+    def given(*file):
+        page = Page()
+        page.line(0, [4, ("thick", 2), 4], first=(4, 4))
+        page.line(1, [4, 4])
+        tree = score(list(file), [FOUR, FOUR])
+        layers, boxes = {1: page.layer}, {1: page.boxes}
+        spans = [PageRead(page=1, first_measure=0, measures=len(measures(tree)), parts=1)]
+        line, placed = drawn_bars.place(
+            tree, spans, {1: page.reading()}, drawn_bars.ruled.lines_of(layers, boxes),
+            drawn_bars.ruled.classes_of(layers, boxes))[0]
+        return placed and [(one.index, one.bar.count) for one in placed]
+
+    assert given(FOUR, *_rest_of(2), FOUR) == [(0, 1), (1, 2), (3, 1)]
+    # A rest the file holds as one bar is not what the thick line says.
+    assert given(FOUR, rest(), FOUR) is None
+
+
 def test_two_printed_bars_the_file_ran_into_one_are_cut_at_the_barline():
     page = Page()
     y = page.line(0, [4, 3, ["eighth"] * 3, 4], first=(4, 4))

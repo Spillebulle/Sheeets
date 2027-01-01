@@ -6,7 +6,8 @@ was of the true ones), and a part then shows an end where there is none.  The
 ink says which it is: a final barline is a thin stroke and a thick one, a
 double barline two alike, a plain one a single thin stroke.
 
-A barline whose strokes cannot be told apart is left as it was read.
+A barline whose strokes cannot be told apart is left as it was read, and said:
+the app shows an end there.
 """
 
 from __future__ import annotations
@@ -83,6 +84,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
     parts = tree.getroot().findall("part")
     staves = witness._staves(tree)
     said: dict[str, list[str]] = {}
+    settled: set[int] = set()
     at = page = None
     for span in spans:
         if span.page not in pictures:
@@ -113,7 +115,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
         for index, found in sorted(judged.items()):
             known = {one for one in found if one is not None}
             if len(known) != 1 or known == {FINAL}:
+                if known:
+                    settled.add(index)
                 continue
+            settled.add(index)
             is_ = known.pop()
             for part in parts:
                 measures = part.findall("measure")
@@ -131,12 +136,33 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
                     said[is_].append(number)
                 if at is None:
                     at, page = (part, index), span.page
+    out = _unsure(parts, spans, pictures, settled)
     if at is None:
-        return []
+        return out
     part, index = at
     named = {DOUBLE: "a double barline", "": "a plain barline"}
     each = "; ".join(f"{named[kind]} at bar{'s' if len(bars) > 1 else ''} {', '.join(bars)}" for kind, bars in said.items())
-    return [{"kind": KIND, "page": page, "part": part.get("id"), "measure": index,
+    return out + [{"kind": KIND, "page": page, "part": part.get("id"), "measure": index,
              "number": part.findall("measure")[index].get("number"),
              "detail": f"a final barline was read where the original draws none: {each}, by the strokes of its ink",
              "suggestions": [], "resolved": "the barlines written as the original draws them"}]
+
+
+def _unsure(parts: Sequence[ET.Element], spans: Sequence, pictures: Mapping[int, Any],
+            settled: set[int]) -> list[dict[str, Any]]:
+    """An open doubt for each final barline left inside the music whose ink
+    said nothing, on the pages that could be looked at."""
+    out: dict[int, dict[str, Any]] = {}
+    for part in parts:
+        measures = part.findall("measure")
+        for index, measure in enumerate(measures[:-1]):
+            page = next((s.page for s in spans if s.first_measure <= index < s.first_measure + s.measures), None)
+            if index in settled or index in out or page not in pictures or _final(measure) is None:
+                continue
+            out[index] = {
+                "kind": "detections-differ", "page": page, "part": part.get("id"), "measure": index,
+                "number": measure.get("number"), "resolved": "", "suggestions": [
+                    "if the original has a double or a plain barline here, write that"],
+                "detail": "the reading has a final barline here, with more bars after it, and its strokes "
+                          "on the original could not be told apart"}
+    return [out[index] for index in sorted(out)]
