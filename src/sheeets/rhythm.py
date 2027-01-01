@@ -1214,6 +1214,15 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
     wrote alike is two readers against the heads; of 21 real piano bars the
     printed values were written into, the one the engines agreed on was made
     worse (`NOTES.md`, "The older rules, held to a second witness").
+
+    A tuplet the reader took part of a bar for, where the original prints no
+    figure and the heads of one voice at their printed values fill the bar exactly
+    with as many times as the file has: the printed values are written too.
+    A real triplet with its number left out overfills the bar at those
+    values.  24 such bars on five of the owner's parts, each looked at or
+    held against the drawing, were all printed so (2027-01-02); one more,
+    a triplet whose two first heads the rebuild took for a chord, is what
+    the count of times is for.
     """
     out: list[dict] = []
     for bar in _differing(tree, spans, readings):
@@ -1225,7 +1234,10 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         short = how == PLAIN and not bar.tuplet_read and not (
             want.denominator == 1 and _adds_up(bar.measure, bar.number, int(want)))
         alike = short and (bar.part.get("id"), bar.number, bar.index) in agreed
-        sure = how == TRIPLETS or short and not alike \
+        mistaken = how == PLAIN and bar.tuplet_read and len(bar.rebuilt.voices) == 1 \
+            and len({note[0] for note in bar.was}) == len({note[0] for note in bar.now}) \
+            and (bar.part.get("id"), bar.number, bar.index) not in agreed
+        sure = how == TRIPLETS or short and not alike or mistaken \
             or bool(bar.rebuilt.rolls) and how in (PLAIN, TRIPLETS)
         if sure and _write(tree, bar):
             doubt.update(
@@ -1234,6 +1246,10 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                         "their printed values they overfill the bar by half: they are written "
                         "as triplets, each note of the reading at the time its head stands at"
                         if how == TRIPLETS else
+                        "the reading had a tuplet here where the original prints no number and no "
+                        "bracket; the heads copisteria saw, at their printed values in the order "
+                        "they stand, fill the bar exactly, and each note is written at its head's time"
+                        if mistaken else
                         "this bar did not add up as copisteria wrote it; the heads it saw, at "
                         "their printed values in the order they stand, fill the bar exactly, "
                         "and each note of the reading is written at its head's time")

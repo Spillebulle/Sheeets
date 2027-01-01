@@ -1153,3 +1153,22 @@ def test_load_reads_the_number_on_each_tuplet_figure(tmp_path):
          {"cls": "note_eighth", "xyxy": [20, 150, 48, 172]}]))
     got = rhythm.load(tmp_path / "xml", tmp_path / "pages", _page(1))
     assert got[1]["tokens"]["0"]["number"] == 5
+
+
+def test_a_tuplet_nothing_prints_is_written_plain_where_the_heads_fill_the_bar():
+    """24 bars of five real parts, every one printed so; asked twice each
+    until 2027-01-02.  Not where the rebuild stands two heads on one time
+    that the file has apart, nor where the second engine has the file's bar."""
+    def page():
+        tokens = _run(8, group=4)
+        for t in [t for t in tokens if t["cls"]["v"] != "beam"][:3]:
+            t["tup"] = {"v": "3"}
+        return tokens
+    bar = "".join(_note("C", duration=d) for d in (2, 2, 2, 6, 3, 3, 3, 3))
+    tree = _score(bar, divisions=6)
+    (doubt,) = rhythm.as_read(tree, _page(1), {1: _reading([page()])})
+    assert doubt["resolved"] == rhythm.PLAIN and "no number and no bracket" in doubt["detail"]
+    assert [e[0] for e in _events(tree)] == [F(k, 2) for k in range(8)]
+    tree = _score(bar, divisions=6)
+    (doubt,) = rhythm.as_read(tree, _page(1), {1: _reading([page()])}, agreed={("P1", 1, 0)})
+    assert not doubt["resolved"]
