@@ -50,7 +50,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import breaks, edits, front_matter, part_maps, staff_text, texts
+from .. import breaks, edits, front_matter, papers, part_maps, staff_text, texts
 from .. import notes as notes_mod
 from . import auth, one_page, render, standing
 from .store import Store
@@ -152,9 +152,29 @@ def with_bar_ids(tree: ET.ElementTree) -> ET.ElementTree:
     them.  A page with nothing edited on it is this drawing in the editor."""
     for p, part in enumerate(tree.getroot().findall("part")):
         for m, measure in enumerate(part.findall("measure")):
+            if papers.filled(measure):
+                measure.set(papers.FILLS, "yes")
             measure.set("id", edits.measure_id(p, m))
             for n, note in enumerate(measure.findall("note")):
                 note.set("id", edits.note_id(p, m, n))
+    return tree
+
+
+def _opened(tree: ET.ElementTree) -> ET.ElementTree:
+    """A printed part's own file (`papers.alone`, its bars named) as it is
+    drawn whole: from its own first bar, opening with what stands there, and
+    each bar under the name the whole file's system has."""
+    first = papers.lead(tree)
+    for p, part in enumerate(tree.getroot().findall("part")):
+        measures = part.findall("measure")
+        standing_there = _standing(measures[:first]) if first else None
+        if standing_there is not None and first < len(measures):
+            measures[first].insert(0, standing_there)
+        for m, measure in enumerate(measures):
+            if m < first:
+                part.remove(measure)
+            elif not p:
+                measure.set("id", edits.measure_id(0, m))
     return tree
 
 
@@ -954,7 +974,16 @@ class Print:
         return made
 
     def pages(self, tree: ET.ElementTree, title: str) -> list[str]:
-        tree = self._headed(with_bar_ids(tree), title)
+        tree = with_bar_ids(tree)
+        sheets = papers.each(tree)
+        if not sheets:
+            return self._run(tree, title)
+        # Printed each on its own paper: one after another, as in the original.
+        return [papers.stamped(svg, k) for k, (_paper, mine) in enumerate(sheets) for svg in self._run(_opened(mine), title)]
+
+    def _run(self, tree: ET.ElementTree, title: str) -> list[str]:
+        """The pages of one part or score, from its first bar to its last."""
+        tree = self._headed(tree, title)
         breaks = page_breaks(tree, movement_starts(tree), self.movements)
         out: list[str] = []
         for piece in in_movements(self._dressed(tree), breaks):
@@ -1136,8 +1165,35 @@ def index_of(pages: list[str], tree: ET.ElementTree) -> dict:
     unit = heights[len(heights) // 2] if heights else (720.0 / width if width else 0.034)
     part = tree.getroot().find("part")
     numbers = [m.get("number") or "" for m in part.findall("measure")] if part is not None else []
-    return {"pages": len(pages), "width": width, "height": height, "unit": round(unit, 5),
-            "boxes": boxes, "numbers": numbers}
+    index = {"pages": len(pages), "width": width, "height": height, "unit": round(unit, 5),
+             "boxes": boxes, "numbers": numbers}
+    return {**index, **_sheets_said(pages, boxes, tree)}
+
+
+def staves_in(tree: ET.ElementTree, parts) -> int:
+    """How many staves these parts of the file are written on."""
+    return sum(max([int(n.text or 1) for n in part.iterfind("measure/attributes/staves")] or [1])
+               for part in tree.getroot().findall("part") if part.get("id") in parts)
+
+
+def _sheets_said(pages: list[str], boxes: list[list], tree: ET.ElementTree) -> dict:
+    """Of a file of several printed parts (else nothing): `whose` each page
+    is, and of each part (`sheets`) which of the file's parts it is, its first
+    staff counted over the whole file, its bars and their numbers.  The boxes'
+    staves are counted over the whole file too."""
+    found = papers.groups(tree)
+    if not found:
+        return {}
+    whose = [papers.stamp_of(svg) or 0 for svg in pages]
+    sheets, staff = [], 0
+    for paper in found:
+        measures = next(p for p in tree.getroot().findall("part") if p.get("id") == paper.parts[0]).findall("measure")
+        sheets.append({"parts": list(paper.parts), "staff": staff, "first": paper.first, "bars": paper.end - paper.first,
+                       "numbers": [m.get("number") or "" for m in measures]})
+        staff += staves_in(tree, paper.parts)
+    for box in boxes:
+        box[2] += sheets[whose[box[0] - 1]]["staff"]
+    return {"whose": whose, "sheets": sheets}
 
 
 def laid_out(musicxml: str, how: Print, title: str) -> tuple[list[str], bytes]:
