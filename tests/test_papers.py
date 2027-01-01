@@ -122,3 +122,16 @@ def test_a_piece_like_any_other_sounds_as_it_did():
     tree = marked([4, 4])
     tree.getroot().remove(tree.getroot().find("identification"))
     assert sounding.sound_of(tree, 1) == sounding.sound(tree)
+
+
+def test_a_change_in_one_printed_part_draws_that_part_again_and_no_other(monkeypatch):
+    monkeypatch.setattr(viewer, "_DRAWN", viewer._Drawn())
+    run, asked = viewer.Print._run, []
+    monkeypatch.setattr(viewer.Print, "_run", lambda self, tree, title: asked.append(tree.getroot().find("part").get("id")) or run(self, tree, title))
+    tree = marked([6, 9, 5])
+    first = drawn(tree)[0]
+    assert drawn(tree)[0] == first and asked == ["P1", "P2", "P3"]
+    tree.getroot().findall("part")[1].find("measure/note/pitch/octave").text = "2"
+    assert drawn(tree)[0] != first and asked == ["P1", "P2", "P3", "P2"]
+    drawn(tree, "Another title")
+    assert asked[4:] == ["P1", "P2", "P3"]

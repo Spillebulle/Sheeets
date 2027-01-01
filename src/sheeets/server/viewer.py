@@ -42,6 +42,7 @@ import re
 import threading
 from xml.sax.saxutils import escape
 import time
+import zlib
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from xml.etree import ElementTree as ET
@@ -891,6 +892,35 @@ def labelled(tree: ET.ElementTree, how: "Print") -> bool:
                for node in listed.iter("part-name"))
 
 
+class _Drawn:
+    """The pages of printed parts as they were last drawn, by what is in them.
+    An edit is in one part, and every save is a version laid out whole: a book
+    of 55 parts was drawn again from the first to the last, 1.7 s on the PC,
+    for a note in one of them (2027-01-01)."""
+
+    def __init__(self, most: int = 12_000_000) -> None:
+        self.most, self.size, self.held, self.lock = most, 0, OrderedDict(), threading.Lock()
+
+    def get(self, key, make) -> list[str]:
+        with self.lock:
+            kept = self.held.get(key)
+            if kept is not None:
+                self.held.move_to_end(key)
+        if kept is not None:
+            return json.loads(zlib.decompress(kept))
+        made = make()
+        kept = zlib.compress(json.dumps(made).encode(), 1)
+        with self.lock:
+            self.size += len(kept) - len(self.held.get(key, b""))
+            self.held[key] = kept
+            while self.size > self.most:
+                self.size -= len(self.held.popitem(last=False)[1])
+        return made
+
+
+_DRAWN = _Drawn()
+
+
 @dataclass(frozen=True)
 class Print:
     """How a page is drawn: the shape of the paper and everything the player
@@ -979,7 +1009,8 @@ class Print:
         if not sheets:
             return self._run(_opened(tree) if papers.lead(tree) else tree, title)
         # Printed each on its own paper: one after another, as in the original.
-        return [papers.stamped(svg, k) for k, (_paper, mine) in enumerate(sheets) for svg in self._run(_opened(mine), title)]
+        return [papers.stamped(svg, k) for k, (_paper, mine) in enumerate(sheets)
+                for svg in _DRAWN.get((self, title, hashlib.sha256(ET.tostring(mine.getroot())).digest()), lambda: self._run(_opened(mine), title))]
 
     def _run(self, tree: ET.ElementTree, title: str) -> list[str]:
         """The pages of one part or score, from its first bar to its last."""
