@@ -281,3 +281,14 @@ def test_an_accent_at_the_tip_of_a_stem_is_not_a_roll_stroke():
     assert strokes.across(ink, box, "up")[0] == 0
     _bar(ink, x - 9, x + 12, 155, 9, slope=-0.15)  # and a stroke under it is one still
     assert strokes.across(ink, box, "up")[0] == 1
+
+
+def test_the_last_stroke_of_a_roll_counts_where_a_hand_ends_its_stem_at_it():
+    """Two hand-written rolls of three strokes came to two when a mark at the stem's tip was an accent."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 130)
+    for y in (130, 142, 154):
+        _bar(ink, x - 9, x + 12, y, 6, slope=-0.15)
+    ink[:126, x - 2:x + 3] = False
+    assert strokes.across(ink, box, "up")[0] == 3

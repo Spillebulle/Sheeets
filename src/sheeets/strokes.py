@@ -165,6 +165,18 @@ def _goes_on(ink, sx: int, left: int, right: int, y: int, step: int, space: floa
     return len(rows) == far and ink[rows, max(0, left):right + 1].any(axis=1).mean() >= GOES_ON
 
 
+TOGETHER = 1.0           # of a space: strokes of one roll stand no further apart
+
+
+def _strokes(found: Sequence[tuple[float, bool]], space: float) -> int:
+    """How many of the marks crossing a stem are strokes: (where, whether the
+    stem goes on past it) of each.  One at the stem's very tip is an accent,
+    unless it stands as close to another stroke as the strokes of a roll do:
+    a hand ends its stem at the last of three."""
+    on = [y for y, goes in found if goes]
+    return len(on) + sum(1 for y, goes in found if not goes and any(abs(y - o) <= TOGETHER * space for o in on))
+
+
 SLOPES = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)
 
 
@@ -273,7 +285,7 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
                 count_r += moved
             count_long += gone
         on = (count_l >= need) & (count_r >= need)
-        count, y = 0, 0
+        crossed, y = [], 0
         while y < rows:
             if not on[y]:
                 y += 1
@@ -287,12 +299,11 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
             # strokes of a hand-engraved part (12 found of 45).
             mass = float((count_l[y:end] + count_r[y:end]).sum())
             if 0.12 * space <= end - y <= 0.65 * space and count_long[y:end].max() < need \
-                    and mass >= 0.10 * space * w \
-                    and _goes_on(ink, sx, left, right, y0 + (y if stem == "up" else end - 1),
-                                 -1 if stem == "up" else 1, space):
-                count += 1
+                    and mass >= 0.10 * space * w:
+                crossed.append(((y + end) / 2, _goes_on(ink, sx, left, right, y0 + (y if stem == "up" else end - 1),
+                                                        -1 if stem == "up" else 1, space)))
             y = end
-        best = max(best, count)
+        best = max(best, _strokes(crossed, space))
     return best
 
 
@@ -327,7 +338,7 @@ def across(ink: np.ndarray, box: Sequence[float], stem: str | None,
     sx, left, right, run = found
     rows, ys = _rows(ink, box, stem, others, sx, left, right, run, w)
     text = "".join(rows)
-    count = 0
+    crossed = []
     for m in re.finditer(r"[slo]+", text):
         seg = m.group(0)
         core = max((len(c) for c in re.findall(r"[sl]*s[sl]*", seg)), default=0)
@@ -335,10 +346,10 @@ def across(ink: np.ndarray, box: Sequence[float], stem: str | None,
         before = text[m.start() - 1] if m.start() else "."
         after = text[m.end()] if m.end() < len(text) else "x"
         if plain >= 2 and core >= 0.25 * space and before in ".h" and after in ".h" \
-                and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space) \
-                and _goes_on(ink, sx, left, right, ys[m.end() - 1], -1 if stem == "up" else 1, space):
-            count += 1
-    return max(count, _crossings(ink, box, stem, others, sx, left, right, run, w, space)), _beams(text, space)
+                and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space):
+            crossed.append(((ys[m.start()] + ys[m.end() - 1]) / 2,
+                            _goes_on(ink, sx, left, right, ys[m.end() - 1], -1 if stem == "up" else 1, space)))
+    return max(_strokes(crossed, space), _crossings(ink, box, stem, others, sx, left, right, run, w, space)), _beams(text, space)
 
 
 # ---------------------------------------------------------------- a note with no stem
