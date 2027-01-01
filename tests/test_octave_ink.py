@@ -211,3 +211,33 @@ def test_a_clef_the_detector_doubted_with_no_number_by_it_is_a_plain_one():
     clef["real"]["det"] = 0.6
     octave_ink.clefs_as_read(reading, page)
     assert clef["cls"]["det"] == "clef_G2"
+
+
+def test_a_damaged_number_over_a_clef_is_known_by_the_same_number_at_another_line():
+    # three damaged pictures: a 15 the detector had as an 8 or not at all on
+    # 7 lines of 18, whole lines one and two octaves low without a word.
+    # The same number scored 0.80 or more, a clef with none 0.30 or less.
+    down = 300
+    page = np.vstack([_page(), _page(), _page()])[:TOP + 2 * down + 200]
+    page = np.full_like(page, 255)
+    box = _clef(page, (1, 5))
+    lines, tokens = [TOP + k * down for k in range(3)], []
+    ink = page[TOP - 60:TOP + 140, 70:120].copy()
+    for k, top in enumerate(lines):
+        page[top - 60:top + 140, 70:120] = ink
+        for line in range(5):
+            page[top + line * GAP:top + line * GAP + 2] = 0
+        page[top:top + 4 * GAP, 600:603] = 0
+        tokens.append((f"clef_G2{'_8a' if k == 0 else ''}",
+                       [box[0], box[1] + k * down, box[2], box[3] + k * down], 0))
+        tokens += [("barLine_single", [600.0, top, 603.0, top + 4.0 * GAP], 0),
+                   ("note_half", _head(page, 300 + 20 * k, 0), 0)]
+    page[lines[1] - 38:lines[1] - 36, 70:120] = 0           # a scratch runs the two together
+    page[lines[2] - 60:lines[2] - 26, 70:120] = 255         # this line has no number
+    reading = _reading(tokens)
+    clefs = [t for t in reading["tokens"].values() if "clef" in t["cls"]["det"]]
+    alone = octave_ink.figure_by(page, clefs[1]["box"], lines[1], lines[1] + 4 * GAP, True, GAP)
+    assert alone == ""
+    octave_ink.clefs_as_read(reading, page)
+    assert [t["cls"]["det"] for t in clefs] == ["clef_G2_15a", "clef_G2_15a", "clef_G2"]
+    assert clefs[1]["like"] >= octave_ink.SAME and clefs[2]["like"] < 0.4

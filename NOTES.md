@@ -23529,3 +23529,13 @@ pages. On four real scans about 45 bars stood under the wrong clef.
 **A new part begins where the first page's head stands again** (`printed_parts.block_again`): two lines or more at the same place and size over another
 line at the left margin. Two bundles read two parts as one on pictures. On 45 files of the backup and 72 of the server's with more than one page
 nothing else changed.
+
+**A tuplet nothing prints** (`rhythm.as_read`). Where the bar has no number and no bracket, one voice, and as many onsets at the printed values as in
+the reading, the printed values fill the bar and are written. 24 bars on five parts, all right by the drawing or by looking. The onsets matter: one
+triplet printed without its number came out as two notes glued into a chord.
+
+**A damaged number over a clef** (`octave_ink._same_figure`). On three pictures with mild scan damage the 15 over a glockenspiel's clef was lost on 4 lines of
+18 and read as an 8 on 4 more, each such line one or two octaves low without a question. The 15 is plainly there; only the
+reader of digits failed. It is now held against the numbers made out at the page's other clefs, also at a clef the detector took for a plain one: the same
+number scores 0.80 to 0.99, a clef without one 0.07 to 0.30 (37 pairs on 12 pages), and 0.70 is asked for. All 18 lines are right. Two parts that truly
+change between an octave clef and a plain one are as before.

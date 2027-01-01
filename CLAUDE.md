@@ -1581,7 +1581,7 @@ actually writes one.
 | `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
 | `test_decisions.py` | 8 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
 | `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
-| `test_rhythm.py` | 66 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
+| `test_rhythm.py` | 68 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
 | `test_lineup.py` | 21 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_device.py` | 9 | What a device asks for its own sake: a page in the shape of its screen and refused outside sane sizes, a system taller than the page made to fit it, a scan kept without being read and read later, and a piece, a set list or a remark sent twice under one id being one. |
@@ -1614,7 +1614,7 @@ actually writes one.
 | `test_repeat_shape.py` | 13 | The one-bar repeat sign and the signs on a barline known by their ink. |
 | `test_sign_bars.py` | 14 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
 | `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
-| `test_octave_ink.py` | 9 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's. |
+| `test_octave_ink.py` | 11 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's, and a damaged 15 over a clef is known by the 15 at another line. |
 | `test_one_staff.py` | 11 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
 | `test_drum_clef.py` | 4 | A percussion clef known by its shape, boxed as a barline. Also printed small inside a line. |
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |

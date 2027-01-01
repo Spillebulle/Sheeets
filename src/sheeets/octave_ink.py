@@ -44,6 +44,10 @@ SURE = 0.75
 INK = 160
 SHIFTS = {"octave_8a": 1, "octave_8b": -1, "octave_15a": 2, "octave_15b": -2}
 _CLEF = re.compile(r"(clef_[GFC]\d)_(8|15)([ab])$")
+_PITCHED = re.compile(r"clef_[GFC]\d(_(8|15)[ab])?$")
+#: As like a number made out at another clef of the page as this, and it is
+#: the same number.
+SAME = 0.7
 
 
 class Seen(NamedTuple):
@@ -133,6 +137,12 @@ def figure_by(page: np.ndarray, box: Sequence[float], top: float, foot: float,
               over: bool, space: float) -> str:
     """The number over (`over`) or under a clef whose staff runs from `top`
     to `foot`: "8", "15", or "" where none can be made out."""
+    return _figure_at(page, box, top, foot, over, space)[0]
+
+
+def _figure_at(page: np.ndarray, box: Sequence[float], top: float, foot: float,
+               over: bool, space: float) -> tuple[str, tuple[int, int, int, int] | None]:
+    """`figure_by`, and where on the page the number stands."""
     x0, x1 = box[0] - 0.2 * space, box[2] + 0.4 * space
     if over:
         y0, y1 = top - 4 * space, top - 0.6 * space
@@ -141,7 +151,7 @@ def figure_by(page: np.ndarray, box: Sequence[float], top: float, foot: float,
     y0, y1, x0, x1 = (max(0, int(round(v))) for v in (y0, y1, x0, x1))
     crop = page[y0:y1, x0:x1] < INK
     if not crop.size:
-        return ""
+        return "", None
     middle = (box[0] + box[2]) / 2 - x0
     near = [p for p in (_cut_free(p, over, space) for p in _pieces(crop, TALL * space))
             if p[3] - p[1] <= 1.7 * space and p[1] > 0 and p[3] < crop.shape[0]
@@ -150,8 +160,65 @@ def figure_by(page: np.ndarray, box: Sequence[float], top: float, foot: float,
         # a bar number may stand beside it: the number has to be the clef's
         found = _number(near[k:], space)
         if found in ("8", "15"):
-            return found
-    return ""
+            own = near[k:k + len(found)]
+            return found, (x0 + min(p[0] for p in own), y0 + min(p[1] for p in own),
+                           x0 + max(p[2] for p in own), y0 + max(p[3] for p in own))
+    return "", None
+
+
+def _alike(page: np.ndarray, model: np.ndarray, x: float, y: float, space: float) -> float:
+    """How like `model` (grey) the page is with its corner near (x, y): the
+    best correlation within half a space."""
+    best, room = 0.0, max(1, int(round(0.5 * space)))
+    high, wide = model.shape
+    want = model - model.mean()
+    size = float(np.sqrt((want * want).sum()))
+    for a in range(int(round(y)) - room, int(round(y)) + room + 1):
+        for b in range(int(round(x)) - room, int(round(x)) + room + 1):
+            if a < 0 or b < 0:
+                continue
+            here = page[a:a + high, b:b + wide]
+            if here.shape != model.shape:
+                continue
+            have = here - here.mean()
+            power = float(np.sqrt((have * have).sum()))
+            if size and power:
+                best = max(best, float((want * have).sum()) / (size * power))
+    return best
+
+
+def _same_figure(page: np.ndarray, clefs: Sequence[tuple], space: float) -> dict[int, str]:
+    """`id` of each clef token whose number was not made out -> the number,
+    where the ink at that place is the ink of a number made out at another
+    clef of the page.  `clefs`: (token, staff, number, its place or None)."""
+    gray = page.astype(np.float32)
+    out = {}
+    for token, staff, found, _at in clefs:
+        if found:
+            continue
+        likes: dict[str, float] = {}
+        for other, ground, number, at in clefs:
+            if at is None or _plain(other)[:2] != _plain(token)[:2]:
+                continue
+            x0, y0, x1, y1 = at
+            like = _alike(gray, gray[y0:y1, x0:x1],
+                          x0 + (_middle_of(token) - _middle_of(other)),
+                          y0 + (staff[0] - ground[0]), space)
+            likes[number] = max(like, likes.get(number, 0.0))
+        if likes:
+            number = max(likes, key=lambda n: likes[n])
+            token["like"] = round(likes[number], 2)
+            if likes[number] >= SAME:
+                out[id(token)] = number
+    return out
+
+
+def _plain(token: dict) -> str:
+    return witness._detected(token).split("_")[1]
+
+
+def _middle_of(token: dict) -> float:
+    return (token["box"][0] + token["box"][2]) / 2
 
 
 def _cut_free(piece: tuple, over: bool, space: float) -> tuple:
@@ -205,25 +272,46 @@ def clefs_as_read(reading: dict, page: np.ndarray) -> int:
     """Name each octave clef of a page by the number the original prints at
     it; how many were named anew.  One the detector itself was not sure of,
     with no number to be made out, is a plain clef.  A clef whose number was
-    made out carries it (`figure`).  In place."""
-    clefs = [t for t in reading["tokens"].values() if isinstance(t, dict) and "box" in t
-             and _CLEF.match(witness._detected(t))]
+    made out carries it (`figure`).  In place.
+
+    A number too damaged to make out on its own is held against the numbers
+    made out at the page's other clefs (`_same_figure`), at a clef the
+    detector took for a plain one too: on three damaged pictures of one
+    page's kind seven lines of eighteen had lost a 15 or got an 8 for it, and
+    stood one or two octaves wrong without a word (2027-01-02)."""
+    every = [t for t in reading["tokens"].values() if isinstance(t, dict) and "box" in t
+             and _PITCHED.match(witness._detected(t))]
+    clefs = [t for t in every if _CLEF.match(witness._detected(t))]
     space = _space(page, reading) if clefs else None
-    changed = 0
-    for token in clefs if space else ():
-        match = _CLEF.match(witness._detected(token))
+    if not space:
+        return 0
+    seen = []
+    for token in every:
         staff = _staff(token, reading, space)
         if staff is None:
             continue
-        found = figure_by(page, token["box"], *staff, match[3] == "a", space)
+        match = _CLEF.match(witness._detected(token))
+        found, at = _figure_at(page, token["box"], *staff, match[3] == "a", space) \
+            if match else ("", None)
+        seen.append((token, staff, found, at))
+    same = _same_figure(page, seen, space)
+    sides = {match[3] for token, _staff_, found, _at in seen if found
+             for match in [_CLEF.match(witness._detected(token))]}
+    changed = 0
+    for token, _ground, found, _at in seen:
+        match = _CLEF.match(witness._detected(token))
+        found = found or same.get(id(token), "")
         if found:
             token["figure"] = found
-        if found == match[2]:
+        if match is None and not (found and len(sides) == 1):
             continue
+        if match and found == match[2]:
+            continue
+        plain = match[1] if match else witness._detected(token)
         if found:
-            name = f"{match[1]}_{found}{match[3]}"
+            name = f"{plain}_{found}{match[3] if match else min(sides)}"
         elif witness._confidence(token) < SURE:
-            name = match[1]
+            name = plain
         else:
             continue
         token["cls"] = {**token["cls"], "v": name, "det": name}
