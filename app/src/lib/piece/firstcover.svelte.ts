@@ -257,8 +257,11 @@ type Event_ = PointerEvent | KeyboardEvent;
 let queue: Event_[] = [], given = false;
 const fingers = new Map<number, Element | null>();
 const KINDS = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
+/** Those given on, which are not to be kept again. */
+const ours = new WeakSet<Event>();
+const give = (to: Element | null | undefined, e: Event) => { ours.add(e); to?.dispatchEvent(e); };
 function caught(e: Event): void {
-  if (!covering || !e.isTrusted) return;
+  if (!covering || ours.has(e)) return;
   if (e instanceof KeyboardEvent && (e.ctrlKey || e.metaKey || e.altKey)) return;
   e.stopImmediatePropagation();
   if (e.cancelable) e.preventDefault();
@@ -272,12 +275,12 @@ function catching(on: boolean): void {
   if (on) addEventListener("keydown", caught, how); else removeEventListener("keydown", caught, how);
 }
 function again(e: Event_): void {
-  if (e instanceof KeyboardEvent) { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, repeat: e.repeat, bubbles: true, cancelable: true })); return; }
+  if (e instanceof KeyboardEvent) { give(document.activeElement ?? document.body, new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, repeat: e.repeat, bubbles: true, cancelable: true })); return; }
   if (e.type === "pointerdown") fingers.set(e.pointerId, document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest("[data-first-cover]")) ?? null);
   const to = fingers.get(e.pointerId);
   if (e.type === "pointerup" || e.type === "pointercancel") fingers.delete(e.pointerId);
   const more = e.type === "pointermove" ? e.getCoalescedEvents?.() ?? [] : [];
-  for (const one of more.length ? more : [e]) to?.dispatchEvent(new PointerEvent(e.type, { bubbles: true, cancelable: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, button: e.button, buttons: e.buttons,
+  for (const one of more.length ? more : [e]) give(to, new PointerEvent(e.type, { bubbles: true, cancelable: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, button: e.button, buttons: e.buttons,
     clientX: one.clientX, clientY: one.clientY, screenX: one.screenX, screenY: one.screenY, pressure: one.pressure, width: one.width, height: one.height, tiltX: one.tiltX, tiltY: one.tiltY }));
 }
 let pumping = false;

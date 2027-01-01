@@ -35,7 +35,8 @@
   .aside { translate: 100vw 0; pointer-events: none; }
   .sheet { position: absolute; inset: 0; background: var(--backdrop); }
   .caught .sheet { translate: 100vw 0; }
-  .paper { position: absolute; background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); overflow: hidden; }
+  /* (a layer of its own as the stand's page is, or the paper's edge falls half a pixel beside) */
+  .paper { position: absolute; will-change: transform; background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); overflow: hidden; }
   .paper.warm { background: #F4ECD8; }
   .paper.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
   .ink { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

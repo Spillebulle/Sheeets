@@ -247,6 +247,21 @@ describe("with a network", () => {
     expect((await api.get<Piece[]>("/api/pieces"))[0].title).toBe("March, again");
   });
 
+  it("says at once whether an answer still stands: another thing once it is written anew, nothing while it is in doubt or on its way", async () => {
+    const w = world(), { local, api } = await w.device(memoryShelf()), path = "/api/pieces";
+    expect(local.stands(path)).toBeNull();
+    await api.get(path);
+    const was = local.stands(path);
+    expect(was).not.toBeNull();
+    expect(local.stands(path)).toBe(was);
+    await api.post("/api/pieces/aaaaaa/duplicate").catch(() => {});
+    expect(local.stands(path)).toBeNull();
+    await api.get(path);
+    const now = local.stands(path);
+    expect(now).not.toBeNull();
+    expect(now).not.toBe(was);
+  });
+
   it("signing out leaves nothing, and only letting go of the copy keeps what is unsent", async () => {
     const w = world(), shelf = memoryShelf();
     const { local, api } = await w.device(shelf);
