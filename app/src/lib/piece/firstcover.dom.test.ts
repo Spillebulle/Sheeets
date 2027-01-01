@@ -95,6 +95,23 @@ describe("the press that opens a piece", () => {
     expect([heard, touched, cover()]).toEqual([["PageDown", "ArrowRight"], ["pointerdown", "pointermove", "pointerup"], null]);
   });
 
+  for (const [when, ready] of [["before its page has come in", true], ["of which no page was got ready", false]] as const)
+    it(`does not let a press reach the library under a piece that is opening, ${when}: the piece has it`, async () => {
+      if (ready) await quiet(); else made.plan = null;
+      const bin = document.body.appendChild(document.createElement("button")), deleted = vi.fn(), touched: string[] = [];
+      for (const t of ["pointerdown", "pointerup", "click"]) bin.addEventListener(t, deleted);
+      finger("pointerdown", row); click(row);          // (lifted before the page could be laid: no frame between)
+      finger("pointerdown", bin); finger("pointerup", bin); click(bin); key("PageDown");
+      expect([deleted.mock.calls.length, heard]).toEqual([0, []]);
+      if (!ready) location.hash = "#/piece/p/play";    // (the link's own way)
+      await frame(1);
+      const v = stand(false); for (const t of ["pointerdown", "pointerup"]) v.addEventListener(t, (e) => touched.push(e.type));
+      await frame(14);
+      expect([deleted.mock.calls.length, touched, heard, cover(), location.hash]).toEqual([0, ["pointerdown", "pointerup"], ["PageDown"], null, "#/piece/p/play"]);
+      click(bin);
+      expect(deleted).toHaveBeenCalledTimes(1);        // (and all is as it was)
+    });
+
   it("lets go of every picture as the app is put away", async () => {
     await quiet();
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });

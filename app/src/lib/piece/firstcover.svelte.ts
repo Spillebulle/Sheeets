@@ -183,9 +183,27 @@ const whole = (a: Armed) => a.on.laid >= a.plan.pages.length && !a.host.querySel
 
 /** The address being opened under the page shown, or null. */
 let covering: string | null = null;
+/** It is being opened, and its page is not shown: what is seen is still the screen it was opened from. */
+let bare = false;
 
+/** From the press that opens a piece nothing reaches the screen it was pressed on: a turn made at once, before the piece
+ *  was there, came down on the bin of a row of the library (an emulator, 2027-01-01).  It is kept, and the piece has it. */
+function leave(hash: string): void {
+  covering = hash;
+  bare = true;
+  catching(true);
+  const began = performance.now();
+  const wait = () => {
+    if (!bare || covering !== hash) return;
+    if (document.querySelector(OPEN)) { given = true; pump(); return; }
+    if (performance.now() - began > 1500) { end(); return; }                // (it did not open)
+    requestAnimationFrame(wait);
+  };
+  requestAnimationFrame(wait);
+}
 function show(a: Armed): void {
   clearTimeout(unused);
+  bare = false;
   if (a.slide) { a.slide.currentTime = 500; a.slide.play(); } else a.on.state = "in";
   covering = a.hash;
   // The stand finds the very pictures, and makes none of its own.  (An original's it draws itself.)
@@ -217,13 +235,12 @@ function opened(a: Armed): void {
 const GRACE = 150;
 function open(one: Arming): void {
   const began = performance.now();
-  covering = one.hash;
+  leave(one.hash);
   const go = () => {
     if (arming !== one) return;
     const a = armed;
     if (a && whole(a)) { if (a.plan.still()) { opened(a); return; } }
     else if (performance.now() - began < GRACE) { requestAnimationFrame(go); return; }
-    covering = null;
     location.hash = one.hash;
     late(one);
   };
@@ -231,7 +248,7 @@ function open(one: Arming): void {
 }
 /** Not ready as the finger lifted: the piece opens, and the page comes over it if it is there first. */
 function late(one: Arming): void {
-  void one.come.then((a) => { if (!a || armed !== a || covering) return; if (location.hash === one.hash && a.plan.still() && !standsOn(a)) { a.slide?.cancel(); a.slide = null; show(a); } else disarm(); });
+  void one.come.then((a) => { if (!a || armed !== a || (covering && !bare)) return; if (location.hash === one.hash && a.plan.still() && !standsOn(a)) { a.slide?.cancel(); a.slide = null; show(a); } else disarm(); });
 }
 /** After this long what is under the page is shown, whatever it is. */
 const PATIENCE = 8000;
@@ -249,7 +266,11 @@ function standsOn(a: Armed): boolean {
   }
   return !a.items || marked > 0;
 }
-function end(): void { covering = null; catching(false); queue = []; fingers.clear(); disarm(); }
+function end(): void {
+  const waits = bare;                                // (its page may come yet: `late`)
+  covering = null; bare = false; catching(false); queue = []; fingers.clear();
+  if (!waits) disarm();
+}
 
 // ------------------------------------------------------------- what is pressed meanwhile
 //
@@ -272,11 +293,13 @@ function caught(e: Event): void {
   queue.push(e as Event_);
   if (given) pump();
 }
+/** A tap's click comes by itself, whatever became of its finger. */
+function unheard(e: Event): void { if (covering && !given && !ours.has(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }
 function catching(on: boolean): void {
   given = false;
   const how = { capture: true, passive: false } as const;
   for (const k of KINDS) if (on) addEventListener(k, caught, how); else removeEventListener(k, caught, how);
-  if (on) addEventListener("keydown", caught, how); else removeEventListener("keydown", caught, how);
+  if (on) { addEventListener("keydown", caught, how); addEventListener("click", unheard, how); } else { removeEventListener("keydown", caught, how); removeEventListener("click", unheard, how); }
 }
 function again(e: Event_): void {
   if (e instanceof KeyboardEvent) { give(document.activeElement ?? document.body, new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, repeat: e.repeat, bubbles: true, cancelable: true })); return; }
@@ -324,7 +347,7 @@ export function startFirstLooks(): void {
     const a = linkOf(e), hash = a?.getAttribute("href");
     if (!hash || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || covering) return;
     const one = arm(hash);
-    if (one.plan?.still()) { e.preventDefault(); open(one); } else late(one);
+    if (one.plan?.still()) { e.preventDefault(); open(one); } else { if (location.hash !== hash) leave(hash); late(one); }
   });
   for (const k of ["scroll", "input", "resize"]) addEventListener(k, () => soon(), { capture: true, passive: true });
   addEventListener("hashchange", () => {
