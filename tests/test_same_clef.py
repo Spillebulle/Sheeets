@@ -83,3 +83,34 @@ def test_a_bar_written_since_as_the_second_reading_has_it_is_answered():
         ET.SubElement(style, "measure-repeat", {"type": kind}).text = "1"
     assert two_engines.reread_settled(mine, found) == 2
     assert [d.resolved for d in found] == [two_engines.SAME_NOW, two_engines.BY_ITS_SIGN, ""]
+
+
+def _in_three(bars):
+    """`_tree` under 3/4; a bar given as None holds a bar's rest."""
+    tree = _tree([bar or [] for bar in bars], {0: "percussion"}, unpitched=True)
+    measures = tree.getroot().findall("part/measure")
+    measures[0].find("attributes").insert(1, ET.fromstring("<time><beats>3</beats><beat-type>4</beat-type></time>"))
+    for bar, measure in zip(bars, measures):
+        if bar is None:
+            measure.append(ET.fromstring('<note><rest measure="yes"/><duration>3</duration></note>'))
+    return tree
+
+
+def test_a_second_reading_that_only_missed_notes_is_no_question_where_the_bar_fills_its_time():
+    """65 such bars of 65 were right; where the second reading has more, one in four was wrong."""
+    mine = _in_three([["F4", "A4", "F4"], ["F4", "A4"], ["F4", "A4", "F4"], ["F4", "A4", "F4"]])
+    again = _in_three([["F4", "A4"], ["F4"], ["F4", "C5"], []])
+    found = two_engines.reread_doubts(mine, again, [("P1", 1, k) for k in range(4)], [], asked=False)
+    assert len(found) == 4
+    assert two_engines.reread_settled(mine, found) == 2
+    assert [d.resolved for d in found] == [two_engines.ONLY_LESS, "", "", two_engines.ONLY_LESS]
+
+
+def test_a_bars_rest_read_as_a_whole_note_is_no_question_but_notes_over_a_rest_are():
+    mine = _in_three([None, None])
+    again = _in_three([["B4"], ["F4", "A4", "F4"]])
+    whole = again.getroot().find("part/measure/note")
+    whole.find("duration").text, whole.find("type").text = "3", "whole"
+    found = two_engines.reread_doubts(mine, again, [("P1", 1, k) for k in range(2)], [], asked=False)
+    assert two_engines.reread_settled(mine, found) == 1
+    assert [d.resolved for d in found] == [two_engines.A_REST, ""]

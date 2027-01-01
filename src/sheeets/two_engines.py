@@ -463,6 +463,28 @@ ONE_CLEF = 4            # bars all as many lines and spaces apart: a clef, not s
 
 SAME_NOW = "the bar as it is written now is the second reading's too"
 BY_ITS_SIGN = "the original prints a repeat sign here, and the second reading read nothing at all"
+ONLY_LESS = "the second reading has nothing but less: it missed notes this bar has, and this bar fills its time"
+A_REST = "this bar is a rest, and the second reading took the sign of the rest for a whole note"
+
+
+def _only_less(bar, rest: bool, keys: Sequence, theirs: Sequence) -> str:
+    """Why a difference is the second reading's own fault, or "".
+
+    Held against the original's drawing on the owner's parts as pictures, clean
+    and damaged (2027-01-01): where the second reading holds some of the bar's
+    notes and no other, and the bar adds up, the bar was right 65 times of 65;
+    where the bar is a rest and the second reading has whole notes in it, 52 of
+    52.  22 and 12 of those are in files no rule had been tried on.  The other
+    ways round are questions: a bar with fewer notes than the second reading
+    was wrong in one of four.  `rest`: a rest is written there, not nothing at all."""
+    have, saw = Counter(keys), Counter(theirs)
+    whole = Fraction(4 * bar.time[0], bar.time[1]) if bar.time else None
+    if keys and not saw - have and bar.length() == whole:
+        return ONLY_LESS
+    if rest and not keys and theirs and {key[0] for key in theirs} == {0} \
+            and len({key[1] for key in theirs}) == 1 and theirs[0][1] >= 2:
+        return A_REST
+    return ""
 
 
 def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
@@ -474,13 +496,13 @@ def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
     from . import signs
 
     staves = {(s.part, s.number): {bar.source: bar for bar in s.bars} for s in notes_mod.staves(tree)}
+    measures = {part.get("id"): part.findall("measure") for part in tree.getroot().findall("part")}
     under, single = {}, {}
     for part in tree.getroot().findall("part"):
-        measures = part.findall("measure")
-        ones, longer = signs._signed(measures)
+        ones, longer = signs._signed(measures[part.get("id")])
         under[part.get("id")] = ones | {k for first, after, _many in longer for k in range(first, after)}
         lines: dict[int, str] = {}
-        for k, measure in enumerate(measures):
+        for k, measure in enumerate(measures[part.get("id")]):
             for detail in measure.iterfind("attributes/staff-details"):
                 lines[int(detail.get("number") or 1)] = detail.findtext("staff-lines") or "5"
             single[(part.get("id"), k)] = {n for n, text in lines.items() if text == "1"}
@@ -500,6 +522,9 @@ def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
             doubt.resolved = SAME_NOW
         elif not theirs and doubt.measure in under.get(doubt.part, ()):
             doubt.resolved = BY_ITS_SIGN
+        elif why := _only_less(bar, any(note.find("rest") is not None and int(note.findtext("staff") or 1) == number
+                                        for note in measures[doubt.part][doubt.measure].findall("note")), keys, theirs):
+            doubt.resolved = why
         else:
             continue
         doubt.suggestions = []
