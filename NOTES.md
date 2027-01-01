@@ -23443,3 +23443,29 @@ were looked at and are all wrong in the reading. Three had no question on them: 
 and a tambourine under a bass clef. Read again, four pieces give eight bars of a shaker their percussion clef
 and their crosses, and a bar its lost tie (F sharp, where the reading before had F, which the frozen scorer calls right).
 An `accidental-unexplained` question whose tie or sign a later step wrote is answered (`accidental_ink.settled`).
+
+**Bundles of parts were never measured** (2027-01-01). Four drawn pieces of the finding side are several printed parts
+in one file (12 parts, 1,960 bars). The reading checks each part alone, but the scorer took the file for a score of as
+many staves and lined up none of it. Scored one part at a time: 1,638 bars confirmed, 11 contradicted, 217 not checked,
+126 not lined up. What those showed:
+
+* *A rest run into the bar of notes beside it, and not cut* because one of the heads was lost: the whole rest was
+  missing, up to 12 bars, and every bar after it numbered too low; six places in one bundle. The rest is certain, so
+  it is cut off with its count wherever every other printed bar there is a rest (`drawn_bars._rests_aside`); the bar
+  of notes stays as read and is asked.
+* *A right bar made wrong by the drawing step.* A whole note tied over three bars, B flat: the third was "written as
+  drawn", B natural, in four places, and F sharp became F in another piece. The bow that ends under the middle of a
+  whole note was not seen to arrive at it; and a bar is no longer written for a tied note whose sign stands in an earlier bar
+  (`drawn_whole._MAY_BE`). Over 2,460 ties in the last readings these were the only ones whose end sounded otherwise than the start.
+* *Flats and sharps under a percussion clef were dropped*, every one and without a word: bells and mallets printed so by two
+  publishers, 39 bars. Each is written before its note, which keeps no pitch, and asked once per staff
+  (`accidental_ink.UNPITCHED`, kind `pitched-under-percussion-clef`). The sign must be boxed and look like the page's own.
+* *Stems taken for barlines* (`ruled.read`): a head on the top line with its stem down to the bottom line, in a font whose stems
+  are as thick as its barlines. Three bars too many on a line, and no bar of it checked.
+* *A 4/4 alone between a double barline and a repeat's start* counted as a bar. It is the next bar's.
+* *One-line staves at half their size*: Sibelius draws the barline a space either side, Finale two. The size of the heads'
+  font, four spaces, tells.
+* A percussion clef drawn as a tall empty box had no name: 68 bars.
+
+Not built: a staff of *two* lines (a hand drum, heads above, between and below). One part of a bundle has them; 28 bars read of
+about 84, and the page's own numbers say so.

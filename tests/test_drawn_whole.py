@@ -93,7 +93,8 @@ def test_another_player_s_flat_on_the_percussion_staff_is_read_and_drawn_as_prin
     the player's own whole rest on the percussion staff, one with a flat.  An
     accidental under a percussion clef left the bar unread and the E flat
     lost (the bar added up to 5/4 with a rest the reading did not draw).  A
-    head of the page's own size with one is still not read.  And `<cue/>`
+    head of the page's own size with one is read so too (2027: 39 bars of
+    bells), and the bar asks that the reading has the sign.  And `<cue/>`
     stands before the pitch, as MusicXML orders it: all 63 cue notes of the
     owner's two parts had it after."""
     from sheeets import vector
@@ -108,12 +109,9 @@ def test_another_player_s_flat_on_the_percussion_staff_is_read_and_drawn_as_prin
     small = head(28.0)
     confirm._alters([small], [flat], signs, 0, 10.0)
     assert (small.accidental, small.alter) == (-1, 0)
-    try:
-        confirm._alters([head(40.0)], [flat], signs, 0, 10.0)
-    except confirm.Unsure as unsure:
-        assert "percussion" in str(unsure)
-    else:
-        raise AssertionError("a full-size head took an accidental under a percussion clef")
+    big = head(40.0)
+    confirm._alters([big], [flat], signs, 0, 10.0)
+    assert (big.accidental, big.alter) == (-1, 0)
     event = confirm.Event(100.0, False, "eighth", heads=[small], small=True)
     note = drawn_whole._note(small, event, False, True, drawn_whole.MAIN, None)
     assert [child.tag for child in note][:2] == ["cue", "unpitched"]

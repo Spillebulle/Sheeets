@@ -78,7 +78,7 @@ def _score(bars, key=0):
     return ET.ElementTree(root)
 
 
-def _run(monkeypatch, notes, drawn, boxed, key=0, lost=()):
+def _run(monkeypatch, notes, drawn, boxed, key=0, lost=(), percussion=False):
     """`notes`: the file's bars; `drawn`: note index -> the sign on the page;
     `boxed`: the indices of those the detector has; `lost`: indices of notes
     the page has and the file has not."""
@@ -100,6 +100,11 @@ def _run(monkeypatch, notes, drawn, boxed, key=0, lost=()):
         kept.append([n for k, n in enumerate(bar, index) if k not in lost])
         index += len(bar)
     tree = _score(kept, key)
+    for note in tree.getroot().iter("note") if percussion else ():
+        old = note.find("pitch")
+        note.remove(old)
+        note.insert(0, ET.fromstring(f"<unpitched><display-step>{old.findtext('step')}</display-step>"
+                                     f"<display-octave>{old.findtext('octave')}</display-octave></unpitched>"))
     from sheeets import witness
 
     monkeypatch.setattr(witness, "tokens_by_bar",
@@ -204,3 +209,18 @@ def test_an_unexplained_note_that_got_its_tie_later_is_no_longer_asked():
     still, gone = asked(), asked()
     assert ink.settled(tree(""), [still]) == 0 and not still.resolved
     assert ink.settled(tree('<tie type="stop"/>'), [gone]) == 1 and gone.resolved == ink.EXPLAINED
+
+
+def test_signs_before_notes_of_a_percussion_staff_are_written_and_asked_once(monkeypatch):
+    """Bells under a percussion clef with their flats: 39 bars of two
+    publishers' parts, every sign dropped and nothing said.  The note keeps
+    no pitch."""
+    bars = [[("A4", 0, "", ""), ("B4", 0, "", ""), ("C5", 0, "", "")], [("E5", 0, "", ""), ("D5", 0, "", "")]]
+    tree, (asked,) = _run(monkeypatch, bars, {1: "flat", 3: "flat"}, {1, 3}, percussion=True)
+    notes = list(tree.getroot().iter("note"))
+    assert [n.findtext("accidental") for n in notes] == [None, "flat", None, "flat", None]
+    assert all(n.find("unpitched") is not None and n.find("pitch") is None for n in notes)
+    assert (asked["kind"], asked["resolved"], asked["bars"], asked["number"]) == (ink.UNPITCHED, "", [0, 1], "1")
+    # a sign nothing but the paper hints at is left alone there
+    tree, found = _run(monkeypatch, bars, {1: "flat", 3: "flat"}, {1}, percussion=True)
+    assert [n.findtext("accidental") for n in tree.getroot().iter("note")][3] is None and len(found) == 1

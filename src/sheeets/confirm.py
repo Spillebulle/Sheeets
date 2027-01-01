@@ -43,7 +43,7 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn, frame, rhythm, ruled, stems, vector, witness
+from . import accidental_ink, drawn, frame, rhythm, ruled, stems, vector, witness
 
 AGREES, DIFFERS, UNCHECKED = "agrees", "differs", "unchecked"
 RESOLVED = "the original's own drawing agrees with the reading"
@@ -1034,8 +1034,8 @@ def _alters(heads: list[Head], accidentals: list[vector.Glyph], signs: Signs, ke
             # the percussion staff: the owner's second part draws a
             # glockenspiel's E flat there (bar 349).  The sign is kept and
             # drawn; what sounds is the staff's place.
-            if head.accidental is not None and head.mark.size >= _CUE * signs.size:
-                raise Unsure("an accidental under a percussion clef")
+            # So may full-size ones be: whether the reading has the sign is
+            # asked in `_one` (39 bars of bells in two publishers' parts).
             head.alter = 0
             continue
         if head.accidental is not None:
@@ -1783,6 +1783,13 @@ def _one(event: Event, note: Note) -> list[str]:
         a, b = next((a, b) for a, b in zip(drawn, held) if a[1] != b[1])
         out.append(f"at {where} the note sounds {_ACCIDENTAL.get(a[1], a[1])} by the signs drawn "
                    f"and the reading has it {_ACCIDENTAL.get(b[1], b[1])}")
+    elif not event.small and drawn and drawn[0][2] == "percussion" and len(note.nodes) == len(note.heads):
+        signs = Counter((h.place, h.accidental) for h in event.heads if h.accidental is not None)
+        theirs = Counter((place, accidental_ink._ALTER.get((node.findtext("accidental") or "").strip()))
+                         for (place, _alter, _clef), node in zip(note.heads, note.nodes)
+                         if node.find("accidental") is not None)
+        if signs != theirs:
+            raise Unsure("an accidental under a percussion clef")
     return out
 
 

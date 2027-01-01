@@ -14,8 +14,12 @@ wide gap between a printed sign and none -- on 10,684 heads with no sign
 read, clean pictures, damaged ones and real scans, all but 19 came to 0.75 or
 less, and the 19, at 0.85 to 1.00, were each a printed sign.
 
+Under a percussion clef too: bells and mallets are printed there with their
+flats and sharps in two publishers' parts, and the reading, whose notes have
+no pitch there, dropped every sign without a word (`UNPITCHED`).
+
 Pure but for the pictures it is given.  Changes `<accidental>` and `<alter>`
-of pitched notes, nothing else.
+of pitched notes and `<accidental>` of others, nothing else.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ import numpy as np
 KIND = "written-as-printed"
 UNSURE = "accidental-unexplained"
 RESOLVED = "accidentals written as the original prints them"
+UNPITCHED = "pitched-under-percussion-clef"
 EXPLAINED = "a later step wrote what explains the note: its tie, or its sign"
 NAMES_NOTES = " is sharp or flat in the reading with no "
 SIGNS = {"accid_flat": ("flat", -1), "accid_sharp": ("sharp", 1), "accid_natural": ("natural", 0)}
@@ -304,8 +309,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             for token, (_onset, note) in noteheads.pair(tokens, placed) or []:
                 heads[id(note)] = page, token
                 home[id(part), index] = span.page
-    out: list[dict] = []
     several = {id(part): sum(1 for p, _n in staves if p is part) > 1 for part, _n in staves}
+    out = _unpitched([part for part, _n in staves], heads, home, several)
     for part in dict.fromkeys(part for part, _n in staves):
         keys: dict[str, int] = {}
         carried: dict[tuple, tuple[int, int]] = {}   # a note changed and tied on: was, is
@@ -385,6 +390,43 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                             "kind": UNSURE, "resolved": "",
                             "detail": "the original prints a sharp, flat or natural in this bar "
                                       "with no note read after it: a note may be missing"})
+    return out
+
+
+def _unpitched(parts: Sequence[ET.Element], heads: Mapping[int, tuple["Page", dict]],
+               home: Mapping[tuple[int, int], int], several: Mapping[int, bool]) -> list[dict]:
+    """Write the signs printed before notes of a percussion staff, and ask
+    once for each such staff what plays them.  The sign has to be boxed and
+    look like the page's own; a cross or a roll's strokes do not."""
+    out: list[dict] = []
+    for part in {id(part): part for part in parts}.values():
+        bars: dict[str, dict[int, list[str]]] = defaultdict(lambda: defaultdict(list))
+        measures = part.findall("measure")
+        for index, measure in enumerate(measures):
+            for note in measure.findall("note"):
+                if note.find("unpitched") is None or note.find("accidental") is not None or id(note) not in heads:
+                    continue
+                page, head = heads[id(note)]
+                sure, name = max(page.boxed.get(id(head), []), default=(0.0, ""))
+                if sure < SEEN or name not in SIGNS or not page.patterns:
+                    continue
+                like, looks = page.likeness(head)
+                if looks != name or like < (CLEAR if sure >= SURE else PRINTED):
+                    continue
+                _write(note, SIGNS[name][0])
+                staff = (note.findtext("staff") or "1").strip()
+                bars[staff][index].append(SIGNS[name][0])
+        for staff, found in sorted(bars.items()):
+            first, signs = min(found), [word for words in found.values() for word in words]
+            out.append({"page": home.get((id(part), first)), "part": part.get("id"),
+                        "staff": int(staff) if several[id(part)] and staff.isdigit() else None,
+                        "measure": first, "number": measures[first].get("number"), "suggestions": [],
+                        "kind": UNPITCHED, "resolved": "", "bars": sorted(found),
+                        "detail": f"the original prints {len(signs)} sharp(s), flat(s) or natural(s) in "
+                                  f"{len(found)} bar(s) that stand under a percussion clef: they are written "
+                                  "before their notes.  Notes there have no pitch in the reading, and these "
+                                  "look like a pitched instrument's (bells, a xylophone): if they are, give "
+                                  "the bars a treble clef"})
     return out
 
 
