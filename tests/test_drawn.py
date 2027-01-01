@@ -138,6 +138,19 @@ def test_a_bar_the_detector_drew_no_box_round_runs_between_its_barlines():
     assert found[2].top == 400.0 and found[2].bottom == 456.0
 
 
+def test_a_bar_boxed_lower_than_its_line_has_the_height_of_the_bar_beside_it():
+    """Distances are in the space of a bar's own staff.  One bar of a one-line
+    staff was boxed at a third of the others' height, and all in it stood three
+    times as far apart as printed."""
+    tree = _score(*[QUARTERS] * 4)
+    reading = _reading([2, 2])
+    low = [t for t in reading["tokens"].values() if t["cls"]["v"] == "measure"][1]
+    low["box"] = [low["box"][0], low["box"][1] + 18, low["box"][2], low["box"][3] - 18]
+    found = places.on_page(tree, _spans(4)[0], reading)
+    assert [(bar.top, bar.bottom) for bar in found[:2]] == [(100.0, 156.0)] * 2
+    assert found[2].top == 400.0
+
+
 def test_a_place_is_given_the_line_of_the_nearest_staff_and_never_a_far_one():
     tree = _score(*[QUARTERS] * 4)
     found = places.on_page(tree, _spans(4)[0], _reading([2, 2]))

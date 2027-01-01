@@ -123,6 +123,18 @@ def test_the_lines_inside_one_drawn_frame_are_one_text():
     assert lines[0].boxed
 
 
+def test_a_frame_close_round_its_number_still_frames_it():
+    """A text's box is the height of its type, not of its letters.  One frame
+    began 0.501 pt under the top of it, where 0.5 was allowed, and the bar
+    number in it was taken out of the music as not printed."""
+    span = dict(_span_of("90", 100, 50, "Arial-Bold"))
+    x0, y0, x1, y1 = span["bbox"]
+    close = (x0 - 2, y0 + 0.1 * span["size"], x1 + 2, y1 - 0.05 * span["size"])
+    assert staff_text.lines_of([span], frames=[close])[0].boxed
+    through = (x0 - 2, y0 + 0.4 * span["size"], x1 + 2, y1 + 4)
+    assert not staff_text.lines_of([span], frames=[through])[0].boxed
+
+
 # ------------------------------------------------------------------ what it is
 
 
