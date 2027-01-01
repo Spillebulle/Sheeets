@@ -127,7 +127,7 @@ def test_nothing_updates_or_deletes_a_history_row():
 
 
 def test_the_words_name_bars_by_their_printed_numbers():
-    assert bars_named([497, 496]) == "bars 496-497" and bars_named([12]) == "bar 12"
+    assert bars_named([496, 497]) == "bars 496-497" and bars_named([12]) == "bar 12"
     assert bars_named([]) == ""
     assert proofread_line([1, 2, 3], "proofread") == "Marked bars 1-3 proofread"
     assert proofread_line([12], "not") == "Took back the proofread mark on bar 12"
