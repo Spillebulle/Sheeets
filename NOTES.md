@@ -23438,8 +23438,8 @@ layout names a character where the font is known by its name, or three character
 every box the detector put on the character is that sort of sign. In a font proven by three, a character never boxed is named
 as well. The strokes of a roll (one, two, three), the accents and the brackets of a cautionary accidental were looked at on
 the page. The second fonts ("... Special") have a layout of their own. `_smufl` takes the standard fonts by name the same way.
-Over the same 48 readings: confirmed 4,212 -> 4,285, not checked 344 -> 273, and of the bars newly contradicted seven
-were looked at and all seven are wrong in the reading. Two had no question on them: a bar written twice where the page has a fermata bar,
+Over the same 48 readings: confirmed 4,212 -> 4,285, not checked 344 -> 273, and the six bars newly contradicted
+were looked at and are all wrong in the reading. Three had no question on them: a bar written twice where the page has a fermata bar, a rest hidden,
 and a tambourine under a bass clef. Read again, four pieces give eight bars of a shaker their percussion clef
 and their crosses, and a bar its lost tie (F sharp, where the reading before had F, which the frozen scorer calls right).
 An `accidental-unexplained` question whose tie or sign a later step wrote is answered (`accidental_ink.settled`).
