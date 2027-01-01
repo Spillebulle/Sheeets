@@ -561,6 +561,8 @@
   // loaded the first time they are opened, and nothing of them before.
   let keysOpen = $state(false), keysMade = $state(false);
   let keysHigh = $state(0);
+  /** The bar's own height: on the tablet it is two rows, and what is said under it stood behind it. */
+  let barHigh = $state(0);
   let playingBar = $state<number | null>(null);     // the stored bar playback is in
   let listenPlaying = $state(false);
   const keysInView = $derived.by(() => {
@@ -1361,7 +1363,7 @@
        again at every return it was 24 ms of the 34 ms of script in Edit -> Play at x6 on the PC (Task 21). -->
   <!-- Made ahead too, once nothing is pressed (`barMade`): the first tap on the page's middle made it, 170 ms at x6. -->
   {#if (barMade || barShown) && !entries.loading}
-    <div class="top" class:away={barAway} aria-hidden={barAway} onfocusin={(e) => { if (barAway) keepOut(e, e.currentTarget); }}>{@render bar({ tools, sub: barSub, away: barAway })}</div>
+    <div class="top" bind:clientHeight={barHigh} class:away={barAway} aria-hidden={barAway} onfocusin={(e) => { if (barAway) keepOut(e, e.currentTarget); }}>{@render bar({ tools, sub: barSub, away: barAway })}</div>
   {/if}
   {#if foot && active && tool === "none"}{@render foot(chrome)}{/if}
 
@@ -1372,7 +1374,7 @@
   <!-- What sits at the foot of the music, lifted over the keys while they are open.  The height is
        set here and not on the viewer: on the viewer every change of it restyled all 4,000 elements
        of the pages under it (a turn that showed or hid a row of the keys, 4x CPU: 60-90 ms against 12). -->
-  <div class="lift" style:--below={keysOpen && active && tool === "none" ? `${keysHigh}px` : undefined}>
+  <div class="lift" style:--below={keysOpen && active && tool === "none" ? `${keysHigh}px` : undefined} style:--bar={barHigh ? `${barHigh}px` : undefined}>
   {#if tool === "none" && !entries.loading && !entries.fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
@@ -1414,7 +1416,7 @@
     padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
     font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
   .pill.back { border-color: var(--line-popover); background: var(--popover); color: var(--text); min-height: 44px; }
-  .pill.quiet { bottom: auto; top: 72px; cursor: default; }
+  .pill.quiet { bottom: auto; top: calc(var(--bar, 62px) + 10px); cursor: default; }
   .annotating .pill.quiet { top: 10px; }
 
   /* What a finger is felt by (`felt.ts`): bars at the edges, over the paper's
