@@ -23560,3 +23560,37 @@ staves took a cover and a list of parts for staves whose music was lost, two fal
 questions (bk-034). Beside a real clef its staff line is ruled over 0.92 of the
 width and more (28 staves), beside the five false ones over 0.38 at most
 (`detect/single.ruled_beside`).
+
+## Markings in their page's own frame (2027-01-01)
+
+The owner: "Drawn notes sometimes takes a bit of time to pop up after a page turn". Where
+a page's bars are was known only once the page was built and measured, and the markings
+were then painted, over twelve of them a few at a time. A page flicked past is only its
+kept picture, so it had none at all until 200 ms after the last turn.
+
+- The picture worker works out the staves from the drawing's text (`svgBoxes`) and keeps
+  them with the picture (`Shot.staves`, `Glance.staves`). Every answer of its carries them.
+  The pictures kept by an older app are made once more.
+- `Drawing.stavesOf` and `glimpse`, `Places.pagesOf`: a page there is only a picture of is
+  placed by, as one that is drawn is. When the drawing is read the lists stay the same
+  objects, so nothing is painted twice.
+- `Page.onputting`, `Places.now`: what has no staves yet gets them in the task that puts
+  the page on. Not a page just written: a press does not wait for it.
+- The markings of a waiting page are made as pictures in the worker (`lib/markpics.ts`).
+  On a page in sight they are painted whole, always. They are not seen on a bare sheet
+  (`data-bare`).
+- A piece that is not on the device is shown with what the server says is written on it
+  (`Entries.load`), asked for beside the page and waited for at most 400 ms. A piece on
+  the device waits for no server.
+
+Measured on the PC at x4 (an invented part, 420 bars, a pen stroke in each), ms:
+
+| | markings after their page, before | now | the page itself, before | now |
+|---|---|---|---|---|
+| a turn every 220 ms (one run) | 45 to 287, or never | 0 | | |
+| a piece never opened here (4 runs) | 212 to 415 | 0 | 518, 556, 586, 3187 | 620 to 695 |
+| opened after a start of the app (4) | 141 to 177 | 0 | 223 to 320 | 283 to 379 |
+| opened again (4) | 76 to 271 | 0 | 184 to 377 | 167 to 205 |
+
+So the first page waits for its markings, about 80 ms at x4 in the two middle rows, and page
+and markings together are there sooner than they were. Not measured on the tablet yet.

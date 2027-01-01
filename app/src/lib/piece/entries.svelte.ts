@@ -63,6 +63,8 @@ const NOT_SENT = "This piece is on this device only. It can be opened when it ha
 export const PIECE_GONE = "This piece has been deleted on another device. What is shown is the copy on this one.";
 export const LIST_GONE = "This set list has been deleted on another device. What is shown is the copy on this one.";
 export const LIST_CHANGED = "This set list was changed on another device. Open it again to play it as it is now.";
+/** How long a page of a piece never seen here waits for the server to say what is written on it. */
+const MARKS_WAIT = 400;
 const NOT_READ = "This piece has not been read yet and has no original to show.";
 
 export class Entries {
@@ -362,12 +364,26 @@ export class Entries {
   private async load(i: number, opened: boolean, together = false): Promise<void> {
     const blank = this.list[i];
     try {
-      const { value: piece, later } = await this.opening<Piece>(`/api/pieces/${blank.pieceId}`);
+      const { value: piece, later, kept: here } = await this.opening<Piece>(`/api/pieces/${blank.pieceId}`);
       step("open: piece come");
       const versionId = (!this.setlistId && this.ids.versionId) || piece.current_version_id;
       // (an older version opens on its first page, its reading: the place kept is the current version's)
       const bookmark = this.older ? null : loadBookmark(piece.id);
       let drawing: Drawing | null = null, problem = "", counted = 0;
+      // A piece that is in a set list twice is one set of markings.  (An
+      // older version has none: the piece's are shared by its screens, and
+      // taking them here would take their callback from the current one.)
+      const marks = this.older ? blank.marks : markingsFor(piece.id, () => {
+        this.list = this.list.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
+      });
+      // What is written on the piece is asked for beside its page, not after it: the page is shown with it.
+      let asked = false;
+      const written = this.older ? null : marks.recalled().then(() => {
+        step("open: markings recalled");
+        if (marks.known || this.closed) return;
+        asked = true;
+        return marks.sync(this.sender({ pieceId: piece.id, versionId }));
+      });
       // The page does not wait for what is marked on it (the doubts); it is
       // taken once the entry has its version, which it can arrive before.
       const versionCome = versionId ? this.opening<Version>(`/api/versions/${versionId}`) : null;
@@ -396,19 +412,21 @@ export class Entries {
       let surface: "score" | "scan" = this.older ? "score" : opens === "last" ? bookmark?.surface ?? (drawn ? "score" : "scan") : opens;
       if (surface === "score" && !drawn && !scanFirst) surface = "scan";
       if (surface === "scan" && !scanPages && drawn) surface = "score";
-      // A piece that is in a set list twice is one set of markings.  (An
-      // older version has none: the piece's are shared by its screens, and
-      // taking them here would take their callback from the current one.)
-      const marks = this.older ? blank.marks : markingsFor(piece.id, () => {
-        this.list = this.list.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
-      });
-      if (!this.older) { await marks.recalled(); step("open: markings recalled"); }
+      // (never on this device, they come from the server as the page does: a bare page first and its markings after it is
+      // what the owner saw, 2027-01-01.  A server that says nothing of them does not keep the music back for long; a piece
+      // the device has, whose markings it has too, and the others of a set list, not on the screen, wait for no server)
+      if (written && (here || !opened)) await marks.recalled();
+      else if (written) {
+        let t: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([written, new Promise((go) => { t = setTimeout(go, MARKS_WAIT); })]);
+        clearTimeout(t);
+      }
       this.put(blank.key, {
         piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing, counted,
         hidden: bookmark?.hidden ?? [],
         problem: !drawn && !scanPages ? (problem || (piece.unsent && NOT_SENT) || NOT_READ) : "",
       }, together);
-      if (!this.older) marks.sync(this.sender({ pieceId: piece.id, versionId }));
+      if (!this.older && !asked) marks.sync(this.sender({ pieceId: piece.id, versionId }));
       versionCome?.then(({ value: version, later: newer }) => {
         const k = this.indexOf(blank.key), was = this.coming.find((c) => c.key === blank.key && c.changes.versionId)?.changes.versionId ?? this.list[k]?.versionId;
         if (k >= 0 && was === versionId) this.put(blank.key, { version, doubts: this.doubtsOf(version) }, together);

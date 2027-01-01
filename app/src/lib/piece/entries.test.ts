@@ -58,6 +58,33 @@ describe("an older version left while it opens", () => {
   });
 });
 
+describe("a piece never seen on this device", () => {
+  const row = (id: string) => ({ id, title: "", created: 0, current_version_id: null, scan_pages: 2, uploads: [], versions: [], job: null });
+  const server = (id: string, written: () => Promise<unknown>) => ({
+    get: (path: string) => (path === `/api/pieces/${id}` ? Promise.resolve(row(id)) : path === "/api/viewer-settings" ? Promise.resolve({}) : path.includes("/annotations") ? written() : new Promise(() => {})),
+    put: () => Promise.resolve({}), post: () => new Promise(() => {}),
+  }) as never;
+  const ink = { id: "a1", kind: "ink", layer: "mine", anchor: { surface: "scan", page: 1, x: 0, y: 0 } };
+  it("is put on the stand with what is written on it, not before", async () => {
+    // (the page first and its markings after it: the owner, 2027-01-01)
+    let give: (p: unknown) => void = () => {};
+    const entries = new Entries(server("new1", () => new Promise((done) => { give = done; })), { pieceId: "new1" });
+    const opening = entries.open(() => ({ width: 800, height: 1280 }), async () => {}, 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect([entries.loading, entries.list[0].piece]).toEqual([true, null]);
+    give({ added: [ink], removed: [], cursor: 1 });
+    await opening;
+    expect([...entries.list[0].marks.live.keys()]).toEqual(["a1"]);
+    entries.close();
+  });
+  it("is not kept back by a server that says nothing of it", async () => {
+    const entries = new Entries(server("new2", () => new Promise(() => {})), { pieceId: "new2" });
+    await entries.open(() => ({ width: 800, height: 1280 }), async () => {}, 0);
+    expect(entries.list[0].piece?.id).toBe("new2");
+    entries.close();
+  });
+});
+
 describe("a piece that opens on its original", () => {
   it("is shown without waiting for its reading to be drawn", async () => {
     // A 90-page part whose reading the server could not draw kept its

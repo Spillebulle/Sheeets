@@ -200,6 +200,8 @@ export class Markings {
     if (this.links.length) { this.mapped = ""; this.work(); }
   }
 
+  /** What is written on the piece is here: this device saw it before, or the server has said. */
+  known = false;
   /** What the keeper holds of what was seen is what is here. */
   private seenIs = false;
   private recalling: Promise<void> | null = null;
@@ -208,6 +210,7 @@ export class Markings {
   recalled(): Promise<void> {
     this.recalling ??= (async () => {
       const seen = await this.keeper.recall?.(this.piece).catch(() => undefined);
+      if (seen) this.known = true;
       if (!seen || this.cursor || this.past) return;
       for (const m of seen.live) if (!this.live.has(m.id)) this.live.set(m.id, m);
       for (const m of seen.gone) if (!this.live.has(m.id)) this.gone.set(m.id, m);
@@ -354,6 +357,7 @@ export class Markings {
     }
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
+    this.known = true;
     if (pulled.maps) {
       const kept = this.linksKept().length;
       this.maps = pulled.maps; this.holdMaps(pulled.of);
