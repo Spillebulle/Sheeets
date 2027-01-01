@@ -22968,6 +22968,27 @@ bar number printed at the head of each line.
 Left: Copisteria cuts the first bar of three lines of sv-057 in three (a
 `split-bar` doubt each, never merged). On sv-155 six rest counts are not read.
 
+## The last read of all of it (2027-01-01)
+
+Everything from "Several printed parts in one file" to here, read before (2df6540)
+and after on one machine. Frozen scorer, the PDF's own drawing as the key; the
+files now cut into parts are left out of the sums, which know one part only.
+
+| set | agreeing bars | differing | not lined up | open doubts |
+|---|---|---|---|---|
+| PDFs with a drawing, 44 | 3,883 -> 3,954 | 33 -> 35 | 293 -> 292 | 737 -> 690 |
+| clean pictures of them, 45 | 3,610 -> 3,885 | 238 -> 211 | 583 -> 381 | 1,513 -> 1,391 |
+| with scan damage, 45 | 3,439 -> 3,771 | 226 -> 204 | 647 -> 440 | 1,551 -> 1,433 |
+
+No piece lost more than one agreeing bar in any of the three. Real scans (55, no
+key): bars 6,351 -> 6,852, bars short of the printed numbers 668 -> 600. The
+server's 154 pieces: notes 72,189 -> 73,086, open doubts 8,220 -> 6,571.
+
+A three-stave score whose page had one staff found twice went from 505 open
+doubts to 127: with a staff too many the engines' parts differ, and every bar of
+the piece is then said unchecked. Look at the part count first when a piece has
+hundreds of doubts.
+
 ## A staff found twice, and parts a later page is the first to print (2027-01-01)
 
 Copisteria's front end can find one staff twice: cut where a clef stands in the
