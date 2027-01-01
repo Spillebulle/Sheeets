@@ -51,7 +51,10 @@ IMAGE = {"fridge": ("sheeets:gpu", "sheeets-camp:gpu"), "pancake": ("sheeets:lat
 # runs about sixty containers and the live API and worker.
 LIMITS = {"fridge": {"Memory": 20 * 2**30, # 4 threads for all of Sheeets there (2027-01-01): `CAMP_CPUS` of them here
                      "NanoCpus": int(os.environ.get("CAMP_CPUS", "4")) * 10**9},
-          "pancake": {"Memory": 160 * 2**30, "NanoCpus": 28 * 10**9}}
+          # Half of pancake's threads, and the runs in memory: its disk is what every app there waits
+          # for (2027-01-01).  A run made there is gone with the container: fetch it first.
+          "pancake": {"Memory": 120 * 2**30, "NanoCpus": int(os.environ.get("CAMP_CPUS", "16")) * 10**9,
+                      "Tmpfs": {"/camp/runs": "size=60g,exec", "/camp/tmp": "size=10g,exec", "/tmp": "size=10g,exec"}}}
 SNAP_PATHS = ["src", "tools", "tests", "pyproject.toml", "README.md", "LICENSE", "docker", "app/src"]
 SERVER_PY = "/opt/sheeets/bin/python"
 
@@ -554,7 +557,15 @@ def main(argv=None) -> int:
             print(d.exec(NAME, ["sh", "-c", cmd + "; echo done"])[1])
     elif a.cmd == "fetch":
         with Docker(host, timeout=None) as d:
-            names = untar(d.get(NAME, a.path), Path(a.local))
+            path = a.path.rstrip("/")
+            held = [m for m in LIMITS[host].get("Tmpfs", {}) if path.startswith(m + "/")]
+            if held:                          # Docker does not see into a folder in memory: by way of the volume
+                out = f"/camp/out/{Path(path).name}"
+                d.exec(NAME, ["sh", "-c", f"rm -rf {out} && mkdir -p /camp/out && cp -a {path} {out}"])
+                path = out
+            names = untar(d.get(NAME, path), Path(a.local))
+            if held:
+                d.exec(NAME, ["rm", "-rf", path])
         say(f"{len(names)} entries into {a.local}")
     elif a.cmd == "sh":
         command = a.command[1:] if a.command[:1] == ["--"] else a.command
