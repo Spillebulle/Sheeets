@@ -57,12 +57,12 @@ async function one(kind, piece) {
       await p.evaluate(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); document.activeElement?.blur(); });
       const at = await p.evaluate((n) => { const q = [...document.querySelectorAll(".spot.desk-row .ink:not(.off) g.note .notehead")][n].getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; }, 20 + d / 40);
       const was = await current(); await p.mouse.click(...at); await sleep(400); await p.keyboard.press(d % 80 ? "ArrowDown" : "ArrowUp"); await sleep(d % 120 ? 150 : 1500);
-      await p.evaluate(() => { window.__lift.length = 0; [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Play").click(); }); await sleep(d);
+      const play = p.getByRole("button", { name: "Play", exact: true }).first(); await play.hover(); await p.evaluate(() => { window.__lift.length = 0; }); await p.mouse.down(); await p.mouse.up(); await sleep(d);
       await pen("mousePressed", 300, y); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", 300 + j * 8, y + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", 332, y);
       let fresh = []; for (let j = 0; j < 20 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
       const log = await p.evaluate(() => window.__lift), inPlay = await p.evaluate(() => !!document.querySelector(".viewer.annotating")), saved = (await current()) !== was;
       // A pen that came before Play was there to take it drew nothing: no ink, no loss.
-      if (fresh.length) sum.kept++; else if (!inPlay) sum.missed++; else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-own-${d}.png` }); }
+      if (fresh.length) sum.kept++; else if (!inPlay) { sum.missed++; if (d > 600) await p.screenshot({ path: `${out}/early-own-${d}.png` }); } else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-own-${d}.png` }); }
       console.log(fresh.length ? "    kept" : inPlay ? "    LOST" : "    early", act, saved ? "" : "(the edit is not saved)", JSON.stringify(log));
       if (await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); return !!b; })) await sleep(200);
     }
