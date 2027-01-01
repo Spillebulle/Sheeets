@@ -1603,6 +1603,8 @@ actually writes one.
 | `test_several_parts.py` | 12 | A file of several printed parts read part by part and set under one another, a part printed twice in it once, a part that begins on a later page numbered from there, one part's failure not costing the others, and an ordinary file handed on untouched. |
 | `test_papers.py`, `test_paper_desk.py` | 43 | A piece of several printed parts laid out one after another, each from its own bar 1 and with its own head, no filling bar shown; edited on a desk for each part; played part by part; and a piece without the reader's mark to the byte as it was. |
 | `test_server_split.py` | 11 | A printed part made a piece of its own with its pages, doubts and markings, once however often it is sent, and the piece it came from untouched. |
+| `test_share.py`, `test_server_sharing.py` | 53 | Some of the instruments on one staff as a piece of its own: what is an instrument and what only a place, every note kept or counted as left out, a place where nothing was read never made a rest, and other readings of a bar offered without the others' notes. |
+| `test_apart.py` | 1 | The drawing processes end when their server is gone, killed too. |
 | `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
 | `test_rest_cells.py` | 15 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said, also of a note the page has no place for. |

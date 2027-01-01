@@ -18,7 +18,9 @@ export const SAVING = "The last changes are still being saved. The new pieces ar
 export const HOW = "Make each part a piece of its own, with its pages of the original, its doubts and its markings. This piece stays as it is.";
 
 /** A printed part, and the piece that was made of it before (`GET /api/pieces/<id>/split`). */
-export type Part = { part: string; name: string; title: string; bars: number; pages: number[]; markings: number; piece: string | null };
+export type Part = { part: string; name: string; title: string; bars: number; pages: number[]; markings: number; piece: string | null;
+  /** More than one instrument may stand on its staff (absent from a server from before that could be chosen). */
+  choose?: boolean };
 export type Parts = { parts: Part[]; unplaced: number };
 
 /** Why the piece cannot be split now, or "" where it can. */
@@ -71,13 +73,14 @@ export async function splitOff(api: Pick<Api, "post">, pieceId: string, parts: s
   }
 }
 
-/** The question, with what it would make.  Settles when it is closed: the piece to open, or null. */
-export function askSplit(api: Pick<Api, "get" | "post">, piece: Pick<Piece, "id" | "title">, only: string | null = null,
+/** The question, with what it would make.  Settles when it is closed: the piece to open, or null.
+ *  `some`: of a piece that is one part, only some of its instruments. */
+export function askSplit(api: Pick<Api, "get" | "post">, piece: Pick<Piece, "id" | "title">, only: string | null = null, some = false,
   target: HTMLElement = document.body): Promise<string | null> {
   return new Promise((resolve) => {
     const shown = mount(SplitDialog, {
       target,
-      props: { api, piece, only, onclose: (open: string | null) => { queueMicrotask(() => unmount(shown)); resolve(open); } },
+      props: { api, piece, only, some, onclose: (open: string | null) => { queueMicrotask(() => unmount(shown)); resolve(open); } },
     });
   });
 }

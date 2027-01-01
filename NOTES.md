@@ -23294,3 +23294,34 @@ One cause in many bars of one staff (an odd notehead on one line of the staff, b
 - Seen and walked through on an invented piece (`app/tools/seed_many_bars.py`, `many-bars-walk.mjs`): ten bars, one press, ten crosses, Undo, none; the
   Dal Segno at bar 41 then plays on from the sign. Not yet seen on a real reading. The write button was under the picture, out of sight at every size
   tried: where the bar is known it stands beside the answers now.
+
+## Some of the instruments on one staff (2027-01-01)
+
+A percussion part is often shared by two players.  Under "Split" a player ticks what is theirs, and one new piece is made: still on that staff, every bar
+kept, rests where only the others play (`share.py` makes the music, `server/sharing.py` what is said and asked, `SplitSome.svelte` the dialog).
+
+- *How often a note's instrument is known*: of 119 percussion parts with two or more things to choose from (155 readings), the page itself says it of every note
+  in 26, of 90 % in 33, of under half in 69 and of none in 42.  `sounding` always gives an answer and does not say that it guessed.  So a row is an
+  instrument only where the page says so, and otherwise a place on the staff and a notehead, with the guess beside it and a question mark.  4 rows in the
+  middle, 16 at most.
+- *Two ends of one line are not one thing*: a row of a place ends where the page names a change ("To Toms").  Where a name was seen and not understood, or a
+  doubt says one is missing, the row says so.
+- *Nothing is left out unsaid*: a named instrument goes when another is ticked; a guess waits ("not decided") and then stays in, with a doubt at all its
+  bars.  The same name is never swept out with the others: with "Snare drum" ticked, "Snare drum?" elsewhere stays to be decided, and the other way round.
+  The first version left it out with the rest, and "leave out the others" was the easiest way to lose your own notes.
+- *Kept and left out are counted* and must come to all there were, or nothing is made.
+- **A hole is not a rest.**  A `<forward>` or a hidden rest is where the reader saw nothing, and on three real pieces held against the paper something
+  was printed there in all five bars that had one.  The first version printed a rest over it as soon as something else left the bar, so the player would sit out their own
+  entry.  Now it stays a hole (a hidden rest), the bar is not counted into a long rest, and a doubt asks.  A rest is written where a note went or
+  another voice's silence was.
+- *What is written over the notes*: a dynamic goes with the note it stands at, or ends at; one the player enters under later is written where they enter,
+  with a doubt.  A hairpin begins at their first note under it.  Beams are the original's groups less what went, not new ones by the beat.
+- *Another reading of a bar holds everybody's notes.*  Offered as it was, one press would bring the others back.  So the second engine's bar and the first
+  engine's second reading are put into the whole part and the same rows taken out again (`sharing.readings`).  Where the two are then the same, they
+  differed in somebody else's notes, and the doubt is settled.  Where the other one has a note and this piece rests, that doubt comes first (`at_rest`).
+  What cannot be made so is not offered (`alone`).
+- *Markings* all go along, also those at a bar that is a rest now, and how many those are is said when it is made.
+- Not: several parts on one system (split those first), a part on staves of its own, cue notes of the other player (a wish of the musician's, later).
+
+Playback, found on the way: "To Coda", D.S., D.C. and Fine over a counted rest act at the end of the rest's last bar (`sounding._jumps`).  They stand on its
+first bar in the file, and every bar of the rest but that one was left out.

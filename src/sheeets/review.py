@@ -10,7 +10,9 @@ least sure of come first, those with no confidence after, in bar order:
 
 0. bars or a page the file lacks (`missing-bars`, `bar-count`, `page-failed`,
    and a multi-bar rest of another length on the page: every bar after one of
-   these has the wrong number);
+   these has the wrong number), and in a piece made for one player a bar where
+   another reading has a note of theirs and this one a rest (`at_rest`,
+   `server/sharing.py`): they would sit their own entry out;
 1. a bar a drawn page contradicts (`confirm`): 98 of 101 such doubts on the
    engraved percussion set are on a bar that is wrong, where a bar the first
    engine read two ways is 101 of 140;
@@ -60,7 +62,7 @@ def group(doubt: Any) -> int:
     kind, on_a_bar = _field(doubt, "kind"), _field(doubt, "measure") is not None
     if _field(doubt, "resolved") or kind == WORDS:
         return RECORD if on_a_bar else RECORD_NO_BAR
-    if kind in MISSING:
+    if kind in MISSING or _field(doubt, "at_rest"):
         return LACKING
     if not on_a_bar or kind == LINE:
         return WIDER

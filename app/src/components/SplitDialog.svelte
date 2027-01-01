@@ -1,17 +1,21 @@
 <script lang="ts">
   // "Split into separate pieces": the printed parts of a piece, which of them
-  // to make pieces of, how many that makes, and how far it is.
+  // to make pieces of, how many that makes, and how far it is.  Or only some
+  // of the instruments of one of them, or of a piece that is one part (`SplitSome`).
   import { onMount } from "svelte";
-  import { BookOpen, X } from "@lucide/svelte";
+  import { BookOpen, ListFilter, X } from "@lucide/svelte";
   import type { Api } from "../lib/api";
   import { over } from "../lib/over";
   import { partLine, partName, partsOf, splitOff, tickedAtFirst, type Part } from "../lib/split";
   import type { Piece } from "../lib/types";
+  import SplitSome from "./SplitSome.svelte";
 
-  let { api, piece, only = null, onclose }: {
-    api: Pick<Api, "get" | "post">; piece: Pick<Piece, "id" | "title">;
+  let { api, piece, only = null, some = false, onclose }: {
+    api: Pick<Api, "get" | "post"> & Partial<Pick<Api, "blobUrl">>; piece: Pick<Piece, "id" | "title">;
     /** The one part asked for: the others are listed, not ticked. */
     only?: string | null;
+    /** The piece is one part: only some of its instruments. */
+    some?: boolean;
     /** Closed: the piece to open, or null. */
     onclose: (open: string | null) => void;
   } = $props();
@@ -19,10 +23,14 @@
   let parts = $state.raw<Part[] | null>(null), unplaced = $state(0);
   let wanted = $state.raw(new Set<string>()), fresh = $state.raw(new Map<string, string>());
   let doing = $state<number | null>(null), of = $state(0), stopped = $state(false), error = $state("");
+  // (the part of which only some instruments are wanted; "": the piece is one part)
+  let within = $state<string | null>(null), making = $state(false);
+  const inside = $derived(some ? "" : within);
   const all = $derived(!!parts && parts.every((p) => wanted.has(p.part)));
   const pieces = (n: number) => `${n} piece${n === 1 ? "" : "s"}`;
 
   onMount(() => {
+    if (some) return;
     partsOf(api, piece.id).then((got) => { parts = got.parts; unplaced = got.unplaced; wanted = tickedAtFirst(got.parts, only); },
       (e) => (error = (e as Error).message));
   });
@@ -42,18 +50,21 @@
     finally { doing = null; }
   }
   // (being made, a press beside it does not take it away: it is stopped first)
-  const close = (open: string | null = null) => { if (doing === null) onclose(open); };
+  const close = (open: string | null = null) => { if (doing === null && !making) onclose(open); };
 </script>
 
 <div class="over-all" data-closes use:over={() => close()}>
 <dialog open aria-labelledby="split-title" aria-describedby="split-line" data-split-dialog>
   <div class="hd">
     <div>
-      <h2 id="split-title">Split into separate pieces</h2>
-      <p id="split-line">Each part becomes a piece of its own, with its pages of the original, its doubts and its markings. “{piece.title}” stays as it is.</p>
+      <h2 id="split-title">{inside === null ? "Split into separate pieces" : "Only some of its instruments"}</h2>
+      <p id="split-line">{#if inside !== null}One new piece with what you tick, still on this staff, with rests where only the others play. “{piece.title}” stays as it is.{:else}Each part becomes a piece of its own, with its pages of the original, its doubts and its markings. “{piece.title}” stays as it is.{/if}</p>
     </div>
-    <button type="button" class="btn ghost close" disabled={doing !== null} onclick={() => close()} aria-label="Close" title="Close"><X size={16} strokeWidth={1.5} /></button>
+    <button type="button" class="btn ghost close" disabled={doing !== null || making} onclick={() => close()} aria-label="Close" title="Close"><X size={16} strokeWidth={1.5} /></button>
   </div>
+  {#if inside !== null}
+    <SplitSome {api} pieceId={piece.id} part={inside || null} onback={some ? null : () => (within = null)} onbusy={(now) => (making = now)} onclose={close} />
+  {:else}
   <div class="bd">
     {#if parts}
       {#if parts.length > 3}
@@ -66,6 +77,7 @@
           <div class="part">
             <label><input type="checkbox" checked={wanted.has(p.part)} disabled={doing !== null} onchange={() => tick(p.part)} />
               <span><span class="name">{partName(p, piece.title)}</span><small>{fresh.has(p.part) ? "Made" : p.piece ? `${partLine(p)} · made before` : partLine(p)}</small></span></label>
+            {#if p.choose}<button type="button" class="btn ghost" disabled={doing !== null} onclick={() => (within = p.part)} data-split-some title="Only some of its instruments, as one new piece"><ListFilter size={16} strokeWidth={1.5} />Only some…</button>{/if}
             {#if made}<button type="button" class="btn ghost" disabled={doing !== null} onclick={() => close(made)} aria-label={`Open ${p.title}`}><BookOpen size={16} strokeWidth={1.5} />Open</button>{/if}
           </div>
         {/each}
@@ -86,6 +98,7 @@
       {/if}
     {/if}
   </div>
+  {/if}
 </dialog>
 </div>
 

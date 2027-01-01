@@ -3,13 +3,14 @@
   // reading, reading the original again, deleting the piece, and its history;
   // in Check, everything said about the piece and sending it.
   import { untrack } from "svelte";
-  import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Split, Trash2 } from "@lucide/svelte";
+  import { CopyPlus, Download, History, ClipboardList, ListFilter, RotateCw, ScanSearch, Split, Trash2 } from "@lucide/svelte";
   import { playPaper, printPiece } from "../../lib/printpdf";
   import { loadPrefs } from "../../lib/prefstore";
   import type { AllPrefs } from "../../lib/prefs";
   import { api, go, route } from "../../lib/client.svelte";
   import { HOW, duplicatePiece, whyNot } from "../../lib/duplicate";
   import * as split from "../../lib/split";
+  import { HOW as SOME, mayChoose } from "../../lib/some";
   import { partSaid, type Sheet } from "../../lib/piece/papers";
   import { link } from "../../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
@@ -87,8 +88,8 @@
     } catch (e) { onerror((e as Error).message); }
   }
   // Every printed part as a piece, or the one on the screen: asked first, as it may make many.
-  async function apart(only: string | null) {
-    const made = await split.askSplit(api, piece, only);
+  async function apart(only: string | null, some = false) {
+    const made = await split.askSplit(api, piece, only, some);
     if (made) go(`piece/${made}/${route.parts[2] ?? "play"}`);
   }
   const notApart = $derived(split.whyNot(piece, link.online, unsaved));
@@ -124,6 +125,8 @@
   {#if sheets}
     <button disabled={!!notApart} onclick={() => apart(null)} title={notApart || split.HOW} data-split><Split size={18} strokeWidth={1.5} />Split into {sheets.length} separate pieces</button>
     {#if shown}<button disabled={!!notApart} onclick={() => apart(shown.parts[0])} title={notApart || split.HOW} data-split-one><Split size={18} strokeWidth={1.5} />Make {partSaid({ sheets: sheets.map((s) => ({ ...s, parts: s.parts.slice(0, 1) })) }, shown.parts[0])} a piece of its own</button>{/if}
+  {:else if piece.current_version_id && mayChoose(piece)}
+    <button disabled={!!notApart} onclick={() => apart(null, true)} title={notApart || SOME} data-some-of><ListFilter size={18} strokeWidth={1.5} />Only some of its instruments…</button>
   {/if}
   {#if onhistory}<button onclick={onhistory}><History size={18} strokeWidth={1.5} />History</button>{/if}
   <button class="bad" onclick={remove} title="Delete this piece, its original and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>

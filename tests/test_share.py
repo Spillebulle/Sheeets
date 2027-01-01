@@ -191,6 +191,8 @@ def test_a_beam_goes_on_over_a_rest_and_a_triplet_shows_its_bracket():
     tree = part(["s:s", "s:b", "s:s", "s:s", "e3:s", "e3:b", "e3:s", "h:s"])
     for k, kind in ((4, "start"), (6, "stop")):
         edits._notations(tree.getroot().findall(".//note")[k]).append(ET.Element("tuplet", type=kind, number="1"))
+    for n, word in zip(tree.getroot().iter("note"), ("begin", "continue", "continue", "end", "begin", "continue", "end")):
+        edits._place(n, ET.fromstring(f"<beam number='1'>{word}</beam>"))
     made = without(tree, "bass").tree
     beams = [n.findtext("beam") for n in made.getroot().iter("note")]
     assert beams[:4] == ["begin", None, "continue", "end"]
@@ -356,3 +358,60 @@ def test_chosen_and_left_out_are_all_the_notes_and_each_sounds_as_it_did():
         want = [(hand.bar, n.findtext("unpitched/display-step"), n.findtext("notehead"), whole.exact[id(n)]) for n in tree.getroot().iter("note") if (hand := whole.hands.get(id(n)))]
         assert sorted(got, key=str) == sorted(want, key=str)
         assert sorted(s[1] for made in halves for s in sounding.sound(made.tree)["strokes"]) == sorted(s[1] for s in sounding.sound(tree)["strokes"])
+
+
+# What the musician found beside the page (2027-01-01).
+
+
+def _without_snare(*bars, leave="is:bass", **more):
+    tree = part(*bars, **more)
+    made = share.only(tree, "P1", {leave})
+    return made, [[("R" if n.find("rest") is not None else "N", float(Fraction(int(n.findtext("duration")), 12))) if n.tag == "note" else ("gap", float(Fraction(int(n.findtext("duration")), 12)))
+                   for n in m if n.tag in ("note", "forward")] for m in made.tree.getroot().iter("measure")]
+
+
+NAMES = text("S.D. + B.D.", "instrument")
+
+
+def test_where_nothing_was_read_no_rest_is_written_in():
+    """A snare drum's eighth the reader lost: it prints its own rests, and has neither note nor rest on the second half of beat two."""
+    gap = "<forward><duration>6</duration></forward>"
+    made, bars = _without_snare(([NAMES, "e", "e:s", "e", gap, "e", "e:s", "e", "e:s"], ["e:b", "e", "e:b", "e", "e:b", "e", "e:b", "e"]))
+    assert bars[0] == [("R", .5), ("N", .5), ("R", .5), ("gap", .5), ("R", .5), ("N", .5), ("R", .5), ("N", .5)]
+    assert [(one["measure"], "nothing was read" in one["detail"]) for one in made.said] == [(0, True)]
+
+
+def test_a_voice_that_left_the_silence_to_the_other_gets_rests():
+    gap = "<forward><duration>12</duration></forward>"
+    made, bars = _without_snare(([NAMES, "q:s", gap, "q:s", gap], [gap, "q:b", gap, "q:b"]))
+    assert bars[0] == [("N", 1), ("R", 1), ("N", 1), ("R", 1)] and made.said == []
+
+
+def test_a_bar_with_a_hole_is_no_bar_of_rest_and_cuts_a_long_one():
+    hidden = note("h.").replace("<note>", "<note print-object='no'>")
+    made, bars = _without_snare([NAMES, "q:s", "q", "h"], ["w:b"], ["q:b", hidden], ["w:b"], ["w:b"])
+    assert bars[2] == [("R", 1), ("R", 1), ("R", 2)]
+    assert [n.get("print-object") for n in made.tree.getroot().findall("part/measure")[2].iter("note")] == [None, "no", "no"]
+    assert dict(signs.rests_joined(made.tree.getroot().find("part"))) == {3: 2}
+    assert [one["measure"] for one in made.said] == [2]
+
+
+def test_a_level_at_the_end_of_a_roll_goes_with_the_roll():
+    made, _ = _without_snare([NAMES, "q:s", "q", "h"], ["h:b~", level("ff"), "h"], ["w"], [level("p"), "w:s"])
+    assert [n.tag for n in made.tree.getroot().iterfind(".//dynamics/*")] == ["p"]
+
+
+def test_the_beams_are_the_originals():
+    """Eighths beamed over two beats stay so, also over a rest that is new; those with flags keep their flags."""
+    beam = lambda said, word: note(said).replace("</note>", f"<beam number='1'>{word}</beam></note>")       # noqa: E731
+    made, _ = _without_snare([NAMES, beam("e:s", "begin"), beam("e:b", "continue"), beam("e:b", "continue"), beam("e:s", "end"), "e:s", "e:s", "e:b", "e"])
+    assert [n.findtext("beam") for n in made.tree.getroot().iter("note") if n.find("rest") is None] == ["begin", "end", None, None]
+
+
+def test_a_hairpin_begins_with_the_player_within_its_bar():
+    wedge = lambda kind: f"<direction><direction-type><wedge type='{kind}'/></direction-type></direction>"       # noqa: E731
+    made, _ = _without_snare([NAMES, wedge("crescendo"), "q:b", "q:s", "q:s", wedge("stop"), "q:s"])
+    bar = made.tree.getroot().find("part/measure")
+    order = [n.find("direction-type/wedge").get("type") if n.tag == "direction" and n.find("direction-type/wedge") is not None else "rest" if n.find("rest") is not None else "note"
+             for n in bar if n.tag == "note" or n.tag == "direction" and n.find("direction-type/wedge") is not None]
+    assert order == ["rest", "crescendo", "note", "note", "stop", "note"] and made.said == []

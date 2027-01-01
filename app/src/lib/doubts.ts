@@ -44,6 +44,8 @@ export type Doubt = {
   // Which instrument a text means: the words, and the keys of those it may be
   // (`lib/percussion.ts`), the likeliest first.  `written`: they are in the file.
   text?: string | null; instruments?: string[] | null; written?: boolean | null;
+  /** A bar of which other instruments were left out of this piece: another reading of it is offered without them too. */
+  others?: boolean;
 };
 
 export const KINDS: Record<string, string> = {
@@ -100,6 +102,8 @@ export const KINDS: Record<string, string> = {
   "recorded": "A bar of a recorded take could be written two ways.",
   "playing-order": "Where the music goes back or on: a sign or words are missing or unsure.",
   "nothing-read": "Nothing was read in these bars.",
+  "left-out": "Something here stood with an instrument that is not in this piece.",
+  "not-decided": "Are these notes yours to play?",
 };
 
 export function groupLabel(kind: string): string {

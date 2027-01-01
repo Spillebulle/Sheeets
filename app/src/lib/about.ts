@@ -13,7 +13,7 @@ import { KINDS, type Doubt } from "./doubts";
 
 export type About = { title: string; text: string; ask: string };
 type Said = Partial<About>;
-type Asked = Pick<Doubt, "kind" | "detail" | "resolved" | "suggestions"> & Partial<Pick<Doubt, "bars" | "heads" | "shape">>;
+type Asked = Pick<Doubt, "kind" | "detail" | "resolved" | "suggestions"> & Partial<Pick<Doubt, "bars" | "heads" | "shape" | "others">>;
 
 const MATCHES = "Does the reading match the original here?";
 
@@ -393,6 +393,29 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
       ? { title: `${m[1]} begins at bar ${m[2]}.`, text: "A page with the bars before it is missing from the original you added, so they are not in the reading.", ask: `Does the original have the number ${m[2]} at this bar?` }
       : { text: "No number was found at its first bar, so the reading counts from 1.", ask: "Is this bar 1 of the part?" };
   },
+  // (of a piece with only some of the instruments of a staff: `server/sharing.py`)
+  "not-decided": (d, doubt) => {
+    const m = /^(\d+) note\(s\) (on the (.+?)|of (.+?)|with pitches) are in this part/.exec(d), played = /they are played as (.+)$/.exec(d)?.[1];
+    if (!m) return {};
+    const bars = doubt.bars?.length ?? 1, what = m[3] ? `The notes on the ${m[3]}` : m[4] ? `The notes of ${m[4]}` : "The notes with pitches";
+    return { title: bars > 1 ? `Are these ${m[1]} notes, in ${bars} bars, yours to play?` : `${m[1] === "1" ? "Is this note" : `Are these ${m[1]} notes`} yours to play?`,
+      text: `${what} were not decided when this piece was made, so they are in it${played ? `, and are played as ${played.toLowerCase()}` : ""}. If they are not yours, make the piece again from the whole one and leave them out.`,
+      ask: "Are they this player's?" };
+  },
+  "left-out": (d) => {
+    let m = /^“(.+?)” stood at bar (\S+) at notes/.exec(d);
+    if (m) return { title: `Do you enter with “${m[1]}” here?`, text: `On the original it stands at bar ${m[2]}, at notes that are not in this piece. It was written here, where you enter, so that you know how loud.`, ask: "Is that how loud you enter?" };
+    m = /^the hairpin here began at bar (\S+) /.exec(d);
+    if (m) return { title: "Is this hairpin for you?", text: `On the original it begins at bar ${m[1]}, at notes that are not in this piece. Here it begins where you enter.`, ask: "Is it right from here on?" };
+    m = /^“(.+?)” stands at notes that are not in this part/.exec(d);
+    if (m) return { title: `Is “${m[1]}” for you?`, text: "On the original these words stand at notes that are not in this piece. They were kept, in case they are for everybody.", ask: "Are these words for this player?" };
+    m = /^“(.+?)” stays here/.exec(d);
+    if (m) return { title: `“${m[1]}” was kept here.`, text: "It names an instrument that is not in this piece, but notes after it may be meant by it.", ask: "Should it stand here?" };
+    if (/^the small notes here led/.test(d)) return { title: "Are these small notes yours?", text: "On the original they lead to a note that is not in this piece.", ask: "Are they this player's?" };
+    if (/^the sign here repeats a bar/.test(d)) return { title: "Is this repeat sign for you?", text: "It repeats a bar of which nothing is left in this piece, and notes were read in this bar as well.", ask: "Is this bar right for this player?" };
+    if (/^nothing was read at a place in this bar/.test(d)) return { title: "Is a note missing in this bar?", text: "At one place in it neither a note nor a rest was read, for any of the instruments here. It may be yours.", ask: "Is everything you play here in the reading?" };
+    return {};
+  },
   "several-parts": (d) => {
     const m = /holds (\d+) printed parts, one after another: (.+?)\. Each was/.exec(d);
     if (!m) return {};
@@ -550,6 +573,7 @@ const ALL: Record<string, (n: number, d: string) => Said> = {
 // What was done by itself about a doubt of any kind, by how its `resolved` begins.
 const DONE: [RegExp, string][] = [
   [/^there is no staff on this page/, "There is no staff on this page, so it was taken for a cover or a page of text."],
+  [/same for the instruments in this piece/, "They differ only in the notes of instruments that are not in this piece. There should be nothing to do."],
   [/own drawing agrees/, "The notes drawn in the original were then compared with the reading one by one, and they agree. There should be nothing to do."],
   [/holds every bar the (?:page|original) draws/, "The barlines drawn in the original were then counted, and the reading now has every bar. There should be nothing to do."],
   [/values the (?:page|original) draws|(?:page|original) draws in this bar is written|note is written as/, "It was then put right from the notes drawn in the original."],
@@ -567,7 +591,7 @@ export function about(doubt: Asked): About {
   let said: Said = {};
   try { said = SAY[doubt.kind]?.(doubt.detail ?? "", doubt) ?? {}; } catch { /* the kind's own sentences stand */ }
   const bars = doubt.bars?.length ?? 0;
-  if (bars > 1 && doubt.kind !== "notehead-differs") {
+  if (bars > 1 && doubt.kind !== "notehead-differs" && doubt.kind !== "not-decided") {
     const all = ALL[doubt.kind]?.(bars, doubt.detail ?? "");
     said = all ?? { title: `${(KINDS[doubt.kind] ?? "Something to check.").replace(/[.?]$/, "")}, in ${bars} bars.`, text: join(said.text || PLAIN[doubt.kind] || "Compare these with the original.", "It is the same in all of them."), ask: "Does the reading match the original in these bars?" };
   }
@@ -575,7 +599,7 @@ export function about(doubt: Asked): About {
   const done = doubt.resolved && !ITS_OWN.has(doubt.kind) ? DONE.find(([how]) => how.test(doubt.resolved))?.[1] ?? "" : "";
   return {
     title: said.title || KINDS[doubt.kind] || "Something to check.",
-    text: join(text, done),
+    text: join(text, done, doubt.others ? "The original also has instruments here that are not in this piece: look at yours only." : ""),
     ask: said.ask && !done ? said.ask : doubt.resolved && !ASKS[doubt.kind] ? "Does the reading match the original now?" : ASKS[doubt.kind] ?? MATCHES,
   };
 }

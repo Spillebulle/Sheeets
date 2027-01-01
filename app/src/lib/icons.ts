@@ -59,6 +59,7 @@ export const ICONS: Record<string, { meaning: string }> = {
   Copy: { meaning: "Copy what is selected" },
   CopyPlus: { meaning: "Make another of this" },
   Split: { meaning: "Split a piece of several parts into separate pieces" },
+  ListFilter: { meaning: "Only some of the instruments of a part, as a piece" },
   ClipboardPaste: { meaning: "Paste" },
   Scissors: { meaning: "Cut" },
   // History, the record and what was said.
@@ -94,6 +95,7 @@ export const ICONS: Record<string, { meaning: string }> = {
   Settings2: { meaning: "How the viewer shows a page, for a piece or a set list" },
   // Finding, files and places in the app.
   Search: { meaning: "Search" },
+  FileSearch: { meaning: "Look at a bar on the original" },
   Library: { meaning: "The library" },
   ListMusic: { meaning: "Set lists" },
   Upload: { meaning: "Upload an original to be read" },

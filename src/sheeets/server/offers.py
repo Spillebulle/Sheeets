@@ -161,6 +161,8 @@ def _has_heads(doubt: dict) -> bool:
 def offered(doubt: dict) -> str | None:
     """Which of `OFFERS` a doubt's candidate is, from the doubt alone; None
     where it has nothing a person can take, or it has been taken."""
+    if doubt.get("alone"):          # the other readings of this bar are not to be had as this part (`sharing`)
+        return None
     if len(many_bars.of(doubt)) > 1:
         # (any other offer is of one bar: taken, it would close the question for all of them)
         return "heads-as-printed" if _has_heads(doubt) else None
@@ -202,7 +204,7 @@ def other_reading(doubt: dict) -> bool:
     bar that offers nothing of its own.  The owner, 2026-12-10, on a rest the
     two readings counted differently: "this should be an A or B reading
     selection, not a yes no, as the two readings don't agree"."""
-    return (len(many_bars.of(doubt)) == 1 and bool(doubt.get("part"))
+    return (len(many_bars.of(doubt)) == 1 and bool(doubt.get("part")) and not doubt.get("alone")
             and not doubt.get("resolved") and doubt.get("kind") not in _ABOUT_WORDS
             and offered(doubt) is None)
 

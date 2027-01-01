@@ -83,6 +83,11 @@ def take_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
     why not.  `other` is not changed.  `paired`: see `other_bar`.
     """
     other = copy.deepcopy(other)
+    return move_bar(tree, other, part_id, measure, index_of(tree, other, part_id, measure, paired))
+
+
+def index_of(tree: ET.ElementTree, other: ET.ElementTree, part_id: str, measure: int, paired: tuple | None = None) -> int:
+    """Which measure of `other` may be put in place of this one; `Refused` where none may."""
     found = other_bar(tree, other, part_id, measure, paired)
     if found is None:
         raise Refused("The other reading has no bar that lines up with this one.")
@@ -94,7 +99,7 @@ def take_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
                         (here.time, there.time))):
         raise Refused("The other reading has this bar under a different clef, key or "
                       "time signature, so its notes cannot be taken on their own.")
-    return move_bar(tree, other, part_id, measure, index)
+    return index
 
 
 def move_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,

@@ -16,6 +16,11 @@ that part's, of the version shown:
 * the piece's details and settings, unless the file is a book of pieces.
 
 Not its earlier versions (they are of the whole), nor its set lists.
+
+The same for some of the instruments on one staff (`leave`, `sharing`), of a
+printed part or of a piece that is one part: still on that staff, every bar
+kept, with rests where only the others play.  Its markings all go along, also
+those at a bar that is a rest now.
 """
 
 from __future__ import annotations
@@ -30,8 +35,8 @@ import fitz
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
-from .. import front_matter, many_bars, page_spans, papers
-from . import auth, details, duplicate, events, render, viewer
+from .. import front_matter, many_bars, page_spans, papers, share
+from . import auth, details, duplicate, events, render, sharing, viewer
 from .offers import OWN_SECOND_READING, PAGE_READINGS, SECOND_READING
 from .store import Store
 
@@ -44,6 +49,11 @@ _OF_THE_WHOLE = ("several-parts",)
 class Wanted(BaseModel):
     part: str                    # the first of its parts in the file, as `parts` says
     id: str | None = None        # the new piece's, chosen by the device: sent twice it is one piece
+    # Only some of its instruments: the keys of the rows left out (`instruments` gives them), those not decided, which
+    # stay in with a doubt, and the version they were chosen in.
+    leave: list[str] | None = None
+    undecided: list[str] = []
+    version: str | None = None
 
 
 def title_of(piece: str, paper: papers.Paper, name: str, several: bool) -> str:
@@ -93,6 +103,7 @@ def report_of(report: dict, tree: ET.ElementTree, paper: papers.Paper, name: str
         if not isinstance(doubt, dict) or doubt.get("kind") in _OF_THE_WHOLE or not there(doubt):
             continue
         mine = moved(doubt)
+        mine.pop("no", None)        # (a piece of its own counts its own from 1)
         many_bars.moved(mine, lambda bar: max(bar - paper.first, 0))
         mine.update({key: words(mine[key]) for key in ("detail", "resolved") if mine.get(key)})
         if isinstance(mine.get("suggestions"), list):
@@ -153,6 +164,34 @@ def music_of(tree: ET.ElementTree, paper: papers.Paper, name: str, several: bool
     return ET.tostring(made.getroot(), encoding="UTF-8", xml_declaration=True)
 
 
+def by_one_player(made: bytes, part_id: str, own: dict, body: Wanted, whole: str, others: dict[str, bytes]) -> tuple[bytes, dict, dict[int, int], share.Made, str]:
+    """Some of the instruments of `made`, a part's file: the file, its
+    sidecar, where its doubts were in `own`'s list, how it was made and what it is called.
+    `others`, the other readings of the part, become readings of this in place."""
+    tree = ET.ElementTree(ET.fromstring(made))
+    rows = share.rows(tree, part_id, own.get("doubts") or [])
+    leave, undecided = set(body.leave or ()), set(body.undecided)
+    if not leave:
+        raise HTTPException(422, "Nothing is left out: choose what this player does not play.")
+    if leave & undecided or undecided - {row.key for row in rows}:
+        raise HTTPException(409, "The music is no longer as it was when this was chosen. Open the list again.")
+    chosen = [row for row in rows if row.key not in leave | undecided]
+    if not chosen:
+        raise HTTPException(422, "Choose something to play.")
+    try:
+        done = share.only(tree, part_id, leave)
+    except share.Refused as refused:
+        raise HTTPException(409, str(refused)) from None
+    other = sharing.readings(tree, part_id, leave, own, others)
+    others.update({key: one.data for key, one in other.items()})
+    report, came = sharing.doubts(own, done, part_id, [row for row in rows if row.key in undecided], other)
+    name = sharing.called(chosen)
+    front_matter.set_field(done.tree, "part", name)
+    front_matter.renumber(done.tree)
+    return ET.tostring(done.tree.getroot(), encoding="UTF-8", xml_declaration=True), report, came, done, \
+        f"{whole}, {name}" if whole and not share.instruments.in_text(whole) else name
+
+
 def original(path, pages: Sequence[int]) -> bytes:
     """These pages of a PDF, as they are in it."""
     with fitz.open(path) as whole, fitz.open() as out:
@@ -193,7 +232,8 @@ def placed(marking: dict, version: str, staves: range, paper: papers.Paper, page
 
 
 def install(app: FastAPI, store: Store, require_device, drawings) -> None:
-    def whole_of(device, piece_id: str):
+    def whole_of(device, piece_id: str, one: bool = False):
+        """`one`: a piece that is a single part will do, as its only part."""
         with store.db(write=False) as db:
             piece = db.execute("SELECT * FROM pieces WHERE id = ? AND account_id = ?", (piece_id, device.account_id)).fetchone()
             row = piece and db.execute("SELECT * FROM versions WHERE id = ?", (piece["current_version_id"],)).fetchone()
@@ -203,6 +243,11 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
             raise HTTPException(409, "This piece has not been read yet.")
         tree = ET.parse(store.blob_path(row["musicxml_sha"]))
         found = papers.groups(tree)
+        ids = page_spans.ids_of(tree)
+        if not found and one and len(ids) == 1:
+            found = [papers.Paper((ids[0],), 0, 0, len(tree.getroot().find("part").findall("measure")))]
+        if not found and one:
+            raise HTTPException(409, "These are the parts of one score. Make a part of it a piece of its own first.")
         if not found:
             raise HTTPException(409, "This piece is one part, or the parts of one score: there is nothing to split.")
         report = json.loads(store.blob_path(row["doubts_sha"]).read_bytes())
@@ -222,7 +267,7 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
         for row in db.execute("SELECT v.piece_id, v.provenance_json FROM versions v JOIN pieces p ON p.id = v.piece_id "
                               "WHERE p.account_id = ? AND v.provenance_json LIKE '%\"split_from\"%' ORDER BY v.created", (device.account_id,)):
             said = json.loads(row["provenance_json"])
-            if (said.get("split_from") or {}).get("piece") == piece_id and not said.get("copied_from"):
+            if (said.get("split_from") or {}).get("piece") == piece_id and not said.get("copied_from") and "leave" not in said["split_from"]:
                 out[said["split_from"]["part"]] = row["piece_id"]
         return out
 
@@ -243,15 +288,33 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
             unplaced |= {key for key, got in where if got is False}
             out.append({"part": paper.parts[0], "name": name, "title": title_of(piece["title"], paper, name, several),
                         "bars": paper.end - paper.first, "pages": list(pages), "markings": sum(bool(got) for _, got in where),
-                        "piece": made.get(paper.parts[0])})
+                        "piece": made.get(paper.parts[0]),
+                        "choose": len(paper.parts) == 1 and share.may_choose(tree, paper.parts[0])})
         return {"parts": out, "unplaced": len(unplaced)}
+
+    @app.get("/api/pieces/{piece_id}/split/instruments")
+    def choices(piece_id: str, part: str | None = None, device: auth.Device = Depends(require_device)):
+        """What stands on the staff of one part, a row each, for a player to take some of."""
+        piece, row, tree, found, report, _ = whole_of(device, piece_id, one=True)
+        paper = next((paper for paper in found if part is None or paper.parts[0] == part), None)
+        if paper is None or part is None and len(found) > 1:
+            raise HTTPException(422, "Choose a part of this piece.")
+        name, several = papers.called(tree, paper), papers.titled(found)
+        rows, made = [], papers.by_itself(tree, paper, several)
+        if len(paper.parts) == 1:
+            own, _came = report_of(report, tree, paper, name)
+            measures = made.getroot().find("part").findall("measure")
+            rows = sharing.said(share.rows(made, paper.parts[0], own["doubts"]), measures)
+        return {"version": row["id"], "part": paper.parts[0], "name": name, "title": piece["title"], "bars": paper.end - paper.first, "rows": rows}
 
     @app.post("/api/pieces/{piece_id}/split")
     def split(piece_id: str, body: Wanted, device: auth.Device = Depends(require_device)):
         """One printed part as a piece of its own."""
         if body.id is not None and not _ID.match(body.id):
             raise HTTPException(422, "That is not an id a piece can have.")
-        piece, row, tree, found, report, starts = whole_of(device, piece_id)
+        piece, row, tree, found, report, starts = whole_of(device, piece_id, one=body.leave is not None)
+        if body.version is not None and body.version != row["id"]:
+            raise HTTPException(409, "The piece has changed since this was chosen. Open the list again.")
         k = next((k for k, paper in enumerate(found) if paper.parts[0] == body.part), None)
         if k is None:
             raise HTTPException(422, "Choose a part of this piece.")
@@ -261,8 +324,22 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
         music = music_of(tree, paper, name, several, piece["title"])
         own, came = report_of(report, tree, paper, name)
         with store.db(write=False) as db:
-            uploads = db.execute("SELECT * FROM uploads WHERE piece_id = ? ORDER BY position", (piece_id,)).fetchall()
             files = {one["name"]: one["sha"] for one in db.execute("SELECT name, sha FROM version_files WHERE version_id = ?", (row["id"],))}
+        others = {}
+        for key in (SECOND_READING, OWN_SECOND_READING):
+            mine = beside(store.blob_path(files[key]).read_bytes(), paper) if key in files else None
+            if mine:
+                others[key] = mine
+        done = None
+        if body.leave is not None:
+            if len(paper.parts) != 1:
+                raise HTTPException(422, "This part is written on staves of its own: split it from the others instead.")
+            if len(found) == 1:             # (all there is: what was said of the whole is said of this)
+                own["warnings"] = report.get("warnings") or []
+            music, own, kept_at, done, name = by_one_player(music, paper.parts[0], own, body, name if len(found) > 1 else "", others)
+            came = {at: kept_at[new] for at, new in came.items() if new in kept_at}
+        with store.db(write=False) as db:
+            uploads = db.execute("SELECT * FROM uploads WHERE piece_id = ? ORDER BY position", (piece_id,)).fetchall()
             marks = marks_of(db, piece_id)
         numbered = {page: at + 1 for at, page in enumerate(pages)}
         if not pages:                       # nothing says which are its: all of them
@@ -274,11 +351,6 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
             kept = [{**dict(uploads[0]), "sha": sha}]
         else:
             kept = [{**dict(uploads[page - 1]), "position": at} for at, page in enumerate(pages) if page <= len(uploads)]
-        others = {}
-        for key in (SECOND_READING, OWN_SECOND_READING):
-            mine = beside(store.blob_path(files[key]).read_bytes(), paper) if key in files else None
-            if mine:
-                others[key] = mine
         if PAGE_READINGS in files:
             seen = json.loads(store.blob_path(files[PAGE_READINGS]).read_bytes())
             others[PAGE_READINGS] = json.dumps({str(new): seen[str(old)] for old, new in numbered.items() if str(old) in seen}).encode()
@@ -287,14 +359,20 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
         provenance = {**{key: value for key, value in json.loads(row["provenance_json"]).items()
                          if key not in ("edited", "imported", "decision", "part_of", "copied_from", "split_from")},
                       "decision": f"split from {piece['title']}: {name}", "device": device.label,
-                      "split_from": {"piece": piece_id, "version": row["id"], "part": body.part}}
+                      "split_from": {"piece": piece_id, "version": row["id"], "part": body.part, **({} if done is None else {
+                          "leave": sorted(set(body.leave)), "undecided": sorted(set(body.undecided))})}}
+        rests = set(done.emptied) if done else set()
+        answer = {"piece": fresh, "part": body.part, "name": name, **({} if done is None else {
+            "kept": done.kept, "left": done.left, "rests": len(rests), "markings": len(moved),
+            "at_rests": sum(any((got.get(end) or {}).get("measure") in rests for end in ("anchor", "to")) for _, got in moved),
+            "asked": sum(d["kind"] in (sharing.LEFT_OUT, sharing.UNDECIDED) for d in own["doubts"])})}
 
         with store.db() as db:
             taken = db.execute("SELECT account_id FROM pieces WHERE id = ?", (fresh,)).fetchone()
             if taken is not None:
                 if taken["account_id"] != device.account_id:
                     raise HTTPException(409, "That id is taken.")
-                return {"piece": fresh, "part": body.part, "name": name}
+                return answer
             edited = {key: value for key, value in json.loads(piece["edited_json"] or "{}").items()
                       if key not in ("part", "instrument", "movements") and not several}
             duplicate._copy(db, "pieces", "id = ?", (piece_id,), lambda _: {
@@ -348,4 +426,4 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
             events.record(db, fresh, device.id, "piece", f"Split from {piece['title']}: its music, its pages of the original, "
                           "its doubts and its markings", version)
         drawings.ahead(version)
-        return {"piece": fresh, "part": body.part, "name": name}
+        return answer
