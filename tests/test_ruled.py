@@ -136,9 +136,10 @@ def test_a_time_signature_before_a_repeat_that_opens_a_line_is_the_next_bars():
     page = Page()
     page.line(0, [1, 1], first=(3, 4))
     y = page.line(1, [4])
+    page.line(2, [4])
     page.metre(LEFT + 36, y, 4, 4)
     page.upright(LEFT + 60, y - 2 * SPACE, y + 2 * SPACE)
-    assert [bar.metre for line in lines(page) for bar in line.bars] == [(3, 4), None, (4, 4)]
+    assert [bar.metre for line in lines(page) for bar in line.bars] == [(3, 4), None, (4, 4), None]
 
 
 def _renumbered(page):
