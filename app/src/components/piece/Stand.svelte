@@ -450,11 +450,12 @@
   }
 
   /** Go to a bar of an entry, by its number in the stored version: on the
-   *  original, to the page of it the reading says the bar is on. */
-  export function goToBar(entryIndex: number, stored: number | null) {
+   *  original, to the page of it the reading says the bar is on.  `known`, its
+   *  page where whoever asks knows it (of several printed parts, the part's own). */
+  export function goToBar(entryIndex: number, stored: number | null, known: number | null = null) {
     const e = pieces[entryIndex], p = e?.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!e) return;
-    const page = e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
+    const page = known ?? (e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1);
     jump(leafOf(all, entryIndex, page));
   }
 

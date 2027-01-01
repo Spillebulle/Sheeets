@@ -27,5 +27,7 @@ export type Version = {
   id: string; piece_id: string; parent_id: string | null; created: number;
   provenance: Record<string, string | number>; doubts: Doubt[]; has_preview: boolean;
   front_matter?: FrontMatter | null;
+  /** Of a piece of several printed parts, each one's parts of the file and its pages of the original: [page, first bar, bars] (`piece/printed.ts`). */
+  printed?: { parts: string[]; pages: [number, number, number][] }[];
   warnings: string[]; readings: { bars_compared?: number; bars_agreed?: number; bars_unchecked?: number };
 };

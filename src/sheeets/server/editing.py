@@ -26,7 +26,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, passages
+from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, page_spans, part_maps, passages
 from .. import record, sounding, streams, texts
 from .. import notes as notes_mod
 from ..review import numbered
@@ -885,14 +885,17 @@ def carried(report: dict, parent: ET.ElementTree, tree: ET.ElementTree) -> dict:
         where = {i: j for i, j in pairs if i is not None and j is not None}
     elif mine and len(mine[0].bars) == count:
         where = {k: k for k in range(count)}
-    numbers = [bar.number for bar in theirs[0].bars] if theirs else []
+    printed = report.get("pages") if isinstance(report.get("pages"), list) else []
+    apart = part_maps.by_part(parent, tree, printed) if page_spans.apart(printed) else {}
+    numbers = {staff.part: [bar.number for bar in staff.bars] for staff in theirs}
+    first = theirs[0].part if theirs else None
     doubts = []
     for doubt in report.get("doubts", []):
         doubt = dict(doubt)
         if isinstance(doubt.get("measure"), int):
-            at = where.get(doubt["measure"])
+            at = apart.get(doubt.get("part") or first, {} if apart else where).get(doubt["measure"])
             doubt["measure"] = at
-            doubt["number"] = numbers[at] if at is not None else None
+            doubt["number"] = numbers.get(doubt.get("part"), numbers[first])[at] if at is not None else None
         doubts.append(doubt)
     out = {**report, "doubts": doubts, "review_order": reading_order(doubts),
            "warnings": list(report.get("warnings", [])) + [
@@ -908,8 +911,9 @@ def carried(report: dict, parent: ET.ElementTree, tree: ET.ElementTree) -> dict:
             closes = k == len(pages) - 1 or pages[k + 1].get("part") != span.get("part")
             if k and pages[k - 1].get("part") != span.get("part"):
                 start = 0               # another printed part, from its own first bar
+            mine = apart.get(span.get("part"), {}) if apart else where
             last = span["first_measure"] + span["measures"]
-            ends = [where[i] for i in range(span["first_measure"], last) if i in where]
+            ends = [mine[i] for i in range(span["first_measure"], last) if i in mine]
             end = count if closes else (max(ends) + 1 if ends else start)
             end = max(end, start)
             made.append({**span, "first_measure": start, "measures": end - start})

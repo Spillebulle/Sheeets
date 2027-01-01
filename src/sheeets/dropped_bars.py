@@ -245,8 +245,9 @@ def _number(text: str | None) -> int | None:
 def _renumber(measures: list[ET.Element], fresh: set[int]) -> None:
     """Number the bars put in after the bar before them, and move the numbers
     after them up only as far as keeps them rising: a gap the file already
-    had there is used first."""
-    last, offset, pending = None, 0, False
+    had there is used first.  Where the page's own numbers begin again, a new
+    tune's, they stay as printed."""
+    last, offset, pending, was = None, 0, False, None
     first = next((_number(m.get("number")) for k, m in enumerate(measures)
                   if k not in fresh and _number(m.get("number")) is not None), 1)
     for index, measure in enumerate(measures):
@@ -258,6 +259,9 @@ def _renumber(measures: list[ET.Element], fresh: set[int]) -> None:
         value = _number(measure.get("number"))
         if value is None:
             continue
+        if was is not None and value < was:
+            offset, pending = 0, False
+        was = value
         if pending and last is not None and value + offset <= last:
             offset = last + 1 - value
         pending = False

@@ -18,7 +18,7 @@
   import { spanDef, stampDef } from "../../lib/stamps";
   import { LAYERS, leafOf, type Leaf, type Settings } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
-  import { barNamed, type Places } from "../../lib/piece/places.svelte";
+  import { barNamed, barsNamed, type Places } from "../../lib/piece/places.svelte";
   import ViewerPrefs from "../viewer/ViewerPrefs.svelte";
   import Toggle from "../Toggle.svelte";
 
@@ -126,6 +126,12 @@
     } else return;
     entries.notice = ""; gotoBar = ""; gotoPage = ""; panel = null;
   }
+
+  /** The pages with a bar of the number asked for, where there are several such bars: one button each. */
+  const places = $derived.by(() => {
+    const drawing = panel === "goto" && entry?.surface === "score" ? entry.drawing : null, found = drawing ? barsNamed(entry!, gotoBar) : [];
+    return found.length > 1 ? [...new Set(found.map((k) => drawing!.pageOf(k)))] : [];
+  });
 
   // ---------------------------------------------------------------- markings
 
@@ -247,6 +253,14 @@
         {/if}
         <button class="vbtn solid" type="submit">Go</button>
       </form>
+      {#if places.length > 1}
+        <p class="hint">The numbers begin again in this piece. Bar {gotoBar.trim()} is on these pages:</p>
+        <div class="row2 places" data-places>
+          {#each places as page (page)}
+            <button class="vbtn text" onclick={() => { onjump(leafOf(all, leaf?.entry ?? 0, page)); gotoBar = ""; panel = null; }}>Page {page}</button>
+          {/each}
+        </div>
+      {/if}
       <div class="row2">
         <button class="vbtn text" onclick={() => { onjump(leafOf(all, leaf?.entry ?? 0, 1)); panel = null; }}>First page</button>
         <button class="vbtn text" onclick={() => { onjump(leafOf(all, leaf?.entry ?? 0, entry ? pagesOf(entry) : 1)); panel = null; }}>Last page</button>
@@ -339,6 +353,7 @@
   .field.tall { height: 48px; font-size: 18px; }
   .row2 { display: flex; gap: var(--s2); }
   .row2 .vbtn { flex: 1; }
+  .places { flex-wrap: wrap; }
   .jump { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .jump button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }

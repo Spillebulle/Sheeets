@@ -31,6 +31,7 @@
   import type { Doubt } from "../lib/doubts";
   import { draftIndex, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
+  import { pageOfBar, sameOf } from "../lib/piece/printed";
   import { Scans } from "../lib/pages";
   import { Checking } from "../lib/piece/checking.svelte";
   import { Editing } from "../lib/piece/editing.svelte";
@@ -365,7 +366,7 @@
   }
 
   function fromDesk(now: Mode) {
-    const left = surface?.leave() ?? { measure: null };
+    const left = surface?.leave() ?? { measure: null, part: null };
     const shownPreview = session?.preview ?? null;
     if (shownPreview) deskAt = shownPreview.page;
     const p = stand?.place();
@@ -373,10 +374,13 @@
     const stored = storedOf(shownPreview.origins, left.measure);
     if (p.surface === "score") {
       const page = entry.drawing?.pageOf(left.measure) ?? shownPreview.page;
-      if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored);
+      // (a bar of a printed part changed since the save has no place in the version yet: its page is known)
+      const known = shownPreview.printed?.length && shownPreview.origins[left.measure] === null ? page : null;
+      if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored, known);
     } else {
       if (pieceId) { const b = loadBookmark(pieceId); if (b) saveBookmark(pieceId, { ...b, bar: stored }); }
-      if ((shownPreview.scan_pages[left.measure] ?? p.page) !== p.page) stand?.goToBar(at, stored);
+      const own = stored === null ? null : pageOfBar(entry.version?.printed, left.part, stored);
+      if ((own ?? shownPreview.scan_pages[left.measure] ?? p.page) !== p.page) stand?.goToBar(at, stored, own);
     }
   }
 
@@ -590,10 +594,13 @@
     untrack(() => { c.delivered = v.id; c.checking.setVersion(v); });
   });
 
+  /** Where bars are on the original, as the reading of its pages says. */
+  const placeOf = (c: CheckOf, b: { part: string; measure: number; upTo: number }) =>
+    onScan(c.bars.boxes, b.part, b.measure, b.upTo, sameOf(c.checking.version.printed, b.part));
   /** The page of the original to show: the selected bar's, else the one shown. */
   function scanPageFor(c: CheckOf): number {
     const b = c.checking.bar;
-    return (b ? onScan(c.bars.boxes, b.part, b.measure, b.upTo)?.page : null) ?? c.checking.look?.scan?.page ?? scanPage;
+    return (b ? placeOf(c, b)?.page ?? pageOfBar(c.checking.version.printed, b.part, b.measure) : null) ?? c.checking.look?.scan?.page ?? scanPage;
   }
   let wantedScan = 0;
   async function showScan(page: number) {
@@ -705,7 +712,7 @@
   /** Where the bars selected are on the original, for the sidebar's picture of them. */
   const barPlace = $derived.by(() => {
     const b = checking?.bar;
-    return b && shownCheck ? onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo) : null;
+    return b && shownCheck ? placeOf(shownCheck, b) : null;
   });
   // What is marked on the original's page shown: what the selected doubt is
   // about, else the selected bar.
@@ -715,7 +722,7 @@
     const look = c.look?.index === c.selected ? c.look : null;
     const about = look && c.bar && c.version.doubts.find((d) => d.index === c.selected)?.measure === c.bar.measure ? marksOn(look, scanPage) : [];
     if (about.length) return about;
-    const b = c.bar, at = b && shownCheck ? onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo) : null;
+    const b = c.bar, at = b && shownCheck ? placeOf(shownCheck, b) : null;
     return at && at.page === scanPage ? [at.box] : [];
   });
   const pins = $derived((checking?.feedback?.remarks ?? []).filter((r) => r.page === scanPage && r.x !== null));
@@ -746,8 +753,8 @@
   });
   function showBar(b: { part: string; measure: number; upTo: number } | null) {
     if (!b || !shownCheck || !entry) return;
-    const there = onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo);
-    void (there && there.page !== scanPage ? showScan(there.page) : Promise.resolve()).then(() => tick()).then(() => layoutEl?.showMark());
+    const there = placeOf(shownCheck, b)?.page ?? pageOfBar(shownCheck.checking.version.printed, b.part, b.measure);
+    void (there && there !== scanPage ? showScan(there) : Promise.resolve()).then(() => tick()).then(() => layoutEl?.showMark());
     if (checkEditing) {
       const m = draftIndex(origins, b.measure), p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b.part) ?? 0);
       if (m !== null) void surface?.jumpTo(p, m);

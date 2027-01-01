@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, barIn, barNumbered, barRect, barUnder, bounds, drawnFor, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve, spansOf,
+  anchorAt, barIn, barRect, barUnder, bounds, drawnFor, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, placeIn, resolve, spansOf,
   scaledBy, SCAN_UNIT, spanBetween, topAt, touches,
   type Ink, type PageIndex, type ScoreAnchor, type ScoreView, type Span, type Stamp, type Text,
 } from "./marks";
@@ -63,6 +63,15 @@ describe("an anchor on the engraving", () => {
     expect(there.y).toBeCloseTo(0.28);
     const a = bounds(here), b = bounds(there);
     expect(a.x1 - a.x0).toBeCloseTo(b.x1 - b.x0);    // the same size, though the bar is wider
+  });
+
+  it("follows its own staff where each printed part has its own bars, the staff moved too", () => {
+    const of = (staff: number): ScoreAnchor => ({ ...(at(2) as ScoreAnchor), staff });
+    const apart = { ...later, maps: { v1: [0, 1, null, null], "v1/0": [0, 0, 0, 1, 0, 3, 0, 2], "v1/1": [0, 0, 0, 1, null, null, 0, 1] } };
+    expect(placeIn(apart, of(0))).toEqual({ measure: 3, staff: 0 });
+    expect(placeIn(apart, of(1))).toBeNull();
+    expect(placeIn(apart, { ...of(1), measure: 3 })).toEqual({ measure: 1, staff: 0 });
+    expect(placeIn(apart, of(2))).toBeNull();          // a staff it says nothing of: only what holds for all
   });
 
   it("has no place where its bar has no partner, and is listed, not dropped", () => {
@@ -254,10 +263,7 @@ describe("where a half-page turn cuts", () => {
 });
 
 describe("finding a bar", () => {
-  it("by its printed number, and its page by its place in the file", () => {
-    expect(barNumbered(index, " 5 ")).toBe(4);
-    expect(barNumbered(index, "99")).toBeNull();
-    expect(barNumbered({ ...index, numbers: ["1", "2", "1", "2"] }, "2", 2)).toBe(3);
+  it("its page by its place in the file", () => {
     expect(pageOfBar(index, 4)).toBe(2);
     expect(firstBarOn(index, 2)).toBe(4);
     expect(firstBarOn(index, 9)).toBeNull();

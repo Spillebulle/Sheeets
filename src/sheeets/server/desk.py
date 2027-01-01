@@ -146,6 +146,7 @@ def _kept_as(tree: ET.ElementTree) -> ET.ElementTree:
         out.text, out.tail = element.text, element.tail
         return out
     root = bare(tree.getroot())
+    root.attrib.pop(edits.APART, None)
     for child in tree.getroot():
         if child.tag != "part":
             root.append(copy.deepcopy(child))
@@ -274,6 +275,7 @@ def _marked_anew(tree: ET.ElementTree) -> ET.ElementTree:
     the marks of a saved version, each bar's attributes in the same order.
     Only the bars marked otherwise are written to, and nothing in a bar is
     gone through (70,000 elements on the stress part)."""
+    tree.getroot().attrib.pop(edits.APART, None)
     for part in tree.getroot().findall("part"):
         for at, bar in enumerate(part.findall("measure")):
             if _marked_otherwise(bar, at):
@@ -1123,5 +1125,8 @@ class Desk:
                 "numbers": [m.get("number") for m in root.find("part").findall("measure")]
                 if parts else [],
                 "flags": flagged(state),
+                # of several printed parts, each one's ids: an edit that goes
+                # through a whole score goes into one of them (`alone`)
+                "printed": page_spans.printed(spans, parts),
                 # the piece's details and its movements as the edits leave them
                 "front": front_matter.describe(tree), "scan_pages": scanned}

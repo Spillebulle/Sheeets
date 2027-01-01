@@ -40,7 +40,7 @@
   import { modeKey } from "../../lib/piece/modes";
   import type { Mode } from "../../lib/piece/route";
   import {
-    between, chordEnd, draftIndex, emptyHistory, findEvent, keyAction, keyName, lengthLine, nearest, neighbour, stillSelected,
+    between, chordEnd, draftIndex, emptyHistory, findEvent, inPrinted, keyAction, keyName, lengthLine, nearest, neighbour, stillSelected,
     LENGTHS, noteOps, pitchOf, placeAt, positionOf, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
   } from "../../lib/editor";
   import type { Autosave } from "../../lib/piece/autosave.svelte";
@@ -249,11 +249,11 @@
   });
 
   /** Before Play: a question closed, the queue left to run, and the bar the
-   *  selection is in (drawn, from 0), for Play to show. */
-  export function leave(): { measure: number | null } {
+   *  selection is in (drawn, from 0) and its part, for Play to show. */
+  export function leave(): { measure: number | null; part: string | null } {
     question = null; extending = false; gathering = false;
     listen?.stop();
-    return { measure: barAt?.measure ?? bars[0]?.measure ?? null };
+    return { measure: barAt?.measure ?? bars[0]?.measure ?? null, part: preview?.parts[barAt?.p ?? 0] ?? null };
   }
   /** To a bar of an instrument, selected (or the writing place there). */
   export function jumpTo(p: number, measure: number): Promise<unknown> { return queue(() => jump(p, measure)); }
@@ -300,9 +300,15 @@
     const stays = keep && pickedIds.some((id) => { const b = ahead.find((a) => id.startsWith(`n-${a.was.id.slice(2)}-`)); return !b || !!findEvent([b.now.bar], id); });
     return stays ? pickedIds : ahead[0].now.select;
   }
+  /** The parts a step of bars is for: of a stretch, each it reaches into, else the one selected. */
+  function partsChosen(step: Op[]): string[] {
+    const over = stretch && step.some((o) => "to_measure" in o || o.op === "delete-bars") ? rows.slice(stretch.top, stretch.bottom + 1).map((r) => r.p) : [barAt?.p ?? 0];
+    return over.flatMap((p) => preview?.parts[p] ?? []);
+  }
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
+    step = inPrinted(step, preview?.printed, () => partsChosen(step));
     timed("edit: asked");
     note = ""; session.note = "";
     const no = session.refusal(step);
@@ -1484,7 +1490,7 @@
             { name: "where", label: "Where", value: "after", options: [["after", `After bar ${barName(last)}`], ["before", `Before bar ${name}`], ["end", "At the end of the piece"]] }],
           go: (v) => {
             const n = count(v.count), at = v.where === "end" ? preview!.measures - 1 : v.where === "after" ? last : here, where = v.where === "before" ? "before" : "after";
-            if (n && n <= 500) answer(() => act(Array.from({ length: n }, () => ({ op: "insert-bar", measure: at, where })), { then: () => showing(where === "before" ? at : at + 1, n) }));
+            if (n && n <= 500) answer(() => act(Array.from({ length: n }, () => ({ op: "insert-bar", measure: at, where })), v.where === "end" && preview!.printed?.length ? {} : { then: () => showing(where === "before" ? at : at + 1, n) }));
           } };
         return;
       case "pickup":

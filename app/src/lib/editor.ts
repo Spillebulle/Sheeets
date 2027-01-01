@@ -58,6 +58,8 @@ export type Preview = {
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
   /** The first bar after the page, and what the parts are called. */
   through: number; names: string[]; shorts: string[];
+  /** The ids of each printed part, where the piece holds several (an editor or server from before says nothing). */
+  printed?: string[][];
   /** The first bar of each page drawn this way, from 0 (`desk.Desk.preview`). */
   starts: number[];
   /** How it was laid out, from an editor that can tell a page by its lines (`desk.Desk.settle`). */
@@ -68,6 +70,24 @@ export type Preview = {
 };
 
 export type Op = { op: string; part?: string; measure?: number; notes?: number[] } & Record<string, unknown>;
+
+/** The edits that go through every part of a score. */
+const WHOLE = new Set(["insert-bar", "duplicate-bar", "delete-bar", "delete-bars", "time", "key", "barline", "ending", "jump", "multi-rest", "pickup", "paste"]);
+
+/** A press's edits in a piece of several printed parts (`Preview.printed`): each
+ *  part is a paper of its own, so what would go through a whole score goes into
+ *  the ones chosen (`alone`, `edits._in_one_printed_part`).  `ids` are the parts
+ *  the selection is in.  Any other piece's edits come back as they are. */
+export function inPrinted(step: Op[], printed: string[][] | undefined, ids: () => string[]): Op[] {
+  if (!printed?.length || !step.some((o) => WHOLE.has(o.op))) return step;
+  return step.map((o) => {
+    if (!WHOLE.has(o.op) || (o.op === "key" && o.part)) return o;
+    const chosen = o.part ? [o.part] : ids(), alone = printed.filter((p) => p.some((id) => chosen.includes(id))).flat();
+    // (music of several staves laid over as many parts stays what it was)
+    if (o.op === "paste" && (!o.new || ((o.passage as { staves?: unknown[] } | undefined)?.staves?.length ?? 1) > alone.length)) return o;
+    return alone.length ? { ...o, alone } : o;
+  });
+}
 
 // ------------------------------------------------------------- the history
 

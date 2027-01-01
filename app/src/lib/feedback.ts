@@ -178,9 +178,10 @@ export function rangeUpTo(feedback: PieceFeedback, part: string, measure: number
 export type ScanBoxes = Record<string, Record<string, [number, number, number, number, number]>>;
 
 /** The place on the scan of the bars from `first` to `last`: the part's own,
- *  or where only another part's is known, that one's. */
-export function onScan(boxes: ScanBoxes, part: string, first: number, last = first): { page: number; box: [number, number, number, number] } | null {
-  for (const bars of [boxes[part], ...Object.values(boxes)]) {
+ *  or where only another part's is known, that one's; `of`, the parts that are
+ *  on the same paper where a piece holds several printed ones (`sameOf`). */
+export function onScan(boxes: ScanBoxes, part: string, first: number, last = first, of: string[] | null = null): { page: number; box: [number, number, number, number] } | null {
+  for (const bars of [boxes[part], ...(of ? of.map((p) => boxes[p]) : Object.values(boxes))]) {
     let found: [number, number, number, number, number] | null = null;
     for (let bar = first; bars && bar <= last; bar++) {
       const b = bars[bar];

@@ -210,12 +210,15 @@ export function firstStoredOn(e: Entry, page: number): number | null {
   return d.now(page)?.origins[k] ?? [...d.shown.values()][0]?.origins[k] ?? k;
 }
 
-/** The first drawn bar at or after `from` printed with this number, else the first anywhere. */
-export function barNamed(e: Entry, number: string, from: number): number | null {
-  const numbers = [...(e.drawing?.shown.values() ?? [])][0]?.numbers ?? [];
+/** Every drawn bar printed with this number: where the numbers begin again with a tune there are several. */
+export function barsNamed(e: Entry, number: string): number[] {
   const wanted = number.trim();
-  if (!wanted) return null;
-  const after = numbers.findIndex((n, i) => i >= from && n === wanted);
-  const k = after >= 0 ? after : numbers.indexOf(wanted);
-  return k >= 0 ? k : null;
+  if (!wanted) return [];
+  return ([...(e.drawing?.shown.values() ?? [])][0]?.numbers ?? []).flatMap((n, i) => (n === wanted ? [i] : []));
+}
+
+/** The first of them at or after `from`, else the first anywhere. */
+export function barNamed(e: Entry, number: string, from: number): number | null {
+  const all = barsNamed(e, number);
+  return all.find((k) => k >= from) ?? all[0] ?? null;
 }

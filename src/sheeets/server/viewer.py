@@ -50,7 +50,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import breaks, edits, front_matter, staff_text, texts
+from .. import breaks, edits, front_matter, part_maps, staff_text, texts
 from .. import notes as notes_mod
 from . import auth, one_page, render, standing
 from .store import Store
@@ -1577,10 +1577,21 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                              (version_id,)).fetchone()
         return ET.parse(store.blob_path(row["musicxml_sha"])) if row else None
 
-    def map_between(old: str, new: str) -> list[int | None]:
+    def pages_said(version_id: str) -> list:
+        """The sidecar's pages of a version: whose each is, in a piece of
+        several printed parts."""
+        with store.db(write=False) as db:
+            row = db.execute("SELECT doubts_sha FROM versions WHERE id = ?", (version_id,)).fetchone()
+        pages = json.loads(store.blob_path(row["doubts_sha"]).read_bytes()).get("pages") if row else None
+        return [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
+
+    def maps_between(old: str, new: str) -> dict[str, list[int | None]]:
         def make():
             a, b = tree_of(old), tree_of(new)
-            return bar_map(a, b) if a is not None and b is not None else []
+            if a is None or b is None:
+                return {old: []}
+            apart = part_maps.places(a, b, pages_said(old), pages_said(new))
+            return {old: bar_map(a, b)} if apart is None else part_maps.sent(old, apart)
         return maps.get((old, new), make)
 
     def described(row, device: auth.Device) -> dict:
@@ -1654,8 +1665,10 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             out["history"] = past
         if version:
             # Where the bars of every version that carries a marking are in
-            # the version being shown.
-            out["maps"] = {old: map_between(old, version) for old in others if old != version}
+            # the version being shown (of several printed parts, each
+            # staff's own besides: `part_maps.sent`).
+            out["maps"] = {key: bars for old in others if old != version
+                           for key, bars in maps_between(old, version).items()}
         return out
 
     @app.get("/api/pieces/{piece_id}/annotations")

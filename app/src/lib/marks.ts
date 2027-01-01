@@ -90,11 +90,20 @@ function boxOf(index: PageIndex, measure: number, staff: number): BoxRow | null 
   return by.get(`${at}/${staff}`) ?? first.get(at) ?? null;
 }
 
-/** Which bar of the version shown an anchor's bar is: itself on the version
- *  it was drawn on, its partner on another, null where it has none. */
+/** Which bar and staff of the version shown an anchor's are: themselves on the
+ *  version it was drawn on, their partners on another, null where they have none.
+ *  A piece of several printed parts has a map for each staff, two entries to a
+ *  bar: the staff it is on now, and the bar (`part_maps.sent` on the server). */
+export function placeIn(view: ScoreView, anchor: ScoreAnchor): { measure: number; staff: number } | null {
+  if (anchor.version === view.version) return anchor;
+  const own = view.maps[`${anchor.version}/${anchor.staff}`];
+  const measure = own ? own[2 * anchor.measure + 1] : view.maps[anchor.version]?.[anchor.measure];
+  return measure === null || measure === undefined ? null : { measure, staff: own ? own[2 * anchor.measure] ?? anchor.staff : anchor.staff };
+}
+
+/** The bar alone. */
 export function barIn(view: ScoreView, anchor: ScoreAnchor): number | null {
-  if (anchor.version === view.version) return anchor.measure;
-  return view.maps[anchor.version]?.[anchor.measure] ?? null;
+  return placeIn(view, anchor)?.measure ?? null;
 }
 
 /** Where an anchor is on the pages shown, or null where it has no place
@@ -103,9 +112,9 @@ export function resolve(anchor: Anchor, view: View): Spot | null {
   if (anchor.surface !== view.surface) return null;
   if (anchor.surface === "scan") return { page: anchor.page, x: anchor.x, y: anchor.y, unit: SCAN_UNIT };
   const score = view as ScoreView;
-  const measure = barIn(score, anchor);
-  if (measure === null) return null;
-  const box = boxOf(score.index, measure, anchor.staff);
+  const at = placeIn(score, anchor);
+  if (!at) return null;
+  const box = boxOf(score.index, at.measure, at.staff);
   if (!box) return null;
   const unit = score.index.unit;
   const [top] = band(box, unit);
@@ -344,17 +353,6 @@ export function foldAt(index: PageIndex | null, page: number, next: number, targ
     if (clear >= least && score > room) { room = score; best = f; }
   }
   return Math.round(best * 1000) / 1000;
-}
-
-/** The bar a printed number names: the first bar carrying it at or after
- *  `from`, else the first anywhere. */
-export function barNumbered(index: PageIndex, number: string, from = 0): number | null {
-  const wanted = number.trim();
-  if (!wanted) return null;
-  const after = index.numbers.findIndex((n, i) => i >= from && n === wanted);
-  if (after >= 0) return after;
-  const any = index.numbers.indexOf(wanted);
-  return any >= 0 ? any : null;
 }
 
 /** Every staff box of a bar on its page, as one rectangle (for marking a

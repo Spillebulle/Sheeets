@@ -31,7 +31,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from .. import __version__, decisions, dropped_bars, instruments
+from .. import __version__, decisions, dropped_bars, instruments, page_spans
 from ..review import numbered
 from ..review import order as reading_order
 from . import auth, builtin_sounds, choices, details, duplicate, editing, evidence, importer, jobs, measuring, offers, render, sounds
@@ -676,6 +676,19 @@ def create_app(settings: Settings) -> FastAPI:
     def report_of(row) -> dict:
         return numbered(json.loads(store.blob_path(row["doubts_sha"]).read_text(encoding="utf-8")))
 
+    def whose_pages(row, report: dict) -> dict:
+        """Of a piece of several printed parts, each one's ids and its own
+        pages of the original, [page, first bar, bars]: the app goes from a
+        bar to its page by them.  Nothing for any other piece."""
+        spans = [s for s in report.get("pages") or [] if isinstance(s, dict)]
+        if not page_spans.apart(spans):
+            return {}
+        ids = page_spans.ids_of(ET.parse(store.blob_path(row["musicxml_sha"])))
+        return {"printed": [
+            {"parts": mine, "pages": [[s.get("page"), s.get("first_measure"), s.get("measures")]
+                                      for s in spans if s.get("part") in mine]}
+            for mine in page_spans.printed(spans, ids)]}
+
     def doubts_of(row) -> list[dict]:
         return list(report_of(row).get("doubts", []))
 
@@ -726,6 +739,7 @@ def create_app(settings: Settings) -> FastAPI:
                 "doubts": doubts, "warnings": list(report.get("warnings", [])),
                 "readings": report.get("readings", {}),
                 "front_matter": report.get("front_matter"),
+                **whose_pages(row, report),
                 "has_preview": bool(row["preview_sha"])}
 
     @app.get("/api/versions/{version_id}/score/{page}.svg")

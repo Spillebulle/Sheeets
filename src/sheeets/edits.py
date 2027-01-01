@@ -70,6 +70,9 @@ _ORDER = ("grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "ti
 WAS, EDITED = "sheeets-was", "sheeets-edited"
 # A bar a take played on a keyboard was unsure how to write (`record.py`).
 UNSURE = "sheeets-unsure"
+# On the whole file: an edit went into one printed part of several, so its
+# bars and the others' have moved apart (`origins`).
+APART = "sheeets-apart"
 # What `EDITED` says of a bar that may be wider or narrower than it was, and
 # the edits that leave every bar as wide as it is.
 WIDER = "wider"
@@ -1552,7 +1555,8 @@ def _movement_mark(child: ET.Element) -> bool:
 
 def _put(part: ET.Element, at: int, fresh: ET.Element) -> None:
     """Put a bar in as measure `at`, numbered after the bar before it; the
-    numbers after it go up by one for as long as they followed on."""
+    numbers after it go up by one for as long as they followed on.  Where they
+    begin again (the next tune of a part, at 1) they are the page's and stay."""
     measures = part.findall("measure")
     before = measures[at - 1] if at > 0 else None
     later = measures[at:]
@@ -1572,13 +1576,13 @@ def _put(part: ET.Element, at: int, fresh: ET.Element) -> None:
     else:
         new = None if number is None else number + 1
     fresh.set("number", str(new) if new is not None else f"{before.get('number', '')}a")
-    last = new
+    last, was = new, number
     for node in later:
         value = _number(node)
-        if last is None or value is None or value > last:
+        if last is None or value is None or value > last or was is not None and value < was:
             break
         node.set("number", str(last + 1))
-        last += 1
+        last, was = last + 1, value
     if before is None:
         part.insert(list(part).index(later[0]) if later else len(part), fresh)
     else:
@@ -2052,6 +2056,8 @@ def apply(tree: ET.ElementTree, op: dict) -> Done:
     `Refused` the tree may be half changed: apply to a copy."""
     if not isinstance(op, dict) or op.get("op") not in _APPLY:
         raise Refused("There is no such edit.")
+    if op.get("alone"):
+        return _in_one_printed_part(tree, op)
     joined = signs.snapshot_rests(tree)
     done = _APPLY[op["op"]](tree, op)
     if op["op"] != "multi-rest":            # which is about the rest itself
@@ -2066,8 +2072,64 @@ def apply(tree: ET.ElementTree, op: dict) -> Done:
     return done
 
 
+def _in_one_printed_part(tree: ET.ElementTree, op: dict) -> Done:
+    """An edit that goes through every part of a score (a bar put in, a time
+    signature, a repeat), in one printed part of a file of several: `alone`
+    names the file's parts that are that one.  The others are papers of their
+    own, and a bar put into all was an empty bar in the middle of their music
+    (2027-01-01).  MusicXML wants every part as long: empty bars at the end
+    see to that, as where the file was made (`several_parts`)."""
+    named = op["alone"]
+    parts = [p for p in _parts(tree) if isinstance(named, list) and p.get("id") in named]
+    if not parts:
+        raise Refused("The reading has no such part.")
+    root = ET.Element(tree.getroot().tag, dict(tree.getroot().attrib))
+    root.extend(c for c in tree.getroot() if c.tag != "part" or c in parts)
+    others = [p for p in _parts(tree) if p not in parts]
+    op = {k: v for k, v in op.items() if k != "alone"}
+    if op["op"] == "insert-bar" and isinstance(op.get("measure"), int) and others:
+        # After bars that only fill the part up is after its own last bar.
+        bars = parts[0].findall("measure")
+        last = max((k for k, bar in enumerate(bars) if not _fills(bar)), default=0)
+        if last < op["measure"] < len(bars):
+            op = {**op, "measure": last, "where": "after"}
+    done = apply(ET.ElementTree(root), op)
+    if others:
+        staff_text.renumber(tree)           # counted over the whole file
+        _even_out(parts, others)
+        tree.getroot().set(APART, "1")
+    return done
+
+
+def _fills(bar: ET.Element) -> bool:
+    """Whether a bar holds nothing but its rest, as one that only makes a
+    part as long as the others: a printed part's own last bar has its barline."""
+    notes = bar.findall("note")
+    return bool(notes) and all(c.tag in ("attributes", "note", "backup") for c in bar) and all(
+        n.find("rest") is not None and n.find("rest").get("measure") == "yes" for n in notes)
+
+
+def _even_out(parts: list[ET.Element], others: list[ET.Element]) -> None:
+    """Make these parts and the others equally long again, at the end: bars
+    that only fill a part up go first, then such bars are put in."""
+    def size(side: list[ET.Element]) -> int:
+        return len(side[0].findall("measure"))
+    for longer, shorter in ((parts, others), (others, parts)):
+        while size(longer) > size(shorter) and all(_fills(p.findall("measure")[-1]) for p in longer):
+            for part in longer:
+                part.remove(part.findall("measure")[-1])
+        for part in shorter:
+            frame = frames(part)[-1]
+            for _ in range(size(longer) - len(part.findall("measure"))):
+                last = _number(part.findall("measure")[-1])
+                fresh = _empty_bar(frame)
+                fresh.set("number", str(last + 1) if last is not None else "")
+                part.append(fresh)
+
+
 def finish(tree: ET.ElementTree) -> ET.ElementTree:
     """Take the marks off: the file as it is to be written."""
+    tree.getroot().attrib.pop(APART, None)
     for measure in tree.getroot().iter("measure"):
         measure.attrib.pop(WAS, None)
         measure.attrib.pop(EDITED, None)
@@ -2075,12 +2137,21 @@ def finish(tree: ET.ElementTree) -> ET.ElementTree:
     return tree
 
 
-def origins(tree: ET.ElementTree) -> list[int | None]:
-    """For each bar now, its index in the version edited; None for a bar put in."""
+def origins(tree: ET.ElementTree, part: str | None = None) -> list[int | None]:
+    """For each bar now, its index in the version edited; None for a bar put in.
+
+    Where one printed part of several had a bar put in or taken out, the bars
+    of the others have not moved and one answer does not do: with no `part`
+    named, a bar that is not the same one in every part counts as put in, so
+    that nothing of the old file is ever taken for another bar's."""
     parts = _parts(tree)
     if not parts:
         return []
-    return [_int(m.get(WAS)) for m in parts[0].findall("measure")]
+    if part is None and tree.getroot().get(APART):
+        each = [origins(tree, p.get("id")) for p in parts]
+        return [at[0] if len(set(at)) == 1 else None for at in zip(*each)]
+    mine = parts[0] if part is None else next((p for p in parts if p.get("id") == part), parts[0])
+    return [_int(m.get(WAS)) for m in mine.findall("measure")]
 
 
 def _told(measure: ET.Element, frame: Frame) -> list[str]:
@@ -2175,7 +2246,7 @@ def record(parent: ET.ElementTree, tree: ET.ElementTree, ops: list[dict], said: 
                 entry["before"] = _told(old_measures[was], old_frames[was])
                 entry["stated_before"] = _stated(old_measures[was])
             bars.append(entry)
-    kept = {w for w in origins(tree) if w is not None}
+    kept = {w for p in _parts(tree) for w in origins(tree, p.get("id")) if w is not None}
     count = len(_parts(parent)[0].findall("measure")) if _parts(parent) else 0
     return {"format": 1, "parent": parent_id,
             "ops": [{**op, "said": text} for op, text in zip(ops, said)],
@@ -2187,8 +2258,10 @@ def follow_doubts(doubts: list[dict], parent: ET.ElementTree, tree: ET.ElementTr
     """Every doubt at the bar it was about after bars went in or came out: a
     doubt names its bar by index, and the indices have moved.  A doubt whose
     bar was taken out names no bar any more."""
-    now = {w: k for k, w in enumerate(origins(tree)) if w is not None}
-    if all(k == w for w, k in now.items()) and len(now) == len(origins(tree)) and \
+    each = {p.get("id"): {w: k for k, w in enumerate(origins(tree, p.get("id"))) if w is not None}
+            for p in (_parts(tree) if tree.getroot().get(APART) else _parts(tree)[:1])}
+    now = next(iter(each.values()), {})
+    if not tree.getroot().get(APART) and all(k == w for w, k in now.items()) and len(now) == len(origins(tree)) and \
             len(now) == (len(_parts(parent)[0].findall("measure")) if _parts(parent) else 0):
         return [dict(d) for d in doubts]
     old = {p.get("id"): [m.get("number") for m in p.findall("measure")] for p in _parts(parent)}
@@ -2200,7 +2273,7 @@ def follow_doubts(doubts: list[dict], parent: ET.ElementTree, tree: ET.ElementTr
         index = doubt.get("measure")
         if isinstance(index, int):
             part = doubt.get("part") if doubt.get("part") in new else first
-            at = now.get(index)
+            at = each.get(part, now).get(index)
             if at is None:
                 doubt["measure"] = doubt["number"] = None
             else:
@@ -2212,7 +2285,7 @@ def follow_doubts(doubts: list[dict], parent: ET.ElementTree, tree: ET.ElementTr
     return out
 
 
-def spans(pages: list[dict], tree: ET.ElementTree) -> list[dict]:
+def spans(pages: list[dict], tree: ET.ElementTree, part: str | None = None) -> list[dict]:
     """The sidecar's pages ({"page", "first_measure", "measures"}) for the
     file after an edit: a bar put in belongs to the page of the bar before it."""
     if page_spans.apart(pages):         # each printed part counts its own bars
@@ -2220,9 +2293,9 @@ def spans(pages: list[dict], tree: ET.ElementTree) -> list[dict]:
         for part in {span.get("part") for span in pages}:
             mine = [k for k, span in enumerate(pages) if span.get("part") == part]
             alone = [{key: v for key, v in pages[k].items() if key != "part"} for k in mine]
-            made.update(zip(mine, spans(alone, tree)))
+            made.update(zip(mine, spans(alone, tree, part)))
         return [{**made[k], "part": span.get("part")} for k, span in enumerate(pages)]
-    was = origins(tree)
+    was = origins(tree, part)
 
     def page_of(index: int | None) -> int | None:
         if index is None:
@@ -2239,6 +2312,12 @@ def spans(pages: list[dict], tree: ET.ElementTree) -> list[dict]:
     if held and held[0] is None:
         first = next((k for k in held if k is not None), 0)
         held = [first if k is None else k for k in held]
+    if part is not None:            # the empty bars that fill a printed part up are on no page of it
+        bars = _part(tree, part).findall("measure")
+        for k in range(len(bars) - 1, -1, -1):
+            if page_of(was[k]) is not None or not _fills(bars[k]):
+                break
+            held[k] = None
     out = []
     for k, span in enumerate(pages):
         mine = [i for i, h in enumerate(held) if h == k]

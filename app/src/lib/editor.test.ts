@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  inPrinted,
   TEXT_KINDS, textOp, between, chordEnd, draftIndex, dropFrom, emptyHistory, flagLine, flat, keyAction, lengthLine,
   loadLegacyDraft, nearest, neighbour, noteOps, parseId, pitchOf, placeAt, positionAt, positionOf, push,
   quarters, redo, shared, undo, type Bar, type Ev, type Op,
@@ -287,5 +288,26 @@ describe("the keys", () => {
     expect(keyAction({ key: "q" })).toEqual({ do: "cue" });
     expect(keyAction({ key: "Tab" })).toBeNull();
     expect(keyAction({ key: "f", ctrlKey: true })).toBeNull();
+  });
+});
+
+describe("an edit in a piece of several printed parts", () => {
+  const printed = [["P1"], ["P2", "P3"]];
+  it("goes into the part chosen where it would go through a whole score", () => {
+    expect(inPrinted([{ op: "insert-bar", measure: 3 }], printed, () => ["P3"])).toEqual([{ op: "insert-bar", measure: 3, alone: ["P2", "P3"] }]);
+    expect(inPrinted([{ op: "delete-bars", measure: 3, to_measure: 4 }], printed, () => ["P1", "P2"])[0].alone).toEqual(["P1", "P2", "P3"]);
+  });
+  it("is left as it is in every other piece, and where it names its part", () => {
+    const bar = [{ op: "insert-bar", measure: 3 }], note = [{ op: "move", part: "P2", measure: 1, steps: 1 }], key = [{ op: "key", part: "P2", measure: 1, fifths: 1 }];
+    const never = () => { throw new Error("not asked"); };
+    expect(inPrinted(bar, [], never)).toBe(bar);
+    expect(inPrinted(bar, undefined, never)).toBe(bar);
+    expect(inPrinted(note, printed, never)).toBe(note);
+    expect(inPrinted(key, printed, never)).toEqual(key);
+  });
+  it("lays music of more staves than the part has over the parts below it, as before", () => {
+    const over = { op: "paste", part: "P1", measure: 1, new: "after", passage: { staves: [1, 2] } };
+    expect(inPrinted([over], printed, () => ["P1"])).toEqual([over]);
+    expect(inPrinted([{ ...over, passage: { staves: [1] } }], printed, () => ["P1"])[0].alone).toEqual(["P1"]);
   });
 });

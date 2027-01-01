@@ -46,6 +46,18 @@ def ids_of(tree: ET.ElementTree) -> list[str]:
     return [part.get("id", "") for part in tree.getroot().findall("part")]
 
 
+def printed(spans: Sequence, ids: Sequence[str]) -> list[list[str]]:
+    """The ids of each printed part, in the file's order; none where the file
+    is a score or a part like any other."""
+    firsts = {_said(span, "part") for span in spans} if apart(spans) else set()
+    out: list[list[str]] = []
+    for one in ids if firsts else ():
+        if one in firsts or not out:
+            out.append([])
+        out[-1].append(one)
+    return out
+
+
 def view(tree: ET.ElementTree, span: Any) -> ET.ElementTree:
     """The file as this page sees it: the parts it is of and no other, the
     very same elements, so that what is written there is written in the file."""
