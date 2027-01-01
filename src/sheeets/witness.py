@@ -62,8 +62,23 @@ def readings(folder: str | Path, spans: Sequence) -> dict[int, dict]:
         except (OSError, ValueError):
             continue
         if isinstance(reading, dict):
-            out[span.page] = reading
+            out[span.page] = _on_their_staves(reading, path)
     return out
+
+
+def _on_their_staves(reading: dict, path: Path) -> dict:
+    """`reading` with its notes on the staves they stand on, where beams go from
+    one staff to another (`other_staff`, which needs each token's box)."""
+    from . import other_staff, rhythm
+
+    if not other_staff.may_be(reading):
+        return reading
+    found = sorted((path.parent.parent / "pages").glob(f"{path.name[:-len('.reading.json')]}.dets_*.json"),
+                   key=lambda p: p.stat().st_mtime)
+    try:
+        return other_staff.measured(rhythm.boxed(reading, json.loads(found[-1].read_text(encoding="utf-8"))))
+    except (IndexError, OSError, ValueError):
+        return reading
 
 
 def _value(token: dict, name: str):

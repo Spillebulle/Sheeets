@@ -421,6 +421,26 @@ def test_a_count_read_over_one_part_only_is_said_not_written():
     assert "10, nothing" in doubts[0]["detail"]
 
 
+def test_two_staves_that_say_the_same_speak_for_one_that_shows_nothing():
+    """A score of three percussion staves prints each count three times; one
+    block not made out cost five of its first ten rests (2027-01-01)."""
+    from sheeets.rest_cells import Cell
+
+    def cell(count, signs=None, number=None):
+        return [Cell(count, (0.0, 0.0, 1.0, 1.0), thick=False, signs=signs, number=number)]
+
+    bars = [ET.fromstring("<measure><note><rest/></note></measure>")]
+    two, sure = cell(2, 2), cell(2, 2, 2)
+    agreed = rest_counts._agreed_on
+    assert agreed([two, None, two], bars) == [two, two, two]
+    assert agreed([sure, None], bars) == [sure, sure]
+    assert agreed([two, cell(1), two], bars) == [two, two, two]
+    for cells in ([two, None], [two, cell(3, 3), two], [None, None]):
+        assert agreed(cells, bars) == cells
+    played = [ET.fromstring("<measure><note><pitch/></note></measure>")]
+    assert agreed([two, None, two], played) == [two, None, two]
+
+
 def test_the_count_under_the_staff_is_looked_for_too(monkeypatch):
     """count_over reads both sides; the nearer number stands."""
     from sheeets import barnum

@@ -102,3 +102,32 @@ def test_heads_that_cannot_be_told_apart_are_said_and_left(monkeypatch):
     found = _mend(reading, tree, monkeypatch)
     assert _written(tree) == [("A-1", "2")]
     assert [(d["kind"], d["resolved"]) for d in found] == [("detections-differ", "")]
+
+
+def test_a_bar_of_such_beams_is_laid_out_from_its_columns(monkeypatch):
+    """Upper note, lower chord, upper note, lower chord, each an eighth: the
+    lower staff's second chord stood at the upper staff's second note, and
+    a head of the first was not written (2027-01-01)."""
+    upper = [_head(100, 0, -7, -7), _head(200, 0, -7, -7)]
+    lower = [_head(150, 1, 1, -21), _head(150, 1, 5, -17), _head(250, 1, 1, -24), _head(250, 1, 5, -24)]
+    beams = [_token("beam", [105, 160, 156, 170]), _token("beam", [205, 160, 256, 170])]
+    for token in (*upper, *lower):
+        token["dots"] = {"v": 0}
+        token["stem"] = "down" if token in upper else "up"
+    tree = _file([_note("B3", 1), _note("B3", 1), "<backup><duration>2</duration></backup>",
+                  "<direction><direction-type><words>x</words></direction-type></direction>",
+                  _note("D0", 2, "5"), _note("F0", 2, "5", chord=True), _note("A-1", 2, "5")])
+    _mend(_reading([*upper, *beams], lower), tree, monkeypatch)
+    assert _written(tree) == [("Bb3", "1"), ("Eb3", "2"), ("Bb3", "2"), ("Bb3", "1"), ("Eb3", "2"), ("Bb3", "2")]
+    notes = tree.findall(".//note")
+    assert [n.find("chord") is not None for n in notes] == [False, False, True, False, False, True]
+    assert [n.findtext("beam") for n in notes] == ["begin", "end", None, "begin", "end", None]
+    assert tree.find(".//backup") is None and len(tree.findall(".//direction")) == 1
+
+
+def test_a_bar_with_a_rest_in_it_is_not_laid_out(monkeypatch):
+    rest = {**_token("rest_eighth", [200.0, 110.0, 210.0, 130.0]), "pos": {"v": 0, "p": 1.0}}
+    reading = _reading([_head(100, 0, -8, -8), rest], [_head(150, 1, 1, -21)])
+    tree = _file([_note("B3", 1), "<backup><duration>1</duration></backup>", _note("D0", 2, "5")])
+    _mend(reading, tree, monkeypatch)
+    assert _written(tree) == [("Bb3", "1"), ("Eb3", "2")] and tree.find(".//backup") is not None

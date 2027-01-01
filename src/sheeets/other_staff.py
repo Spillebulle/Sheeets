@@ -22,13 +22,15 @@ Pure functions over a reading with boxes and a tree.
 
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from . import notes as notes_mod
-from . import score_xml, witness
+from . import score_xml, stems, witness
 from .frame import _ACCIDENTALS
-from .same_clef import _place, _to, middle
+from .one_line import _place, _spell
+from .same_clef import _to, middle
 
 LEAST = 7           # steps between the height given and the head's: a misjudged height is 1 or 2 off
 FAR, ON = 13, 10    # a note is another staff's at this many steps from its own and this near the other
@@ -39,6 +41,15 @@ def _is_note(token: dict) -> bool:
     return str(witness._value(token, "cls") or "").startswith("note_")
 
 
+def may_be(reading: dict) -> bool:
+    """Whether a page has systems of several staves and a note given a height
+    far off its staff: what every other page is passed over by."""
+    staves, systems = reading.get("staves") or 0, reading.get("systems") or 0
+    return bool(systems and staves > systems and not staves % systems) and any(
+        isinstance(t, dict) and _is_note(t) and abs(witness._value(t, "pos") or 0) >= FAR
+        for t in (reading.get("tokens") or {}).values())
+
+
 def measured(reading: dict) -> dict:
     """`reading` (tokens with boxes) with each such note's `pos` set to its
     place on the staff it stands on, and the note among that staff's tokens;
@@ -47,14 +58,11 @@ def measured(reading: dict) -> dict:
     from .recognize.engines import opens_line
     from .rest_counts import lines_of
 
-    staves, systems = reading.get("staves") or 0, reading.get("systems") or 0
-    if not systems or staves <= systems or staves % systems:
+    if not may_be(reading):
         return reading
-    size = staves // systems
-    tokens = reading.get("tokens") or {}
-    if not any(isinstance(t, dict) and _is_note(t) and "box" in t
-               and abs(witness._value(t, "pos") or 0) >= LEAST for t in tokens.values()):
-        return reading
+    staves = reading["staves"]
+    size = staves // reading["systems"]
+    tokens = reading["tokens"]
     lines = lines_of(reading)
     bars: list[list[list[tuple[str, dict]]]] = []       # row -> bar -> its tokens, the bar's own first
     before: list[tuple[str, dict]] = []
@@ -101,6 +109,7 @@ def measured(reading: dict) -> dict:
                 if not isinstance(token, dict) or not _is_note(token) or "box" not in token or "was" in token:
                     continue
                 given, here = witness._value(token, "pos") or 0, _height(token["box"], lines[row])
+                bar[k] = (key, {**token, "sign": _sign_of(token["box"], lines[row][1], signs)})
                 if abs(given - here) >= OFF and (token["pos"].get("p") or 1.0) < UNSURE \
                         and round(here) != given:
                     bar[k] = (key, {**token, "was": (0, given), "sign": _sign_of(token["box"], lines[row][1], signs),
@@ -167,35 +176,41 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         here = witness.staves_on(staves, span)
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         bars = witness.tokens_by_bar(reading, len(here), printed, here) or {}
-        moved: dict[tuple[str, int], list[tuple[int, int, dict]]] = {}
-        for (row, index), tokens in bars.items():
-            for token in tokens:
-                if isinstance(token.get("was"), tuple):
-                    moved.setdefault((here[row][0].get("id", ""), index), []).append(
-                        (row - token["was"][0], row, token))
+        by_bar: dict[tuple[str, int], list[tuple[int, dict]]] = {}
+        for (row, index), tokens in sorted(bars.items()):
+            by_bar.setdefault((here[row][0].get("id", ""), index), []).extend((row, t) for t in tokens)
         done: dict[str, list[int]] = {}
         left: dict[str, list[int]] = {}
         count: dict[str, int] = {}
-        for (name, index), tokens in sorted(moved.items(), key=lambda one: one[0][1]):
-            part = next(p for p in parts if p.get("id", "") == name)
-            pairs = _pairs(part.findall("measure")[index], tokens, here,
-                           lambda number: (held.get((name, number)) or {}).get(index))
-            if pairs is None:
-                left.setdefault(name, []).append(index)
+        for (name, index), tokens in sorted(by_bar.items(), key=lambda one: one[0][1]):
+            moved = [(row - token["was"][0], row, token) for row, token in tokens
+                     if isinstance(token.get("was"), tuple)]
+            if not moved:
                 continue
-            for note, number, by, sign in pairs:
+            part = next(p for p in parts if p.get("id", "") == name)
+            measure = part.findall("measure")[index]
+
+            def clef_of(number: int) -> str | None:
+                return (held.get((name, number)) or {}).get(index)
+
+            pairs = _pairs(measure, moved, here, clef_of)
+            for note, number, by, sign in pairs or ():
                 _to(note, by, False)
                 if sign:
                     rhythm._set(note, "accidental", _ACCIDENTALS[sign][1], _BEFORE)
                 if len(here) > 1:
                     score_xml.put_staff(note, number)
-            _sounds(part.findall("measure")[index], _fifths(part, index))
-            count[name] = count.get(name, 0) + len(pairs)
+            laid = _laid_out(measure, tokens, here, clef_of, _length(part, index),
+                             rhythm._divisions(part, index))
+            if pairs is None and not laid:
+                left.setdefault(name, []).append(index)
+                continue
+            _sounds(measure, _fifths(part, index))
+            count[name] = count.get(name, 0) + len(moved)
             done.setdefault(name, []).append(index)
         for name, at in done.items():
             doubts.append(_said(tree, span, name, at, count[name]))
-        for name, at in left.items():
-            doubts.append(_said(tree, span, name, at, None))
+        doubts += [_said(tree, span, name, [index], None) for name, at in left.items() for index in at]
     return doubts
 
 
@@ -227,6 +242,190 @@ def _pairs(measure: ET.Element, tokens: Sequence[tuple[int, int, dict]],
                         middle(under) + (witness._value(token, "pos") or 0) - middle(clef) - was,
                         token.get("sign")))
     return out
+
+
+def _length(part: ET.Element, index: int) -> Fraction | None:
+    """A bar's length in quarters, by the time in force."""
+    found = None
+    for measure in part.findall("measure")[:index + 1]:
+        for time in measure.findall("attributes/time"):
+            try:
+                found = Fraction(int(time.findtext("beats") or ""), int(time.findtext("beat-type") or "")) * 4
+            except (ValueError, ZeroDivisionError):
+                found = None
+    return found
+
+
+def _laid_out(measure: ET.Element, tokens: Sequence[tuple[int, dict]],
+              here: Sequence[tuple[ET.Element, int]], clef_of, length: Fraction | None,
+              divisions: int) -> bool:
+    """Write a bar whose beams go between the staves as the one voice it is:
+    the heads over one another are struck together, one such column after
+    another, where the columns at their printed values fill the bar and nothing
+    else is in it.  Half the bars of two printed pages (2027-01-01) had a chord
+    of the lower staff beside the next note of the upper.  The heads' own notes
+    are kept with all that hangs on them, and a head the engine boxed and did
+    not write is written.  False, and nothing touched, where the bar is not so."""
+    from . import rhythm
+
+    heads, beams = [], []
+    for row, token in tokens:
+        name = str(witness._value(token, "cls") or "")
+        if witness._real(token) < witness.REAL:
+            continue
+        if name.startswith(("rest_", "mRest", "multiRest", "tuplet", "mRpt", "note_")) and (
+                not _is_note(token) or "box" not in token):
+            return False
+        if _is_note(token):
+            heads.append((row, token))
+        elif name == "beam" and "box" in token:
+            beams.append(token["box"])
+    notes = [n for n in measure.findall("note") if n.find("rest") is None]
+    if not heads or length is None or len(notes) > len(heads) or any(
+            n.find("grace") is not None or n.find("time-modification") is not None or n.find("pitch") is None
+            for n in notes) or any(t.get("sign") is None and "sign" not in t for _r, t in heads) \
+            or any(here[row][0] is not here[heads[0][0]][0] or clef_of(here[row][1]) in (None, "percussion")
+                   for row, _t in heads):
+        return False
+    wide = sorted(t["box"][2] - t["box"][0] for _r, t in heads)[len(heads) // 2]
+    columns: list[list[tuple[int, dict]]] = []
+    for row, token in sorted(heads, key=lambda one: one[1]["box"][0]):
+        if columns and token["box"][0] - columns[-1][0][1]["box"][0] < 0.7 * wide:
+            columns[-1].append((row, token))
+        else:
+            columns.append([(row, token)])
+    values = [{(str(witness._value(t, "cls"))[5:], int(witness._value(t, "dots") or 0)) for _r, t in column}
+              for column in columns]
+    if any(len(value) != 1 for value in values) or len(columns) < 2:
+        return False
+    values = [value.pop() for value in values]
+    if any(name not in stems.LENGTH for name, _dots in values):
+        return False
+    lengths = [stems.LENGTH[name] * (2 - Fraction(1, 2 ** dots)) for name, dots in values]
+    if sum(lengths) != length or any((each * divisions).denominator != 1 for each in lengths):
+        return False
+
+    def place(row: int, token: dict) -> int:
+        return middle(clef_of(here[row][1])) + (witness._value(token, "pos") or 0)
+
+    others = _beside(measure)
+    pool = list(notes)
+    made: dict[int, ET.Element] = {}
+    for exact in (True, False):         # its own note first; then any left over
+        for column in columns:
+            for row, token in column:
+                if id(token) in made:
+                    continue
+                own = next((n for n in pool if not exact or (
+                    int(n.findtext("staff") or 1) == here[row][1]
+                    and _place(n.findtext("pitch/step") or "", n.findtext("pitch/octave") or "")
+                    == place(row, token))), None)
+                if own is not None:
+                    pool.remove(own)
+                    made[id(token)] = own
+    boxed = sum(1 for _r, t in heads if t["sign"])
+    printed = sum(1 for _r, t in tokens if witness._value(t, "cls") in _ACCIDENTALS
+                  and witness._real(t) >= witness.REAL)
+    levels = [_beams(columns, k, beams, values) for k in range(len(columns))]
+    fresh: list[ET.Element] = []
+    starts: list[int] = []
+    at = Fraction(0)
+    for k, column in enumerate(columns):
+        starts.append(int(at * divisions))
+        for n, (row, token) in enumerate(sorted(column, key=lambda one: place(*one))):
+            note = made.get(id(token))
+            if note is None:
+                note = ET.Element("note")
+            for tag in ("chord", "rest", "pitch", "duration", "voice", "type", "dot", "stem", "staff", "beam"):
+                for old in note.findall(tag):
+                    note.remove(old)
+            if n:
+                ET.SubElement(note, "chord")
+            pitch = ET.SubElement(note, "pitch")
+            step, octave = _spell(place(row, token))
+            ET.SubElement(pitch, "step").text, ET.SubElement(pitch, "octave").text = step, octave
+            ET.SubElement(note, "duration").text = str(int(lengths[k] * divisions))
+            ET.SubElement(note, "voice").text = "1"
+            ET.SubElement(note, "type").text = values[k][0]
+            for _ in range(values[k][1]):
+                ET.SubElement(note, "dot")
+            if token.get("stem"):
+                ET.SubElement(note, "stem").text = token["stem"]
+            if boxed >= printed or token["sign"]:       # every sign on the page is some head's here
+                rhythm._set(note, "accidental", _ACCIDENTALS[token["sign"]][1] if token["sign"] else None, ())
+            ET.SubElement(note, "staff").text = str(here[row][1])
+            for level, text in enumerate(levels[k] if not n else (), start=1):
+                beam = ET.SubElement(note, "beam", number=str(level))
+                beam.text = text
+            note[:] = sorted(note, key=lambda child: _ORDER.index(child.tag) if child.tag in _ORDER else len(_ORDER))
+            fresh.append(note)
+        at += lengths[k]
+    _put(measure, fresh, starts, others)
+    return True
+
+
+_ORDER = ("grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "tie", "instrument", "voice",
+          "type", "dot", "accidental", "time-modification", "stem", "notehead", "notehead-text", "staff",
+          "beam", "notations", "lyric", "play")
+
+
+def _beams(columns, k: int, beams: Sequence[Sequence[float]], values) -> list[str]:
+    """What each of a column's beams does there, from the boxes of the beams."""
+    def under(j: int) -> set[int]:
+        if not 0 <= j < len(columns):
+            return set()
+        x1, x2 = min(t["box"][0] for _r, t in columns[j]), max(t["box"][2] for _r, t in columns[j])
+        return {n for n, b in enumerate(beams) if b[0] - 0.5 * (x2 - x1) <= (x1 + x2) / 2 <= b[2] + 0.5 * (x2 - x1)}
+
+    def many(j: int) -> int:
+        return max(0, stems.VALUES.index(values[j][0]) - stems.VALUES.index("quarter")) \
+            if 0 <= j < len(columns) else 0
+
+    before, after = under(k) & under(k - 1), under(k) & under(k + 1)
+    out = []
+    for level in range(1, many(k) + 1):
+        left, right = bool(before) and many(k - 1) >= level, bool(after) and many(k + 1) >= level
+        if not before and not after:
+            break
+        out.append("continue" if left and right else "end" if left else "begin" if right
+                   else "backward hook" if before else "forward hook")
+    return out
+
+
+def _beside(measure: ET.Element) -> list[tuple[int, ET.Element]]:
+    """What stands among a bar's music and is none of it, each at its time."""
+    at, out = 0, []
+    for child in measure:
+        if child.tag in ("note", "backup", "forward"):
+            if child.find("chord") is None:
+                length = score_xml._count(child.findtext("duration"))
+                at += -length if child.tag == "backup" else length
+        elif child.tag not in ("print", "barline") and not (child.tag == "attributes" and not at):
+            out.append((at, child))
+    return sorted(out, key=lambda one: one[0])
+
+
+def _put(measure: ET.Element, notes: Sequence[ET.Element], starts: Sequence[int],
+         others: list[tuple[int, ET.Element]]) -> None:
+    """`notes` in place of the measure's music; `others` (`_beside`) stay at
+    their time, before the note struck then or after it."""
+    for child in list(measure):
+        if child.tag in ("note", "backup", "forward") or any(child is one for _at, one in others):
+            measure.remove(child)
+    where = next((k for k, child in enumerate(measure)
+                  if child.tag == "barline" and child.get("location", "right") == "right"), len(measure))
+    column = -1
+    for note in notes:
+        if note.find("chord") is None:
+            column += 1
+            while others and others[0][0] <= starts[column]:
+                measure.insert(where, others.pop(0)[1])
+                where += 1
+        measure.insert(where, note)
+        where += 1
+    for _at, child in others:
+        measure.insert(where, child)
+        where += 1
 
 
 def _fifths(part: ET.Element, index: int) -> int:
@@ -283,7 +482,7 @@ def _said(tree, span, part: str, at: list[int], count: int | None) -> dict:
     measures = next(p for p in tree.getroot().findall("part") if p.get("id", "") == part).findall("measure")
     names = ", ".join(str(measures[k].get("number")) for k in at)
     base = {"page": span.page, "part": part, "staff": None, "measure": at[0],
-            "number": measures[at[0]].get("number"), "bars": at}
+            "number": measures[at[0]].get("number")}
     if count is not None:
         return {**base, "kind": "written-as-printed", "resolved": "written where the heads stand",
                 "detail": f"{count} note(s) on this page under beams that go from one staff to the "
@@ -291,4 +490,4 @@ def _said(tree, span, part: str, at: list[int], count: int | None) -> dict:
                           f"are written where their heads stand (bars {names})"}
     return {**base, "kind": "detections-differ", "resolved": "",
             "detail": "notes under beams that go from one staff to the other were read at their "
-                      f"height over the other staff, and are octaves off in the reading (bars {names})"}
+                      f"height over the other staff, and are octaves off in the reading"}
