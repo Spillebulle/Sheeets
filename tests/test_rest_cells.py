@@ -259,3 +259,14 @@ def test_a_bar_whose_barline_has_no_place_ends_after_what_was_read_in_it():
     tokens = [token("multiRest", 60, 250), token("dynam_f", 400, 420)]
     assert rest_cells.end_of(tokens, 10.0, []) == 250
     assert rest_cells.end_of(tokens, 10.0, [300.0]) == 300
+
+
+def test_a_number_read_as_a_note_with_no_place_leaves_its_thick_line_a_rest():
+    """Three right rests of the owner's parts are so (2027-01-01)."""
+    number = number_as_note(155)
+    del number["box"]
+    tokens = [number, barline(300)]
+    thick, read = [(60, 250)], lambda box: 8
+    assert [c.count for c in rest_cells.of_bar(tokens, 10, TOP, SPACE, thick, read)] == [8]
+    beside = [number, barline(300), token("mRest_measure", 440, 460), barline(600)]
+    assert rest_cells.of_bar(beside, 10, TOP, SPACE, thick, read) is None

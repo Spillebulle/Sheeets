@@ -22810,9 +22810,11 @@ straight by its barlines was tried first and failed: the paper curls.
 the detector's answers for. A double barline without one left the next bar
 beginning a bar too early, with the thick line of the rest before it inside, and
 the whole note in it had no place either: a cymbal was written over as a rest of
-2 (sv-149), in a bar that had been right. A note without a place is music all
-the same, and a bar whose barline has none ends after the last thing read in it
-(`rest_cells.end_of`).
+2 (sv-149), in a bar that had been right. A bar whose barline has no place ends
+after the last thing read in it (`rest_cells.end_of`), and a note without a
+place is music all the same wherever a cell shows no thick line. *Tried and
+failed:* refusing any bar with such a note lost three right rests, whose number
+was the note.
 
 **A count nobody could read, and boxed bar numbers** (`rest_by_marks`). Where a
 part boxes the bar's own number, every one after an unread rest is off by the

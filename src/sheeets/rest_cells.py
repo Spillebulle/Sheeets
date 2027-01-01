@@ -174,9 +174,11 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
     this staff.  `read` gives the number over a line in a box, `signs_in`
     what the old signs between two barlines count (`rest_signs.count`)."""
     edges = [x for x in barlines(tokens, space, top if signs_in else None) if x > left + space]
-    if not edges or any("box" not in t and witness._real(t) >= REAL
-                        and _cls(t).startswith(("note_", "rest_")) for t in tokens):
-        return None                 # no end, or music somewhere in it that has no place
+    if not edges:
+        return None
+    # music somewhere in the bar that has no place: the number over a thick line, or it is no rest
+    unplaced = any("box" not in t and witness._real(t) >= REAL
+                   and _cls(t).startswith(("note_", "rest_")) for t in tokens)
     middle = top + 2 * space
     signs = [tuple(t["box"]) for t in tokens
              if "box" in t and _cls(t).startswith("multiRest") and witness._real(t) >= REAL]
@@ -194,6 +196,8 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
         if not here:
             if b - a < 2 * space:
                 continue            # two strokes of one barline
+            if unplaced:
+                return None
             old = signs_in(a, b, [t["box"] for t in tokens if "box" in t
                                   and _cls(t).startswith(rest_signs.BESIDE)
                                   and a - space < _middle(t)[0] < b + space]) \
