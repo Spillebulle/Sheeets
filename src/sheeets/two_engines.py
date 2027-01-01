@@ -2997,6 +2997,7 @@ def read_with_two_engines(
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
         empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
+        holes_said(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
@@ -3754,6 +3755,26 @@ def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[Pa
     doubts[:] = told
     doubts.extend(Doubt(**fields) for fields in found)
     say(f"bars nothing was read in: {len(found)} doubt(s)")
+
+
+def holes_said(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
+               warnings: list[str], say) -> None:
+    """Part of a bar nothing was read in, filled as the like bars of the piece
+    and always asked about (`holes`, which has the rule).  After every step
+    that fills a bar from the original.  On a copy: a failure leaves both."""
+    from . import holes
+
+    try:
+        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+        found = holes.as_printed(trial, spans, told)
+    except Exception as exc:
+        warnings.append(f"the bars partly read were not looked for ({exc})")
+        return
+    tree._setroot(trial.getroot())
+    doubts[:] = told
+    doubts.extend(Doubt(**fields) for fields in found)
+    if found:
+        say(f"bars part of which was not read: {len(found)} doubt(s)")
 
 
 def end_lines_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],

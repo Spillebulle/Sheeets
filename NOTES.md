@@ -23277,3 +23277,24 @@ the same; of the other two one (sv-012) says its lines are wrong and one has one
 
 On the scans 600 bars were short of the printed numbers and none is now. Not looked at yet: the
 nine more that differ on drawn pages (bk-056 five, bk-102 two, bk-054 and bk-119 one each).
+
+## Right bars, not fewer questions (2027-01-01, evening)
+
+The owner's words for this round: the goal is to be more correct, not to ask less.  The
+measure is bars that are right against a known answer.
+
+**Holes** (`holes.py`).  A bar in which the first engine left a stretch unread (a `<forward>`,
+or a rest not drawn) and nothing filled it.  Against the drawing of the pieces read as pictures:
+60 such bars that could be judged on clean pictures and 62 on damaged ones, **right: 0**; 28 and
+32 of them had no open doubt.  On the owner's pieces 311 had none.  So such a bar always has an
+open doubt.  And where other bars of the piece (same clef, same time) hold all that was read, at
+its beats, and fill the hole exactly and all alike, what they hold was the printed bar 17 times
+of 17 judged; written in, the doubt left open (46 and 49 bars on the pictures, 136 on the owner's
+pieces, among them four rolls a bass drum part had lost in silence).  Like bars that differ are
+offered and nothing is written.
+
+A hole the second reading filled with nothing but a rest was right 32 times of 32 on the
+pictures, so it is not asked about as such.  In the bass drum part it was wrong twice: the page
+prints the same bar eleven times with a roll there.  Where a like bar of the piece has a note in
+the rest's place the doubt is opened again: 15 of 122 on the owner's pieces, none of those the
+pictures could judge.
