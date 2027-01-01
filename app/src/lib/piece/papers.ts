@@ -5,6 +5,8 @@
 // piece like any other says none of this, and every answer here is then the one
 // there was before.
 
+import { storedBars, type Preview } from "../editor";
+
 /** One printed part: its ids, its first staff counted over the whole piece, its
  *  bars, and each bar's number, its place in the stored version and its page of
  *  the original. */
@@ -55,6 +57,12 @@ export function partSaid(l: { sheets?: Sheet[] } | null | undefined, part: strin
 
 /** Where the bars of a printed part are in the stored version. */
 export const originsOf = (l: Laid, paper: number): (number | null)[] => l.sheets?.[paper]?.origins ?? l.origins ?? [];
+
+/** The same in a version, asked of a page drawn (`storedBars`): of the printed part it is of, or of another that it tells of. */
+export function storedIn(p: Preview, version: string | null | undefined, paper = paperOf(p, p.page)): (number | null)[] {
+  const s = p.sheets?.[paper];
+  return storedBars(s ? { origins: s.origins, of: p.of, is: p.is } : p, version);
+}
 
 /** What a page says of its own part, of a drawing told anew (`Drawing.edited`). */
 export function ownOf(l: Laid, page: number): { origins: (number | null)[]; numbers: (string | null)[]; measures: number; scan_pages?: (number | null)[] } | null {

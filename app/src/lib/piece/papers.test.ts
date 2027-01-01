@@ -1,5 +1,6 @@
 import { expect, it, test } from "vitest";
-import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, partSaid, type Laid, type Sheet } from "./papers";
+import type { Preview } from "../editor";
+import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, partSaid, storedIn, type Laid, type Sheet } from "./papers";
 import { spanIn, spanText } from "./spans";
 import { barRect, drawnFor, pageOfBar, resolve, spansOf, type PageIndex } from "../marks";
 
@@ -24,6 +25,14 @@ it("a part is found by its id or its place in the file", () => {
   expect(originsOf(three, 2)).toHaveLength(9);
   expect(ownOf(three, 3)).toMatchObject({ measures: 31 });
   expect(ownOf(plain, 1)).toBeNull();
+});
+it("the stored bars of each printed part, in the version the page is counted from and in the one saved of it, and in no other", () => {
+  // (a bar put in behind the first of the second part)
+  const second = { ...sheet(["P2"], 1, 0, 4), origins: [0, null, 1, 2] };
+  const p = { page: 1, whose: [0, 1], sheets: [sheet(["P1"], 0, 0, 2), second], origins: [0, 1], of: "v1", is: "v2" } as unknown as Preview;
+  expect([storedIn(p, "v1"), storedIn(p, "v1", 1), storedIn(p, "v2"), storedIn(p, "v2", 1)]).toEqual([[0, 1], [0, null, 1, 2], [0, 1], [0, 1, 2, 3]]);
+  expect([storedIn(p, "v0"), storedIn(p, "v0", 1)]).toEqual([[null, null], [null, null, null, null]]);
+  expect(storedIn({ page: 1, origins: [0, null, 1], of: "v1" } as unknown as Preview, "v1")).toEqual([0, null, 1]);
 });
 it("what the store says of a page's bars is the same read from its text", () => {
   for (const page of [1, 2, 3, 4]) {

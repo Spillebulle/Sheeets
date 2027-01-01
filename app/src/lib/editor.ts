@@ -56,6 +56,8 @@ export type Preview = {
   lined?: boolean;
   pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
+  /** The version `origins` are counted from, and the saved version whose bars the page's are, one for one (`storedBars`). */
+  of?: string; is?: string;
   /** The first bar after the page, and what the parts are called. */
   through: number; names: string[]; shorts: string[];
   /** The ids of each printed part, where the piece holds several (an editor or server from before says nothing). */
@@ -419,6 +421,20 @@ export function keyAction(e: Pressed): Command | null {
   if (length) return { do: "length", type: length.type };
   if (/^[a-g]$/.test(key)) return { do: "letter", step: key.toUpperCase(), chord: !!e.shiftKey };
   return null;
+}
+
+const counted = new Map<number, number[]>(), unknown = new Map<number, null[]>();
+/** Where each drawn bar of a page is in a stored version; null for all of them where the page is not known to be counted
+ *  from it.  A page drawn before a save is counted from the version before: taken for the new one's, a marking drawn then
+ *  was stored on another bar, and every one after a bar put in was shown on one (2027-01-01).  (The same array for the same
+ *  answer: what is placed by it is not placed again.) */
+export function storedBars(p: Pick<Preview, "origins" | "of" | "is">, version: string | null | undefined): (number | null)[] {
+  const n = p.origins.length;
+  if (version && p.is === version) { let all = counted.get(n); if (!all) counted.set(n, (all = Array.from({ length: n }, (_, k) => k))); return all; }
+  if (!p.of || p.of === version) return p.origins;
+  let none = unknown.get(n);
+  if (!none) unknown.set(n, (none = Array<null>(n).fill(null)));
+  return none;
 }
 
 /** Which bar of the edited file a doubt is about: a doubt names its bar by

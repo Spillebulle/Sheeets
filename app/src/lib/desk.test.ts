@@ -478,3 +478,19 @@ describe("questions to one that answers slowly", () => {
     expect(begun).toEqual([1, 3]);
   });
 });
+
+describe("which version a page's bars are counted from", () => {
+  const page = JSON.stringify({ svg: "<svg/>", origins: [0, 1] });
+  it("is said of every page, the server's and the device's", async () => {
+    const { desk } = made({ preview: () => page }, () => new Response(page));
+    expect(await desk.post("v", "preview", { ops: [], view: {} })).toMatchObject({ of: "v" });
+    await desk.open("v", {});
+    expect(await desk.post("v", "preview", { ops: [], page: 2, view: {} })).toMatchObject({ of: "v" });
+  });
+  it("is the version it was moved on to, where the device holds only that one", async () => {
+    const { desk } = made({ preview: () => page, saved: () => true }, () => new Response(page));
+    await desk.open("v", {});
+    await desk.saved("v", [op], "w");
+    expect(await desk.post("v", "preview", { ops: [op], page: 2, view: {} })).toMatchObject({ of: "w" });
+  });
+});

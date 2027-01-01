@@ -22359,6 +22359,36 @@ Not mended, each rare:
   reach localStorage at once and the app's files within 4 s; localStorage itself reaches the disk about 0.6 s late.
 - What is typed in a piece's Details is kept when Save is pressed, as in any form.
 
+## A page says which version its bars are counted from (offline-safe, 2027-01-01)
+
+A bar is known by its place in the file, and each drawn page carries `origins`: each of its bars' place in the version it was drawn from. A save
+makes another version and draws nothing again, so after a bar was put in or taken out the pages held still counted from the version before, and
+everything that placed or stored by them took it for the new one's. Tried in the app (`app/tools/save-places-walk.mjs`, invented pieces):
+
+| after a save with one bar put in or taken out | before |
+|---|---|
+| markings behind it, in Play | shown two bars off; a stroke on bar 34 stored on 32 (taken out: on 31, stored on 33) |
+| the piece left and opened again, the app begun again | one bar off, shown and stored: the kept pages are filed under the new version's name and count from the old |
+| a remark made in Check | said on bar 14, stored on 13 (a doubt's answer goes by its number and was right) |
+| another device's new version | a stroke on the page still standing stored a bar off; right once the new page is there |
+| an edit made with no network before the device's editor was up, then sent | its page was never drawn, and was kept as the new version's |
+
+The second bar of two was `staffBoxes`: asked while the drawing before was still on the screen, it measured that one for the new.
+
+- **`Preview.of` and `Preview.is`** (`lib/editor.ts`): the version `origins` count from, and the saved version whose bars the page has one for one.
+  `storedBars(page, version)` is the only way to a page's stored bars: where neither is that version the bars are unknown, and nothing is placed or
+  stored by them. A page kept by an older app is right again when it is read: what is kept under a version's name has that version's bars.
+- **For the moment after a save** a page is spoken of in the version it was drawn from, until the markings' maps to the new one have come
+  (`places.tongue`, `markstore.knows`). The server maps an anchor in an older version, so what is drawn then is stored right.
+- **Of several printed parts** each page tells every part's `origins` (`sheets`): `papers.storedIn(page, version, part)` is the same for any of them.
+- Found by the tests on the way: after undo went back past two saves, the neighbouring pages were asked for with the saved edits on top of
+  themselves (`entries.editsOf`).
+- **Cost**, a part of 17 pages with 300 markings, PC at x6, before and after: a turn by tap 4.1 and 4.5 ms to the frame's end, by pedal 8.5 and 6.2; a note
+  selected in Edit 8.8 and 10.0 as the finger lands, 13.5 and 15.1 as it lifts (12 presses each). No difference beyond a run's own.
+- **The app without this** (0.9.2): opening the piece or the app again does not help. Another print size does, as does "Keep the whole library on this device" off and on again:
+  both draw the pages anew.
+- **Left**: something written on the very bar that is put in and not sent yet is stored from its neighbour's edge. It looks right on the page.
+
 ## The reading campaign on the servers (2026-12-20)
 
 `tools/remote/camp.py` (with `camp_server.py`, `docker_api.py`, `server_set.py`) runs the campaign's reads, the

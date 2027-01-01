@@ -934,9 +934,11 @@
    *  pages of the stress part: the same boxes, within 0.0006 page widths, a
    *  one-line staff given the five lines' height round its line, which places
    *  a marking where the line alone did (`marks.band`). */
-  export function staffBoxes(): { boxes: PageIndex["boxes"]; unit: number } | null {
+  // `of`: the drawing they are asked of.  The one on the screen may still be the one before (an edit just made):
+  // taken for the new one's, every bar after one put in stood a bar off.
+  export function staffBoxes(of?: string): { boxes: PageIndex["boxes"]; unit: number } | null {
     const layer = current;
-    if (!layer || !root || !stack || !w) return null;
+    if (!layer || !root || !stack || !w || (of !== undefined && layer.svg !== of)) return null;
     if (layer.kind === "dom") wholeNow(layer);
     if (!layer.boxes && layer.kind === "picture") {
       const began = performance.now(), read = svgBoxes(layer.svg, preview.page);

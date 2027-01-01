@@ -4,6 +4,7 @@
 // offered beside it.  Pure but for the entry's drawing, which it only reads.
 import type { Entry } from "./entries.svelte";
 import { paperOf } from "./papers";
+import { storedBars } from "../editor";
 import { firstStoredOn } from "./places.svelte";
 import { barsRead } from "./printed";
 
@@ -16,7 +17,7 @@ export function barsOnPages(e: Entry, pages: readonly number[]): [number, number
     if (e.version?.printed?.length) return barsRead(e.version.printed, pages);
     const p = e.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!p) return null;
-    const bars = p.origins.filter((o, i): o is number => o !== null && pages.includes(p.scan_pages[i] ?? -1));
+    const bars = storedBars(p, e.versionId).filter((o, i): o is number => o !== null && pages.includes(p.scan_pages[i] ?? -1));
     return bars.length ? [Math.min(...bars), Math.max(...bars) + 1] : null;
   }
   const from = firstStoredOn(e, low);

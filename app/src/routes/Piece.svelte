@@ -29,9 +29,9 @@
   import { loadBookmark, saveBookmark } from "../lib/viewer";
   import { toAnswer, marksOn, type Choice } from "../lib/choices";
   import type { Doubt } from "../lib/doubts";
-  import { draftIndex, type Bar } from "../lib/editor";
+  import { draftIndex, storedBars, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
-  import { paperOf, paperWith } from "../lib/piece/papers";
+  import { paperOf, paperWith, storedIn } from "../lib/piece/papers";
   import { pageOfBar, sameOf } from "../lib/piece/printed";
   import { Scans } from "../lib/pages";
   import { Checking } from "../lib/piece/checking.svelte";
@@ -241,7 +241,7 @@
   function bookmarkBar(): [number | null, number] {
     const last = pieceId ? loadBookmark(pieceId) : null, stored = last?.bar ?? null, d = entry?.drawing, paper = last?.paper ?? 0;
     if (stored === null || !d) return [null, paper];
-    const origins = d.sheets?.[paper]?.origins ?? [...d.shown.values()][0]?.origins ?? [], k = origins.indexOf(stored);
+    const first = [...d.shown.values()][0], k = first ? storedIn(first, entry?.versionId, paper).indexOf(stored) : -1;
     return [k < 0 ? stored : k, paper];
   }
   // The desk's page follows Play's, so that entering Edit only shows it.
@@ -372,11 +372,11 @@
     if (shownPreview) deskAt = shownPreview.page;
     const p = stand?.place();
     if (now === "edit" || left.measure === null || !shownPreview || !p || !entry) return;
-    const stored = storedOf(shownPreview.origins, left.measure), paper = paperWith(shownPreview, left.part);
+    const drawn = storedBars(shownPreview, entry.versionId), stored = storedOf(drawn, left.measure) ?? left.measure, paper = paperWith(shownPreview, left.part);
     if (p.surface === "score") {
       const page = entry.drawing?.pageOf(left.measure, paper) ?? shownPreview.page;
       // (a bar of a printed part changed since the save has no place in the version yet: its page is known)
-      const known = shownPreview.printed?.length && shownPreview.origins[left.measure] === null ? page : null;
+      const known = shownPreview.printed?.length && drawn[left.measure] === null ? page : null;
       if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored, known, paper);
     } else {
       if (pieceId) { const b = loadBookmark(pieceId); if (b) saveBookmark(pieceId, { ...b, bar: stored, paper }); }
@@ -621,15 +621,15 @@
   // drawing's, the same on every page, so the array is kept while its
   // contents are: a new one at every turn re-toned every ready page (review I5).
   let originsHeld: (number | null)[] = [];
+  const tells = $derived.by(() => { const d = entry?.drawing; return !d ? null : (place ? d.now(place.page) : null) ?? [...d.shown.values()][0]; });
   const origins = $derived.by(() => {
-    const d = entry?.drawing;
-    const now = !d ? [] : (place ? d.now(place.page) : null)?.origins ?? [...d.shown.values()][0]?.origins ?? [];
+    const now = tells ? storedBars(tells, entry?.versionId) : [];
     const was = originsHeld;
     if (now === was || (now.length === was.length && now.every((o, k) => o === was[k]))) return was;
     return (originsHeld = now);
   });
   /** Those of one of several printed parts; of any other piece, all there are. */
-  const originsIn = (paper: number): (number | null)[] => entry?.drawing?.sheets?.[paper]?.origins ?? origins;
+  const originsIn = (paper: number): (number | null)[] => (tells?.sheets?.[paper] ? storedIn(tells, entry?.versionId, paper) : origins);
   // What is said about each stored bar, worked out once per change of what is
   // said rather than once per span per page drawn: a span's tone is its bars'.
   type BarSaid = { state: string | null; critical: boolean; ask: boolean; noted: boolean; edited?: boolean };
@@ -801,7 +801,7 @@
     setEditing(true);
     await tick();
     if (d) return surface?.toDoubt(String(d.index));
-    const m = b ? draftIndex(origins, b.measure) : null, p = Math.max(0, c.feedback?.bars.findIndex((x) => x.part === b?.part) ?? 0);
+    const m = b ? draftIndex(originsIn(paperIn(b.part)), b.measure) : null, p = Math.max(0, c.feedback?.bars.findIndex((x) => x.part === b?.part) ?? 0);
     if (m !== null) return surface?.jumpTo(p, m);
   }
   /** "Done": the edits sent and their version followed, then the bar said to match the original. */
@@ -902,7 +902,7 @@
   <div class="edit-room" style:top={editingInCheck && hole ? `${hole.top}px` : null} style:left={editingInCheck && hole ? `${hole.left}px` : null}
     style:right={editingInCheck && hole ? `${hole.right}px` : null} style:bottom={editingInCheck && hole ? `${hole.bottom}px` : null}>
     {#if session && editedSave && edited?.piece && edited.drawing}
-      <EditSurface bind:this={surface} {session} autosave={editedSave} piece={edited.piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={edited.drawing}
+      <EditSurface bind:this={surface} {session} row={edited.version} autosave={editedSave} piece={edited.piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={edited.drawing}
         sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modesFor(edited.piece).includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
         onbar={(b) => (editedBar = b)} onsave={() => void editing.flush(edited?.pieceId ?? pieceId)} />
     {:else if editNow}

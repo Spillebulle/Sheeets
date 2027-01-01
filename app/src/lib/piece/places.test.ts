@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
-import type { Marking, PageIndex } from "../marks";
+import { anchorAt, type Marking, type PageIndex } from "../marks";
 import type { Entry } from "./entries.svelte";
 import { kept, Places, sameIndex } from "./places.svelte";
 
@@ -14,11 +14,12 @@ const staves = (n: number, at = 0.1) => ({ boxes: [[n, (n - 1) * 2, 1, 0.1, 0.5,
 const stamp = (measure: number): Marking => ({ id: `m${measure}`, layer: "mine", kind: "stamp", stamp: "breath", size: 1, colour: "#000",
   anchor: { surface: "score", version: "v", measure, staff: 1, fx: 0.5, sy: 0.5 } });
 
+const NOWHERE = {};
 /** An entry on a drawing whose state and pages can be changed as an edit changes them. */
 function entry(shown: Map<number, Preview>, marks: Marking[]) {
   const drawing = { state: "v/a", pages: 2, shown };
   const e = { key: "0:p", n: 0, surface: "score", drawing, rev: 1, hidden: [] as string[], versionId: "v",
-    marks: { live: new Map(marks.map((m) => [m.id, m])), maps: {} } };
+    marks: { live: new Map(marks.map((m) => [m.id, m])), knows: () => true, mapsTo: () => NOWHERE } };
   return { e: e as unknown as Entry, drawing };
 }
 
@@ -131,5 +132,55 @@ describe("a page measured when a turn brings it into reach", () => {
     const got = kept(new Map([[1, [a, b]]]), new Map([[1, [{ ...a }, moved]]])).get(1)!;
     expect(got[0]).toBe(a);
     expect(got[1]).toBe(moved);
+  });
+});
+
+// Put in behind bar 1 and saved as v2: the page drawn before the save, and Play asked for its places.
+describe("places on a page drawn before a save", () => {
+  const V1 = { v1: [0, 1, 3, 4] };                                   // where v1's bars are in v2
+  const drawn = (more: Partial<Preview>) => ({ ...page(1, SVG1), pages: 1, measures: 5, origins: [0, 1, null, 2, 3], of: "v1", ...more }) as Preview;
+  const row = { boxes: [0, 1, 2, 3, 4].map((m) => [1, m, 1, m / 5, (m + 1) / 5, 0.1, 0.15]) as PageIndex["boxes"], unit: 0.01 };
+  const at = (bar: number, version: string): Marking => ({ ...stamp(bar), id: `${version}-${bar}`, anchor: { ...stamp(bar).anchor, version } as Marking["anchor"] });
+  function play(shown: Preview[], marks: Marking[], held: Record<string, Record<string, (number | null)[]>>) {
+    const places = new Places(), { e, drawing } = entry(new Map(shown.map((p) => [p.page, p])), marks);
+    Object.assign(e, { versionId: "v2", marks: { ...e.marks, knows: (v: string) => v in held, mapsTo: (v: string) => held[v] ?? {} } });
+    for (const p of shown) places.keep(p, { ...row, boxes: row.boxes.map((b) => [p.page, ...b.slice(1)]) as PageIndex["boxes"] });
+    return { places, e, drawing };
+  }
+  const written = (places: Places, e: Entry, n: number, x: number) => { const a = anchorAt(places.viewOf(e, n)!, n, x, 0.12); return a?.surface === "score" ? [a.version, a.measure] : null; };
+
+  it("a marking stands in its bar, and one drawn is stored on the bar it is drawn on", () => {
+    const { places, e } = play([drawn({ is: "v2" })], [at(3, "v1"), at(2, "v2")], { v2: V1 });
+    expect(places.layoutOf(e).pages.get(1)!.map((p) => Math.floor(p.x * 5))).toEqual([4, 2]);
+    expect(written(places, e, 1, 0.7)).toEqual(["v2", 3]);
+    expect(written(places, e, 1, 0.5)).toEqual(["v2", 2]);           // the new bar
+  });
+  it("also before it is told where the older bars are in the new version: the version before is spoken until then", () => {
+    const { places, e } = play([drawn({ is: "v2" })], [at(3, "v1")], { v1: {} });
+    expect(places.layoutOf(e).pages.get(1)!.map((p) => Math.floor(p.x * 5))).toEqual([4]);
+    expect(written(places, e, 1, 0.7)).toEqual(["v1", 2]);
+    expect(places.layoutOf(e).unplaced).toEqual([]);                  // (nothing said to have lost its bar meanwhile)
+  });
+  it("and on a page of the version before beside one of the new, each by its own", () => {
+    const old = { ...drawn({}), page: 2, pages: 2, measures: 4, origins: [0, 1, 2, 3] } as Preview;
+    const { places, e } = play([{ ...drawn({ is: "v2" }), pages: 2 }, old], [at(3, "v1")], { v1: {}, v2: V1 });
+    expect(written(places, e, 1, 0.7)).toEqual(["v2", 3]);
+    expect(written(places, e, 2, 0.7)).toEqual(["v1", 3]);
+    expect(places.layoutOf(e).pages.get(1)!.map((p) => Math.floor(p.x * 5))).toEqual([4]);
+    expect(places.layoutOf(e).pages.get(2)!.map((p) => Math.floor(p.x * 5))).toEqual([3]);
+  });
+  it("of several printed parts each by its own bars, which the bar put into another does not move", () => {
+    const sheet = (id: string, staff: number, origins: (number | null)[]) => ({ parts: [id], staff, first: 0, bars: origins.length, origins, numbers: origins.map(() => null) });
+    const sheets = [sheet("P1", 0, [0, 1, null, 2, 3]), sheet("P2", 1, [0, 1, 2, 3, 4])], both = { whose: [0, 1], sheets, pages: 2, starts: [0, 0] };
+    for (const [is, of, first] of [["v2", "v2", 3], [undefined, "v1", 2]] as const) {
+      const { places, e } = play([drawn({ ...both, is }), drawn({ ...both, is, page: 2, origins: sheets[1].origins })], [], { v1: {}, v2: V1 });
+      Object.assign(e.drawing!, both);
+      expect([written(places, e, 1, 0.7), written(places, e, 2, 0.7)]).toEqual([[of, first], [of, 3]]);
+    }
+  });
+  it("a doubt is placed by the version whose it is, or not at all", () => {
+    const { places, e } = play([drawn({ is: "v2" })], [], { v2: {} });
+    const on = (id: string) => places.doubtsOn({ ...e, version: { id }, doubts: [{ measure: 3, part: null }] } as unknown as Entry, 1).map((r) => Math.round(r.x0 * 5));
+    expect([on("v1"), on("v2"), on("v0")]).toEqual([[4], [3], []]);
   });
 });

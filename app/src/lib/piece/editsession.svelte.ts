@@ -262,6 +262,7 @@ export class EditSession {
     const on = this.batchUnder(posted);
     await this.desk.saved(on.version, posted.slice(on.ops.length), versionId);
     if (moves !== this.moves) return;
+    const all = flat(this.history), drawn = this.drawing?.state === stateKey(on.version, all.slice(on.ops.length));
     if (this.desk.settles && this.stood) this.checkSoon(true);
     // (by code that knows of one version only, an undo past this save is counted from the base: its pages are laid
     // out already, and those of a version made a moment ago took the server 10 s, 2026-12-22)
@@ -269,8 +270,12 @@ export class EditSession {
     this.previous = versionId;
     this.sentOps = posted;
     if (!this.drawing) return;
-    if (this.onPrevious(flat(this.history))) await this.drawing.saved(versionId);
-    else {
+    if (this.onPrevious(all)) {
+      if (drawn && all.length === posted.length && this.preview) this.preview = { ...this.preview, is: versionId };
+      // (a press whose page could not be drawn, with no network, is not on its way: the version's pages are asked for)
+      if (!drawn && !this.redrawing && !this.busy && !this.queued) { this.drawnFor = this.history; await this.drawing.reload(versionId); }
+      else await this.drawing.saved(versionId, !drawn);
+    } else {
       const { version, ops } = this.target();
       if (this.drawing.state !== stateKey(version, ops)) await this.drawing.reload(version);
     }
@@ -593,7 +598,7 @@ export class EditSession {
    *  where its lines stand, taken as the page: it is the one a drawing of
    *  the whole would give (`desk.Desk.settle`), and none is made.  False
    *  where that cannot be done and the page has to be drawn. */
-  private async takeSettled(got: Line<Bar>, page: Standing<Bar>, where: LineWhere, still: () => boolean): Promise<boolean> {
+  private async takeSettled(got: Line<Bar>, page: Standing<Bar>, where: LineWhere, still: () => boolean, version: string): Promise<boolean> {
     const e = this.exact, of = this.history;
     if (!page.tops || !e?.stands) return false;
     const svg = settledPage(e.preview.svg, got, where, e.stands.tops, page.tops);
@@ -604,7 +609,7 @@ export class EditSession {
     const now = this.preview, bars = new Map(now.bars.map((b) => [b.id, b] as const)), drawn = page.told ? barsIn(svg) : null;
     if (drawn) for (const [id, b] of bars) if (!drawn.has(b.measure)) bars.delete(id);
     for (const b of page.told ? page.told.bars.filter((b) => drawn!.has(b.measure)) : got.bars) if (drawn || bars.has(b.id)) bars.set(b.id, b);
-    const next: Preview = { ...now, ...page.told, svg, lined: undefined, frame: page.frame,
+    const next: Preview = { ...now, ...page.told, ...(page.told ? { of: version, is: undefined } : {}), svg, lined: undefined, frame: page.frame,
       bars: drawn ? [...bars.values()].sort((a, b) => a.p - b.p || a.measure - b.measure) : [...bars.values()] };
     this.known = new Map([...this.known, ...next.bars.map((b) => [b.id, b] as const)]);
     this.whole(next);
@@ -696,7 +701,7 @@ export class EditSession {
           const got = await this.desk.line!<Line<Bar>>(version, ops, this.view, asked).finally(() => after);
           if (!got && still()) { this.misses += 1; performance.mark?.("page not settled: no line"); }
           if (!got || !still() || this.preview?.svg !== on.svg) continue;
-          if (since && got.page?.tops && await this.takeSettled(got, got.page, where, still)) continue;
+          if (since && got.page?.tops && await this.takeSettled(got, got.page, where, still, version)) continue;
           if (!still() || this.preview?.svg !== on.svg) continue;
           const svg = withLine(on.svg, got, where);
           if (!svg) continue;
@@ -707,7 +712,7 @@ export class EditSession {
           const need = got.page?.need;
           if (need === "was") {
             const page = await this.desk.settle!<Standing<Bar>>(version, ops, this.view, asked);
-            if (!still() || (page && await this.takeSettled(got, page, where, still))) continue;
+            if (!still() || (page && await this.takeSettled(got, page, where, still, version))) continue;
             this.unmeasured ||= page?.need === "plain";
           } else this.unmeasured ||= need === "plain";
           this.misses += 1;

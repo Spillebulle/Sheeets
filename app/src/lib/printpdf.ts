@@ -71,7 +71,7 @@ export async function printPiece(api: Api, piece: { id: string }, version: strin
   const marks = await markingsKept(api, piece.id, version);
   const index = ask.surface === "score" && version ? await api.get<PageIndex>(`/api/versions/${version}/view/${print}`) : null;
   const ui = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim() || "sans-serif";
-  const body = printBody({ all, piece: piece.id, version, ask, markings: marks.live.values(), maps: marks.maps,
+  const body = printBody({ all, piece: piece.id, version, ask, markings: marks.live.values(), maps: marks.mapsTo(version ?? ""),
     hidden: loadBookmark(piece.id)?.hidden ?? [], index, print, fonts: { ui } });
   const response = await api.request("POST", `/api/pieces/${piece.id}/print`, body);
   return response.blob();
