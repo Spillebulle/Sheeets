@@ -32,7 +32,7 @@ import os
 import xml.etree.ElementTree as ET
 from typing import Callable, Sequence
 
-from . import rest_counts
+from . import dropped_bars, rest_counts
 
 SWITCH = "SHEEETS_MOVEMENT_NUMBERS"
 AT_HEAD = 1.5        # a line's own number begins within this many spaces of its left end
@@ -113,6 +113,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
     begins = where(sorted(headed), lines, printed_numbers(source, spans), bars,
                    lambda at: _length(measures[at]) < lengths[at])
     found = []
+    was = [m.get("number") or "" for m in measures]
     for part in parts:
         measures = part.findall("measure")
         for (start, first), end in zip(begins, [*(at for at, _n in begins[1:]), len(measures)]):
@@ -127,6 +128,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
         if doubt.measure is not None and begins and doubt.measure >= begins[0][0]:
             start, first = max(b for b in begins if b[0] <= doubt.measure)
             doubt.number = str(doubt.measure - start + first)
+    _retold(doubts, was, parts[0])
     for start, first in begins:
         page = next((s.page for s in spans if s.first_measure <= start < s.first_measure + s.measures), None)
         found.append({"kind": "written-as-printed", "detail": "the original numbers its bars from 1 again here"
@@ -175,6 +177,7 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
         return []
     # half a bar or less is a pickup this original counts; more is a bar something was lost from
     short = 2 * _length(measures[0]) <= rest_counts._bar_durations(parts[0])[0]
+    was = [m.get("number") or "" for m in measures]
     for part in parts:
         for k, measure in enumerate(part.findall("measure")):
             measure.set("number", str(k + 1))
@@ -183,6 +186,7 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
     for doubt in doubts:
         if doubt.measure is not None and doubt.number == str(doubt.measure):
             doubt.number = str(doubt.measure + 1)
+    _retold(doubts, was, parts[0])
     say("the first bar is counted, as the numbers printed at the lines do")
     return [{"kind": "written-as-printed", "page": spans[0].page if spans else None, "part": parts[0].get("id"),
              "measure": 0, "number": "1", "resolved": "counted as bar 1" if short else "",
@@ -191,6 +195,20 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
                        "number printed"
                        + ("" if short else ".  It is shorter than its time signature, so something in it "
                                            "may not have been read")}]
+
+
+def _retold(doubts: list, was: Sequence[str], part: ET.Element) -> None:
+    """What the doubts say of a bar by its number is said of the bar still: on
+    the three pieces this was made for, lists of texts and dynamics named bars
+    59 and 81 of a tune that now ends at 52 (2027-01-01)."""
+    if len(set(was)) < len(was):
+        return
+    told = {old: new for old, new in zip(was, (m.get("number") or "" for m in part.findall("measure")))
+            if old.isdigit() and old != new}
+    for doubt in doubts if told else ():
+        doubt.detail = dropped_bars._retell(doubt.detail, told)
+        doubt.suggestions = [dropped_bars._retell(fix, told) for fix in doubt.suggestions]
+        doubt.resolved = dropped_bars._retell(doubt.resolved or "", told)
 
 
 def _closed(measure: ET.Element) -> None:

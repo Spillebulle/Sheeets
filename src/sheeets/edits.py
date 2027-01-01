@@ -1553,6 +1553,11 @@ def _movement_mark(child: ET.Element) -> bool:
             (front_matter.TITLE_ID, front_matter.TEMPO_ID)))
 
 
+def _uncounted(measure: ET.Element) -> bool:
+    """A pickup numbered 0: taken out, the bar after it is bar 1 still."""
+    return measure.get("implicit") == "yes" and _number(measure) == 0
+
+
 def _put(part: ET.Element, at: int, fresh: ET.Element) -> None:
     """Put a bar in as measure `at`, numbered after the bar before it; the
     numbers after it go up by one for as long as they followed on.  Where they
@@ -1667,7 +1672,7 @@ def _op_delete_bar(tree, op) -> Done:
                     if not same:
                         mine.insert(0, child)
                 _sort_attributes(mine)
-        last = _number(old)
+        last = None if _uncounted(old) else _number(old)
         for node in later:
             value = _number(node)
             if last is None or value is None or value != last + 1:

@@ -177,7 +177,7 @@ def remove_bar(tree: ET.ElementTree, part_id: str, measure: int) -> str:
         except ValueError:
             return None
 
-    last = number(old)
+    last = None if old.get("implicit") == "yes" and number(old) == 0 else number(old)
     for node in later:
         value = number(node)
         if last is None or value is None or value != last + 1:

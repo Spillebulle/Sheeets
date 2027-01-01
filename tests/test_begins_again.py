@@ -93,3 +93,15 @@ def test_a_first_bar_the_page_counts_is_bar_1():
     assert opening({(1, 1): 10}) == ("0", "yes", 0, "36")                   # one line is not enough
     # a pickup this original counts: bar 1, and still as long as it is
     assert opening({(1, 1): 10, (1, 2): 22}, long=1) == ("1", "yes", 1, "37")
+
+
+def test_what_the_doubts_say_of_a_bar_is_said_by_its_new_number(monkeypatch):
+    """Lists of texts and dynamics named bars 59 and 81 of a tune that ends at 52 (2027-01-01)."""
+    monkeypatch.setenv(begins_again.SWITCH, "1")
+    monkeypatch.setattr(begins_again, "printed_numbers", lambda _s, _p: {(1, 1): 10, (1, 3): 5, (1, 4): 9})
+    doubts = [Doubt("staff-text", "the original prints these words: bar 8, 'solo'; bar 40, 'rit.'; bars 41 to 45", resolved="written at bar 40"),
+              Doubt("front-matter", "a movement starts at bar 32 (read)", part="P1", measure=31, number="32", suggestions=["repeat bar 33", "page 40"])]
+    begins_again.as_printed(part(45, (9, 31, 35, 39)), SPANS, FRONT, "x.pdf", doubts, lambda _line: None)
+    assert doubts[0].detail == "the original prints these words: bar 8, 'solo'; bar 9, 'rit.'; bars 10 to 14"
+    assert doubts[0].resolved == "written at bar 9" and doubts[1].detail == "a movement starts at bar 1 (read)"
+    assert doubts[1].number == "1" and doubts[1].suggestions == ["repeat bar 2", "page 40"]

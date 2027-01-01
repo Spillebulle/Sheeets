@@ -516,9 +516,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
     def bars_of(ops: list[dict], tree) -> str:
         """The bars these operations name, by their printed numbers."""
         found = []
-        for op in ops:
-            if isinstance(op.get("measure"), int) and not isinstance(op.get("measure"), bool):
-                found += events.printed_numbers(tree, op.get("part"), op["measure"], op["measure"])
+        placed = [op for op in ops if isinstance(op.get("measure"), int) and not isinstance(op.get("measure"), bool)]
+        for op in sorted(placed, key=lambda op: op["measure"]):
+            found += events.printed_numbers(tree, op.get("part"), op["measure"], op["measure"])
         return events.bars_named(found)
 
     def store_edit(row, ops: list[dict], device: auth.Device, *, kind: str = "edit",

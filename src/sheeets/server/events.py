@@ -74,7 +74,7 @@ def create_tables(store: Store) -> None:
 def where(number: int | None = None, measure: int | None = None, page: int | None = None) -> str:
     """Where something is said to be: the bar by its printed number, else by
     its place in the file, else the page, else the whole piece."""
-    if number:
+    if number is not None:
         return f"Bar {number}"
     if measure is not None:
         return f"Bar {measure + 1}"
@@ -84,13 +84,20 @@ def where(number: int | None = None, measure: int | None = None, page: int | Non
 
 
 def bars_named(numbers: list[int]) -> str:
-    """Printed bar numbers as a person says them: "bar 12", "bars 496-497"."""
-    found = sorted(set(numbers))
-    if not found:
+    """Printed bar numbers, in the order of the bars, as a person says them:
+    "bar 12", "bars 496-497"; over the beginning of a next tune, whose numbers
+    begin again, "bars 7-8 and 1-2"."""
+    runs: list[list[int]] = []
+    for number in numbers:
+        if runs and number >= runs[-1][1]:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    said = [f"{a}" if a == b else f"{a}-{b}" for a, b in runs]
+    if not said:
         return ""
-    if len(found) == 1:
-        return f"bar {found[0]}"
-    return f"bars {found[0]}-{found[-1]}"
+    return ("bar " if len(said) == 1 and runs[0][0] == runs[0][1] else "bars ") + (
+        " and ".join(said) if len(said) < 3 else ", ".join(said[:-1]) + " and " + said[-1])
 
 
 def proofread_line(numbers: list[int] | None, state: str) -> str:
@@ -117,7 +124,7 @@ def remark_place(printed: int | None, number, measure: int | None, page: int | N
     """Where a remark is: its bar's printed number in the file, else the
     number it was given, else its place, else its page.  Live and backfilled
     rows both say it here."""
-    return where(printed or _as_number(number), measure, page)
+    return where(_as_number(number) if printed is None else printed, measure, page)
 
 
 def withdrawn_line(line: str) -> str:

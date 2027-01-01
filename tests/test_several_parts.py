@@ -322,6 +322,17 @@ def test_a_part_whose_first_page_is_not_here_begins_at_the_bar_it_prints(tmp_pat
     assert ("P2", 4) in result.confirmed
 
 
+def test_a_next_tune_s_numbers_are_the_page_s_whatever_bar_the_part_begins_at():
+    """A part that begins at bar 60 and has a second tune: the tune's bar 1 would have been bar 60 again (2027-01-01)."""
+    part = ET.Element("part")
+    for number in ("1", "2", "3", "1", "2"):
+        ET.SubElement(part, "measure", number=number)
+    assert several_parts._begins_again(part) == 3
+    for measure in part[3:]:
+        part.remove(measure)
+    assert several_parts._begins_again(part) == 3
+
+
 def test_a_titled_part_is_read_as_one_that_begins_at_its_bar_1(tmp_path, heads, book):
     reader = Reader()
     several_parts.read(book, reader, tmp_path / "o.musicxml", workdir=tmp_path / "w", preview=False)

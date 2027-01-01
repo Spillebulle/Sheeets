@@ -311,13 +311,14 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
         bars.append(max((len(p.findall("measure")) for p in own), default=0))
         parts += own
         everywhere += [lead] * len(own)
+        again = min((_begins_again(p) for p in own), default=0)
         if number > 1:
-            for measure in (m for p in own for m in p.findall("measure")):
+            for measure in (m for p in own for m in p.findall("measure")[:again]):
                 if (measure.get("number") or "").isdigit():
                     measure.set("number", str(int(measure.get("number")) + number - 1))
         pages += [replace(span, part=first, first_measure=span.first_measure + lead)
                   for span in result.pages]
-        doubts += [_moved(d, ids, lead, number - 1) for d in result.doubts]
+        doubts += [_moved(d, ids, lead, number - 1 if (d.measure or 0) < again else 0) for d in result.doubts]
         warnings += [f"{printed.name or 'part ' + str(len(bars))}: {line}"
                      for line in result.warnings]
         confirmed |= {(ids.get(part, part), at + lead) for part, at in result.confirmed}
@@ -336,6 +337,13 @@ def under_one_another(read: Sequence[tuple[printed_parts.Part, TranscribeResult]
         front_matter=_joined_blocks(fronts), staff_text=_joined_blocks(texts),
         drawing=_sums([r.drawing for _, r in read]))
     return whole, made, bars, leads
+
+
+def _begins_again(part: ET.Element) -> int:
+    """The bar whose number is the first to go down, a next tune's (`begins_again`): from there on the page
+    counts from 1 whatever bar the part itself began at.  Where none does, the number of bars."""
+    numbers = [int(m.get("number")) if (m.get("number") or "").isdigit() else None for m in part.findall("measure")]
+    return next((k for k, (a, b) in enumerate(zip(numbers, numbers[1:]), 1) if a is not None and b is not None and b < a), len(numbers))
 
 
 def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
