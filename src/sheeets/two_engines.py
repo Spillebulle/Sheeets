@@ -3893,16 +3893,26 @@ def heads_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     (`noteheads.as_printed`, which has the rule and its measurements): a
     cross a second witness confirms is written, anything else it sees is a
     doubt.  After `copy_noteheads`, whose crosses on a line are a witness."""
-    from . import noteheads, rhythm
+    from . import accidental_ink, noteheads, rhythm
 
     try:
         readings = holder / "first" / "xml"
-        found = noteheads.as_printed(
-            tree, spans, rhythm.load(readings, holder / "first" / "pages", spans),
-            noteheads.page_images(readings, holder / "first" / "pages", spans), other)
+        boxed = rhythm.load(readings, holder / "first" / "pages", spans)
+        pictures = noteheads.page_images(readings, holder / "first" / "pages", spans)
+        found = noteheads.as_printed(tree, spans, boxed, pictures, other)
     except Exception as exc:
         warnings.append(f"the noteheads were not read off the original ({exc})")
         return
+    trial = copy.deepcopy(tree)
+    try:  # the sharps, flats and naturals the reading lost, and those it made up
+        signs = accidental_ink.as_printed(trial, spans, boxed, pictures)
+    except Exception as exc:
+        warnings.append(f"the accidentals were not held against the original ({exc})")
+    else:
+        if signs:
+            tree.getroot()[:] = list(trial.getroot())
+            doubts.extend(Doubt(**fields) for fields in signs)
+            say(f"accidentals held against what the original prints: {len(signs)} bar(s)")
     # a bar taken from the page read plain has its record already
     # (`five_lines_as_printed`); it is not said twice
     said = {(d.kind, d.measure) for d in doubts if d.measure is not None}
