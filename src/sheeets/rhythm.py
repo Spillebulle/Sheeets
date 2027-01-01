@@ -217,7 +217,14 @@ def rolled(reading: dict, ink) -> None:
     `ink`, the page the detections were made on (True where it is dark),
     gets `roll`: [strokes across the stem, beams at its end]
     (`strokes.across`).  A whole note, which has no stem, gets one where
-    strokes stand over or under it (`strokes.over_whole`).  In place."""
+    strokes stand over or under it (`strokes.over_whole`).  In place.
+
+    The detector names no stem direction for a head of a chord (`<na>`, all
+    64 halves of one page), so there it is looked for in the ink
+    (`strokes.direction`): until 2027-01-01 no chord was ever given a roll,
+    and nothing said so.  Three strokes seen that way were printed on 46
+    chords of 46 with a key; of five scanned chords with one or two, two or
+    three were, so fewer than three is `faint_roll`, asked and not written."""
     from . import strokes
 
     heads = [t for t in (reading.get("tokens") or {}).values()
@@ -234,16 +241,20 @@ def rolled(reading: dict, ink) -> None:
             if found:
                 token["roll"] = [found, 0]
             continue
-        if token.get("stem") not in ("up", "down"):
-            continue
         w = token["box"][2] - token["box"][0]
         others = [h["box"] for h in heads if h is not token and abs(_x(h) - _x(token)) < 0.5 * w]
+        stem = token.get("stem")
+        named = stem in ("up", "down")
+        if not named:
+            stem = strokes.direction(ink, token["box"], others)
         try:
-            found = strokes.across(ink, token["box"], token["stem"], others)
+            found = strokes.across(ink, token["box"], stem, others)
         except (IndexError, ValueError):
             found = None
         if found is not None:
             token["roll"] = list(found)
+            if not named and 1 <= found[0] < 3:
+                token["roll"], token["faint_roll"] = [0, found[1]], found[0]
 
 
 # ---------------------------------------------------------------- the layout
@@ -1362,14 +1373,14 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                      and str(witness._value(t, "cls") or "").startswith("note_")
                      and witness._real(t) >= witness.REAL
                      and witness._value(t, "grace") in (None, "none")]
-            if not any((t.get("roll") or (0,))[0] >= 1 for t in heads):
+            rolls = sum(1 for t in heads if (t.get("roll") or (0,))[0] >= 1)
+            if not rolls and not any(t.get("faint_roll") for t in heads):
                 continue
             part, number = staves[row]
             measures = part.findall("measure")
             if index >= len(measures):
                 continue
             several = sum(1 for which, _n in staves if which is part) > 1
-            rolls = sum(1 for t in heads if (t.get("roll") or (0,))[0] >= 1)
             unpaired = {"page": span.page, "part": part.get("id"),
                         "staff": number if several else None, "measure": index,
                         "number": measures[index].get("number"), "kind": ROLL_UNPLACED,
@@ -1382,27 +1393,39 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                   "no tremolo was written"}
             timed = _timed(measures[index], number)
             if len(timed) != len(heads) or any(h is None for _a, h, _n in timed):
-                out.append(unpaired)
+                out.extend([unpaired] if rolls else [])
                 continue
             columns = _columns(heads)
             onsets = sorted({at for at, _h, _n in timed})
             if [len(c) for c in columns] != [sum(1 for t in timed if t[0] == at)
                                              for at in onsets]:
-                out.append(unpaired)
+                out.extend([unpaired] if rolls else [])
                 continue
             ordered = [t for column in columns for t in column]
             shift = min(h for _a, h, _n in timed) - min(_place(t) for t in ordered)
             if any(h - shift != _place(t) for (_a, h, _n), t in zip(timed, ordered)):
-                out.append(unpaired)
+                out.extend([unpaired] if rolls else [])
                 continue
-            marked = 0
-            for (_a, _h, note), token in zip(timed, ordered):
+            marked, faint = 0, set()
+            sure = {at for (at, _h, _n), t in zip(timed, ordered)
+                    if (t.get("roll") or (0,))[0] >= 1}
+            for (at, _h, note), token in zip(timed, ordered):
                 count = (token.get("roll") or (0,))[0]
                 chord = _chord_of(measures[index], note)
+                if token.get("faint_roll") and at not in sure and all(
+                        n.find("notations/ornaments/tremolo") is None for n in chord):
+                    faint.add(at)
                 if count >= 1 and all(n.find("notations/ornaments/tremolo") is None
                                       for n in chord):
                     _tremolo(chord[0], count)
                     marked += 1
+            if faint:
+                out.append({**unpaired,
+                            "detail": f"{'a chord' if len(faint) == 1 else 'chords'} of this bar "
+                                      "may carry a roll's strokes on the original: fewer than "
+                                      "three were seen across the stem, too few to be sure of; "
+                                      "no tremolo was written",
+                            "suggestions": ["mark the chord as a roll by hand, if it is one"]})
             if marked:
                 out.append({"page": span.page, "part": part.get("id"),
                             "staff": number if several else None, "measure": index,

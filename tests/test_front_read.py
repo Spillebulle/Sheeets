@@ -597,6 +597,15 @@ def test_an_instrument_over_the_first_bar_is_not_a_second_name_for_the_part():
     assert not any("Tub" in i.text for i in found.items)
 
 
+def test_an_instrument_in_the_middle_over_the_first_line_is_not_the_subtitle():
+    """"BD" in a frame over bar 5 was the subtitle, and the bass drum of bars
+    5, 23 and 37 stayed timpani with nothing said (2027-01-01)."""
+    found = read([centred("A Piece", 100, 60), centred("BD", 530, 26)])
+    assert [(i.role, i.text) for i in found.items] == [("title", "A Piece")]
+    assert ("subtitle", "BD") in [(i.role, i.text) for i in
+                                  read([centred("A Piece", 100, 60), centred("BD", 200, 26)]).items]
+
+
 def typed(text, x0, y0, tall, page=1):
     """A line a PDF states, its letters `tall`."""
     return Line(text, 1.0, (x0, y0, x0 + 12 * len(text), y0 + tall + 20), page, "head", 0,

@@ -163,6 +163,7 @@ def doubts(own: dict, made: share.Made, part_id: str, undecided: Sequence[share.
             if not left:
                 continue
             many_bars.moved(one, lambda bar: bar if bar in left else None)
+            one.update({"repeats": doubt["repeats"]} if doubt.get("repeats") else {})     # (bars with none of these heads of their own)
             one["number"] = measures[one["measure"]].get("number")
         elif bars and one.get("resolved") and set(bars) <= emptied:
             continue                        # what was done to notes that are not here

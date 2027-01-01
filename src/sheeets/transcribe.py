@@ -113,6 +113,9 @@ class Doubt:
     bars: list[int] | None = None
     heads: list[list] | None = None
     shape: str | None = None
+    # Of a doubt about what a bar holds: the bars that stand under a sign repeating
+    # it (`grouped.with_repeats`).  What is put right in `measure` is right in them.
+    repeats: list[int] | None = None
     # While a reading is made only: what this bar's doubt has in common with
     # others', and the noteheads as the ink shows them.
     cause: str | None = None
@@ -121,7 +124,7 @@ class Doubt:
     def as_dict(self) -> dict:
         """As the sidecar has it: what only some doubts have is left out of the rest."""
         return {key: value for key, value in asdict(self).items()
-                if key not in ("cause", "seen") and not (value is None and key in ("bars", "heads", "shape"))}
+                if key not in ("cause", "seen") and not (value is None and key in ("bars", "heads", "shape", "repeats"))}
 
 
 @dataclass

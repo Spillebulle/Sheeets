@@ -22,6 +22,10 @@ from typing import Iterable, Sequence
 from xml.etree import ElementTree as ET
 
 HEADS = "notehead-differs"
+# Doubts about the notes and rests a bar holds: a bar that repeats it holds the same.
+HOLDS = (HEADS, "second-reading-differs", "engines-differ", "bar-length", "rhythm-as-printed", "nothing-read",
+         "head-not-read", "drawing-differs", "detections-differ", "roll-not-written")
+ASKED = "this bar stands under a sign that repeats a bar which is asked about: the answer there is the answer here"
 LEAST = 4                       # bars of one cause that are one doubt
 # Doubts that say the same thing word for word on many bars, and mean one thing.
 SAME = {
@@ -129,3 +133,64 @@ def together(tree: ET.ElementTree, doubts: list) -> list:
                         (NOTHING if said.startswith("adds up to 0 ") else SAME[kind]).format(
             detail=said.replace("adds up to", "add up to", 1))))
     return [doubt if doubt.cause is None and doubt.seen is None else replace(doubt, cause=None, seen=None) for doubt in out]
+
+
+def with_repeats(tree: ET.ElementTree, doubts: list) -> list:
+    """Each open doubt about what a bar holds told which bars repeat that bar
+    under a sign (`Doubt.repeats`, and said), and the same question asked at
+    such a bar settled by it.  After `together`.
+
+    A bar under a sign is played, and drawn, as the bar it repeats.  A
+    wrong one was copied with its fault and not with its question: 3 of the 14
+    such bars among 96 taken by lot from those nothing was asked about were
+    wrong, each the copy of a wrong bar, against 1 in 80 of the others
+    (2027-01-01).  On the owner's pieces 459 such bars repeat one that is asked
+    about, and 174 more were asked about as well."""
+    from .sounding import copied
+
+    numbers = _numbers(tree)
+    of: dict[str, dict[int, list[int]]] = {}
+    source: dict[tuple[str, int], int] = {}
+    for part in tree.getroot().findall("part"):
+        for bar, first in copied(part.findall("measure")).items():
+            of.setdefault(part.get("id", ""), {}).setdefault(first, []).append(bar)
+            source[(part.get("id", ""), bar)] = first
+    if not source:
+        return doubts
+    asked = {(d.part, d.staff or 1, d.kind, bar) for d in doubts
+             if d.kind in HOLDS and not d.resolved and d.measure is not None for bar in d.bars or [d.measure]}
+    out = []
+    for doubt in doubts:
+        if doubt.kind not in HOLDS or doubt.resolved or doubt.measure is None or not doubt.part:
+            out.append(doubt)
+            continue
+        first = source.get((doubt.part, doubt.measure))
+        if first is not None and not doubt.bars and (doubt.part, doubt.staff or 1, doubt.kind, first) in asked:
+            out.append(replace(doubt, resolved=ASKED, suggestions=[]))
+            continue
+        mine = set(doubt.bars or [doubt.measure])
+        bars = sorted({bar for one in mine for bar in of.get(doubt.part, {}).get(one, ())} - mine)
+        if not bars:
+            out.append(doubt)
+            continue
+        here = numbers.get(doubt.part, [])
+        said = bars_said([here[k] for k in bars if k < len(here)]).replace("Bars: ", "bars " if len(bars) > 1 else "bar ")
+        out.append(replace(doubt, repeats=bars, detail=f"{doubt.detail.rstrip('.')}.  Repeated under a sign, and right "
+                                                       f"when this is: {said}"))
+    return out
+
+
+def headings(doubts: list) -> list:
+    """`doubts` with one question for the same line at the head of several
+    parts: the first stays and says how many parts more print it.  On the
+    owner's pieces 52 open ones were such copies, 22 of them one arranger's
+    name in a book of parts (2027-01-01)."""
+    same: dict[str, list] = {}
+    for doubt in doubts:
+        if doubt.kind == "front-matter" and not doubt.resolved and doubt.measure is None:
+            same.setdefault(doubt.detail, []).append(doubt)
+    more = {id(found[0]): len(found) - 1 for found in same.values() if len(found) > 1}
+    gone = {id(doubt) for found in same.values() for doubt in found[1:]}
+    return [replace(doubt, detail=f"{doubt.detail.rstrip('.')}.  The same stands at the head of {more[id(doubt)]} "
+                                  f"more {'part' if more[id(doubt)] == 1 else 'parts'}.")
+            if id(doubt) in more else doubt for doubt in doubts if id(doubt) not in gone]

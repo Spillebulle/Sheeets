@@ -9,7 +9,9 @@ export type Doubt = {
   // One doubt about many bars for one cause: all of them, `measure` the first
   // (`barsOf`).  `heads`: the notes it means, [bar, pitch, onset in quarters];
   // `shape`: the notehead the original prints there, where that was told.
-  bars?: number[] | null; heads?: [number, string, number][] | null; shape?: string | null;
+  // `repeats`: bars under a repeat sign that stand for its own, right when it is,
+  // with no question of their own.
+  bars?: number[] | null; repeats?: number[] | null; heads?: [number, string, number][] | null; shape?: string | null;
   // right: the reading is what the page prints.  wrong: it is not, and it is
   // still to fix.  taken: what the doubt offered was put in the file.
   // suggestion: the file is wrong and what the doubt suggests is what the page
@@ -81,6 +83,7 @@ export const KINDS: Record<string, string> = {
   "second-engine-wrote": "This whole reading comes from another reader than usual.",
   "written-as-printed": "The original prints something here that is not in the reading.",
   "rhythm-as-printed": "The original may print another rhythm here.",
+  "accidental-unexplained": "A sharp, flat or natural in this bar may be wrong.",
   "roll-not-written": "The original marks rolls here that are not in the reading.",
   "rest-count-unread": "A long rest is too short in the reading.",
   "rest-count-differs": "Is this rest the right length?",
@@ -206,6 +209,8 @@ export const numberOf = (doubt: Doubt): string => (doubt.no ? `#${doubt.no}` : "
 
 /** Every bar a doubt is about: none where it names none. */
 export const barsOf = (doubt: Pick<Doubt, "measure" | "bars">): number[] => (doubt.bars?.length ? doubt.bars : doubt.measure === null || doubt.measure === undefined ? [] : [doubt.measure]);
+/** The same with the bars that repeat them under a sign: what is marked as asked about on the page. */
+export const askedOn = (doubt: Pick<Doubt, "measure" | "bars" | "repeats">): number[] => (doubt.repeats?.length ? [...barsOf(doubt), ...doubt.repeats] : barsOf(doubt));
 /** "Bar 12", "Bar 12 and 3 more"; "" where it names none. */
 export function barsSaid(doubt: Doubt): string {
   const more = barsOf(doubt).length - 1;

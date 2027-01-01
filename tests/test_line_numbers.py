@@ -126,3 +126,17 @@ def test_a_last_bar_left_open_gives_no_number_of_the_last_bar():
     closed = ruled.Line(1, 50, 5, 100, 302, bars, 7, 7, True)
     assert line_numbers.from_drawing([closed])[2] == 8
     assert line_numbers.from_drawing([replace(closed, x1=400)])[2] is None
+
+
+def test_an_unread_rest_on_a_short_line_is_offered_the_count_the_numbers_leave_room_for():
+    """Rests of 4, 4 and one not read before a line numbered 12: it is a rest of 3."""
+    def unread(at):
+        return Doubt(line_numbers.UNREAD, "the number could not be read; the reading has one bar of rest",
+                     page=1, measure=at)
+    tree, spans = part(9, 4, 4)
+    doubts = [unread(8)]
+    assert len(line_numbers.held(tree, spans, numbers(1, 12, 16), {1: 3}, doubts)) == 1
+    assert doubts[0].suggestions == ["a rest of 3 bars"] and not doubts[0].resolved
+    doubts = [unread(3), unread(8)]
+    line_numbers.held(tree, spans, numbers(1, 12, 16), {1: 3}, doubts)
+    assert not doubts[0].suggestions and not doubts[1].suggestions

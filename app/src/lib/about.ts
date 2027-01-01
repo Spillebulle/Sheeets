@@ -268,6 +268,7 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     } : {};
   },
   "rest-count-unread": (d) => {
+    if (/rest of several bars here by hand/.test(d)) return { title: "A rest of several bars is drawn here by hand.", text: "Two small blocks with a number between them: the number could not be read. What the reading has in this bar is not what is printed, and every bar after it has too low a number." };
     const m = /line (\d+) of this page shows .* with (\d+) over it/.exec(d);
     return m ? {
       title: `A rest of ${many(m[2], "bar")} may be missing.`,
@@ -375,6 +376,16 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
       text: `${capital(many(m[1], "box", "boxes"))} over the staves could be rehearsal letters, and could not be read as a series such as A, B, C. The reading has none of them.`,
       ask: "Is it right that the reading has none?",
     };
+    // (numbers in a frame: each should stand on the bar of that number)
+    const boxed = /boxed number (?:over this bar that was read as )?(\d+)/.exec(d)?.[1];
+    if (boxed && /out of order/.test(d)) return { title: `Is the number in the frame here really ${boxed}?`, text: "It does not fit between the framed numbers before and after it, so it was not written into the reading." };
+    if (boxed) {
+      const as = /counts it as bar (\d+)/.exec(d)?.[1];
+      return { title: as ? `The original numbers this bar ${boxed}, and the reading ${as}.` : `No bar of the reading begins under the framed number ${boxed}.`,
+        text: as ? "Bars before it are missing from the reading, or it has some too many." : "A bar is missing here, or two were read as one. The number was not written into the reading.", ask: "Does the reading have every bar up to here?" };
+    }
+    const many_ = /^(\d+) boxed number\(s\) stand over the staves \((.+?)\)/.exec(d);
+    if (many_) return { title: "The framed numbers do not fit the reading's bars.", text: `The original has ${many_[2]} over the staves, and the bars under them have other numbers in the reading: it has bars too few or too many. None of them was written.`, ask: "Does the reading have every bar?" };
     const letters = /\((?:the (?:page|original) has: )?((?:[A-Z]{1,2}|\d+)(?: (?:[A-Z]{1,2}|\d+))*)\)/.exec(d)?.[1] ?? /rehearsal (?:mark|letter)\(s\) (.+?) (?:are drawn|stand)/.exec(d)?.[1];
     if (!letters) return {};
     return doubt.resolved ? { title: "Rehearsal letters were written in.", text: `Each stands over the bar the original shows it at: ${letters}.`, ask: "Are they over the right bars?" } : {
@@ -476,7 +487,14 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     if (/^a (segno|coda) stands/.test(d)) return { title: `What sends the player to this ${sign} sign?`, text: `A ${sign} sign stands at ${at}, and nothing that was read says to go to it${sign === "segno" ? " (Dal Segno, D.S.)" : " (To Coda, D.S., D.C.)"}. Until that is written, playback goes straight on.` };
     return {};
   },
-  "nothing-read": (d) => {
+  "nothing-read": (d, doubt) => {
+    const part = /nothing was read from (beat .+?) of this bar/.exec(d);
+    if (part) {
+      const from = /; (bars? .+?) of the piece (?:hold|have)/.exec(d)?.[1], put = /that is written in/.test(d);
+      return { title: put ? "Part of this bar was filled from a bar like it." : "Part of this bar was not read.",
+        text: `Nothing was read from ${part[1]}. ${put ? `What stands there now was taken from ${from ?? "bars that are otherwise the same"}, not seen here.` : doubt.suggestions.length ? "Bars that are otherwise the same have music there." : "The original may print a note or a rest there."}`,
+        ask: put ? "Does the original print the same here?" : "Is it right that nothing stands there?" };
+    }
     const at = /nothing was read in (bars? [\d, and]*\d)/.exec(d)?.[1];
     return at ? { title: `Nothing was read in ${at}.`, text: "The reading has neither notes nor a rest there. Look at each of them on the original: it may print music, a rest or nothing." } : {};
   },
@@ -498,6 +516,11 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     title: "Noteheads were set to the shape on the original.",
     text: /cross/.test(d) && !/circle/.test(d) ? "The reading had ordinary noteheads where the original prints crosses." : "The reading had another shape here.",
   }),
+  "accidental-unexplained": (d) => {
+    if (/no note read after it/.test(d)) return { title: "A note may be missing in this bar.", text: "The original prints a sharp, flat or natural here, and the reading has no note after it." };
+    const m = /^(.+?) is sharp or flat in the reading/.exec(d);
+    return m ? { title: `Is ${m[1].replace(/, ([^,]+)$/, " or $1")} really sharp or flat here?`, text: "The reading has it so, with no sign for it in the bar, in the key or in a tie from the bar before. The original may have a sign that was not read, or the note may be a plain one." } : {};
+  },
   "roll-not-written": (d) => {
     const n = Number(/^(\d+) notes? /.exec(d)?.[1] ?? 1), page = /on this page/.test(d), one = n === 1;
     return {
@@ -573,6 +596,8 @@ const ASKS: Record<string, string> = {
   "bar-put-in": "Is this bar on the original?",
   "nothing-read": "Are these bars empty on the original too?",
 };
+/** Bars under a repeat sign that stand for this one (`Doubt.repeats`): they have no question of their own. */
+const AGAIN = /\.\s+Repeated under a sign, and right when this is: (bars? [\d, -]+\d)\.?/;
 
 // One cause in many bars: what is said of a bar, said of them all.
 const HAND = "The number over it is written by hand, or in a type that is hard to read, and such a 3 is easily read as a 5.";
@@ -587,6 +612,7 @@ const ALL: Record<string, (n: number, d: string) => Said> = {
 
 // What was done by itself about a doubt of any kind, by how its `resolved` begins.
 const DONE: [RegExp, string][] = [
+  [/^this bar stands under a sign that repeats a bar which is asked about/, "It stands under a repeat sign, and the bar it repeats is asked about: the answer there holds here too."],
   [/^there is no staff on this page/, "There is no staff on this page, so it was taken for a cover or a page of text."],
   [/same for the instruments in this piece/, "They differ only in the notes of instruments that are not in this piece. There should be nothing to do."],
   [/own drawing agrees/, "The notes drawn in the original were then compared with the reading one by one, and they agree. There should be nothing to do."],
@@ -604,6 +630,8 @@ const ITS_OWN = new Set(["written-as-printed", "front-matter", "staff-text", "me
 /** What to say of a doubt.  Nothing here needs the reader's source to be understood. */
 export function about(doubt: Asked): About {
   let said: Said = {};
+  const again = AGAIN.exec(doubt.detail ?? "");
+  if (again) doubt = { ...doubt, detail: doubt.detail!.replace(AGAIN, "") };
   try { said = SAY[doubt.kind]?.(doubt.detail ?? "", doubt) ?? {}; } catch { /* the kind's own sentences stand */ }
   const bars = doubt.bars?.length ?? 0;
   if (bars > 1 && doubt.kind !== "notehead-differs" && doubt.kind !== "not-decided") {
@@ -614,7 +642,7 @@ export function about(doubt: Asked): About {
   const done = doubt.resolved && !ITS_OWN.has(doubt.kind) ? DONE.find(([how]) => how.test(doubt.resolved))?.[1] ?? "" : "";
   return {
     title: said.title || KINDS[doubt.kind] || "Something to check.",
-    text: join(text, done, doubt.others ? "The original also has instruments here that are not in this piece: look at yours only." : ""),
+    text: join(text, again ? `${capital(again[1])} repeat${again[1].startsWith("bar ") ? "s" : ""} it under a repeat sign: your answer holds there too.` : "", done, doubt.others ? "The original also has instruments here that are not in this piece: look at yours only." : ""),
     ask: said.ask && !done ? said.ask : doubt.resolved && !ASKS[doubt.kind] ? "Does the reading match the original now?" : ASKS[doubt.kind] ?? MATCHES,
   };
 }

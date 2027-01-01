@@ -21,7 +21,7 @@
 // (`pieceCame`).
 import type { Api } from "../api";
 import { desk, shell } from "../client.svelte";
-import { barsOf } from "../doubts";
+import { askedOn } from "../doubts";
 import { flat, type Op } from "../editor";
 import { storedIn } from "./papers";
 import { Markings, markingsFor, marksSender, savedAs } from "../markstore";
@@ -337,7 +337,7 @@ export class Entries {
   }
 
   private doubtsOf(version: Version): Entry["doubts"] {
-    return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").flatMap((d) => barsOf(d).map((measure) => ({ measure, part: d.part ?? null })));
+    return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").flatMap((d) => askedOn(d).map((measure) => ({ measure, part: d.part ?? null })));
   }
 
   /** What came of entries behind the one opened, put in together (`settle`):

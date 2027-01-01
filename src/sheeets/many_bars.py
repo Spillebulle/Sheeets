@@ -22,7 +22,10 @@ def of(doubt: Mapping) -> list[int]:
 def moved(doubt: dict, where: Callable[[int], int | None]) -> bool:
     """`doubt`, where it is about many bars, at the bars they are now, in place: `where` gives a bar's place,
     None for one that is gone.  `measure` is the first left, None where none is; its number is the caller's to
-    set.  False, nothing done, for a doubt of one bar."""
+    set.  False for a doubt of one bar, whose `measure` is the caller's too.  The bars that repeat it under a
+    sign (`repeats`) are moved either way."""
+    if isinstance(doubt.get("repeats"), list):
+        doubt["repeats"] = sorted({at for b in doubt["repeats"] if (at := where(b)) is not None}) or None
     bars = doubt.get("bars")
     if not isinstance(bars, list) or not bars:
         return False

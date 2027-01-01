@@ -180,6 +180,46 @@ def letters(drawn: Mapping[int, vector.Layer],
     return out
 
 
+def unnamed(drawn: Mapping[int, vector.Layer],
+            seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+            named: Mapping[tuple[str, int], str]) -> dict[int, list[Word]]:
+    """The dynamics the detector saw on a character `letters` has no name
+    for and nothing speaks against: it stands alone, not in a word, at least
+    half of its places were boxed as dynamics, and its font is not one the
+    pages write words in.
+
+    A program may have one character for a whole `sfz` or `ppp`, in a font of its
+    own, used once in a part: one vote is no name.  And a jazz font's `f` got
+    votes that did not agree.  "Not known" was taken for "not drawn": each
+    printed f and fff of one part was taken out with nothing said
+    (2027-01-01; some 16 of the 163 taken out of the owner's pieces)."""
+    found: dict[int, list[tuple[Word, vector.Glyph]]] = {}
+    boxed: Counter = Counter()
+    for page, layer in drawn.items():
+        for cls, box in seen.get(page) or ():
+            name = _dynamic(cls)
+            if name is None:
+                continue
+            held = [g for g in layer.glyphs if _inside(g, box)]
+            if len(held) != 1 or held[0].key in named or _in_a_word(held, layer.glyphs):
+                continue
+            boxed[held[0].key] += 1
+            found.setdefault(page, []).append(
+                (Word(name, box[0], box[2], (box[1] + box[3]) / 2), held[0]))
+    if not found:
+        return {}
+    everywhere = Counter(g.key for layer in drawn.values() for g in layer.glyphs)
+    wanted = {g.font for each in found.values() for _word, g in each}
+    words: Counter = Counter()
+    for layer in drawn.values():
+        for glyph in layer.glyphs:
+            if glyph.font in wanted and chr(glyph.key[1]).isalpha() and glyph.key not in named \
+                    and not boxed[glyph.key]:
+                words[glyph.font] += _in_a_word([glyph], layer.glyphs)
+    return {page: kept for page, each in found.items() for kept in [[
+        word for word, g in each if 2 * boxed[g.key] >= everywhere[g.key] and words[g.font] < FEWEST]] if kept}
+
+
 def _split(run: Sequence[tuple[str, vector.Glyph]]) -> list[Sequence] | None:
     """A run of touching letters as dynamics: all of it, or the fewest pieces
     that are each one ("ppsfz" is a pp and a sfz); None where it is neither."""
@@ -518,6 +558,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if not on:
                 unread.setdefault(page, []).append(Word(name, box[0], box[2],
                                                         (box[1] + box[3]) / 2))
+    for page, more in (unnamed(drawn, seen, named) if named else {}).items():
+        unread.setdefault(page, []).extend(more)
     trusted = lying >= FEWEST and lying >= CONFIRMED * boxes
     if not trusted:
         words = {}

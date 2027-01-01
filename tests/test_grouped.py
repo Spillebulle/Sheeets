@@ -83,3 +83,38 @@ def test_a_part_put_behind_another_takes_the_bars_of_its_doubts_along():
     assert moved.measure == 10 and moved.bars == [10, 11, 12, 13] and moved.heads[0][0] == 10
     later = several_parts._moved(one, {"P1": "P2"}, 0, 59)
     assert later.number == "60" and later.detail.endswith("Bars: 60-63.")
+
+
+def _sign(kind):
+    return f"<attributes><measure-style><measure-repeat type='{kind}'>1</measure-repeat></measure-style></attributes>"
+
+
+def test_a_question_reaches_the_bars_that_repeat_its_bar_and_is_asked_once():
+    """3 of 14 bars under a sign that nothing was asked about were wrong, each
+    a copy of a wrong bar (a musician's lot of 96, 2027-01-01)."""
+    tree = _tree(held=lambda k: _sign("start") if k == 4 else _sign("stop") if k == 7 else "")
+    asked = Doubt("second-reading-differs", "the two differ.", part="P1", measure=3, number="4")
+    again = Doubt("second-reading-differs", "the two differ.", part="P1", measure=5, number="6")
+    other = Doubt("printed-signature", "a time signature", part="P1", measure=3, number="4")
+    one, two, three = grouped.with_repeats(tree, [asked, again, other])
+    assert one.repeats == [4, 5, 6] and one.detail.endswith("when this is: bars 5-7.")
+    assert not one.resolved and two.resolved == grouped.ASKED
+    assert three.repeats is None and "repeats" not in three.as_dict()
+
+
+def test_a_question_only_a_repeated_bar_has_stays():
+    tree = _tree(held=lambda k: _sign("start") if k == 4 else _sign("stop") if k == 7 else "")
+    lone = Doubt("second-reading-differs", "the two differ.", part="P1", measure=5, number="6")
+    assert grouped.with_repeats(tree, [lone]) == [lone]
+
+
+def test_the_same_line_at_the_head_of_every_part_is_asked_once():
+    """An arranger's name was asked about 22 times in one book of parts."""
+    name = "composer read as 'A. Name/Arr B. Other' and not written: it does not read as a name"
+    doubts = [Doubt("front-matter", name, page=k, part=f"P{k}") for k in (1, 2, 3)]
+    doubts += [Doubt("front-matter", "another line", page=2, part="P2"),
+               Doubt("front-matter", name, page=4, part="P4", resolved="written")]
+    found = grouped.headings(doubts)
+    assert [(d.part, bool(d.resolved)) for d in found] == [("P1", False), ("P2", False), ("P4", True)]
+    assert found[0].detail.endswith("The same stands at the head of 2 more parts.")
+    assert found[1].detail == "another line"

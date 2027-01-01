@@ -23512,6 +23512,20 @@ that works from the drawing found it missing and put it in again: a part of 95 b
 came to 107. Bars put in now count between the bars beside them; where they are fewer
 or more than drawn there, the line is left.
 
+Gap by gap was not enough. The ink step puts a sign's bar at the end of a run of signs
+and the drawing sees the gap elsewhere in it; any bar of such a run may be the one put
+in. Fourteen of the server's pieces still held 1 to 11 bars too many (sv-010 +11,
+sv-070 +9, sv-136 +9). A line is now taken in order, whole, where as many bars stand in
+it as are drawn and the changed ones hold the same (`_in_order`), and a bar put in by
+its ink that stands in no gap of a line the drawing proves is taken out first
+(`drawn_bars.strays`): all end at their printed last bar again, but sv-012, whose lines
+are misread and say so. Nor is a line with such a bar refused any more when its notes
+are read off the drawing (`drawn_notes._indices`; sv-009 had lost a note by it).
+
+**A first line with an uncounted bar stopped the whole check** against the line numbers
+(`begins_again.not_counted` added up a None): seven parts of four pieces had no check
+at all, and only a warning said so.
+
 **A last bar with no barline after it** (`line_numbers.from_drawing`). The drawing's
 last bar was then the one before, and three parts were said to hold a bar too many. A
 staff that goes on more than two spaces past its last barline names no last bar.
@@ -23643,3 +23657,156 @@ Two things that cost time to find:
 
 `localStorage["sheeets.first-look"] = "off"` opens pieces the old way, to measure against.
 
+**A frame's number over no barline** (`drawn.numbers_under`, `numbers_proved`). Seven
+printed bars had been read as six (sv-041), and the page proved it: its frames 15 to 55
+stood over their own bars and 63 over the middle of bar 62. It had been read right and
+was passed over, as no bar begins there. Such a number is now an open doubt at that bar.
+One misread number (71 as 7, 45 as 5, 13 as 113) no longer costs the others of its
+part: up to one in five may be out of order, and each is asked about at its bar.
+
+**A rest's number read as two whole notes, again** (`rest_counts._by_cells`). On a page
+that leans a little a thick line leaves the rows it is looked for in: three rests of 4,
+4 and 3 were one bar of two whole notes (sv-129), and of a last line of 8 and 16 a fifth of the
+first was seen (sv-126). Where a bar is not told, or a rest has no number, its lines are
+followed from column to column (`rest_cells.followed`). That last line has only barlines
+boxed as final ones, which did not count as the height of its staff. A sign paired with a
+box on another line of the page stood in a bar as music.
+
+**The one unread count of a short line** is offered what the numbers at the lines leave
+room for (`line_numbers.held`), and not written: another bar may be what is missing.
+
+**A copyist's long rest** (`rest_cells.by_blocks`): a small black block on the bottom
+line near each end of the bar and the number between. The engine reads two half rests,
+and the 8 as a chord. A block is 1.1 spaces tall and ends on the bottom line, a half
+rest at most 0.7. Said, once for the part, not changed: no reader knows these digits
+(16 rests of sv-132, half of them said by nothing before).
+
+**A boxed instrument taken for the subtitle** (`front_read.classify`). "BD" in a frame
+over bar 5 stood in the middle over the first line, so it was the piece's subtitle, and
+every other "BD" of the page was left out as a copy of it: the bass drum of three bars
+stayed timpani (sv-116, page 54). A line that only names an instrument and stands within
+five spaces of the first line is never a subtitle. Two other pieces had one so.
+
+**The last read of all of it** (code ee7465a on the laptop; before = the code before this
+section). The server's 155 pieces: open doubts 6,576 -> 4,390, notes 73,118 -> 74,399, bars 27,028 ->
+27,495; a doubled bar fault that ba0b107 had in 14 pieces is gone. Of 17 pieces known right, 15 are
+the same; of the other two one (sv-012) says its lines are wrong and one has one bar changed.
+
+| set | bars that agree with the drawing | that differ | not lined up | open doubts |
+|---|---|---|---|---|
+| drawn, 44 pieces | 3,954 -> 3,961 | 34 -> 43 | 293 -> 272 | 690 -> 332 |
+| the same as clean pictures | 3,729 -> 3,740 | 200 -> 198 | 340 -> 336 | 1,154 -> 740 |
+| the same as damaged pictures | 3,608 -> 3,627 | 194 -> 190 | 403 -> 379 | 1,186 -> 837 |
+| real scans, 55 pieces | | | | 2,510 -> 2,309 |
+
+On the scans 600 bars were short of the printed numbers and none is now. The
+nine more that differ on drawn pages were looked at since: next section.
+
+## Right bars, not fewer questions (2027-01-01, evening)
+
+The owner's words for this round: the goal is to be more correct, not to ask less.  The
+measure is bars that are right against a known answer.
+
+**Holes** (`holes.py`).  A bar in which the first engine left a stretch unread (a `<forward>`,
+or a rest not drawn) and nothing filled it.  Against the drawing of the pieces read as pictures:
+60 such bars that could be judged on clean pictures and 62 on damaged ones, **right: 0**; 28 and
+32 of them had no open doubt.  On the owner's pieces 311 had none.  So such a bar always has an
+open doubt.  And where other bars of the piece (same clef, same time) hold all that was read, at
+its beats, and fill the hole exactly and all alike, what they hold was the printed bar 17 times
+of 17 judged; written in, the doubt left open (46 and 49 bars on the pictures, 136 on the owner's
+pieces, among them four rolls a bass drum part had lost in silence).  Like bars that differ are
+offered and nothing is written.
+
+A hole the second reading filled with nothing but a rest was right 32 times of 32 on the
+pictures, so it is not asked about as such.  In the bass drum part it was wrong twice: the page
+prints the same bar eleven times with a roll there.  Where a like bar of the piece has a note in
+the rest's place the doubt is opened again: 15 of 122 on the owner's pieces, none of those the
+pictures could judge.
+
+**The drawn bars that newly differed** (43 after the last round, 34 before).  One real fault: a
+line whose long rest `reconcile` had cut off the notes after it was no longer given to its
+drawing, because the cut-off end counted as a stray bar (`drawn_bars._put_in_since`), and 16 bars
+lost their 2/2.  Mended.  Seven are right now and were wrong before: the page prints a small
+percussion clef in the line, the reading has it, and the frozen scorer does not know that
+character.  The rest are old faults whose bars moved two numbers up.
+
+**Dynamics taken out though printed** (`dynamics.unnamed`).  A dynamic of the reading goes where
+the page draws none, and a character too seldom seen to have a name was taken for none: an sfz
+or ppp of one character in a font of its own, each f and fff of a part in a jazz font (some 16 of
+163 taken out on the owner's pieces, found by a musician with the page).  A dynamic the detector
+boxed on a lone such character stays.  Not where half or more of that character's places had no
+such box: the "2" over a rest is one.
+
+**Ties that cannot be** (`ringing.no_ties`).  A tie between two lines of a percussion staff, or two
+notes each under a name of its own, is the first one ringing on.  Different *heads* prove nothing:
+46 ties join a cymbal's hollow head (circled cross, diamond) to a cross, and ten other pairs were
+one cymbal too.  Nor does a name over the second note alone: names stand a note late now and then.
+
+**A chord never got its roll** (`strokes.direction`, `rhythm.rolled`).  A roll's strokes are looked
+for along the stem, on the side the detector names, and the detector names no side for a head of a
+chord (`stem_dir` is `<na>` on every one: 64 of 64 halves of one page).  So no rolled chord was ever
+found on a picture, and nothing said so: a third of all bars that were wrong and unasked there.
+Where no side is named it is now looked for in the ink, past the chord's outermost head.  Three
+strokes seen that way: 46 bars marked on the two picture sets, 44 exactly the drawing's, two with one
+of their two rolls; none invented.  One or two strokes: five on real scans, two or three of them
+rolls, the others a third head or a smudge, so they are an open `roll-not-written` and do not touch
+the note's value.
+
+**Crosses read as ordinary heads** (`noteheads.shape`, the third way).  Crosses of hair strokes end
+before the corners of their box (0.07 to 0.33 inked there), thick ones on a ledger line fill three
+quarters of it; both were "neither ordinary nor a cross".  The sign that holds is the white above and
+below the middle with ink in it, and two diagonals of about equal strength (a slash: 0.19 to 0.43 of
+one to the other).  Looked at: 52 heads of 52 on damaged pictures, 67 of 67 on drawn pages, and on
+the scans of 101 more pieces every one the last guard let through but one.  Crosses in the files:
+about 305 more on the clean pictures, 328 on the damaged ones, and some 430 on the backup pieces as
+they are (one drawn kit part 4 -> 176).  **The drawn readings had these wrong too**, so they are no
+key for a head's shape, and the scorer does not compare heads at all: a figure of right bars says
+nothing about crosses.
+
+With it two guards went.  A second engine that saw no cross on the line no longer stops crosses the
+page repeats (all 126 heads it had stopped were crosses in the key), and the clef need not be a
+percussion clef: two scanned parts print whole lines of crosses under a treble clef (23 and 31), and
+three mallet parts a few; all looked at, all crosses.  Three on a line are asked for, as before.
+
+**A question and the bars that copy its bar** (`grouped.with_repeats`).  A bar under a repeat sign
+sounds the bar it repeats, faults and all: 459 such copies of asked bars had no question, and 174 had
+the same one again.  The question of the source now names its copies (`repeats` in the sidecar) and
+theirs are left out.
+
+**A missing bar settled from another line** (`rest_run_in.settle`).  "A bar is missing on line 8" was
+taken as answered by a rest put in on line 1, the count being right again.  A doubt that names a
+line is settled only by a rest on that line.
+
+**A long rest under an open bar-repeat** (`repeat_signs.ended_by_rests`).  A multi-bar rest put in
+where a repeat sign was running left the sign open, and three bars of printed rest played the bar
+before them.  The rest closes it.
+
+**Accidentals lost and made up** (`accidental_ink.py`).  Of 115 bars silently wrong on the clean
+pictures, 14 were a sharp or flat.  Two causes.  The detector boxes no sign where one is printed: the
+note comes back plain.  And the reading gives a note a flat or sharp with nothing behind it: no sign
+before it in the bar, none in the key, no tie.  Nothing said either.
+
+*Lost.*  The page is its own pattern: the signs the detector was sure of are held against the paper
+left of each other head.  Of 10,684 heads with no sign read (half the clean pictures, two thirds of
+the damaged ones, two fifths of the pieces as they are) 10,665 came to 0.75 or less and 19 to 0.85 or
+more; all 19 were looked at and each was a printed sign.  It is written, and the later notes on its
+line in the bar follow it.
+
+*Made up.*  20 such bars could be judged: 18 wrong, and in the other two the sign was printed and had
+been lost.  Where the paper before the head is clear the note is set to what the signs and the key
+say.  It is asked about and left where something stands there, where the bar before ends on that very
+sound (a tie the reading lost looks the same: an F sharp held over the barline), and where a sign in
+the bar has lost its own note.
+
+Tried on the finished readings: 13 bars better on the clean pictures and 7 on the damaged ones, none
+worse, 9 more right by eye, 7 asked.  Two faults of the first version, both found only by looking at
+the page: in a part written by hand the one flat the detector was "sure" of was the stave itself and
+matched the paper before 60 notes (45 bars spoilt), so a sign that turns up before more heads than the
+piece has sure ones is dropped; and a flat in brackets before two heads side by side belongs to the
+far one, so a place with another head in it is never called clear.
+
+*A sign with no note after it*: 7 bars of 10 with one were wrong, the note lost, and 6 of them said
+nothing.  Asked.
+
+**What the drawing calls an invented roll** (six bars of one part) is a printed one: its strokes are a
+character the drawing's reader does not know.  They are right.

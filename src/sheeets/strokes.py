@@ -91,6 +91,25 @@ def _stem(ink: np.ndarray, box: Sequence[float], stem: str, space: float):
     return sx, left, right, run
 
 
+def direction(ink: np.ndarray, box: Sequence[float],
+              others: Sequence[Sequence[float]] = ()) -> str | None:
+    """Which way the stem of the head in `box` goes, seen in the ink: past
+    the outermost head of its chord (`others`) by two spaces on one side and
+    not on the other.  None where neither or both are seen."""
+    space = box[3] - box[1]
+    if box[2] - box[0] <= 2 or space <= 2:
+        return None
+    heads = [box, *others]
+    seen = []
+    for stem, outer in (("up", min(heads, key=lambda b: b[1])), ("down", max(heads, key=lambda b: b[3]))):
+        try:
+            if _stem(ink, outer, stem, space) is not None:
+                seen.append(stem)
+        except IndexError:
+            continue
+    return seen[0] if len(seen) == 1 else None
+
+
 def _rows(ink, box, stem, others, sx, left, right, run, w):
     """What crosses the stem on each row from the head outwards: `l` a line
     or a beam passing through, `s` a short crossing on both sides, `o` ink on

@@ -548,7 +548,11 @@ def settle(doubts: Sequence, done: Sequence[Found], put: Sequence[tuple[int, int
     """What was said before of these rests is answered: that a line shows a
     rest with no sign, that a page is so many bars short and these are as
     many, that two printed bars are held as one.  The doubts' bars have been
-    moved already."""
+    moved already.
+
+    A count alone answers only what names no place: a page one bar short "at
+    the end of line 8" was settled by a rest that came in on line 1, and the bar
+    stayed lost with nothing said (2027-01-01)."""
     from . import drawn_bars
 
     for page in {one.page for one in done}:
@@ -561,6 +565,9 @@ def settle(doubts: Sequence, done: Sequence[Found], put: Sequence[tuple[int, int
                 continue
             text = doubt.detail or ""
             line, short = ON_LINE.search(text), SHORT_BY.search(text)
+            named = {int(number) for number in re.findall(r"\bline (\d+)", text)}
+            if short and named and not named & set(lines):
+                continue
             if line and int(line[1]) in lines or short and int(short[1]) == cells \
                     or HELD_AS_ONE in text and doubt.measure in at:
                 doubt.resolved = ANSWERED

@@ -789,17 +789,35 @@ def test_a_bar_an_earlier_step_put_in_is_not_put_in_again(short):
     step put in only some of them the line is left: which are there is not
     known."""
     page = Page()
-    page.line(0, [4, 0, 0, 4], first=(4, 4), unread=(1, 2))
-    page.line(1, [4], number=5)
-    page.line(2, [4], number=6)
-    for k in (1, 2):
+    page.line(0, [4, 0, 0, 0, 4], first=(4, 4), unread=(1, 2, 3))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (1, 2, 3):
         _signed(page, 0, k)
-    tree = score([FOUR, FOUR, FOUR] if short else [FOUR] * 4, [FOUR], [FOUR])
-    for k in (1,) if short else (1, 2):
+    tree = score([FOUR, FOUR, FOUR] if short else [FOUR] * 5, [FOUR], [FOUR])
+    for k in (1,) if short else (1, 2, 3):
         measures(tree)[k].set("id", f"{witness.PUT_IN}{k}")
     written = write(page, tree)
-    assert len(measures(tree)) == (5 if short else 6)
+    assert len(measures(tree)) == (5 if short else 7)
     assert not written.put_in
+
+
+@pytest.mark.parametrize("put, want", [(3, 5), (1, 3), (0, 5)])
+def test_of_a_run_of_signs_any_bar_may_be_the_one_put_in(put, want):
+    """Five signs in a row, three of them read: the ink put the other two in
+    after those, the drawing missed them before, and a part of 57 bars came to
+    66 (2027-01-01).  Too few put in: which are there is not known."""
+    page = Page()
+    page.line(0, [4, 0, 0, 0, 4], first=(4, 4), unread=(1, 2, 3))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (1, 2, 3):
+        _signed(page, 0, k)
+    tree = score([FOUR] * (2 + put), [FOUR], [FOUR])
+    for k in range(put):
+        measures(tree)[2 + k].set("id", f"{witness.PUT_IN}{k}")
+    write(page, tree)
+    assert len(measures(tree)) == want + 2
 
 
 def _picture(*bars):
@@ -1003,6 +1021,32 @@ def test_every_doubt_text_and_movement_follows_its_bar(hooked, tmp_path):
     assert len(measures(tree)) == 7
 
 
+def test_a_sign_put_in_at_the_wrong_place_gives_way_to_the_drawing(hooked, tmp_path):
+    """The ink said that a bar was there, not where: it stood after the last
+    bar of its line, whose notes are others than the ones the sign repeats."""
+    from sheeets import sign_bars
+
+    page = Page()
+    page.line(0, [4, 0, 0, 0, 4], first=(4, 4), unread=(1, 2, 3))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (1, 2, 3):
+        _signed(page, 0, k)
+    last = FOUR.replace("<display-step>C", "<display-step>E")
+    sign = ('<attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style>'
+            "</attributes>")
+    tree = score([FOUR, last, sign + last], [FOUR], [FOUR])
+    measures(tree)[2].set("id", f"{witness.PUT_IN}1")
+    doubts = [Doubt("written-as-printed", "bar 3 put in", measure=2, number="3", part="P1", resolved=sign_bars.PUT),
+              Doubt("engines-differ", "bar 4 again", measure=3, number="4", part="P1")]
+    main, out = hooked(page, tree, doubts, tmp_path)
+    now = measures(tree)
+    assert len(now) == main.measures == 7
+    assert [m.findtext("note/unpitched/display-step") for m in now[:5]] == ["C"] * 4 + ["E"]
+    assert all(d.detail != "bar 3 put in" for d in out)
+    assert (out[0].measure, out[0].number, out[0].detail) == (5, "6", "bar 6 again")
+
+
 def test_a_scan_is_not_touched(hooked, tmp_path):
     page, tree = _rest_page()
     before = copy.deepcopy(tree.getroot())
@@ -1172,3 +1216,22 @@ def test_a_page_whose_rest_is_still_short_is_not_whole():
     placed = [(line, [drawn_bars.Placed(line, bar, 1, row) for bar in line.bars]) for row, line in enumerate(given)]
     of_bar = {id(one.bar): bar for one, bar in zip([p for _l, mine in placed for p in mine], bars)}
     assert drawn_bars._still_short(tree.getroot().find("part"), placed, of_bar) == {1}
+
+
+def test_the_end_cut_off_a_long_rest_earlier_is_no_stray_bar():
+    """`reconcile` cuts a rest of 7 off the notes it was read with; the line
+    was then not given to its drawing at all, and a part lost 16 bars of its
+    2/2 (2027-01-01)."""
+    from types import SimpleNamespace as Line
+
+    from sheeets.reconcile import CUT_OFF
+
+    part = ET.fromstring(
+        "<part><measure><attributes><measure-style><multiple-rest>3</multiple-rest></measure-style>"
+        f'</attributes></measure><measure/><measure/><measure id="{CUT_OFF}1"/></part>')
+    measures = part.findall("measure")
+    printed = [drawn_bars.Placed(None, Line(count=3), 1, 0, index=0),
+               drawn_bars.Placed(None, Line(count=1), 1, 0, index=0, cut=1)]
+    assert drawn_bars._put_in_since(printed, [0], measures, (0, 4)) is printed
+    measures[3].set("id", f"{drawn_bars.witness.PUT_IN}9x")      # put in by another step: a stray still
+    assert drawn_bars._put_in_since(printed, [0], measures, (0, 4)) is None

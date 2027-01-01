@@ -164,6 +164,26 @@ describe("one cause in many bars, and where the music goes on", () => {
     const other = ask("second-reading-differs", "another clef.  Bars: 1-4.", { bars: [0, 1, 2, 3] });
     expect([other.title, other.ask]).toEqual(["Two readings of this bar differ, in 4 bars.", "Does the reading match the original in these bars?"]);
   });
+  it("says which bars repeat it under a sign, and asks as of the bar itself", () => {
+    const said = ask("nothing-read", "nothing was read from beat 3 to 5 of this bar, no note and no rest.  Repeated under a sign, and right when this is: bars 5, 6", { repeats: [4, 5] });
+    expect(said).toMatchObject({ title: "Part of this bar was not read.", ask: "Is it right that nothing stands there?" });
+    expect(said.text).toBe("Nothing was read from beat 3 to 5. The original may print a note or a rest there. Bars 5, 6 repeat it under a repeat sign: your answer holds there too.");
+    expect(ask("bar-length", "off.", { resolved: "this bar stands under a sign that repeats a bar which is asked about: the answer there is the answer here" }).text).toContain("the answer there holds here too");
+  });
+  it("words the questions of 1 January 2027: accidentals, framed numbers, a bar filled from its like, a rest drawn by hand", () => {
+    const t = (kind: string, d: string) => ask(kind, d).title;
+    expect([
+      t("accidental-unexplained", "F4, C5 is sharp or flat in the reading with no sign in the bar, in the key or across a tie, and the original does not settle it: something stands before the note"),
+      t("accidental-unexplained", "the original prints a sharp, flat or natural in this bar with no note read after it: a note may be missing"),
+      t("rehearsal-marks", "the original has the boxed number 33 over this bar, and no bar of the reading begins there: a bar is missing or run together with this one; the number is not written"),
+      t("rehearsal-marks", "the original has the boxed number 33 over this bar, and the reading counts it as bar 31: bars before it are missing or too many"),
+      t("rehearsal-marks", "the original has a boxed number over this bar that was read as 7, out of order with the others: it is not written"),
+      t("rehearsal-marks", "5 boxed number(s) stand over the staves (9, 17, 25, 33, 41), and the bars under them have other numbers in the reading: bars may be missing or too many; none was written"),
+      t("nothing-read", "nothing was read from beat 3 to 5 of this bar, no note and no rest; bars 2, 9 of the piece hold the rest of it and C5 there, and that is written in.  Look at it: it was not seen in this bar"),
+      t("rest-count-unread", "the original draws a rest of several bars here by hand, as two small blocks with a number between them, and the number was not read"),
+    ]).toEqual(["Is F4 or C5 really sharp or flat here?", "A note may be missing in this bar.", "No bar of the reading begins under the framed number 33.", "The original numbers this bar 33, and the reading 31.",
+      "Is the number in the frame here really 7?", "The framed numbers do not fit the reading's bars.", "Part of this bar was filled from a bar like it.", "A rest of several bars is drawn here by hand."]);
+  });
   it("says what is missing of a Dal Segno", () => {
     const said = (d: string) => ask("playing-order", d).title;
     expect([

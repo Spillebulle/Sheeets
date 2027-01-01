@@ -373,6 +373,45 @@ def _copy_bar(measure: ET.Element, source: ET.Element) -> None:
     measure.extend(rest)
 
 
+def ended_by_rests(tree: ET.ElementTree) -> int:
+    """Close each repeat at the rest of several bars that stands inside it; how
+    many.
+
+    The mark that ends a run of signs is on the bar after it.  A rest put in
+    between the two (its barlines, its thick line and its number are drawn) came
+    to stand under the signs, and `renewed` wrote the repeated stroke into each
+    of its three bars (2027-01-01: nothing said so).  No sign repeats into a
+    printed rest: the mark moves to it."""
+    count = 0
+    for part in tree.getroot().findall("part"):
+        measures, on = part.findall("measure"), False
+        for index, measure in enumerate(measures):
+            sign = _repeat(measure)
+            if sign is not None:
+                on = sign.get("type") == "start"
+                continue
+            held = (measure.findtext("attributes/measure-style/multiple-rest") or "").strip()
+            if not on or not held.isdigit() or int(held) < 2:
+                continue
+            for later in measures[index + 1:]:
+                end = _repeat(later)
+                if end is None:
+                    continue
+                if end.get("type") == "stop":
+                    attributes = later.find("attributes")
+                    for style in [st for st in attributes.findall("measure-style") if end in list(st)]:
+                        style.remove(end)
+                        if not len(style):
+                            attributes.remove(style)
+                    if not len(attributes):
+                        later.remove(attributes)
+                break
+            ET.SubElement(ET.SubElement(_style(measure), "measure-style"), "measure-repeat", type="stop")
+            on = False
+            count += 1
+    return count
+
+
 def renewed(tree: ET.ElementTree) -> int:
     """Write out again each bar under a repeat sign whose bar to repeat has
     changed since; how many.

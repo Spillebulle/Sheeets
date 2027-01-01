@@ -107,3 +107,78 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "detail": f"{len(said)} note(s) of this page have a curve to nothing, over the rest after them, and "
                                   f"ring on: written so in bar(s) {', '.join(dict.fromkeys(said))}"})
     return out
+
+
+# ---------------------------------------------------------------- what cannot be a tie
+
+NO_TIE = "let ring: a tie cannot join these two"
+
+
+def _place(note: ET.Element) -> tuple[str, str] | None:
+    """(where an unpitched note stands on the staff, its head)."""
+    at = note.find("unpitched")
+    return None if at is None else (f"{at.findtext('display-step')}{at.findtext('display-octave')}",
+                                    (note.findtext("notehead") or "normal").strip())
+
+
+def no_ties(tree: ET.ElementTree) -> list[dict]:
+    """A tie between two strokes of a percussion staff that cannot be one,
+    written as the first note ringing on; the fields of one resolved doubt
+    for each.
+
+    A tie joins one drum with itself.  The first engine ties any two notes a
+    curve joins, and the second stroke then does not sound: a crash let ring
+    over a hi-hat, both crosses on one line (2027-01-01, a musician with the
+    page).  It is no tie where the two stand on different lines, or where each
+    of the two has an instrument's name of its own over it, and not the same.
+    A name over the second note alone proves nothing: names are now and then
+    written a note late.  Nor do two different heads: a long note of a cymbal is
+    drawn hollow (a circled cross, a diamond) and tied to a cross, 46 times on
+    the owner's pieces, and of ten other pairs all ten were one cymbal too, a
+    hollow head read as an ordinary one or a roll with a diamond."""
+    out = []
+    for part in tree.getroot().findall("part"):
+        open_: dict[str, tuple[ET.Element, int, ET.Element, str | None]] = {}
+        named: str | None = None
+        for index, measure in enumerate(part.findall("measure")):
+            group: list[ET.Element] = []
+            for child in measure:
+                if child.tag == "direction" and (child.get("id") or "").startswith("text-instrument"):
+                    named = " ".join((w.text or "").strip() for w in child.iter("words")).strip(" .").lower()
+                if child.tag != "note" or child.find("grace") is not None:
+                    continue
+                group = [*group, child] if child.find("chord") is not None else [child]
+                here = _place(child)
+                voice = child.findtext("voice") or "1"
+                if child.find("chord") is not None or here is None:
+                    open_.pop(voice, None)          # chords: which goes with which is not said here
+                elif voice in open_ and child.find("tie[@type='stop']") is not None:
+                    first, _at, _measure, name = open_.pop(voice)
+                    there = _place(first)
+                    if there[0] != here[0] or name and named and name != named:
+                        _ring(first, child)
+                        out.append({"kind": KIND, "page": None, "part": part.get("id"), "measure": _at,
+                                    "number": _measure.get("number"), "resolved": NO_TIE, "suggestions": [],
+                                    "detail": "the reading tied two strokes here that are not the same drum or "
+                                              "cymbal ("
+                                              + (f"{name} and {named}" if name and named and name != named else
+                                                 f"{there[1]} at {there[0]} and {here[1]} at {here[0]}")
+                                              + "): the first rings on, as the curve says, and the second is struck"})
+                elif voice in open_:
+                    open_.pop(voice)
+                if here is not None and child.find("chord") is None and child.find("tie[@type='start']") is not None:
+                    open_[voice] = (child, index, measure, named)
+                named = None
+    return out
+
+
+def _ring(first: ET.Element, second: ET.Element) -> None:
+    for note, kind in ((first, "start"), (second, "stop")):
+        for tie in note.findall(f"tie[@type='{kind}']"):
+            note.remove(tie)
+        for notations in note.findall("notations"):
+            for tied in notations.findall(f"tied[@type='{kind}']"):
+                notations.remove(tied)
+            if not len(notations):
+                note.remove(notations)
+    _notations(first).insert(0, ET.Element("tied", {"type": "let-ring"}))

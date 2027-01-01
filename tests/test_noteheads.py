@@ -132,6 +132,37 @@ def test_a_thin_cross_is_a_cross():
     assert noteheads.shape(page, _box(300, 87), "eighth") == noteheads.CROSS
 
 
+def _hair(page, x, y, slash=False, short=3):
+    """Strokes two pixels thick that end `short` of the box's corners; a
+    slash is the rising one alone."""
+    x1, y1, x2, y2 = (int(v) for v in _box(x, y))
+    for k in range(x1 + short, x2 - short):
+        up = y2 - (k - x1) * H / W
+        for c in (up,) if slash else (up, y1 + (k - x1) * H / W):
+            page[int(c) - 1:int(c) + 1, k] = 0
+
+
+def test_hair_strokes_that_end_before_the_corners_are_a_cross():
+    """Four drawn kit parts print crosses this thin.  235 heads read as
+    "neither ordinary nor a cross", or went through as ordinary ones with a
+    question nobody could tell from the others; each one looked at was a
+    cross (2027-01-01)."""
+    page = _page()
+    _hair(page, 100, 87)
+    _hair(page, 200, 75)
+    found = noteheads.features(page, _box(100, 87))
+    assert min(found[k] for k in ("tl", "tr", "bl", "br")) < .3
+    assert noteheads.shape(page, _box(100, 87), "eighth") == noteheads.CROSS
+    assert noteheads.shape(page, _box(200, 75), "eighth") == noteheads.CROSS
+
+
+def test_a_slash_is_not_a_cross():
+    """The head of a rhythm to improvise on has one of a cross's two strokes."""
+    page = _page()
+    _hair(page, 100, 87, slash=True, short=0)
+    assert noteheads.shape(page, _box(100, 87), "quarter") == noteheads.OTHER
+
+
 def test_a_triangle_pointing_down_is_told_by_its_ink_widest_at_the_top():
     """Ink across the top and little at the bottom, and both top corners
     inked (a tilted ellipse leaves its top left white): on the drum-kit
@@ -279,8 +310,10 @@ def test_a_cross_no_second_witness_confirms_is_a_doubt_and_the_file_keeps_its_he
 def test_crosses_the_page_shows_again_and_again_need_no_second_engine():
     """The first engine has no cross of its own, so with the second engine left
     out a photocopied drum kit came out with every head round: 465 crosses of
-    465 in one piece (2026-12-04).  Two on a line are still only a doubt, and
-    where a second engine read the page and saw none, it is a doubt too."""
+    465 in one piece (2026-12-04).  Two on a line are still only a doubt.
+    A second engine that read the page and saw none used to stop it; every
+    head it stopped was a cross in the key (62 clean, 64 photocopied), so
+    since 2027-01-01 it does not."""
     bars = [_BAR, _BAR]
     page = lambda n: ({1: _reading(*_tokens(bars[:n]))}, {1: _drawn(bars[:n])})
     two, four = _score(_plain_bar()), _score(_plain_bar(), _plain_bar())
@@ -291,7 +324,7 @@ def test_crosses_the_page_shows_again_and_again_need_no_second_engine():
     assert all(d["kind"] == noteheads.WRITTEN for d in found)
     denied = _score(_plain_bar(), _plain_bar())
     noteheads.as_printed(denied, _spans(2), *page(2), _score(_plain_bar(), _plain_bar()))
-    assert _heads(denied) == ["normal"] * 8
+    assert _heads(denied) == ["x", "normal", "x", "normal"] * 2
 
 
 def test_a_round_head_the_file_has_as_a_cross_is_a_doubt():
@@ -330,18 +363,23 @@ def test_a_bar_whose_heads_do_not_pair_off_with_its_notes_is_left_alone():
     assert _heads(tree) == ["x", "normal", "normal", "normal"] and found == []
 
 
-def test_a_staff_that_is_not_a_percussion_staff_is_never_given_a_cross_by_its_own_notes():
-    """Pitched music must not gain a cross: on a staff under a treble clef
-    the file's own crosses are no witness, and what the page shows is a
-    doubt.  (None of 14,606 / 14,647 ordinary heads of the tuning pieces
-    read as a cross; this is for the paper that is not engraved.)"""
+def test_under_a_treble_clef_crosses_are_written_only_where_the_page_repeats_them():
+    """Two scanned parts print whole lines of crosses under a treble clef (23
+    and 31 heads), and a mallet part an echo in crosses.  The file's own
+    crosses are no witness there and two on a line are a doubt; three are
+    the page's own.  None of 14,606 ordinary heads of the tuning pieces read
+    as a cross, and no wrong one was found on 101 pieces (2027-01-01)."""
     clef = "<clef><sign>G</sign><line>2</line></clef>"
-    tree = _score(_plain_bar(("x", "", "", "")), _plain_bar(), clef=clef)
-    bars = [_BAR, _BAR]
+    tree = _score(_plain_bar(("x", "", "", "")), clef=clef)
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                                 {1: _drawn([_BAR])}, None)
+    assert _heads(tree) == ["x", "normal", "normal", "normal"]
+    assert found and {d["kind"] for d in found} == {noteheads.UNSURE}
+    tree, bars = _score(_plain_bar(), _plain_bar(), clef=clef), [_BAR, _BAR]
     found = noteheads.as_printed(tree, _spans(2), {1: _reading(*_tokens(bars))},
                                  {1: _drawn(bars)}, None)
-    assert _heads(tree) == ["x", "normal", "normal", "normal"] + ["normal"] * 4
-    assert found and {d["kind"] for d in found} == {noteheads.UNSURE}
+    assert _heads(tree) == ["x", "normal", "x", "normal"] * 2
+    assert {d["kind"] for d in found} == {noteheads.WRITTEN}
 
 
 def test_a_black_head_of_another_shape_on_a_percussion_staff_is_a_doubt():

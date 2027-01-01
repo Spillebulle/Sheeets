@@ -1392,13 +1392,38 @@ NUMBERS = 3
 
 
 BOXED_NUMBER = "boxed-number-"            # the id of each until it is proved
+APART = BOXED_NUMBER + "apart-"           # one over no barline the reading has
+MISREAD = BOXED_NUMBER + "misread-"       # one out of order with the others
 
 
-def _numbers_in(found: Sequence[tuple[int, Mark]]) -> list[tuple[int, Mark]]:
-    """The boxes that hold a number, where there are enough and they ascend."""
+def _numbers_in(found: Sequence[tuple[int, Mark]]) -> list[tuple[int, Mark, bool]]:
+    """The boxes that hold a number, where there are enough and they ascend,
+    each with whether it is in order.  One in five may be out of order, for a
+    71 read as 7 took the eight right ones before it with it (2027-01-01)."""
     held = [(page, mark) for page, mark in found if re.fullmatch(r"[1-9]\d{0,2}", mark.text)]
     numbers = [int(mark.text) for _page, mark in held]
-    return held if len(held) >= NUMBERS and numbers == sorted(set(numbers)) else []
+    runs: list[list[int]] = []               # the longest ascending run that ends at each
+    for k, number in enumerate(numbers):
+        runs.append(max((run for run in runs if numbers[run[-1]] < number), key=len, default=[]) + [k])
+    best = max(runs, key=len, default=[])
+    if len(best) < NUMBERS or len(held) - len(best) > len(held) // 5:
+        return []
+    return [(page, mark, k in best) for k, (page, mark) in enumerate(held)]
+
+
+def _bar_near(mark: Mark, bars: Sequence[places.Bar]) -> tuple[places.Bar | None, bool]:
+    """The bar a box is for, and whether one starts under it.  Where none does
+    the box is over the middle of a bar, or a little off: then the bar whose
+    start is no further than a quarter of the bar under it, else that bar."""
+    bar = bar_under(mark, bars)
+    row = places.line_at(bars, mark.y, above=True)
+    if bar is not None or not row:
+        return bar, bar is not None
+    over = places.bar_at(row, mark.x)
+    if over is None:
+        return None, False
+    near = places.bar_starting_at(row, mark.x, (over.x1 - over.x0) / 4)
+    return near or over, near is not None
 
 
 def numbers_under(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -1410,14 +1435,14 @@ def numbers_under(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
         return
     measures = staves[0][0].findall("measure")
     bars = {span.page: places.on_page(tree, span, readings.get(span.page)) for span in spans}
-    for page, mark in held:
-        bar = bar_under(mark, bars.get(page) or [])
+    for page, mark, ordered in held:
+        bar, starts = _bar_near(mark, bars.get(page) or [])
         if bar is None:
             continue
         k = max((n + 1 for n, child in enumerate(measures[bar.index])
                  if child.tag in ("print", "attributes")), default=0)
         made = _rehearsal(mark.text)
-        made.set("id", f"{BOXED_NUMBER}{page}-{mark.text}")
+        made.set("id", f"{(BOXED_NUMBER if starts else APART) if ordered else MISREAD}{page}-{mark.text}")
         measures[bar.index].insert(k, made)
 
 
@@ -1430,6 +1455,9 @@ def numbers_proved(tree: ET.ElementTree) -> list[dict]:
     number.  One that then stands over another number stays where it is
     printed and is an open doubt, for bars are missing before it, or too many.
     Plain counting numbers, 1, 2, 3 ..., prove themselves as letters do.
+    One over the middle of a bar, or one out of order, is not written and is an
+    open doubt at that bar: a line of seven bars was read as six, its 63 stood
+    over the middle of bar 62, and nothing was said (2027-01-01).
     Until 2027-01-01 boxes that were no run of letters were said to be
     unreadable: seven of seven were read right on the piece that showed it."""
     out: list[dict] = []
@@ -1440,10 +1468,12 @@ def numbers_proved(tree: ET.ElementTree) -> list[dict]:
         if not stands:
             continue
         measures = part.findall("measure")
-        at = [next(k for k, m in enumerate(measures) if m is measure) for measure, _d, _t in stands]
+        odd = [stand for stand in stands if stand[1].get("id").startswith((APART, MISREAD))]
+        on = [stand for stand in stands if stand not in odd]
+        at = [next(k for k, m in enumerate(measures) if m is measure) for measure, _d, _t in on]
         numbers = [int(text) for _m, _d, text in stands]
         named = " ".join(text for _m, _d, text in stands)
-        right = sum(measure.get("number") == text for measure, _d, text in stands)
+        right = sum(measure.get("number") == text for measure, _d, text in on)
         counting = numbers == list(range(1, len(numbers) + 1)) and len(numbers) >= NUMBERS
         if at != sorted(set(at)) or not (right >= NUMBERS and right >= 0.6 * len(stands) or counting):
             for measure, direction, _text in stands:
@@ -1454,6 +1484,20 @@ def numbers_proved(tree: ET.ElementTree) -> list[dict]:
                                   "or too many; none was written",
                         "suggestions": [f"write in the rehearsal marks {named}"]})
             continue
+        for measure, direction, text in odd:
+            misread = direction.get("id").startswith(MISREAD)
+            measure.remove(direction)
+            out.append({"kind": MARKS, "page": None, "part": part.get("id"),
+                        "measure": next(k for k, m in enumerate(measures) if m is measure),
+                        "number": measure.get("number"), "resolved": "",
+                        "suggestions": [],
+                        "detail": (f"the original has a boxed number over this bar that was read as {text}, "
+                                   "out of order with the others: it is not written") if misread else
+                                  (f"the original has the boxed number {text} over this bar, and no bar of the "
+                                   "reading begins there: a bar is missing or run together with this one; "
+                                   "the number is not written")})
+        stands = on
+        named = " ".join(text for _m, _d, text in stands)
         for index, (measure, direction, text) in zip(at, stands):
             direction.attrib.pop("id")
             if not counting and measure.get("number") != text:

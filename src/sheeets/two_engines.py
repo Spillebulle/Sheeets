@@ -3004,6 +3004,8 @@ def read_with_two_engines(
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
         empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
+        holes_said(tree, main.pages, doubts, warnings, say)
+        ties_possible(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
@@ -3028,6 +3030,7 @@ def read_with_two_engines(
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
         from . import repeat_signs
+        repeat_signs.ended_by_rests(tree)
         again = repeat_signs.renewed(tree)
         if again:
             say(f"{again} bar(s) under a repeat sign written out again as the bar they repeat now stands")
@@ -3039,6 +3042,7 @@ def read_with_two_engines(
         from . import grouped
         reread_settled(tree, doubts)
         doubts = grouped.together(tree, doubts)
+        doubts = grouped.headings(grouped.with_repeats(tree, doubts))
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,
@@ -3391,8 +3395,13 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
         if not layers:
             return main, doubts
         seen = seen_boxes(pages, main.pages)
-        trial = copy.deepcopy(tree)
         read = rhythm.load(readings, pages, main.pages)
+        stray = drawn_bars.strays(tree, main.pages, read, layers, seen)
+        if stray:
+            main = strays_taken_out(tree, main, stray, doubts, front, text)
+            say(f"{len(stray)} bar(s) of a repeat sign stood where the original draws none: "
+                "left to its drawing")
+        trial = copy.deepcopy(tree)
         written = drawn_bars.as_printed(trial, main.pages, read, layers, seen, pictures)
         spans, before = [], 0
         for span in main.pages:
@@ -3451,7 +3460,7 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
                 numbers, rows, end = drawn_numbers, drawn_rows, last
             if lines:
                 doubts.extend(Doubt(**fields) for fields in begins_again.not_counted(
-                    tree, main.pages, numbers, sum(bar.count for bar in lines[0].bars), doubts, say))
+                    tree, main.pages, numbers, [bar.count for bar in lines[0].bars], doubts, say))
         gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
         if gone:
             main = bars_taken_out(tree, main, gone, doubts, front, text)
@@ -3465,6 +3474,20 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
         say("the numbers printed at the lines: " + (
             f"{len(found)} stretch(es) with more or fewer bars than they count" if found else
             "the reading holds the bars they count"))
+    return main
+
+
+def strays_taken_out(tree: ET.ElementTree, main: TranscribeResult, stray: Sequence[int],
+                     doubts: list[Doubt], front: dict | None, text: dict | None) -> TranscribeResult:
+    """Bars put in by a repeat sign's ink at a guessed place
+    (`drawn_bars.strays`) taken out again, and what was said of them: they
+    were never the reading's."""
+    from . import sign_bars
+
+    doubts[:] = [d for d in doubts if not (d.resolved == sign_bars.PUT and d.measure in stray)]
+    said = {id(d) for d in doubts}
+    main = bars_taken_out(tree, main, [(k, None) for k in stray], doubts, front, text)
+    doubts[:] = [d for d in doubts if id(d) in said]
     return main
 
 
@@ -3744,6 +3767,48 @@ def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[Pa
     say(f"bars nothing was read in: {len(found)} doubt(s)")
 
 
+def ties_possible(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
+                  warnings: list[str], say) -> None:
+    """A tie between two different drums made the first one ringing on
+    (`ringing.no_ties`).  After every step that writes a head, a tie or an
+    instrument's name.  On a copy: a failure leaves the file."""
+    from . import ringing
+
+    try:
+        trial = copy.deepcopy(tree)
+        found = ringing.no_ties(trial)
+    except Exception as exc:
+        warnings.append(f"the ties on the percussion staves were not looked at ({exc})")
+        return
+    if found:
+        tree._setroot(trial.getroot())
+        for fields in found:
+            fields["page"] = next((s.page for s in spans if s.first_measure <= fields["measure"]
+                                   < s.first_measure + s.measures), None)
+        doubts.extend(Doubt(**fields) for fields in found)
+        say(f"{len(found)} tie(s) between two different drums written as the first ringing on")
+
+
+def holes_said(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
+               warnings: list[str], say) -> None:
+    """Part of a bar nothing was read in, filled as the like bars of the piece
+    and always asked about (`holes`, which has the rule).  After every step
+    that fills a bar from the original.  On a copy: a failure leaves both."""
+    from . import holes
+
+    try:
+        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+        found = holes.as_printed(trial, spans, told)
+    except Exception as exc:
+        warnings.append(f"the bars partly read were not looked for ({exc})")
+        return
+    tree._setroot(trial.getroot())
+    doubts[:] = told
+    doubts.extend(Doubt(**fields) for fields in found)
+    if found:
+        say(f"bars part of which was not read: {len(found)} doubt(s)")
+
+
 def end_lines_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
                          doubts: list[Doubt], warnings: list[str], say) -> None:
     """A final barline that is a double or a plain one by its ink written as
@@ -3835,16 +3900,26 @@ def heads_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     (`noteheads.as_printed`, which has the rule and its measurements): a
     cross a second witness confirms is written, anything else it sees is a
     doubt.  After `copy_noteheads`, whose crosses on a line are a witness."""
-    from . import noteheads, rhythm
+    from . import accidental_ink, noteheads, rhythm
 
     try:
         readings = holder / "first" / "xml"
-        found = noteheads.as_printed(
-            tree, spans, rhythm.load(readings, holder / "first" / "pages", spans),
-            noteheads.page_images(readings, holder / "first" / "pages", spans), other)
+        boxed = rhythm.load(readings, holder / "first" / "pages", spans)
+        pictures = noteheads.page_images(readings, holder / "first" / "pages", spans)
+        found = noteheads.as_printed(tree, spans, boxed, pictures, other)
     except Exception as exc:
         warnings.append(f"the noteheads were not read off the original ({exc})")
         return
+    trial = copy.deepcopy(tree)
+    try:  # the sharps, flats and naturals the reading lost, and those it made up
+        signs = accidental_ink.as_printed(trial, spans, boxed, pictures)
+    except Exception as exc:
+        warnings.append(f"the accidentals were not held against the original ({exc})")
+    else:
+        if signs:
+            tree.getroot()[:] = list(trial.getroot())
+            doubts.extend(Doubt(**fields) for fields in signs)
+            say(f"accidentals held against what the original prints: {len(signs)} bar(s)")
     # a bar taken from the page read plain has its record already
     # (`five_lines_as_printed`); it is not said twice
     said = {(d.kind, d.measure) for d in doubts if d.measure is not None}

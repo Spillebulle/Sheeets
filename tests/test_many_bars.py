@@ -118,6 +118,15 @@ def test_split_off_it_counts_from_its_own_part_s_first_bar():
     assert doubt["bars"] == [2, 5] and doubt["heads"] == [[2, "G5", 0], [5, "G5", 2]] and doubt["measure"] == 2
 
 
+def test_the_bars_that_repeat_it_under_a_sign_are_moved_with_it():
+    one = {"measure": 4, "repeats": [5, 6, 7]}
+    assert not many_bars.moved(one, lambda b: None if b == 6 else b + 1)          # (its own bar is the caller's)
+    assert one["repeats"] == [6, 8] and one["measure"] == 4
+    many = {"measure": 1, "bars": [1, 3], "repeats": [2]}
+    assert many_bars.moved(many, lambda b: None if b == 2 else b)
+    assert many["repeats"] is None and many["bars"] == [1, 3]
+
+
 def test_words_not_read_surely_are_written_at_their_own_bar_and_played(signed_in, worker):
     """A Dal Segno the reading was not sure of: its bar is known, so one press writes it there."""
     made = upload(signed_in, title="Invented").json()["piece"]["id"]

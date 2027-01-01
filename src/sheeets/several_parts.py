@@ -30,7 +30,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from . import beside, dropped_bars, missing_bars, printed_parts, sheets, transcribe as transcribe_mod
+from . import beside, dropped_bars, grouped, missing_bars, printed_parts, sheets, transcribe as transcribe_mod
 from .recognize import movements
 from .transcribe import PAGE_FAILED, Doubt, PageRead, TranscribeResult
 
@@ -330,6 +330,7 @@ def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
     return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
                    measure=None if doubt.measure is None else doubt.measure + lead, number=number,
                    bars=None if doubt.bars is None else [k + lead for k in doubt.bars],
+                   repeats=None if doubt.repeats is None else [k + lead for k in doubt.repeats],
                    heads=None if doubt.heads is None else [[head[0] + lead, *head[1:]] for head in doubt.heads])
 
 
@@ -752,6 +753,7 @@ def _read_each(given, source, reader, parts, printed, kept, holder: Path, out: P
         made.doubts[1:1] = later_doubts(read, begins, made, leads, [ids[0] for ids in groups])
     made.doubts[:0] = cut_doubts(printed, parts)
     made.doubts += failed
+    made.doubts = grouped.headings(made.doubts)
     for name in beside.LEFT:            # as one reading of the whole file would have left them
         if any(laid.get(name) for laid in others):
             (holder / name).parent.mkdir(parents=True, exist_ok=True)

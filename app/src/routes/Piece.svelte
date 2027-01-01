@@ -28,7 +28,7 @@
   import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
   import { toAnswer, marksOn, type Choice } from "../lib/choices";
-  import { barsOf, type Doubt } from "../lib/doubts";
+  import { askedOn, barsOf, type Doubt } from "../lib/doubts";
   import { draftIndex, storedBars, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
   import { paperOf, paperWith, storedIn } from "../lib/piece/papers";
@@ -649,7 +649,7 @@
       return b;
     };
     for (const d of c.version.doubts) {
-      for (const m of barsOf(d)) {
+      for (const m of askedOn(d)) {
         const b = at(m, d.part);
         if (d.state === "wrong" || d.state === "suggestion") b.critical = true;
         if (toAnswer(d)) b.ask = true;

@@ -1160,6 +1160,12 @@ def _first_page(head, lines, detected, left, right, used, item, reading, heading
         subtitle_taken = False
         for line in under:
             take(line)
+            if line.box[1] > title.box[1] and instruments.is_change(line.text) \
+                    and staff.top - line.box[3] <= 5 * space:
+                # What to play from a bar of the first line: "BD" over bar 5 was
+                # the subtitle, and every other "BD" of the page was then taken
+                # for a copy of it and left out (2027-01-01).
+                continue
             if line.source == "ocr" and line.confidence < 0.6 \
                     and not _DEDICATION.match(line.text):
                 continue    # no word says what it is and its own words are a guess

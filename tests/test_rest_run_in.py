@@ -173,10 +173,11 @@ def test_what_was_said_of_the_rest_before_is_answered():
     _now, _doubts, moved, done = put(tree, bars, picture((540, 940)), {7: 7})
     said = [doubt("line 1 of this page shows a multi-bar rest (a thick line across the staff) that"),
             doubt("about 1 bar of this page may be missing from the reading"),
+            doubt("about 1 bar of this page may be missing from the reading; 1 bar after bar 54 (the end of line 8)"),
             doubt("about 3 bars of this page may be missing from the reading"),
             doubt("the reading holds them as one; its notes could not be given", 1)]
     rest_run_in.settle(said, done, moved)
-    assert [bool(d.resolved) for d in said] == [True, True, False, True]
+    assert [bool(d.resolved) for d in said] == [True, True, False, False, True]
 
 
 def test_a_rest_on_curled_paper_is_found_whole():
