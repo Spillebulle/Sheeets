@@ -9,6 +9,7 @@ last bars".
 import copy
 from xml.etree import ElementTree as ET
 
+import numpy as np
 import pytest
 from drawn_page import DOWN, LEFT, SPACE, TOP, WIDE, Page
 
@@ -54,10 +55,11 @@ def score(*lines, metre=(4, 4), divisions=DIVISIONS):
         f'<part id="P1">{body}</part></score-partwise>'))
 
 
-def write(page, tree):
+def write(page, tree, picture=None):
     bars = len(tree.getroot().find("part").findall("measure"))
     return drawn_bars.as_printed(tree, [PageRead(page=1, first_measure=0, measures=bars, parts=1)],
-                                 {1: page.reading()}, {1: page.layer}, {1: page.boxes})
+                                 {1: page.reading()}, {1: page.layer}, {1: page.boxes},
+                                 {} if picture is None else {1: picture})
 
 
 def measures(tree):
@@ -702,6 +704,53 @@ def test_a_bar_repeat_sign_the_file_has_no_bar_for_is_put_in_written_out_as_the_
     # each names the bar it repeats by its number as the file now stands
     assert [d["detail"].split("written out as the bar before it (")[1][:6]
             for d in said(written, drawn_bars.SIGN_PUT_IN)] == ["bar 2 ", "bar 3 ", "bar 4 "]
+
+
+def _picture(*bars):
+    """The page's picture: the first line's staff with four slashes in each of `bars`."""
+    page = np.full((int(TOP + 4 * DOWN), int(LEFT + 8 * WIDE)), 255, dtype=np.uint8)
+    for k in range(-2, 3):
+        page[int(TOP + k * SPACE) - 1:int(TOP + k * SPACE) + 1, int(LEFT):] = 0
+    for bar in bars:
+        for k in range(4):
+            x = LEFT + WIDE * bar + WIDE * (k + 1) / 5
+            for t in np.linspace(-1, 1, 300):
+                cx, cy = x + 0.75 * SPACE * t, TOP - 0.95 * SPACE * t
+                page[int(cy) - 2:int(cy) + 3, int(cx) - 3:int(cx) + 4] = 0
+    return page
+
+
+def test_a_bar_of_slashes_the_file_has_no_bar_for_is_put_in_and_the_signs_after_it_repeat_it():
+    """The bar of slashes at the head of a line, of which the first engine saw
+    nothing: 11 server pieces lacked 23 such bars, and the one-bar signs after
+    each repeated the bar before the line (2027-01-01)."""
+    page = Page()
+    page.line(0, [4, 0, 0, 0], first=(4, 4), unread=(1,))
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    for k in (2, 3):
+        _signed(page, 0, k)
+    page.boxes.append(("mRpt", [0, 0, 1, 1]))
+    page.glyph("Music", SIGN, LEFT + 10, TOP + 3 * DOWN, 56.0, 30.0)      # a third, for its name
+    page.boxes.append(("mRpt", [LEFT + 10, TOP + 3 * DOWN - 15, LEFT + 40, TOP + 3 * DOWN + 15]))
+    tree = score([note("half") * 2, note("half") * 2, note("half") * 2], [FOUR], [FOUR])
+    lacking = copy.deepcopy(tree)
+    written = write(page, tree, _picture(1))
+    now = measures(tree)
+    assert [m.get("number") for m in now] == ["1", "2", "3", "4", "5", "6"]
+    for bar in now[1:4]:
+        assert [n.findtext("notehead") for n in bar.findall("note")] == ["slash"] * 4
+        assert values(bar) == ["quarter"] * 4
+    assert values(now[0]) == ["half", "half"] and written.renewed == {2, 3}
+    assert written.put_in == [(1, 1, 1)] and "4 rhythm slashes" in said(written, drawn_bars.PUT_IN)[0]["detail"]
+    differs = Doubt(page=1, part="P1", staff=1, measure=3, number="4", kind="second-reading-differs", detail="")
+    drawn_bars.settle([differs], written)
+    assert differs.resolved
+    for picture in (None, _picture()):          # nothing to see it by, or nothing there: said, as before
+        other = copy.deepcopy(lacking)
+        left = write(page, other, picture)
+        assert len(measures(other)) == 5 and not left.put_in
+        assert [d["kind"] for d in left.doubts if not d["resolved"]] == ["missing-bars"]
 
 
 def test_a_bar_repeat_sign_the_file_holds_as_an_empty_bar_is_written_out_and_its_doubt_answered():

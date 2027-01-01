@@ -3241,14 +3241,14 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
 
     try:
         readings, pages = holder / "first" / "xml", holder / "first" / "pages"
-        layers = drawn.layers(source, main.pages,
-                              noteheads.page_images(readings, pages, main.pages))
+        pictures = noteheads.page_images(readings, pages, main.pages)
+        layers = drawn.layers(source, main.pages, pictures)
         if not layers:
             return main, doubts
         seen = seen_boxes(pages, main.pages)
         trial = copy.deepcopy(tree)
         read = rhythm.load(readings, pages, main.pages)
-        written = drawn_bars.as_printed(trial, main.pages, read, layers, seen)
+        written = drawn_bars.as_printed(trial, main.pages, read, layers, seen, pictures)
         spans, before = [], 0
         for span in main.pages:
             more = sum(count for _at, count, page in written.put_in if page == span.page)
