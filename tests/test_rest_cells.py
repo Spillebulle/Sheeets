@@ -128,6 +128,23 @@ def test_a_thick_line_whose_number_is_not_read_is_a_rest_and_said():
     assert [d["kind"] for d in doubts] == [rest_counts.UNREAD]
 
 
+def test_the_pieces_of_a_worn_line_in_one_sign_are_one_rest():
+    """A rest of 8 was white for a space's width and came out as two rests
+    whose numbers were not read; of a rest of 11 the left three quarters were
+    left, and a 1 was read over its middle (2027-01-01)."""
+    def over(box):
+        asked.append((round(box[0]), round(box[2])))
+        return 8 if abs((box[0] + box[2]) / 2 - 300) < 15 else None
+
+    sign = token("multiRest", 198, 402, TOP + 5, TOP + 35)
+    for worn in ([(200, 260), (275, 400)], [(200, 345)]):
+        asked = []
+        cells = rest_cells.of_bar([sign, barline(420)], 180, TOP, SPACE, worn, over)
+        assert [cell.count for cell in cells] == [8] and len(asked) == 1
+    two = [token("multiRest", 198, 262, TOP + 5, TOP + 35), token("multiRest", 273, 402, TOP + 5, TOP + 35)]
+    assert len(rest_cells.of_bar([*two, barline(420)], 180, TOP, SPACE, [(200, 260), (275, 400)], over)) == 2
+
+
 def test_a_line_the_printed_numbers_prove_is_left_to_the_drawing():
     """Cut first with counts off the picture, a page of a percussion part could
     no longer be lined up with its drawing, and rests of 8 and 4 were lost."""
