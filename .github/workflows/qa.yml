@@ -89,30 +89,26 @@ jobs:
         if: always()
         with: { name: starts, path: "shots\nw/*.log", retention-days: 3, if-no-files-found: ignore }
 
+  # which of tools/qa/loss.json: all, or those named in the commit message, as in "[only loss settings changes]"
+  pick:
+    runs-on: ubuntu-latest
+    outputs: { rows: "${{ steps.rows.outputs.rows }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - id: rows
+        env: { SAID: "${{ github.event.head_commit.message }}" }
+        run: |
+          node -e 'const all=JSON.parse(require("fs").readFileSync("tools/qa/loss.json","utf8")),m=/\[only loss ([^\]]+)\]/.exec(process.env.SAID??""),w=m&&m[1].split(/\s+/);console.log("rows="+JSON.stringify(w?all.filter(r=>w.includes(r.name)):all))' >> "$GITHUB_OUTPUT"; cat "$GITHUB_OUTPUT"
+
   loss:
-    if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only loss]')"
+    if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only loss')"
+    needs: pick
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: changes, how: "--last none --changes 0" }
-          - { name: changes-2, how: "--last none --changes 1" }
-          - { name: changes-3, how: "--last none --changes 2" }
-          - { name: settings, how: "--last none --settings" }
-          - { name: lists, how: "--last none --lists 2" }
-          - { name: list, how: "--last list --after 300" }
-          - { name: stroke, how: "--last stroke" }
-          - { name: edit, how: "--last edit" }
-          - { name: both-stores, how: "--last edit --after 3000 --both" }
-          - { name: often, how: "--last none --again 30" }
-          - { name: often-2, how: "--last none --again 30" }
-          - { name: edits, how: "--last none --edits 14" }
-          - { name: refused, how: "--last none --refused" }
-          - { name: beta, how: "--from beta/*.apk --last edit --after 5000 --keep" }
-          - { name: beta-databases, how: "--from beta/*.apk --last edit --after 5000" }
-          - { name: beta-both, how: "--from beta/*.apk --last edit --after 5000 --both --then 2000" }
+        include: ${{ fromJSON(needs.pick.outputs.rows) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
