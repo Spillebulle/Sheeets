@@ -44,7 +44,7 @@ const WATCH = `(() => { if (window.__m) return 1; const m = window.__m = { log: 
     const s = document.querySelector(".viewer .spot.seen[data-screen]"), q = s?.querySelector(".page, .paper"); if (!q) return null; const page = q.classList.contains("waiting") ? q.dataset.music === "whole" : q.dataset.drawn !== "0" && !q.hasAttribute("data-bare"), d = s.querySelector(".drawn");
     return { leaf: s.dataset.leaf, page, marks: page && (d ? d.dataset.whole === "1" && getComputedStyle(d).visibility !== "hidden" : !!s.querySelector(".marks path")) }; };
   let last = at(); const t = () => { const now = at(); m.gaps?.push(now - last); last = now; const s = m.on || m.leaves ? seen() : null;
-    if (m.on && m.click !== undefined && s) { if (s.page && !m.page) { m.page = now; m.cover = s.cover; } if (s.marks && !m.marks) m.marks = now; if (s.leaf !== undefined && s.page && !m.stand) m.stand = now; if (s.leaf !== undefined && m.first === undefined) m.first = s.leaf; if (m.first !== undefined && s.leaf !== undefined && s.leaf !== m.first && s.page && !m.turned) m.turned = now; }
+    if (m.on && m.click !== undefined && s) { if (s.page && !m.page) { m.page = now; m.cover = s.cover; } if (s.marks && !m.marks) m.marks = now; if (s.leaf !== undefined && s.page && !m.stand) m.stand = now; if (s.leaf !== undefined) { m.at = s.leaf; if (m.first === undefined) m.first = "0"; } if (m.first !== undefined && s.leaf !== undefined && s.leaf !== m.first && s.page && !m.turned) m.turned = now; }
     if (m.leaves && s?.leaf !== undefined) { const l = (m.leaves[s.leaf] ??= { on: now }); if (s.page && !l.page) l.page = now; if (s.marks && !l.marks) l.marks = now; }
     requestAnimationFrame(t); }; requestAnimationFrame(t); return 1; })()`;
 let ratio = 1, off = [0, 0];
@@ -72,11 +72,11 @@ const press = (name, sel, turn = 0) => steady(() => pressed(name, sel, turn));
 async function pressed(name, sel, turn) {
   if (!sel.includes("play/") && (await ev("!!document.querySelector('.viewer[data-leaf]')"))) await home();
   const at = px(...(await spot(sel))), [w, h] = await ev("[innerWidth, innerHeight]"); await sleep(700);
-  await ev(`Object.assign(__m, { on: true, down: undefined, second: undefined, click: undefined, page: 0, marks: 0, stand: 0, first: undefined, turned: 0, cover: 0 }); 1`);
+  await ev(`Object.assign(__m, { on: true, down: undefined, second: undefined, click: undefined, page: 0, marks: 0, stand: 0, first: undefined, at: undefined, turned: 0, cover: 0 }); 1`);
   sh(`input swipe ${at} ${at} 80${turn ? `; input tap ${px(w * turn, h * 0.5)}` : ""}`);
   if (turn) { await sleep(700); if (!(await answers())) { (all.press[name] ??= []).push({ heard: "library" }); return; } }
   await until(turn ? "__m.turned" : "__m.page && __m.stand", 25000).catch(() => {}); await sleep(1500);
-  const g = await ev(`(() => { const m = __m, r = (t, from = m.click) => (t ? Math.round(t - from) : null); m.on = false; return { down: r(m.down), page: r(m.page), marks: r(m.marks), stand: r(m.stand), cover: !!m.cover, ...(m.turned ? { tap: r(m.second), turned: Math.round(m.turned - m.second) } : {}) }; })()`);
+  const g = await ev(`(() => { const m = __m, r = (t, from = m.click) => (t ? Math.round(t - from) : null); m.on = false; return { down: r(m.down), page: r(m.page), marks: r(m.marks), stand: r(m.stand), cover: !!m.cover, at: m.at, ...(m.turned ? { tap: r(m.second), turned: Math.round(m.turned - m.second) } : {}) }; })()`);
   (all.press[name] ??= []).push(g); log(label, name, JSON.stringify(g));
 }
 async function turns(name, command) {
