@@ -79,6 +79,26 @@ def test_a_bar_of_slashes_is_written_as_one_slash_a_beat_whatever_was_read():
     assert doubts[0].resolved and [d.measure for d in doubts[1:]] == [1, 2]
 
 
+def test_a_bar_of_noteheads_is_not_beats():
+    """A poor print's heads lean to the right as strokes do: six bars of one
+    real part, and quarter rests between crosses on another."""
+    page = _page()
+    for x in (480, 620):
+        yy, xx = np.ogrid[:page.shape[0], :page.shape[1]]
+        u, v = (xx - x) * 0.8 - (yy - MIDDLE) * 0.6, (xx - x) * 0.6 + (yy - MIDDLE) * 0.8
+        page[(u / 15) ** 2 + (v / 11) ** 2 <= 1] = 0
+    assert slashes.beats(page, *_place(403, 700)) == []
+
+
+def test_slashes_under_a_note_over_the_staff_keep_that_note():
+    page = _page()
+    boxes = [_slash(page, x) for x in (450, 515, 580, 645)]
+    over = _token("note_quarter", [440, TOP - 30, 460, TOP - 10])
+    tree = _score(A, _n("G") + _n("B") * 4)
+    done, _doubts = _run(tree, page, [], [over, *(_token("note_quarter", b) for b in boxes)])
+    assert done == set() and _heads(tree, 1)[0][:2] == ("G", None)
+
+
 def test_strokes_that_do_not_fill_the_bar_are_left():
     page = _page()
     for x in (450, 515, 580, 612 + 40, 690 - 10):

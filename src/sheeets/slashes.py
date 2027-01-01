@@ -75,6 +75,14 @@ def _ink(gray: np.ndarray, left: float, right: float, top: float, bottom: float
     return repeat_shape._off_the_lines(ink, middle, space), x0, y0, middle
 
 
+def _straight(ys: np.ndarray, xs: np.ndarray, space: float) -> bool:
+    """The ink is one straight stroke rising to the right."""
+    if np.ptp(xs) < 0.5 * space or not np.ptp(ys) or np.corrcoef(xs, -ys)[0, 1] < STRAIGHT:
+        return False
+    fit = np.polyval(np.polyfit(-ys, xs, 1), -ys)
+    return float(np.abs(xs - fit).max()) <= OFF_LINE * space
+
+
 def beats(gray: np.ndarray, left: float, right: float, top: float, bottom: float) -> list[float]:
     """Where each stroke stands in a bar that holds two strokes or more and
     nothing else; [] where it holds anything else."""
@@ -101,6 +109,8 @@ def beats(gray: np.ndarray, left: float, right: float, top: float, bottom: float
         if not HIGH[0] * space <= np.ptp(rows) + 1 <= HIGH[1] * space \
                 or abs((rows.min() + rows.max()) / 2 - middle) > MIDDLE * space:
             return []
+        if not _straight(rows, xs[here], space):
+            return []
         mine |= here
     if (~mine).sum() > ELSE * len(ys):
         return []
@@ -126,10 +136,7 @@ def strokes(gray: np.ndarray, left: float, right: float, top: float, bottom: flo
                 or abs((rows.start + rows.stop) / 2 - middle) > MIDDLE * space:
             continue
         ys, xs = np.nonzero(named[where] == n)
-        if np.corrcoef(xs, -ys)[0, 1] < STRAIGHT:
-            continue
-        fit = np.polyval(np.polyfit(-ys, xs, 1), -ys)
-        if np.abs(xs - fit).max() <= OFF_LINE * space:
+        if _straight(ys, xs, space):
             out.append((x0 + cols.start, y0 + rows.start, x0 + cols.stop, y0 + rows.stop))
     return out
 
@@ -252,6 +259,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[
                 continue
             ticks = divisions[id(part)][index]
             held = len(beats(gray, left, right, top, bottom))
+            # A note the reader kept over or under the staff is the bar's too.
+            if any(repeat_ink._family(t) in ("note", "rest") and "box" in t
+                   and witness._real(t) >= witness.REAL
+                   and not top <= (t["box"][1] + t["box"][3]) / 2 <= bottom for t in tokens):
+                held = 0
             value = Fraction(4 * bar.time[0], bar.time[1] * held) if held and bar.time else None
             detail = None
             if value in _VALUES and id(part) in alone \
