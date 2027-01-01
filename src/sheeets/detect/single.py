@@ -431,7 +431,7 @@ def clefs(ink: np.ndarray) -> list[tuple[int, int, float, float]]:
 
 # How far from the paper's grey to the ink's a line begins, for one followed
 # from its clef.
-PALE = 0.35
+PALE = 0.3
 
 
 def pale_ink(page: np.ndarray) -> np.ndarray:
@@ -441,8 +441,12 @@ def pale_ink(page: np.ndarray) -> np.ndarray:
     print lie at 155 to 165, so that two of its five lines broke into pieces a
     few pixels long and one into halves (2027-01-01: that line got no staff,
     the page counted four lines for five, and a rest came back as 79 bars)."""
-    paper, dark = np.percentile(page[::3, ::3], [50, 1])
-    return page < max(160.0, paper - PALE * (paper - dark))
+    some = page[::3, ::3]
+    inked = some[some < 160]        # a page with one line on it is darker by its grain than by its ink
+    if not inked.size:
+        return page < 160
+    paper = float(np.median(some))
+    return page < max(160.0, paper - PALE * (paper - float(np.median(inked))))
 
 
 def _followed(ink: np.ndarray, clef) -> SingleLine | None:

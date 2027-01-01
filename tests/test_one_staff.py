@@ -36,6 +36,14 @@ def test_a_staff_found_as_two_rows_of_boxes_is_one():
     assert _spans(syms, out[0]) == [(160, 900), (900, 2272)]    # the surer box of the two
 
 
+def test_two_staves_that_lie_over_each_other_are_one_however_they_are_level():
+    # 27 px apart, 1.6 spaces: a fourth staff in a system of three
+    syms = []
+    rows = [_staff(syms, y, 167, 2263, (167, 1200, .9), (1200, 2263, .8), space=17.0) for y in (1493, 1698, 1725, 1904)]
+    out = one_staff.joined(syms, rows)
+    assert [staff.mid for staff in out] == [1493, 1698, 1904]
+
+
 def test_the_two_halves_of_a_line_are_one_staff_with_the_bars_of_both():
     syms = []
     left = _staff(syms, 2835, 274, 1700, (274, 1000, .9), (1000, 1700, .9))

@@ -24,6 +24,10 @@ from __future__ import annotations
 
 #: How near each other, in staff spaces, the middles of one staff's two halves are.
 LEVEL = 1.5
+#: The same for two that lie over each other from end to end: a staff is four
+#: spaces tall, so two real ones are never this near.  (One page had its middle
+#: staff again 27 px lower, 1.6 spaces.)
+OVER = 3.0
 #: The widest gap between the two: two pages side by side on one sheet have a
 #: margin between them.  A wider gap that most of the page's staves run across is
 #: no margin (most: a false staff can cross one).
@@ -42,12 +46,20 @@ def _one_line(a, b, staves: list) -> bool:
     return 2 * sum(st.x0 < start and st.x1 > end for st in others) > len(others)
 
 
+def _same(a, b, staves: list) -> bool:
+    """`a` and `b` are one staff found twice."""
+    space, off = min(a.sp, b.sp), abs(a.mid - b.mid)
+    shared = min(a.x1, b.x1) - max(a.x0, b.x0)
+    if shared > 0.8 * max(a.x1 - a.x0, b.x1 - b.x0):
+        return off < OVER * space
+    return off < LEVEL * space and _one_line(a, b, staves)
+
+
 def joined(syms: list, staves: list) -> list:
     """`staves` with those of one height that meet, overlap or lie in one line as one."""
     out: list = []
     for staff in sorted(staves, key=lambda st: st.mid):
-        twin = next((st for st in out if abs(st.mid - staff.mid) < LEVEL * min(st.sp, staff.sp)
-                     and _one_line(st, staff, staves)), None)
+        twin = next((st for st in out if _same(st, staff, staves)), None)
         if twin is None:
             out.append(staff)
             continue

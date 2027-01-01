@@ -215,3 +215,13 @@ def test_a_pale_five_line_staff_is_not_taken_for_one_line():
         for k in (-2, -1, 1, 2):
             _pale(page, y + k * SPACE)
     assert not single.find(page).one_line_page
+
+
+def test_a_line_alone_on_a_grey_and_grainy_page_is_still_found():
+    # one line on a scan's last page: one per cent of it is darker than 220 by its grain
+    rng = np.random.default_rng(1)
+    page = paper()
+    line_of_rests(page, 500)
+    page = np.clip(page.astype(float) * 0.9 + rng.normal(4, 5, page.shape), 0, 255).astype(np.uint8)
+    (line,) = single.find(page).lines
+    assert abs(line.x0 - 200) <= 5 and abs(line.x1 - 2200) <= 5

@@ -22954,6 +22954,12 @@ bar number printed at the head of each line.
   were matched to four, and a rest was written as 79 bars (sv-128). The paler cut
   is used only where the line breaks at 160: on a clean page it moved the drawn
   lines by a pixel, and that alone lost a rest of 3 on sv-092.
+  The ink's grey is taken from the dark points, not from the page's darkest
+  hundredth: on a page with one line that hundredth is the paper's grain. On
+  1,175 kept pages it changes two, both this print.
+- **A staff found twice 1.6 spaces apart** (`one_staff.OVER`): the limit was 1.5.
+  Two staves over each other from end to end are one up to three spaces; of
+  1,173 pages it changes one (18 staves to the 15 printed).
 - **A page enlarged past 179 million pixels lost the whole second engine**
   (`transcribe._rendered`): the picture library refuses to open it again. It is
   brought under the engine's limit before it is written. Any page of small print
