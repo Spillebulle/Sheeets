@@ -75,6 +75,7 @@ export const KINDS: Record<string, string> = {
   "second-engine-wrote": "This whole reading comes from another reader than usual.",
   "written-as-printed": "The original prints something here that is not in the reading.",
   "rhythm-as-printed": "The original may print another rhythm here.",
+  "accidental-unexplained": "A sharp, flat or natural in this bar may be wrong.",
   "roll-not-written": "The original marks rolls here that are not in the reading.",
   "rest-count-unread": "A long rest is too short in the reading.",
   "rest-count-differs": "Is this rest the right length?",

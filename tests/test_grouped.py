@@ -106,3 +106,15 @@ def test_a_question_only_a_repeated_bar_has_stays():
     tree = _tree(held=lambda k: _sign("start") if k == 4 else _sign("stop") if k == 7 else "")
     lone = Doubt("second-reading-differs", "the two differ.", part="P1", measure=5, number="6")
     assert grouped.with_repeats(tree, [lone]) == [lone]
+
+
+def test_the_same_line_at_the_head_of_every_part_is_asked_once():
+    """An arranger's name was asked about 22 times in one book of parts."""
+    name = "composer read as 'A. Name/Arr B. Other' and not written: it does not read as a name"
+    doubts = [Doubt("front-matter", name, page=k, part=f"P{k}") for k in (1, 2, 3)]
+    doubts += [Doubt("front-matter", "another line", page=2, part="P2"),
+               Doubt("front-matter", name, page=4, part="P4", resolved="written")]
+    found = grouped.headings(doubts)
+    assert [(d.part, bool(d.resolved)) for d in found] == [("P1", False), ("P2", False), ("P4", True)]
+    assert found[0].detail.endswith("The same stands at the head of 2 more parts.")
+    assert found[1].detail == "another line"

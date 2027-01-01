@@ -3035,7 +3035,7 @@ def read_with_two_engines(
         from . import grouped
         reread_settled(tree, doubts)
         doubts = grouped.together(tree, doubts)
-        doubts = grouped.with_repeats(tree, doubts)
+        doubts = grouped.headings(grouped.with_repeats(tree, doubts))
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,

@@ -178,3 +178,19 @@ def with_repeats(tree: ET.ElementTree, doubts: list) -> list:
         out.append(replace(doubt, repeats=bars, detail=f"{doubt.detail.rstrip('.')}.  Repeated under a sign, and right "
                                                        f"when this is: {said}"))
     return out
+
+
+def headings(doubts: list) -> list:
+    """`doubts` with one question for the same line at the head of several
+    parts: the first stays and says how many parts more print it.  On the
+    owner's pieces 52 open ones were such copies, 22 of them one arranger's
+    name in a book of parts (2027-01-01)."""
+    same: dict[str, list] = {}
+    for doubt in doubts:
+        if doubt.kind == "front-matter" and not doubt.resolved and doubt.measure is None:
+            same.setdefault(doubt.detail, []).append(doubt)
+    more = {id(found[0]): len(found) - 1 for found in same.values() if len(found) > 1}
+    gone = {id(doubt) for found in same.values() for doubt in found[1:]}
+    return [replace(doubt, detail=f"{doubt.detail.rstrip('.')}.  The same stands at the head of {more[id(doubt)]} "
+                                  f"more {'part' if more[id(doubt)] == 1 else 'parts'}.")
+            if id(doubt) in more else doubt for doubt in doubts if id(doubt) not in gone]
