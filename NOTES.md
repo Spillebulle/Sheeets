@@ -23608,6 +23608,51 @@ Measured on the PC at x4 (an invented part, 420 bars, a pen stroke in each), ms:
 
 So the first page waits for its markings, about 80 ms at x4 in the two middle rows, and page
 and markings together are there sooner than they were. Not measured on the tablet yet.
+**A frame's number over no barline** (`drawn.numbers_under`, `numbers_proved`). Seven
+printed bars had been read as six (sv-041), and the page proved it: its frames 15 to 55
+stood over their own bars and 63 over the middle of bar 62. It had been read right and
+was passed over, as no bar begins there. Such a number is now an open doubt at that bar.
+One misread number (71 as 7, 45 as 5, 13 as 113) no longer costs the others of its
+part: up to one in five may be out of order, and each is asked about at its bar.
+
+**A rest's number read as two whole notes, again** (`rest_counts._by_cells`). On a page
+that leans a little a thick line leaves the rows it is looked for in: three rests of 4,
+4 and 3 were one bar of two whole notes (sv-129), and of a last line of 8 and 16 a fifth of the
+first was seen (sv-126). Where a bar is not told, or a rest has no number, its lines are
+followed from column to column (`rest_cells.followed`). That last line has only barlines
+boxed as final ones, which did not count as the height of its staff. A sign paired with a
+box on another line of the page stood in a bar as music.
+
+**The one unread count of a short line** is offered what the numbers at the lines leave
+room for (`line_numbers.held`), and not written: another bar may be what is missing.
+
+**A copyist's long rest** (`rest_cells.by_blocks`): a small black block on the bottom
+line near each end of the bar and the number between. The engine reads two half rests,
+and the 8 as a chord. A block is 1.1 spaces tall and ends on the bottom line, a half
+rest at most 0.7. Said, once for the part, not changed: no reader knows these digits
+(16 rests of sv-132, half of them said by nothing before).
+
+**A boxed instrument taken for the subtitle** (`front_read.classify`). "BD" in a frame
+over bar 5 stood in the middle over the first line, so it was the piece's subtitle, and
+every other "BD" of the page was left out as a copy of it: the bass drum of three bars
+stayed timpani (sv-116, page 54). A line that only names an instrument and stands within
+five spaces of the first line is never a subtitle. Two other pieces had one so.
+
+**The last read of all of it** (code ee7465a on the laptop; before = the code before this
+section). The server's 155 pieces: open doubts 6,576 -> 4,390, notes 73,118 -> 74,399, bars 27,028 ->
+27,495; a doubled bar fault that ba0b107 had in 14 pieces is gone. Of 17 pieces known right, 15 are
+the same; of the other two one (sv-012) says its lines are wrong and one has one bar changed.
+
+| set | bars that agree with the drawing | that differ | not lined up | open doubts |
+|---|---|---|---|---|
+| drawn, 44 pieces | 3,954 -> 3,961 | 34 -> 43 | 293 -> 272 | 690 -> 332 |
+| the same as clean pictures | 3,729 -> 3,740 | 200 -> 198 | 340 -> 336 | 1,154 -> 740 |
+| the same as damaged pictures | 3,608 -> 3,627 | 194 -> 190 | 403 -> 379 | 1,186 -> 837 |
+| real scans, 55 pieces | | | | 2,510 -> 2,309 |
+
+On the scans 600 bars were short of the printed numbers and none is now. The
+nine more that differ on drawn pages were looked at since: next section.
+
 ## A piece opened: its page in the frame of the press (2027-01-01)
 
 The owner: "When I click on one I want it to open as fast as possible", and markings never after their page.
@@ -23657,50 +23702,18 @@ Two things that cost time to find:
 
 `localStorage["sheeets.first-look"] = "off"` opens pieces the old way, to measure against.
 
-**A frame's number over no barline** (`drawn.numbers_under`, `numbers_proved`). Seven
-printed bars had been read as six (sv-041), and the page proved it: its frames 15 to 55
-stood over their own bars and 63 over the middle of bar 62. It had been read right and
-was passed over, as no bar begins there. Such a number is now an open doubt at that bar.
-One misread number (71 as 7, 45 as 5, 13 as 113) no longer costs the others of its
-part: up to one in five may be out of order, and each is asked about at its bar.
+### The dialog's presses, and a ruler that counted double
 
-**A rest's number read as two whole notes, again** (`rest_counts._by_cells`). On a page
-that leans a little a thick line leaves the rows it is looked for in: three rests of 4,
-4 and 3 were one bar of two whole notes (sv-129), and of a last line of 8 and 16 a fifth of the
-first was seen (sv-126). Where a bar is not told, or a rest has no number, its lines are
-followed from column to column (`rest_cells.followed`). That last line has only barlines
-boxed as final ones, which did not count as the height of its staff. A sign paired with a
-box on another line of the page stood in a bar as music.
+The presses of "Only some of its instruments" on the tablet had read 25-45 ms of work, 4 of 130 within a frame. The ruler
+was wrong: the end of a handler was told by a message posted from it, and **the browser holds such a message back until after the
+frame that follows a press**, so the frame was counted twice and the wait for it once. All 260 landings and lifts stood on
+the very next frame. A handler's time is the browser's own to give: `PerformanceObserver` of `event`, `processingEnd - processingStart`.
 
-**The one unread count of a short line** is offered what the numbers at the lines leave
-room for (`line_numbers.held`), and not written: another bar may be what is missing.
-
-**A copyist's long rest** (`rest_cells.by_blocks`): a small black block on the bottom
-line near each end of the bar and the number between. The engine reads two half rests,
-and the 8 as a chord. A block is 1.1 spaces tall and ends on the bottom line, a half
-rest at most 0.7. Said, once for the part, not changed: no reader knows these digits
-(16 rests of sv-132, half of them said by nothing before).
-
-**A boxed instrument taken for the subtitle** (`front_read.classify`). "BD" in a frame
-over bar 5 stood in the middle over the first line, so it was the piece's subtitle, and
-every other "BD" of the page was left out as a copy of it: the bass drum of three bars
-stayed timpani (sv-116, page 54). A line that only names an instrument and stands within
-five spaces of the first line is never a subtitle. Two other pieces had one so.
-
-**The last read of all of it** (code ee7465a on the laptop; before = the code before this
-section). The server's 155 pieces: open doubts 6,576 -> 4,390, notes 73,118 -> 74,399, bars 27,028 ->
-27,495; a doubled bar fault that ba0b107 had in 14 pieces is gone. Of 17 pieces known right, 15 are
-the same; of the other two one (sv-012) says its lines are wrong and one has one bar changed.
-
-| set | bars that agree with the drawing | that differ | not lined up | open doubts |
-|---|---|---|---|---|
-| drawn, 44 pieces | 3,954 -> 3,961 | 34 -> 43 | 293 -> 272 | 690 -> 332 |
-| the same as clean pictures | 3,729 -> 3,740 | 200 -> 198 | 340 -> 336 | 1,154 -> 740 |
-| the same as damaged pictures | 3,608 -> 3,627 | 194 -> 190 | 403 -> 379 | 1,186 -> 837 |
-| real scans, 55 pieces | | | | 2,510 -> 2,309 |
-
-On the scans 600 bars were short of the printed numbers and none is now. The
-nine more that differ on drawn pages were looked at since: next section.
+Counted again, four were over 22 ms, each for building as it was pressed. In `SplitSome.svelte`: the rows of a name's places (18 in a part of
+264 bars) are made one by one while nothing is pressed, and wait hidden; "Leave out" and its tag stand in every row from the
+start; what is hidden hears of a choice a frame later. PC at x6, the handler's lowest of three: showing the places 37 -> 9 ms, the first tick 21 -> 9.
+"Leave out the others" was 28 for another reason: the button goes as it is pressed, and **an element that is taken away, or
+given `hidden`, while it has the focus makes the browser work out the whole page's style at once**. Gone by a class it does not.
 
 ## Right bars, not fewer questions (2027-01-01, evening)
 

@@ -3,12 +3,14 @@
   // one new piece is made of what one player plays of a staff.  The rows are by
   // name; a name with several places opens to show each of them, and any of
   // them can be looked at on the original, at the first bar it stands in.
-  import { onMount, tick } from "svelte";
+  import { flushSync, onMount, tick } from "svelte";
   import { BookOpen, ChevronDown, FileSearch } from "@lucide/svelte";
   import ScanCrop from "./ScanCrop.svelte";
   import type { Api } from "../lib/api";
+  import { following } from "../lib/after.svelte";
   import { onScan, type ScanBoxes } from "../lib/feedback";
   import { newId } from "../lib/marks";
+  import { inSlices } from "../lib/quiet";
   import * as some from "../lib/some";
   import type { Group, Made, Row, Rows } from "../lib/some";
 
@@ -31,6 +33,18 @@
   const others = $derived(of ? some.others(of.rows, choice) : []);
   const why = $derived(of ? some.whyNot(of.rows, choice) : "");
 
+  // A press shows what it did on the next frame, 22 ms on the tablet in battery saver: a name of a long part has eighteen places, and
+  // making their rows as it was pressed took 49 (2027-01-01).  So they are made a row at a time while nothing is pressed, and wait
+  // hidden; what was chosen is told to the hidden ones a frame after it is shown.
+  const ahead = $derived(new Map(all.filter((g) => g.rows.length > 1).map((g, k, many) => [g, many.slice(0, k).reduce((n, one) => n + one.rows.length, 0)])));
+  const late = following(() => choice), held = following(() => making);
+  const lateStates = $derived(some.statesOf(of?.rows ?? [], late.now));
+  let ready = $state(0);
+  $effect(() => {
+    const rows = [...ahead.keys()].reduce((n, g) => n + g.rows.length, 0);
+    return inSlices((function* () { for (let n = 1; n <= rows; n++) { ready = n; flushSync(); yield; } })(), { quiet: 300, budget: 4 }).stop;
+  });
+
   onMount(() => { some.rowsOf(api, pieceId, part).then((got) => (of = got), (e) => (error = (e as Error).message)); });
 
   // The original at a row's first bar: where the bars are is asked once, and a page's picture when it is looked at.
@@ -52,7 +66,7 @@
     } catch { boxes = null; if (looking === row.key) nowhere = "The original could not be fetched."; }
   }
   const fold = (g: Group) => { const next = new Set(unfolded), key = g.rows[0].key; if (!next.delete(key)) next.add(key); unfolded = next; };
-  const pick = (next: some.Choice) => { choice = next; id = newId(); };
+  const pick = (next: some.Choice) => { if (making) return; choice = next; id = newId(); };
   async function go() {
     making = true; error = ""; onbusy(true);
     try { made = await some.make(api, pieceId, of!, choice, id); } catch (e) { error = (e as Error).message; }
@@ -60,20 +74,19 @@
   }
 </script>
 
-{#snippet box(rows: Row[], label: string)}
-  {@const now = some.ticked(rows, choice)}
-  <input type="checkbox" checked={now === "all"} indeterminate={now === "some"} disabled={making} aria-label={label} onchange={() => pick(some.tick(rows, choice))} />
+{#snippet box(rows: Row[], label: string, c: some.Choice)}
+  {@const now = some.ticked(rows, c)}
+  <input type="checkbox" checked={now === "all"} indeterminate={now === "some"} disabled={held.now} aria-label={label} onchange={() => pick(some.tick(rows, choice))} />
 {/snippet}
 
-{#snippet state(rows: Row[])}
-  {@const said = new Set(rows.map((r) => states.get(r.key)))}
-  {#if said.size === 1 && (said.has("open") || rows.every((r) => choice.out.has(r.key)))}
-    <!-- (a guess: pressed, or still to be decided) -->
-    {#if said.has("open")}<span class="tag open">Not decided</span>{/if}
-    <button type="button" class="btn outline out" class:on={said.has("out")} aria-pressed={said.has("out")} disabled={making}
-      onclick={() => pick(some.leaveOut(rows, choice))}>{said.has("out") ? "Left out" : "Leave out"}</button>
-  {:else if said.size === 1 && said.has("out")}<span class="tag">Left out</span>
-  {:else if said.has("open")}<span class="tag open">Some not decided</span>{/if}
+{#snippet state(rows: Row[], c: some.Choice, at: Map<string, some.State>)}
+  {@const said = new Set(rows.map((r) => at.get(r.key)))}
+  <!-- (a guess: pressed, or still to be decided) -->
+  {@const asks = said.size === 1 && (said.has("open") || rows.every((r) => c.out.has(r.key)))}
+  {@const tag = asks ? (said.has("open") ? "Not decided" : "") : said.size === 1 && said.has("out") ? "Left out" : said.size > 1 && said.has("open") ? "Some not decided" : ""}
+  <span class="tag" class:open={said.has("open")} hidden={!tag}>{tag}</span>
+  <button type="button" class="btn outline out" class:on={said.has("out")} aria-pressed={said.has("out")} disabled={held.now} hidden={!asks}
+    onclick={() => pick(some.leaveOut(rows, choice))}>{said.has("out") ? "Left out" : "Leave out"}</button>
 {/snippet}
 
 {#snippet eye(row: Row)}
@@ -92,23 +105,24 @@
 {#snippet group(g: Group)}
   {@const many = g.rows.length > 1}{@const shown = many && unfolded.has(g.rows[0].key)}{@const missed = some.missedOf(g.rows)}
   <div class="row" class:kit={g.kit && kit.length > 0} class:off={g.rows.every((r) => states.get(r.key) === "out")} data-row={g.name}>
-    <label>{@render box(g.rows, g.name)}
+    <label>{@render box(g.rows, g.name, choice)}
       <span><span class="name">{g.name}{g.sure || !g.known ? "" : "?"}</span>
         <small>{some.lineOf(g.rows)}{many ? ` · ${g.rows.length} places` : some.placeOf(g.rows[0]) ? ` · ${some.placeOf(g.rows[0])}` : ""}</small>
         {#if missed}<small class="warn">{missed}</small>{/if}</span></label>
-    {@render state(g.rows)}
+    {@render state(g.rows, choice, states)}
     {#if many}<button type="button" class="btn ghost eye" class:turned={shown} aria-expanded={shown} onclick={() => fold(g)} title={shown ? "Close" : "Show each place"} aria-label={`${shown ? "Close" : "Show"} the places of ${g.name}`}><ChevronDown size={18} strokeWidth={1.5} /></button>
     {:else}{@render eye(g.rows[0])}{/if}
   </div>
   {#if !many}{@render seen(g.rows[0])}{/if}
-  {#if shown}
-    {#each g.rows as row (row.key)}
-      <div class="row under" class:off={states.get(row.key) === "out"}>
-        <label>{@render box([row], `${g.name}, ${row.where}, from bar ${row.from}`)}
+  {#if many}
+    {@const c = shown ? choice : late.now}{@const at = shown ? states : lateStates}
+    {#each shown ? g.rows : g.rows.slice(0, Math.max(0, ready - ahead.get(g)!)) as row (row.key)}
+      <div class="row under" class:off={at.get(row.key) === "out"} hidden={!shown}>
+        <label>{@render box([row], `${g.name}, ${row.where}, from bar ${row.from}`, c)}
           <span><span class="name">{row.where ? row.where[0].toUpperCase() + row.where.slice(1) : g.name}</span><small>{some.lineOf([row])}{row.under ? ` · under “${row.under}”` : ""}</small></span></label>
-        {@render state([row])}{@render eye(row)}
+        {@render state([row], c, at)}{@render eye(row)}
       </div>
-      {@render seen(row)}
+      {#if shown}{@render seen(row)}{/if}
     {/each}
   {/if}
 {/snippet}
@@ -121,7 +135,7 @@
   {:else if of}
     <div class="list" data-some-rows bind:this={list}>
       {#if kit.length}
-        <div class="row"><label>{@render box(kit, "Whole drum kit")}<span><span class="name">Whole drum kit</span><small>{some.lineOf(kit)}</small></span></label>{@render state(kit)}</div>
+        <div class="row"><label>{@render box(kit, "Whole drum kit", choice)}<span><span class="name">Whole drum kit</span><small>{some.lineOf(kit)}</small></span></label>{@render state(kit, choice, states)}</div>
         {#each all.filter((g) => g.kit) as g (g.rows[0].key)}{@render group(g)}{/each}
       {/if}
       {#each all.filter((g) => !kit.length || !g.kit) as g (g.rows[0].key)}{@render group(g)}{/each}
@@ -136,7 +150,8 @@
   {:else}
     {#if of && of.rows.length > 1}
       <p class="sum" aria-live="polite" data-sum>{making ? "Making the piece…" : some.summary(of.rows, choice)}</p>
-      {#if others.length && !making}<button type="button" class="btn outline others" onclick={() => pick(some.leaveOut(others, choice))} data-others>Leave out the others</button>{/if}
+      <!-- (gone by a class: taken away, or given `hidden`, while it has the focus the browser works out the whole page's style at once, half of what the press took) -->
+      <button type="button" class="btn outline others" class:gone={!others.length || making} onclick={() => pick(some.leaveOut(others, choice))} data-others>Leave out the others</button>
     {/if}
     {#if onback}<button type="button" class="btn outline" disabled={making} onclick={onback}>Back</button>
     {:else}<button type="button" class="btn outline" disabled={making} onclick={() => onclose(null)}>Cancel</button>{/if}
@@ -148,6 +163,7 @@
   .bd { display: flex; flex-direction: column; min-height: 0; padding: 0 var(--s5) var(--s4); }
   .list { overflow: auto; min-height: 0; border-top: 1px solid var(--line-soft); }
   .row { display: flex; align-items: center; gap: var(--s2); min-height: 52px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+  .row[hidden], .row .tag[hidden], .row .out[hidden], .foot .others.gone { display: none; }
   .row.kit, .row.under { padding-left: 32px; }
   .row.kit + .row.under, .row.kit ~ .row.under { padding-left: 48px; }
   .row label { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; color: var(--text); font-size: var(--text-body); }
@@ -161,12 +177,12 @@
   /* On a phone what becomes of a row, and its button, stand under its words. */
   .list, .ft { container-type: inline-size; }
   @container (max-width: 400px) {
-    .row:has(.out) { flex-wrap: wrap; row-gap: 2px; }
-    .row:has(.out) label { flex: 1 0 calc(100% - 56px); max-width: calc(100% - 44px); }
-    .row:has(.out) .eye { order: 1; }
-    .row:has(.out) :is(.tag, .out) { order: 2; }
-    .row:has(.out) .tag { margin-left: 32px; }
-    .row > .out:nth-child(2) { margin-left: 32px; }
+    .row:has(.out:not([hidden])) { flex-wrap: wrap; row-gap: 2px; }
+    .row:has(.out:not([hidden])) label { flex: 1 0 calc(100% - 56px); max-width: calc(100% - 44px); }
+    .row:has(.out:not([hidden])) .eye { order: 1; }
+    .row:has(.out:not([hidden])) :is(.tag, .out) { order: 2; }
+    .row:has(.out:not([hidden])) .tag { margin-left: 32px; }
+    .row > .tag[hidden] + .out { margin-left: 32px; }
     .row.kit, .row.under { padding-left: 16px; }
     .row.kit ~ .row.under { padding-left: 32px; }
   }
