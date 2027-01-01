@@ -156,6 +156,12 @@ describe("what a doubt is about, in words", () => {
 
 describe("one cause in many bars, and where the music goes on", () => {
   const ask = (kind: string, detail: string, more = {}) => about({ kind, detail, resolved: "", suggestions: [], ...more });
+  it("asks of a run of signs with two slashes, and of pitches under a percussion clef, where yes leaves it as it is", () => {
+    const signs = ask("repeat-sign-two-slashes", "", { bars: [4, 5, 6, 7] }), clef = ask("pitched-under-percussion-clef", "", { bars: [0, 1] });
+    expect(signs.title).toBe("Do the signs in these 4 bars repeat two bars by turns?");
+    expect(signs.ask).toMatch(/^Are the two bars played by turns here\?/);
+    expect(clef.ask).toMatch(/^Is it right that these notes have no pitch\?/);
+  });
   it("says how many bars it is, and asks once of all", () => {
     const heads = [0, 1, 2, 3, 4].map((k) => [k, "G5", 1] as [number, string, number]);
     expect(ask("notehead-differs", "the original prints crosses.  Bars: 1-4.", { bars: [0, 1, 2, 3], heads, shape: "x" }).title).toBe("Do 5 notes in 4 bars have a cross for a head?");

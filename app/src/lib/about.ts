@@ -124,6 +124,16 @@ function differing(d: string, other: string): Said {
   return { text: join(m ? difference(m[1], m[2], other) : "", drawnAll(d)) };
 }
 
+const twoSlashes = (n: number): Said => ({
+  title: n > 1 ? `Do the signs in these ${n} bars repeat two bars by turns?` : "Does the sign in this bar repeat two bars by turns?",
+  text: "The original prints a repeat sign with two slanted lines in each bar. That sign usually stands once over two bars and means: play the last two bars again. In the reading the two written bars before the signs go on by turns.",
+  ask: "Are the two bars played by turns here? If each sign means only the bar right before it, answer that the reading is wrong, and correct these bars.",
+});
+const noClef = (n: number): Said => ({
+  title: `Is the staff in ${n > 1 ? `these ${n} bars` : "this bar"} for an instrument with pitches?`,
+  text: "The original prints sharps or flats before these notes, but the staff has the percussion clef. The reading shows the notes and the signs where they are printed, and they have no pitch when played.",
+  ask: "Is it right that these notes have no pitch? If they are for bells or a xylophone, answer that the reading is wrong, and give these bars a treble clef in the editor.",
+});
 const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
   "bar-length": (d, doubt) => {
     const m = /adds up to (\S+) of a whole note where the metre asks for (\S+)/.exec(d);
@@ -457,6 +467,8 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     text: "Nothing was read in this bar, and other bars of this page are printed as a repeat sign (a slanted line with two dots), which means: play the bar before again.",
     ask: "Is this bar empty on the original too?",
   },
+  "repeat-sign-two-slashes": () => twoSlashes(1),
+  "pitched-under-percussion-clef": () => noClef(1),
   "two-bar-repeat": (_d, doubt) => ({
     title: "A sign here repeats the last two bars.",
     text: doubt.resolved ? "It is marked in the reading over the bars it stands for."
@@ -502,7 +514,7 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     const bars = doubt.bars?.length ?? 0;
     if (bars > 1) {
       const n = doubt.heads?.length ?? 0, notes = n > 1 ? `${n} notes in ${bars} bars` : `these notes in ${bars} bars`;
-      const many = { x: "a cross", cross: "a cross", "circle-x": "a cross in a circle", triangle: "a triangle", "inverted triangle": "a triangle, point down", diamond: "a diamond", slash: "a slash", square: "a square", normal: "an ordinary head" }[doubt.shape ?? ""];
+      const many = { x: "a cross", cross: "a cross", "circle-x": "a cross in a circle", circled: "an ordinary head in a ring", triangle: "a triangle", "inverted triangle": "a triangle, point down", diamond: "a diamond", slash: "a slash", square: "a square", normal: "an ordinary head" }[doubt.shape ?? ""];
       return many ? { title: `Do ${notes} have ${many} for a head?`, text: `The original seems to print ${many} on this line of the staff each time, and the reading has another head there. The shape can mean another instrument or way of playing.` }
         : { title: `Do ${notes} have special noteheads?`, text: "On this line of the staff the original prints another notehead than the reading has, each time." };
     }
@@ -604,6 +616,7 @@ const HAND = "The number over it is written by hand, or in a type that is hard t
 const ALL: Record<string, (n: number, d: string) => Said> = {
   "bar-length": (n) => ({ title: `These ${n} bars do not add up to their time signature.`,
     text: "They are all off by the same. Where so many are, the time signature itself was most often read wrong, or a change of it was missed.", ask: "Does the original print these bars as the reading has them?" }),
+  "repeat-sign-two-slashes": twoSlashes, "pitched-under-percussion-clef": noClef,
   "voice-rests-alone": (n) => ({ title: `A whole-bar rest beside another voice's notes, in ${n} bars.`, ask: "Does the original print both the notes and the rest in them?" }),
   "rest-count-differs": (n, d) => (/written by hand/.test(d) ? { title: `Are these ${n} rests the right length?`, text: HAND.replace("The number over it is", "The numbers over them are"),
     ask: "Does the original print the same numbers as the reading?" } : { title: `Are these ${n} rests the right length?` }),
