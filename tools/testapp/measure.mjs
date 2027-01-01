@@ -62,13 +62,19 @@ const row = (id) => `[data-piece="${id}"] [data-act="open"]`;
 async function steady(step) {
   try { return await step(); } catch (e) { if (ws.readyState === 1 && sh(`pidof ${PKG}; true`)) throw e; (all.gone ??= []).push(sh(`dumpsys activity exit-info ${PKG} | grep -m1 -A3 "reason="; true`).replace(/\s+/g, " ").slice(0, 300)); log(label, "THE APP WAS ENDED:", all.gone.at(-1)); await start(4000); return step(); }
 }
-/** The finger on `sel`, 80 ms down; `turn`: a tap at the right edge as soon as another finger can be sent. */
-const press = (name, sel, turn = false) => steady(() => pressed(name, sel, turn));
+/** A question of the app's own ("Delete ...?") stops its page: it is put away by Android's back key, and told. */
+async function answers() {
+  if (await Promise.race([ev("1").catch(() => 0), sleep(3000).then(() => 0)])) return true;
+  (all.heard ??= []).push("library"); log(label, "THE LIBRARY HEARD THE TAP: a question is open"); sh("input keyevent 4"); await sleep(800); return false;
+}
+/** The finger on `sel`, 80 ms down; `turn`: a tap as soon as another finger can be sent, that far to the right (0.985: beside the library's rows, 0.93: where their bins are). */
+const press = (name, sel, turn = 0) => steady(() => pressed(name, sel, turn));
 async function pressed(name, sel, turn) {
   if (!sel.includes("play/") && (await ev("!!document.querySelector('.viewer[data-leaf]')"))) await home();
   const at = px(...(await spot(sel))), [w, h] = await ev("[innerWidth, innerHeight]"); await sleep(700);
   await ev(`Object.assign(__m, { on: true, down: undefined, second: undefined, click: undefined, page: 0, marks: 0, stand: 0, first: undefined, turned: 0, cover: 0 }); 1`);
-  sh(`input swipe ${at} ${at} 80${turn ? `; input tap ${px(w * 0.93, h * 0.5)}` : ""}`);
+  sh(`input swipe ${at} ${at} 80${turn ? `; input tap ${px(w * turn, h * 0.5)}` : ""}`);
+  if (turn) { await sleep(700); if (!(await answers())) { (all.press[name] ??= []).push({ heard: "library" }); return; } }
   await until(turn ? "__m.turned" : "__m.page && __m.stand", 25000).catch(() => {}); await sleep(1500);
   const g = await ev(`(() => { const m = __m, r = (t, from = m.click) => (t ? Math.round(t - from) : null); m.on = false; return { down: r(m.down), page: r(m.page), marks: r(m.marks), stand: r(m.stand), cover: !!m.cover, ...(m.turned ? { tap: r(m.second), turned: Math.round(m.turned - m.second) } : {}) }; })()`);
   (all.press[name] ??= []).push(g); log(label, name, JSON.stringify(g));
@@ -112,8 +118,9 @@ try {
   for (let k = 0; k < rounds; k++) {
     for (const [what, id] of [["4 pages", ids.four], ["40 pages", ids.forty]]) { await press(`opened before: ${what}`, row(id)); await home(); }
     for (const [what, id] of [["4 pages", ids.four], ["40 pages", ids.forty]]) { await start(2000); await press(`after a start of the app: ${what}`, row(id)); await home(1500); }
-    await press("a turn pressed at once: 40 pages", row(ids.forty), true); sh("input keyevent 122"); await sleep(900); await home();
+    await press("a turn pressed at once: 40 pages", row(ids.forty), 0.985); sh("input keyevent 122"); await sleep(900); await home();
   }
+  await press("a tap at once where the bin was: 40 pages", row(ids.forty), 0.93); sh("input keyevent 122"); await sleep(900); await home();
   await start(0); await press("the moment the library is there: 40 pages", row(ids.forty)); await home();
   for (let k = 0; k < Math.min(2, rounds); k++) { const id = await server.piece(`Invented new ${label} ${k}`, 280); undo.push(() => server.go("DELETE", `/api/pieces/${id}`)); await ev(`location.hash = "#/settings"; 1`); await sleep(600); await ev(`location.hash = "#/"; 1`); await press("never on the device: 4 pages", row(id)); await home(); }
   await ev(`location.hash = "#/setlists/${ids.list}"; 1`); for (const [what, sel] of [["from its start", `a[href="#/play/${ids.list}"]`], ["from its second", `a[href="#/play/${ids.list}/1"]`]]) { await until(`document.querySelector(${JSON.stringify(sel)})`); await sleep(2500); await press(`a set list, ${what}`, sel); await ev(`location.hash = "#/"; 1`); await sleep(700); await ev(`location.hash = "#/setlists/${ids.list}"; 1`); }

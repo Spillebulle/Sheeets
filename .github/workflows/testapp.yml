@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 env:
-  NEW: 31cfeecd2194bf47158aa00f3ca9db5b5257a5d4
+  NEW: 230f6f36e280a5d7dc7caf1962888967c1a8b6bc
   OLD: 32467451952e2451359f3b3f7f594bd4f5404f6c   # v0.9.3
   APPS: "53197853414"   # the run whose two apps are tried
 jobs:
