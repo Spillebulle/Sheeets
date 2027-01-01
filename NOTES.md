@@ -22801,6 +22801,11 @@ last line says. Words over the rest go with it by their place on the page; a
 rehearsal mark whose side is not known stays with the music and the doubt says
 so. A bar whose heads are not the printed ones is not cut, and said.
 
+A boxed letter stands most of all where a long rest ends, and letters are put on
+their bars before this step has made the bar. They are asked for again here: one
+over a barline of a bar taken apart goes to the bar that begins there
+(`_put_marks`; four letters on three server scans were refused before).
+
 **On a page that leans or curls** the thick line leaves the rows it is looked
 for in: a fifth of a degree over 25 spaces. `rest_cells.followed` follows it
 column by column (three parts of one print, a rest of 9 each). Pulling the staff
@@ -22894,6 +22899,12 @@ at it. A line with another sign than an 8 or a 15 is taken out, its notes put
 back where they are printed, and a pedal line written where it is a pedal;
 what it cannot tell is an open `octave-line-unsure` doubt. Notes put right:
 sv-071 64, sv-054 66, sv-063 55, and 43 bars of sv-052 and sv-053.
+
+A sign stands between two lines of music and can be within reach of both. It
+belongs to the line of the bar it was seen in (`_line_of`): on the fleet's
+timpani part a trill's wave, read as an 8va over bar 264, was looked for over the
+note above it in bar 255, and three notes went on sounding an octave high with a
+doubt at the wrong bar.
 
 ## Clefs after a bar's rest, and a clef taken for a barline (2027-01-01)
 
