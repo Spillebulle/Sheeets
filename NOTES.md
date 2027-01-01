@@ -23275,8 +23275,8 @@ the same; of the other two one (sv-012) says its lines are wrong and one has one
 | the same as damaged pictures | 3,608 -> 3,627 | 194 -> 190 | 403 -> 379 | 1,186 -> 837 |
 | real scans, 55 pieces | | | | 2,510 -> 2,309 |
 
-On the scans 600 bars were short of the printed numbers and none is now. Not looked at yet: the
-nine more that differ on drawn pages (bk-056 five, bk-102 two, bk-054 and bk-119 one each).
+On the scans 600 bars were short of the printed numbers and none is now. The
+nine more that differ on drawn pages were looked at since: next section.
 
 ## Right bars, not fewer questions (2027-01-01, evening)
 
@@ -23297,7 +23297,7 @@ A hole the second reading filled with nothing but a rest was right 32 times of 3
 pictures, so it is not asked about as such.  In the bass drum part it was wrong twice: the page
 prints the same bar eleven times with a roll there.  Where a like bar of the piece has a note in
 the rest's place the doubt is opened again: 15 of 122 on the owner's pieces, none of those the
-pictures could judge(Looked at since: seven of the nine are right now, see the next section; the one real one is mended.).
+pictures could judge.
 
 **The drawn bars that newly differed** (43 after the last round, 34 before).  One real fault: a
 line whose long rest `reconcile` had cut off the notes after it was no longer given to its
