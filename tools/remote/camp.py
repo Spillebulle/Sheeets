@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -48,7 +49,8 @@ IMAGE = {"fridge": ("sheeets:gpu", "sheeets-camp:gpu"), "pancake": ("sheeets:lat
 # What the container may take.  Fridge's card and memory are shared with
 # Plex, Immich, InvokeAI and Viseron, and with the live GPU worker; pancake
 # runs about sixty containers and the live API and worker.
-LIMITS = {"fridge": {"Memory": 20 * 2**30, "NanoCpus": 5 * 10**9},
+LIMITS = {"fridge": {"Memory": 20 * 2**30, # 4 threads for all of Sheeets there (2027-01-01): `CAMP_CPUS` of them here
+                     "NanoCpus": int(os.environ.get("CAMP_CPUS", "4")) * 10**9},
           "pancake": {"Memory": 160 * 2**30, "NanoCpus": 28 * 10**9}}
 SNAP_PATHS = ["src", "tools", "tests", "pyproject.toml", "README.md", "LICENSE", "docker", "app/src"]
 SERVER_PY = "/opt/sheeets/bin/python"
@@ -150,6 +152,10 @@ def setup(host: str, renew: bool = False) -> None:
             if host == "fridge":
                 env.update(COPISTERIA_DEVICE="cuda", COPISTERIA_PRECISION="float32")
                 hc["DeviceRequests"] = [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
+                # Named as well: without them the container loses the card each time the
+                # host's systemd reloads, and Copisteria goes on without a word on the processor.
+                hc["Devices"] = [{"PathOnHost": p, "PathInContainer": p, "CgroupPermissions": "rwm"} for p in
+                                 ("/dev/nvidiactl", "/dev/nvidia0", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools")]
             d.call("POST", "/containers/create", params={"name": NAME}, json={
                 "Image": mine, "Entrypoint": ["sleep"], "Cmd": ["infinity"], "User": "root",
                 "Healthcheck": {"Test": ["NONE"]},
@@ -172,6 +178,10 @@ def put_tools(d: Docker) -> None:
     d.put(NAME, "/camp/bin", tar_of({"camp_server.py": HERE / "camp_server.py",
                                      "copisteria-logged": COPISTERIA_LOGGED.encode()}))
     d.exec(NAME, ["chmod", "755", "/camp/bin/copisteria-logged"])
+    # How Copisteria is started, as this branch has it: an image made before it finds one staff twice.
+    root = HERE.parent.parent
+    d.put(NAME, "/opt", tar_of({p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in (
+        root / "docker/copisteria-safe.py", root / "src/sheeets/recognize/one_staff.py")}))
 
 
 # ------------------------------------------------------------------ push
