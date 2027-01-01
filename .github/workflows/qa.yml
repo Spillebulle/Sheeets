@@ -1,9 +1,12 @@
 name: QA before a release
 
-# On this test branch only, at each push.  Invented music; nothing is published; no secret is used.
+# On test branches (qa-...) only, at each push.  Invented music; nothing is published; no secret is used.
+# The run ends GREEN whatever it finds (the user: no "Run failed" mails): green says only that it ran.  What it found, and what of it broke, is in capitals at the top of
+# its summary and in the artifact RESULT (the last job, tools/qa/result.py).  With "[candidate]" in the commit message (the last round before a release), or on any other
+# branch, it fails as usual; only a job on an older build, there for comparison, never does.
 on:
   push:
-    branches: [qa-android-loss]
+    branches: ["qa-**"]
 permissions:
   contents: read
   actions: read
@@ -21,6 +24,7 @@ jobs:
   versions:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only versions]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -61,6 +65,7 @@ jobs:
   places:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only places]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -84,7 +89,7 @@ jobs:
         run: W=src/sheeets/server/web; cd t/NEW/app; OLD=$GITHUB_WORKSPACE/t/OLD/$W NEW= timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/walk $(cat ../../../walk.txt)
       - name: The same on the build before, which has to find the fault
         if: always()
-        run: W=src/sheeets/server/web; cp t/NEW/app/tools/save-places-walk.mjs t/PRIOR/app/tools/; cd t/PRIOR/app; if timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/prior $(cat ../../../prior.txt) > ../../../prior.log 2>&1; then cat ../../../prior.log; echo "BAD the walk finds nothing wrong with the build before"; exit 1; fi; cat ../../../prior.log
+        run: W=src/sheeets/server/web; cp t/NEW/app/tools/save-places-walk.mjs t/PRIOR/app/tools/; cd t/PRIOR/app; if timeout 400 node tools/save-places-walk.mjs http://127.0.0.1:8442 ../../../token ../$W ../$W/desk/sheeets.zip ../../../shots/prior $(cat ../../../prior.txt) > ../../../prior.log 2>&1; then sed 's/^/before| /' ../../../prior.log; echo "BAD the walk finds nothing wrong with the build before"; exit 1; fi; echo 'ok  the walk finds the fault in the build before'; sed 's/^/before| /' ../../../prior.log
       - name: Doubts, the printed page, an older version
         if: always()
         run: W=src/sheeets/server/web; n=http://127.0.0.1:8442; node tools/qa/compat.mjs bars shots/bars token worker "$(sed 's/check=//' bars.txt)" "the new app=t/NEW/$W@$n"
@@ -98,6 +103,7 @@ jobs:
   while:
     if: "contains(github.event.head_commit.message, '[only while]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.build != 'NEW' || (startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]')) }}
     timeout-minutes: 20
     strategy: { fail-fast: false, matrix: { build: [OLD], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] } }
     name: while (${{ matrix.build }}, ${{ matrix.n }})
@@ -125,8 +131,9 @@ jobs:
   hold:
     if: "contains(github.event.head_commit.message, '[only hold]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.build != 'NEW' || (startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]')) }}
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [PRIOR, NEW], what: [own], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { build: [PRIOR, NEW], what: [gap, nosuchcase], n: [1] } }
     name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
@@ -152,6 +159,7 @@ jobs:
   beta:
     if: "contains(github.event.head_commit.message, '[only beta]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -183,6 +191,7 @@ jobs:
   starts:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only starts]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -217,6 +226,7 @@ jobs:
   # which of tools/qa/loss.json: all, or those named in the commit message, as in "[only loss settings changes]"
   pick:
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     outputs: { rows: "${{ steps.rows.outputs.rows }}" }
     steps:
       - uses: actions/checkout@v5
@@ -229,11 +239,12 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only loss')"
     needs: pick
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.pick.outputs.rows) }}
+        include: ${{ fromJSON(needs.pick.outputs.rows || '[{"name":"no-list","how":"--no-list"}]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -248,6 +259,7 @@ jobs:
           export PYTHONPATH=src; python tools/qa/seed.py data token worker; (nohup python -m sheeets.cli serve --data data --port 8431 > serve.log 2>&1 &); for i in $(seq 60); do curl -sf http://127.0.0.1:8431/api/health && break; sleep 1; done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 36  # so that one that hangs ends its step, not the job by its own limit
         with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "node tools/qa/android_loss.mjs new/*.apk http://127.0.0.1:8431 token shots --seen https://127.0.0.1:8443 ${{ matrix.how }}" }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -256,6 +268,7 @@ jobs:
   over:
     if: "!contains(github.event.head_commit.message, '[only') || contains(github.event.head_commit.message, '[only over]')"
     runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -273,7 +286,24 @@ jobs:
           node -e 'import("./tools/qa/music.mjs").then(async m=>{const c=m.client("http://127.0.0.1:8431",require("fs").readFileSync("token","utf8").trim());for(let k=1;k<=6;k++)await c.bring("Invented study "+k,16)})'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 26  # so that one that hangs ends its step, not the job by its own limit
         with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_c, disable-animations: true, script: "python tools/qa/android_over.py old.apk new/*.apk http://127.0.0.1:8431 qa made-up-password token shots https://127.0.0.1:8443" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: over, path: "shots\nserve.log\ntls.log", retention-days: 3, if-no-files-found: ignore }
+
+  # what the round found, in words: the only thing to report from
+  result:
+    if: always()
+    needs: [versions, places, while, hold, beta, starts, pick, loss, over]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: What it found
+        run: |
+          timeout 400 python3 tools/qa/result.py ${{ github.run_id }} > said.txt 2>&1 || { { echo "# THE ROUND BROKE: NO RESULT COULD BE WRITTEN"; echo; echo '```'; tail -20 said.txt; echo '```'; } > result.md; }
+          cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: RESULT, path: "result.md\nresult.json", retention-days: 14 }
