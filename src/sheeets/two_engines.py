@@ -2877,6 +2877,7 @@ def read_with_two_engines(
                             leave=[*(stretches or {}), *(drawn or {})])
         empty_bars_as_printed(tree, holder, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
+        end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
         playing_order(tree, holder, main.pages, doubts, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
@@ -3044,15 +3045,16 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
 
 
 def page_pictures(holder: Path, spans: Sequence[PageRead], source) -> tuple[dict, dict]:
-    """page -> (its reading with boxes, its picture), for every page, and for
-    the pages that are scanned, not drawn (a drawn page's repeat signs are its
-    drawing's, `drawn_bars`)."""
-    from . import drawn, noteheads, repeat_ink
+    """page -> (its reading with boxes, its picture), for every page, and the
+    same for the pages whose repeat signs are looked for in the ink.  Those
+    are all of them too: until 2027-01-01 a page that is drawn was left to its
+    drawing, and `drawn_bars` only puts in a bar the reading lacks: one the
+    reading has with nothing in it stayed empty (22 in one piece of three
+    parts, every one a clear sign)."""
+    from . import repeat_ink
 
-    readings, pages = holder / "first" / "xml", holder / "first" / "pages"
-    layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
-    every = repeat_ink.load(readings, pages, spans)
-    return every, {page: held for page, held in every.items() if page not in layers}
+    every = repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans)
+    return every, every
 
 
 def slashes_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], pictures: dict,
@@ -3600,6 +3602,24 @@ def empty_bars_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[Pa
     doubts[:] = told
     doubts.extend(Doubt(**fields) for fields in found)
     say(f"bars nothing was read in: {len(found)} doubt(s)")
+
+
+def end_lines_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
+                         doubts: list[Doubt], warnings: list[str], say) -> None:
+    """A final barline that is a double or a plain one by its ink written as
+    that (`end_lines`).  On a copy: a failure leaves the file."""
+    from . import end_lines, repeat_ink
+
+    try:
+        trial = copy.deepcopy(tree)
+        found = end_lines.as_printed(trial, spans, repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", spans))
+    except Exception as exc:
+        warnings.append(f"the final barlines were not held against the original ({exc})")
+        return
+    if found:
+        tree._setroot(trial.getroot())
+        doubts.extend(Doubt(**fields) for fields in found)
+        say("final barlines the original does not draw were written as it draws them")
 
 
 def playing_order(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
