@@ -22337,7 +22337,8 @@ change is written down as it is made (`app/src/lib/listkeep.ts`), under `sheeets
 beginning `sheeets.unsent` for dear, so it is in the app's own files at once, as an edit is. It holds the list as it was before the
 first change not sent and as it is now; what a start finds goes on top of what the server has by then (`merged`), so a list changed on
 another device meanwhile is not put back. Sent by the list's screen, or by `sendUnsent` where none has it open; whole lists
-go one at a time, in order.
+go one at a time, in order. In Edge, the page gone 50 ms after the change: taken out, moved and named each there
+after the next start (`app/tools/setlist-kill-walk.mjs`). The kill of the app itself is qa's to repeat in the emulator.
 
 The same look over everything else that waits:
 
