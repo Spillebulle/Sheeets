@@ -7,6 +7,8 @@ the rest was in no bar and no doubt (2027-01-01).
 """
 from types import SimpleNamespace
 
+import numpy as np
+
 from sheeets import rest_counts, rest_run_in, witness
 from sheeets.transcribe import PageRead
 from tests.test_rest_cells import (DOUBLE, NOTE, REST, SPACE, TOP, barline, head, numbers, picture,
@@ -142,3 +144,32 @@ def test_what_was_said_of_the_rest_before_is_answered():
             doubt("the reading holds them as one; its notes could not be given", 1)]
     rest_run_in.settle(said, done, moved)
     assert [bool(d.resolved) for d in said] == [True, True, False, True]
+
+
+def test_a_rest_on_a_page_that_leans_is_found_whole():
+    """A rest of 9 whose thick line left the rows it is looked for in after a few
+    spaces: the middle of what was left was not under the number."""
+    width, drop = 1000, 12 / 1000              # a space and a bit from side to side
+
+    def down(x):
+        return int(round(drop * (x - 500)))
+
+    page = picture((60, 360), width=width)
+    for x in range(width):
+        page[:, x] = np.roll(page[:, x], down(x))
+
+    def lean(t):
+        x0, y0, x1, y1 = t["box"]
+        d = down((x0 + x1) / 2)
+        return {**t, "box": [x0, y0 + d, x1, y1 + d]}
+
+    bars = [(10, 600, [lean(double(400)), lean(head(500))])]
+    bars += [(x, x + 130, [lean(head(x + 60))]) for x in (600, 730, 860)]
+    made = reading(bars)
+    made["tokens"] = {k: lean(t) if t["cls"]["v"] == "barLine_single" else t
+                      for k, t in made["tokens"].items()}
+    tree = score(*[NOTE] * 4)
+    spans = [PageRead(page=1, first_measure=0, measures=4, parts=1)]
+    _doubts, moved, done = rest_run_in.as_printed(tree, spans, {1: made}, {1: page},
+                                                  numbers({2: 9}))
+    assert moved == [(0, 9, 1)] and done[0].rests_before == (9,)

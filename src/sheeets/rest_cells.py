@@ -86,6 +86,37 @@ def staff(tokens: Sequence[dict]) -> tuple[float, float] | None:
     return float(top), (foot - top) / 4.0
 
 
+def lean(tokens: Sequence[dict], space: float) -> float:
+    """How far a line of music drops for each pixel to the right: the tops of
+    its barlines, fitted.  0 where they are too few or say nothing of it."""
+    at = sorted((_middle(t)[0], float(t["box"][1])) for t in tokens
+                if "box" in t and _cls(t) in ("barLine_single", "barLine_double")
+                and witness._real(t) >= REAL
+                and abs(t["box"][3] - t["box"][1] - 4 * space) <= space)
+    if len(at) < 3 or at[-1][0] - at[0][0] < 20 * space:
+        return 0.0
+    slopes = sorted((b[1] - a[1]) / (b[0] - a[0]) for k, a in enumerate(at) for b in at[k + 1:]
+                    if b[0] - a[0] >= 8 * space)
+    return slopes[len(slopes) // 2] if slopes else 0.0
+
+
+def levelled(gray, slope: float, x0: float, top: float, space: float):
+    """`gray` with the band round one line pulled straight, every column moved
+    by what the line has dropped there from `x0`: a thick line across 25
+    spaces of a page that leans a fifth of a degree leaves the rows it is
+    looked for in (three parts of one print, a rest of 9 each, 2027-01-01)."""
+    import numpy as np
+
+    lo, hi = max(0, int(top - 9 * space)), min(gray.shape[0], int(top + 13 * space))
+    drop = np.round(slope * (np.arange(gray.shape[1]) - x0)).astype(int)
+    if not np.abs(drop).max() or hi <= lo:
+        return gray
+    rows = np.clip(np.arange(lo, hi)[:, None] + drop[None, :], 0, gray.shape[0] - 1)
+    out = gray.copy()
+    out[lo:hi] = gray[rows, np.arange(gray.shape[1])[None, :]]
+    return out
+
+
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
            thick: Sequence[tuple[float, float]],
            read: Callable[[tuple[float, float, float, float]], int | None],

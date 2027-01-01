@@ -113,6 +113,19 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
             "ends": tuple(end(b) for b in edges), "edges": tuple(sides)}
 
 
+def _straight(gray, tokens: Sequence[dict], top: float, space: float):
+    """The page with this line level at `top`, where it leans a quarter of a
+    space or more along its length."""
+    slope = rest_cells.lean(tokens, space)
+    xs = [(_x(t), float(t["box"][1])) for t in tokens
+          if "box" in t and _cls(t) in ("barLine_single", "barLine_double")
+          and witness._real(t) >= REAL]
+    if not slope or abs(slope) * (max(xs)[0] - min(xs)[0]) < 0.25 * space:
+        return gray
+    near = sorted(x + (top - y) / slope for x, y in xs)     # where the line stands at `top`
+    return rest_cells.levelled(gray, slope, near[len(near) // 2], top, space)
+
+
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read: Callable, leave: Sequence[int] = ()) -> list[Found]:
     """Every such bar of a file of one staff.  `leave`: pages to pass over."""
@@ -143,12 +156,13 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             left = min([t["box"][0] for t in bars[(0, line[0])] if "box" in t]
                        + ([edge] if number else []),
                        default=0.0)
-            ink = barnum.thick_bars(gray, SimpleNamespace(
+            page = _straight(gray, [t for index in line for t in bars[(0, index)]], top, space)
+            ink = barnum.thick_bars(page, SimpleNamespace(
                 lines=[top + k * space for k in range(5)], space=space))
             for index in line:
                 tokens = bars[(0, index)]
                 one = of_bar(tokens, left, top, space, ink,
-                             lambda box: read(gray, box, top, space, others=others)) if ink else None
+                             lambda box: read(page, box, top, space, others=others)) if ink else None
                 if one:
                     out.append(Found(span.page, number, index, one["before"], one["after"],
                                      one["heads"], one["music"], one["signs"], one["ends"], one["edges"]))

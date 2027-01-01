@@ -3359,7 +3359,7 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
     `bars_as_drawn`, which has the better witness where there is one, and like
     it everything that names a bar moves.  On a copy: a failure leaves the
     file as it was."""
-    from . import drawn_bars, rest_counts, rest_run_in, rhythm
+    from . import drawn_bars, rest_by_marks, rest_counts, rest_run_in, rhythm
 
     try:
         readings, pages = holder / "first" / "xml", holder / "first" / "pages"
@@ -3371,28 +3371,53 @@ def rests_run_in(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         warnings.append(f"the rests run into the bar beside them were not looked for ({exc})")
         return main
     if put:
-        was = [m.get("number") or "" for m in tree.getroot().find("part").findall("measure")]
-        now = [m.get("number") or "" for m in trial.getroot().find("part").findall("measure")]
-        drawn_bars.move(doubts, put, was, now)
-        for entry in (front or {}).get("movements") or []:
-            if isinstance(entry.get("measure"), int):
-                entry["measure"] = drawn_bars.shifted(entry["measure"], put)
         if text:
             text["items"] = items
-        spans, before = [], 0
-        for span in main.pages:
-            more = sum(count for _at, count, page in put if page == span.page)
-            spans.append(replace(span, first_measure=span.first_measure + before,
-                                 measures=span.measures + more))
-            before += more
-        main = replace(main, pages=spans, measures=main.measures + before,
-                       parts=[{**entry, "measures": len(now)} for entry in main.parts])
-        tree._setroot(trial.getroot())
+        main = bars_put_in(tree, trial, main, put, doubts, front)
         rest_run_in.settle(doubts, done, put)
         say(f"{len(put)} rest(s) the first engine ran into the bar beside them put in: "
-            f"{before} bar(s)")
+            f"{sum(count for _at, count, _page in put)} bar(s)")
     doubts.extend(Doubt(**fields) for fields in rest_run_in.not_said(doubts, found))
+    # and a count nothing could read, where the boxed bar numbers after it agree on it
+    try:
+        trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+        put = rest_by_marks.as_printed(trial, told)
+    except Exception as exc:
+        warnings.append(f"the unread rests were not held against the boxed bar numbers ({exc})")
+        return main
+    if put:
+        doubts[:] = told
+        for item in (text or {}).get("items") or []:
+            if isinstance(item.get("measure"), int):
+                item["measure"] = drawn_bars.shifted(item["measure"], put)
+        main = bars_put_in(tree, trial, main, put, doubts, front)
+        say(f"{len(put)} rest(s) whose number was not read given the length the boxed bar "
+            "numbers want")
     return main
+
+
+def bars_put_in(tree: ET.ElementTree, trial: ET.ElementTree, main: TranscribeResult,
+                put: Sequence[tuple[int, int, int]], doubts: list[Doubt],
+                front: dict | None) -> TranscribeResult:
+    """`trial`, a copy of `tree` with bars put in (`drawn_bars.Written.put_in`),
+    made the reading: every doubt, movement and page keeps its bars."""
+    from . import drawn_bars
+
+    was = [m.get("number") or "" for m in tree.getroot().find("part").findall("measure")]
+    now = [m.get("number") or "" for m in trial.getroot().find("part").findall("measure")]
+    drawn_bars.move(doubts, put, was, now)
+    for entry in (front or {}).get("movements") or []:
+        if isinstance(entry.get("measure"), int):
+            entry["measure"] = drawn_bars.shifted(entry["measure"], put)
+    spans, before = [], 0
+    for span in main.pages:
+        more = sum(count for _at, count, page in put if page == span.page)
+        spans.append(replace(span, first_measure=span.first_measure + before,
+                             measures=span.measures + more))
+        before += more
+    tree._setroot(trial.getroot())
+    return replace(main, pages=spans, measures=main.measures + before,
+                   parts=[{**entry, "measures": len(now)} for entry in main.parts])
 
 
 def heads_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],
