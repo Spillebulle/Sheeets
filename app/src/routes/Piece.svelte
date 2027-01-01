@@ -839,7 +839,7 @@
 
 {#snippet menu(close: () => void, version: Version | null, open = true, onlist: (() => void) | undefined = undefined)}
   {#if piece}
-    <MoreMenu {piece} {version} {open} surface={entry?.surface} place={entries.sheet} setlist={entries.setlistId || null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
+    <MoreMenu {piece} {version} {open} surface={entry?.surface} place={entries.sheet} setlist={entries.setlistId || null} {sheets} paper={paperOf(entry?.drawing, place?.page ?? 1)} unsaved={!!autosave?.changes} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
       {onlist} onhistory={() => (historyOpen = true)}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}

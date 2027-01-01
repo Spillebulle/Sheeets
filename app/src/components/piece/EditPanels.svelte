@@ -68,7 +68,7 @@
             <button class="btn outline" onclick={() => onbarop("duplicate-bar")}><CopyPlus size={16} strokeWidth={1.5} />Write this bar again</button>
             <button class="btn danger" onclick={onbarsout}><Trash2 size={16} strokeWidth={1.5} />Take this bar out</button>
           </div>
-          <p class="fact dim">A bar goes into, or comes out of, every part at this place. The bars after it are renumbered.</p>
+          <p class="fact dim">A bar goes into, or comes out of, {preview.sheets ? "this printed part only" : "every part at this place"}. The bars after it are renumbered.</p>
         {:else}
           <p class="empty">Tap a bar in the music to see it here.</p>
         {/if}
@@ -76,7 +76,7 @@
     {:else if side === "piece"}
       <EditorPiece front={preview.front ?? null} read={version.front_matter} numbers={preview.numbers}
         bar={bar ? { measure: bar.measure, number: bar.number ?? null } : null} {onact} {onjump}>
-        <EditorInstruments pieceId={piece.id} parts={preview.parts} names={preview.names} shorts={preview.shorts} unsaved={unsent} saved={session.savedId || version.id} onact={oninstruments} />
+        <EditorInstruments pieceId={piece.id} title={piece.title} apart={!!preview.sheets} parts={preview.parts} names={preview.names} shorts={preview.shorts} unsaved={unsent} saved={session.savedId || version.id} onact={oninstruments} />
       </EditorPiece>
     {:else}
       <div class="rows pad">

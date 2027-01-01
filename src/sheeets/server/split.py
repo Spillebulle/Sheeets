@@ -136,13 +136,16 @@ def beside(data: bytes, paper: papers.Paper) -> bytes | None:
     return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
 
 
-def music_of(tree: ET.ElementTree, paper: papers.Paper, name: str, several: bool) -> bytes:
+def music_of(tree: ET.ElementTree, paper: papers.Paper, name: str, several: bool, piece: str) -> bytes:
     made = papers.by_itself(tree, paper, several)
     if several:
         for creator in made.getroot().findall("identification/creator") if paper.at else ():
             made.getroot().find("identification").remove(creator)
         if paper.title:
             front_matter.set_field(made, "title", paper.title)
+    elif not front_matter.fields(made).get("title"):
+        # (a file that states none is headed by what its piece is called: here with the part's name besides)
+        front_matter.set_field(made, "title", piece)
     if name:
         front_matter.set_field(made, "part", name)
     front_matter.renumber(made)
@@ -254,7 +257,7 @@ def install(app: FastAPI, store: Store, require_device, drawings) -> None:
         paper, several, name = found[k], papers.titled(found), papers.called(tree, found[k])
         pages = pages_of(report, tree, paper)
         fresh, version, now = body.id or store.new_id(), store.new_id(), time.time()
-        music = music_of(tree, paper, name, several)
+        music = music_of(tree, paper, name, several, piece["title"])
         own, came = report_of(report, tree, paper, name)
         with store.db(write=False) as db:
             uploads = db.execute("SELECT * FROM uploads WHERE piece_id = ? ORDER BY position", (piece_id,)).fetchall()

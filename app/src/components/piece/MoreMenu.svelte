@@ -3,21 +3,27 @@
   // reading, reading the original again, deleting the piece, and its history;
   // in Check, everything said about the piece and sending it.
   import { untrack } from "svelte";
-  import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
+  import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Split, Trash2 } from "@lucide/svelte";
   import { playPaper, printPiece } from "../../lib/printpdf";
   import { loadPrefs } from "../../lib/prefstore";
   import type { AllPrefs } from "../../lib/prefs";
   import { api, go, route } from "../../lib/client.svelte";
   import { HOW, duplicatePiece, whyNot } from "../../lib/duplicate";
+  import * as split from "../../lib/split";
+  import { partSaid, type Sheet } from "../../lib/piece/papers";
   import { link } from "../../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
   import type { Piece, Version } from "../../lib/types";
   import type { Job } from "../../lib/progress";
 
-  let { piece, version, surface = "score", place, setlist = null, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted, open = true }: {
+  let { piece, version, surface = "score", place, setlist = null, sheets, paper: own = 0, unsaved = false, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted, open = true }: {
     piece: Piece; version: Version | null;
     /** What Play shows of the piece, and the place it has for a page: what a PDF is printed as. */
     surface?: "score" | "scan"; place?: { width: number; height: number }; setlist?: string | null;
+    /** The printed parts of the piece, where it has several, and the one on the screen. */
+    sheets?: Sheet[]; paper?: number;
+    /** Changes are still on their way: what is made of the piece is made of what is saved. */
+    unsaved?: boolean;
     /** Check's "Said and sent": what was said about the piece, and sending it to the developers. */
     onlist?: () => void;
     /** The piece's history; not offered where nothing opens it yet (Task 18). */
@@ -80,6 +86,13 @@
       if (made) go(`piece/${made.id}/${route.parts[2] ?? "play"}`);
     } catch (e) { onerror((e as Error).message); }
   }
+  // Every printed part as a piece, or the one on the screen: asked first, as it may make many.
+  async function apart(only: string | null) {
+    const made = await split.askSplit(api, piece, only);
+    if (made) go(`piece/${made}/${route.parts[2] ?? "play"}`);
+  }
+  const notApart = $derived(split.whyNot(piece, link.online, unsaved));
+  const shown = $derived(sheets?.[own]);
   async function remove() {
     if (!confirm(deleteQuestion(piece))) return;
     try { await removePiece(api, piece.id); ondeleted(); } catch (e) { onerror((e as Error).message); }
@@ -108,6 +121,10 @@
       title="Let a second engine read the original as well. It takes about three times as long and lists more bars to check, many of them right."><ScanSearch size={18} strokeWidth={1.5} />Read the original again, more thoroughly</button>
   {/if}
   <button disabled={!!notNow} onclick={duplicate} title={notNow || HOW} data-duplicate><CopyPlus size={18} strokeWidth={1.5} />Duplicate</button>
+  {#if sheets}
+    <button disabled={!!notApart} onclick={() => apart(null)} title={notApart || split.HOW} data-split><Split size={18} strokeWidth={1.5} />Split into {sheets.length} separate pieces</button>
+    {#if shown}<button disabled={!!notApart} onclick={() => apart(shown.parts[0])} title={notApart || split.HOW} data-split-one><Split size={18} strokeWidth={1.5} />Make {partSaid({ sheets: sheets.map((s) => ({ ...s, parts: s.parts.slice(0, 1) })) }, shown.parts[0])} a piece of its own</button>{/if}
+  {/if}
   {#if onhistory}<button onclick={onhistory}><History size={18} strokeWidth={1.5} />History</button>{/if}
   <button class="bad" onclick={remove} title="Delete this piece, its original and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>
 </div>

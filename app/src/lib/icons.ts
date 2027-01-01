@@ -58,6 +58,7 @@ export const ICONS: Record<string, { meaning: string }> = {
   Trash2: { meaning: "Delete" },
   Copy: { meaning: "Copy what is selected" },
   CopyPlus: { meaning: "Make another of this" },
+  Split: { meaning: "Split a piece of several parts into separate pieces" },
   ClipboardPaste: { meaning: "Paste" },
   Scissors: { meaning: "Cut" },
   // History, the record and what was said.

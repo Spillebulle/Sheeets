@@ -80,6 +80,7 @@ def test_each_takes_its_own_music_its_pages_and_nobody_elses(signed_in, piece):
     assert (timpani["title"], timpani["part"], timpani["scan_pages"]) == ("Invented: Timpani", "Timpani", 2)
     assert sheets(signed_in, timpani) == ["sheet 1", "sheet 2"]
     assert [len(p.findall("measure")) for p in music.findall("part")] == [14]
+    assert music.findtext("work/work-title") == "Invented"       # its name stands beside it on the page, not in it
     marimba, _, _, music = split(signed_in, piece[0], "P2")
     assert sheets(signed_in, marimba) == ["sheet 3"]
     assert [p.get("id") for p in music.findall("part")] == ["P2", "P3"]          # two staves of one system stay together

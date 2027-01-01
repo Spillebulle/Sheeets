@@ -1,14 +1,19 @@
 <script lang="ts">
   // Who plays the piece: instruments put in, taken out, moved and renamed,
   // each an edit like any other; and a score's parts written out as pieces.
-  import { ArrowDown, ArrowUp, BookOpen, Plus, Search, X } from "@lucide/svelte";
+  import { ArrowDown, ArrowUp, BookOpen, Plus, Search, Split, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
+  import { link } from "../lib/offline/link.svelte";
+  import * as split from "../lib/split";
   import { abbreviation, another, found, type Instrument } from "../lib/tools";
   import type { Op } from "../lib/editor";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
 
-  let { pieceId, parts, names, shorts, unsaved, saved, onact }: {
-    pieceId: string; parts: string[]; names: string[]; shorts: string[]; unsaved: boolean;
+  let { pieceId, title = "", apart = false, parts, names, shorts, unsaved, saved, onact }: {
+    pieceId: string; title?: string;
+    /** Printed one after another, each on paper of its own: split, not written out of a score. */
+    apart?: boolean;
+    parts: string[]; names: string[]; shorts: string[]; unsaved: boolean;
     saved: string;                        // the version stored: the parts are asked for again when it changes
     onact: (ops: Op[]) => void;
   } = $props();
@@ -25,7 +30,7 @@
   $effect(() => { brief = [...shorts]; });
   $effect(() => {
     void saved;
-    if (parts.length < 2) { written = []; return; }
+    if (parts.length < 2 || apart) { written = []; return; }
     api.get<Part[]>(`/api/pieces/${pieceId}/parts`).then((got) => { written = got; wanted = new Set(got.filter((p) => p.notes).map((p) => p.part)); }, () => {});
   });
   const families = $derived(found(find));
@@ -99,7 +104,12 @@
   <button class="btn outline" onclick={() => (adding = true)} data-add-instrument><Plus size={16} strokeWidth={1.5} />Add an instrument</button>
 {/if}
 
-{#if parts.length > 1}
+{#if apart}
+  {@const not = split.whyNot({}, link.online, unsaved)}
+  <div class="eyebrow group">Separate pieces</div>
+  <p class="fact">{split.HOW}</p>
+  <button class="btn outline" disabled={!!not} title={not || null} onclick={async () => { const made = await split.askSplit(api, { id: pieceId, title }); if (made) go(`piece/${made}/edit`); }} data-split><Split size={16} strokeWidth={1.5} />Split into separate pieces</button>
+{:else if parts.length > 1}
   <div class="eyebrow group">A part for each player</div>
   <p class="fact">Each part is a piece of its own, with the tempo marks, rehearsal letters and repeats of the score. Write them out again after a change: they stay in their set lists and keep their markings.</p>
   {#if unsaved}

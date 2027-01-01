@@ -251,7 +251,9 @@
   .check { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; pointer-events: none; }
   /* (Just off the screen, not far: what comes in is then drawn already, `ahead.ts`.) */
   .check.resting { translate: 0 -110vh; }
-  .head { flex: none; pointer-events: auto; }
+  /* (above the row under it: its animation makes it a layer of its own, and the
+     dimmed zoom buttons of that row were then drawn over More's menu) */
+  .head { flex: none; position: relative; z-index: 2; pointer-events: auto; }
   .body { flex: 1; min-height: 0; display: grid; grid-template: "swap" auto "main" 1fr "side" 45% / 1fr; }
   .folded .body { grid-template-rows: auto 1fr auto; }
   .room { grid-area: main; min-height: 0; }
