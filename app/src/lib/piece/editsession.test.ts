@@ -666,3 +666,30 @@ describe("presses taken ahead of the desk", () => {
     });
   });
 });
+
+describe("a save while a press is not drawn yet", () => {
+  const drawn = (state: string) => { const asked: [string, boolean][] = []; drawing.state = state; drawing.saved = async (id: string, behind?: boolean) => { asked.push([id, !!behind]); }; return asked; };
+  it("is the drawing's where every press is on it", async () => {
+    const s = session(), put = op("insert-bar");
+    s.push([put]);
+    const asked = drawn(stateKey("v1", [put]));
+    await s.saved("v2", [put]);
+    expect([asked, drawing.reloaded]).toEqual([[["v2", false]], []]);
+  });
+  it("has the pages asked for again where none is on its way", async () => {
+    const s = session(), put = op("insert-bar");
+    s.push([put]);
+    const asked = drawn("v1");
+    await s.saved("v2", [put]);
+    expect([asked, drawing.reloaded]).toEqual([[], ["v2"]]);
+  });
+  it("leaves it to the page on its way where there is one", async () => {
+    const s = session(), put = op("insert-bar");
+    desk.post = () => new Promise(() => {});
+    s.push([put]);
+    void s.refresh(null, true);
+    const asked = drawn("v1");
+    await s.saved("v2", [put]);
+    expect([asked, drawing.reloaded]).toEqual([[["v2", true]], []]);
+  });
+});

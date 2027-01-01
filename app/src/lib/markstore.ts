@@ -24,13 +24,15 @@ export type Said = { kind: ActionKind; label: string; surface: "score" | "scan";
 export type PulledHistory = { cursor: number; actions: Action[]; held: Record<string, Marking>; more?: boolean };
 export type Pulled = {
   cursor: number; added: Marking[]; removed: string[]; maps?: Record<string, (number | null)[]>; history?: PulledHistory;
+  /** The version `maps` lead to: the one asked about. */
+  of?: string;
 };
 
 export type Kept = { pending: Op[]; refused: Op[] };
 /** A piece's markings as last seen, for opening it with no network. */
 export type Seen = {
   live: Marking[]; gone: Marking[]; actions: Action[]; more: boolean; cursor: number; past: number;
-  maps: Record<string, (number | null)[]>;
+  maps: Record<string, (number | null)[]>; mapped?: string;
 };
 
 export interface Keeper {
@@ -65,6 +67,8 @@ export const browserKeeper: Keeper = {
  *  markings' and the history's). */
 export type Sender = (ops: Op[], after: number, history: number) => Promise<Pulled>;
 
+const NONE: Record<string, (number | null)[]> = {};
+
 export class Markings {
   live = new Map<string, Marking>();
   /** Markings that are off the page and that a row of the history can put back. */
@@ -76,6 +80,21 @@ export class Markings {
   cursor = 0;
   past = 0;
   maps: Record<string, (number | null)[]> = {};
+  /** The version `maps` lead to, where that is known (kept by an app before 0.9.3 it is not), and those of the last few
+   *  versions asked about: after a save the pages are still the version before's for a moment. */
+  private mapped: string | undefined;
+  private held = new Map<string, Record<string, (number | null)[]>>();
+  /** Whether it is known where the bars of other versions are in this one. */
+  knows(version: string): boolean { return this.held.has(version) || this.mapped === undefined; }
+  /** Where they are, by version: none where it is not known. */
+  mapsTo(version: string): Record<string, (number | null)[]> { return this.held.get(version) ?? (this.mapped === undefined ? this.maps : NONE); }
+  private holdMaps(version: string | undefined): void {
+    this.mapped = version;
+    if (version === undefined) return;
+    this.held.delete(version);
+    this.held.set(version, this.maps);
+    while (this.held.size > 4) this.held.delete(this.held.keys().next().value!);
+  }
   pending: Op[];
   refused: Op[];
   /** Why the last send did not go through, or "". */
@@ -105,6 +124,7 @@ export class Markings {
       const mine = this.actions.filter((a) => !seen.actions.some((s) => s.id === a.id));
       this.actions = ordered([...seen.actions, ...mine]);
       Object.assign(this, { more: seen.more, cursor: seen.cursor, past: seen.past, maps: seen.maps });
+      this.holdMaps(seen.mapped);
       for (const op of this.pending) this.fold(op);
       this.onChange();
     })();
@@ -205,7 +225,7 @@ export class Markings {
     const h = pulled.history;
     const nothing = this.seenIs && !pulled.added.length && !pulled.removed.length && pulled.cursor <= this.cursor
       && (!h || (!h.actions.length && !Object.keys(h.held).length && h.cursor <= this.past && (h.more === undefined || h.more === this.more)))
-      && (!pulled.maps || JSON.stringify(pulled.maps) === JSON.stringify(this.maps));
+      && (!pulled.maps || (pulled.of === this.mapped && JSON.stringify(pulled.maps) === JSON.stringify(this.maps)));
     for (const m of pulled.added) { this.live.set(m.id, m); this.gone.delete(m.id); }
     for (const id of pulled.removed) {
       const body = this.live.get(id);
@@ -220,10 +240,10 @@ export class Markings {
     }
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
-    if (pulled.maps) this.maps = pulled.maps;
+    if (pulled.maps) { this.maps = pulled.maps; this.holdMaps(pulled.of); }
     if (!nothing) this.keeper.keep?.(this.piece, {
       live: [...this.live.values()], gone: [...this.gone.values()], actions: [...this.actions], more: this.more,
-      cursor: this.cursor, past: this.past, maps: this.maps,
+      cursor: this.cursor, past: this.past, maps: this.maps, ...(this.mapped ? { mapped: this.mapped } : {}),
     });
     this.seenIs = !!this.keeper.keep && !this.pending.length;
     this.onChange();
@@ -282,9 +302,9 @@ let keeper = browserKeeper;
 export function keepMarkingsIn(other: Keeper): void { keeper = other; opened.clear(); }
 
 export function marksSender(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Sender {
-  return (ops, after, history) => (ops.length
+  return async (ops, after, history) => ({ ...await (ops.length
     ? api.post<Pulled>(`/api/pieces/${piece}/annotations`, { ops, after, version: version ?? undefined, history })
-    : api.get<Pulled>(`/api/pieces/${piece}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`));
+    : api.get<Pulled>(`/api/pieces/${piece}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`)), ...(version ? { of: version } : {}) });
 }
 
 /** Send what was drawn on a piece and take in what others drew, without

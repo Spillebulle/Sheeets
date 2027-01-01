@@ -3,6 +3,7 @@
 // moves by itself, so the bars in view: the first of them, the others' sounds
 // offered beside it.  Pure but for the entry's drawing, which it only reads.
 import type { Entry } from "./entries.svelte";
+import { storedBars } from "../editor";
 import { firstStoredOn } from "./places.svelte";
 
 /** The stored bars on these pages of an entry, from the first up to (not
@@ -13,7 +14,7 @@ export function barsOnPages(e: Entry, pages: readonly number[]): [number, number
   if (e.surface === "scan") {
     const p = e.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!p) return null;
-    const bars = p.origins.filter((o, i): o is number => o !== null && pages.includes(p.scan_pages[i] ?? -1));
+    const bars = storedBars(p, e.versionId).filter((o, i): o is number => o !== null && pages.includes(p.scan_pages[i] ?? -1));
     return bars.length ? [Math.min(...bars), Math.max(...bars) + 1] : null;
   }
   const from = firstStoredOn(e, low);

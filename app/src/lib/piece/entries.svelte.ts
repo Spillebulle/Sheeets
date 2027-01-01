@@ -21,7 +21,7 @@
 // (`pieceCame`).
 import type { Api } from "../api";
 import { desk, shell } from "../client.svelte";
-import { flat, type Op } from "../editor";
+import { flat, storedBars, type Op } from "../editor";
 import { Markings, markingsFor, marksSender } from "../markstore";
 import { printAddress } from "../desk";
 import { between } from "../quiet";
@@ -510,8 +510,7 @@ export class Entries {
   pageOfStored(e: Entry, stored: number): number | null {
     const d = e.drawing;
     if (!d || !d.starts.length) return null;
-    const origins = [...d.shown.values()][0]?.origins ?? [];
-    const at = origins.indexOf(stored);
+    const first = [...d.shown.values()][0], at = first ? storedBars(first, e.versionId).indexOf(stored) : -1;
     return d.pageOf(at < 0 ? stored : at);
   }
 

@@ -526,10 +526,11 @@ export class Desk {
    *  at once).  `later`: nobody is waiting for it, and this device draws it
    *  once it has nothing else to do.  `device`: this device alone. */
   async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean; device?: boolean } = {}): Promise<T> {
-    const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
+    const server = async () => from(await this.api.post<T>(`/api/versions/${version}/edit/${work}`, body), version);
+    const there = () => this.timed("there", server);
     const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
     if (opts.server || !this.ready(version, view)) {
-      try { return await this.api.post<T>(`/api/versions/${version}/edit/${work}`, body); }
+      try { return await server(); }
       catch (error) {
         // No server (offline): a page is drawn here once this device has
         // laid the version out, which an open on its way is doing, or one
@@ -595,7 +596,7 @@ export class Desk {
     const got = JSON.parse(await (later ? top.askLater<string>(CALLS[work], asked) : top.ask<string>(CALLS[work], asked))) as T & { refused?: string; op?: number };
     top.askLater("ready_for", this.counted(on.version, { ops: on.ops })).catch(() => {});
     if (typeof got.refused === "string") throw refusal(got.refused, got.op, on.skipped);
-    return got;
+    return from(got, on.version);
   }
 
   /** A version's edits were saved as a new one: what lies here is that one. */
@@ -663,6 +664,12 @@ export class Desk {
       for (const top of [this.lanes?.edit, this.lanes?.draw]) top?.askLater("ready_for", ready).catch(() => {});
     } catch { if (!versions) this.holds = []; } finally { if (!versions) { this.moving = null; moved(); } }
   }
+}
+
+/** A page, saying which version its bars are counted from (`editor.storedBars`). */
+function from<T>(got: T, version: string): T {
+  if (got && typeof got === "object" && "origins" in got) (got as { of?: string }).of = version;
+  return got;
 }
 
 /** An edit that cannot be made, as the server says it: which one, of all that were asked. */

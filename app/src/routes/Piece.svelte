@@ -29,7 +29,7 @@
   import { loadBookmark, saveBookmark } from "../lib/viewer";
   import { toAnswer, marksOn, type Choice } from "../lib/choices";
   import type { Doubt } from "../lib/doubts";
-  import { draftIndex, type Bar } from "../lib/editor";
+  import { draftIndex, storedBars, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
   import { Scans } from "../lib/pages";
   import { Checking } from "../lib/piece/checking.svelte";
@@ -239,7 +239,7 @@
   function bookmarkBar(): number | null {
     const stored = pieceId ? loadBookmark(pieceId)?.bar ?? null : null, d = entry?.drawing;
     if (stored === null || !d) return null;
-    const origins = [...d.shown.values()][0]?.origins ?? [], k = origins.indexOf(stored);
+    const first = [...d.shown.values()][0], k = first ? storedBars(first, entry?.versionId).indexOf(stored) : -1;
     return k < 0 ? stored : k;
   }
   // The desk's page follows Play's, so that entering Edit only shows it.
@@ -370,7 +370,7 @@
     if (shownPreview) deskAt = shownPreview.page;
     const p = stand?.place();
     if (now === "edit" || left.measure === null || !shownPreview || !p || !entry) return;
-    const stored = storedOf(shownPreview.origins, left.measure);
+    const stored = storedOf(storedBars(shownPreview, entry.versionId), left.measure) ?? left.measure;
     if (p.surface === "score") {
       const page = entry.drawing?.pageOf(left.measure) ?? shownPreview.page;
       if (page !== p.page && !(p.two && page === p.page + 1)) stand?.goToBar(at, stored);
@@ -615,7 +615,7 @@
   let originsHeld: (number | null)[] = [];
   const origins = $derived.by(() => {
     const d = entry?.drawing;
-    const now = !d ? [] : (place ? d.now(place.page) : null)?.origins ?? [...d.shown.values()][0]?.origins ?? [];
+    const p = !d ? null : (place ? d.now(place.page) : null) ?? [...d.shown.values()][0], now = p ? storedBars(p, entry?.versionId) : [];
     const was = originsHeld;
     if (now === was || (now.length === was.length && now.every((o, k) => o === was[k]))) return was;
     return (originsHeld = now);
@@ -886,7 +886,7 @@
   <div class="edit-room" style:top={editingInCheck && hole ? `${hole.top}px` : null} style:left={editingInCheck && hole ? `${hole.left}px` : null}
     style:right={editingInCheck && hole ? `${hole.right}px` : null} style:bottom={editingInCheck && hole ? `${hole.bottom}px` : null}>
     {#if session && editedSave && edited?.piece && edited.drawing}
-      <EditSurface bind:this={surface} {session} autosave={editedSave} piece={edited.piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={edited.drawing}
+      <EditSurface bind:this={surface} {session} row={edited.version} autosave={editedSave} piece={edited.piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={edited.drawing}
         sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modesFor(edited.piece).includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
         onbar={(b) => (editedBar = b)} onsave={() => void editing.flush(edited?.pieceId ?? pieceId)} />
     {:else if editNow}

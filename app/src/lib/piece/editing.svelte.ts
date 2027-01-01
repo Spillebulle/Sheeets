@@ -50,7 +50,9 @@ export class Editing {
     this.unshown = sender.shows((id) => id === pieceId || entries.list.some((e) => e.pieceId === id));
     entries.editsOf = (id) => {
       const s = this.sessions.get(id);
-      return s ? { on: s.target().version, ops: s.unsent() } : keptEdits(id);
+      if (!s) return keptEdits(id);
+      const { version: on, ops } = s.target();
+      return { on, ops };
     };
     entries.elsewhere = (id, versionId) => this.elsewhere(id, versionId);
     // Edits kept from last time are sent at once, Edit or not.
