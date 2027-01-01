@@ -17,7 +17,7 @@ env:
   OLD: v0.9.2
   PRIOR: e373bb3d2057a02a558c5401af5d7fd0ac79d419 # the candidate before it, to measure against
   FAULTY: 46f784402f1ba87e80db9462b395869a67097c3e # one that puts markings on wrong bars: app's walk has to find it
-  REHEARSAL: "53127409865"                        # the release run whose signed APK is tested
+  REHEARSAL: "53162636145"                        # the release run whose signed APK is tested
   BETA_RUN: "53061238884"                         # and the one of BETA, which it is put over
   GH_TOKEN: ${{ github.token }}
 
@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.build != 'NEW' || (startsWith(github.ref_name, 'qa-') && !contains(github.event.head_commit.message, '[candidate]')) }}
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { build: [NEW, PRIOR], what: [where], n: [1, 2, 3], exclude: [{ build: PRIOR, n: 2 }, { build: PRIOR, n: 3 }] } }
+    strategy: { fail-fast: false, matrix: { build: [NEW, PRIOR], what: [down, downstamp, text, own, gap, killed, ownoff, gapoff, where], n: [1, 2, 3], exclude: [{ build: PRIOR, n: 2 }, { build: PRIOR, n: 3 }] } }
     name: hold (${{ matrix.build }}, ${{ matrix.what }}, ${{ matrix.n }})
     steps:
       - uses: actions/checkout@v5
