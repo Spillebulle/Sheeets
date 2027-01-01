@@ -23190,3 +23190,31 @@ its own (`staff_text.FRAMED`, mark 90 of sv-021). A bar boxed at half its height
 what stood over it (`places._as_high`). A dynamic between two lines stands near some
 note of either where one is a run of sixteenths: what counts is how near for notes that
 far apart (`dynamics._by_chance`).
+
+**Brackets over first and second endings** (`jumps.brackets`, `jumps.corners`). The
+engine writes each over one bar, whatever it is printed over: of 72 first brackets in
+the readings of the server's pieces 32 stopped short of their repeat, so the other bars
+of the first time were played both times. Nine held a number it has no name for
+("1-3.", "1.-2.", "1st", "1.Hus."), written "x", and a player that finds no number plays such a bar
+never. A first bracket now runs to its repeat; one with no number is every time before
+the bracket after it. The engine also takes the bar over which the bracket's corner
+stands, and the corner is printed before its barline (sv-012, sv-043, sv-079, looked
+at): the bracket begins at the barline nearest its corner. A bracket alone is one
+question.
+
+**Three things a small drawn card lost** (sv-009, all silent). A repeat sign's thick
+line had to be 12 points tall, and a staff of 11.2 points has none: two printed repeats
+were taken out as not drawn (`drawn._thick_uprights`, now 3.5 spaces). One character can be two strokes
+of a roll, and was counted as one where it stood off its usual place
+(`drawn_rolls._whole`: all seven rolls of the page are two strokes). And the middle
+head of a triplet is boxed as the figure 3, so the bar could not be paired and kept
+one ordinary head among its crosses (`drawn._by_character`).
+
+**Bars under repeat signs** (`repeat_signs.renewed`) kept the notes their bar had before
+it was mended. Playback copies the bar and never heard it; an exported file did.
+
+**A page with no staves** is not music unread. The step that looks for one-line drum
+staves took a cover and a list of parts for staves whose music was lost, two false
+questions (bk-034). Beside a real clef its staff line is ruled over 0.92 of the
+width and more (28 staves), beside the five false ones over 0.38 at most
+(`detect/single.ruled_beside`).
