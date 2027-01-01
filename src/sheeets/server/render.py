@@ -45,6 +45,24 @@ LAYOUT = "25"         # 25: a sign over bars written out drawn as a sign where t
 # waits behind them.
 
 
+def _with_its_server() -> None:
+    """Run in each process as it starts: it ends when the server is gone, also
+    when the server was killed and could tell nobody.  Without this they
+    stayed for good on Windows: 30 of them, 17 GB, after a day of test
+    servers (2027-01-01)."""
+    import multiprocessing
+    import os
+
+    server = multiprocessing.parent_process()
+
+    def watch() -> None:
+        server.join()
+        os._exit(0)
+
+    if server is not None:
+        threading.Thread(target=watch, daemon=True, name="with its server").start()
+
+
 class Apart:
     """Work done in processes of their own, started when first needed.  The
     work is a function at the top of a module and its arguments plain values:
@@ -73,7 +91,8 @@ class Apart:
             if self.pool is None:
                 # spawn: the server has threads, which a forked child cannot use
                 self.pool = ProcessPoolExecutor(self.processes,
-                                                mp_context=multiprocessing.get_context("spawn"))
+                                                mp_context=multiprocessing.get_context("spawn"),
+                                                initializer=_with_its_server)
             return self.pool
 
     def run(self, work, *args):
