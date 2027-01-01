@@ -1256,7 +1256,9 @@ def with_drum_staves(page):
     one line (`detect.single`) or of two in their place, each as tall as five
     lines are: such pages had no heading read, and a third player's went to
     the second (2026-12-31).  Staves of two lines are told by their clefs,
-    which stand one under another where the staves begin."""
+    which stand one under another where the staves begin, and by a line beside
+    each: a cover's drawing and a list of who plays what held such clefs, and
+    both pages were said to be music not read (2027-01-01)."""
     from dataclasses import replace
 
     from .detect import single
@@ -1268,7 +1270,8 @@ def with_drum_staves(page):
         space = float(found.head)
         staves = [(line.y_at(width / 2), line.x0, line.x1) for line in found.lines]
     else:
-        clefs = [c for c in single.clefs(single.binarise(page.image, 160)) if c[0] < width / 4]
+        ink = single.binarise(page.image, 160)
+        clefs = [c for c in single.clefs(ink) if c[0] < width / 4 and single.ruled_beside(ink, c)]
         column = max(([c for c in clefs if abs(c[0] - at[0]) <= at[3]] for at in clefs),
                      key=len, default=[])
         if len(column) < 2:
