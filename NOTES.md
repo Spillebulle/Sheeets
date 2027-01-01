@@ -23429,3 +23429,17 @@ characters the detector calls both by the one name, so each needs the other besi
 frozen scorer against today's check: confirmed 3,961 -> 4,212, not checked 623 -> 344, contradicted 43 -> 70. 42 of
 the confirmed and 10 fewer contradicted are the small percussion clef of two parts, known since the day before. All 37
 newly contradicted bars are wrong in those readings: 35 the groove of bk-061, one each in bk-019 and bk-060, both asked.
+
+**The older music fonts share one layout** (`confirm._sonata`, 2027-01-01). 103 bars of 28 pieces said "a character
+that has no name": ordinary signs seen too seldom in one piece for the vote to name them. Opus, Helsinki, Inkpen,
+Maestro, Jazz and the nameless copies a browser prints all keep the layout of the first music font, by the byte a
+character has on a Mac; what the vote called each character agreed across every font and piece that has it. So the
+layout names a character where the font is known by its name, or three characters the vote named agree with it, and
+every box the detector put on the character is that sort of sign. In a font proven by three, a character never boxed is named
+as well. The strokes of a roll (one, two, three), the accents and the brackets of a cautionary accidental were looked at on
+the page. The second fonts ("... Special") have a layout of their own. `_smufl` takes the standard fonts by name the same way.
+Over the same 48 readings: confirmed 4,212 -> 4,285, not checked 344 -> 273, and of the bars newly contradicted seven
+were looked at and all seven are wrong in the reading. Two had no question on them: a bar written twice where the page has a fermata bar,
+and a tambourine under a bass clef. Read again, four pieces give eight bars of a shaker their percussion clef
+and their crosses, and a bar its lost tie (F sharp, where the reading before had F, which the frozen scorer calls right).
+An `accidental-unexplained` question whose tie or sign a later step wrote is answered (`accidental_ink.settled`).

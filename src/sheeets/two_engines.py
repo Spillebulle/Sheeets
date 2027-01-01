@@ -3042,8 +3042,9 @@ def read_with_two_engines(
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
                                                   warnings, say)
         # And the doubts of one cause on many bars made one (`grouped`).
-        from . import grouped
+        from . import accidental_ink, grouped
         reread_settled(tree, doubts)
+        accidental_ink.settled(tree, doubts)
         doubts = grouped.together(tree, doubts)
         doubts = grouped.headings(grouped.with_repeats(tree, doubts))
         tree.write(out, encoding="UTF-8", xml_declaration=True)

@@ -297,6 +297,7 @@ def learn(layers: Mapping[int, vector.Layer],
         signs.names[key] = sort
     _font_names(layers, votes, signs)
     _smufl(layers, signs)
+    _sonata(layers, signs)
     sizes: Counter = Counter()
     by_font: Counter = Counter()
     for layer in layers.values():
@@ -410,6 +411,7 @@ _SMUFL = {
     0xE4C0: "harmless", 0xE4C1: "harmless", 0xE4CE: "harmless",
 }
 _SMUFL_FLAGS = {0xE240: 1, 0xE241: 1, 0xE242: 2, 0xE243: 2, 0xE244: 3, 0xE245: 3}
+_SMUFL_FONTS = re.compile(r"(FinaleMaestro|FinaleBroadway|Bravura|Leland|Petaluma|Leipzig|Gootville)(-?Regular)?$")
 _SMUFL_STROKES = {0xE220: 1, 0xE221: 2, 0xE222: 3, 0xE223: 4, 0xE224: 5}
 
 
@@ -428,7 +430,7 @@ def _smufl(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
             named[key[0]].append(_SMUFL[key[1]] == name
                                  or name == "either" and _SMUFL[key[1]] in signs.kinds.get(key, ()))
     fonts = {font for font, agree in named.items()
-             if len(agree) >= LEAST and sum(agree) >= PURE * len(agree)}
+             if (len(agree) >= LEAST or _SMUFL_FONTS.match(font)) and sum(agree) >= PURE * len(agree)}
     if not fonts:
         return
     for layer in layers.values():
@@ -446,6 +448,72 @@ def _smufl(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
                 signs.flags[key] = _SMUFL_FLAGS[key[1]]
             if key[1] in _SMUFL_STROKES:
                 signs.strokes[key] = _SMUFL_STROKES[key[1]]
+
+
+# The layout of the first music font, Sonata, which the older fonts of
+# Sibelius and Finale keep (Opus, Helsinki, Inkpen, Maestro, Jazz, and the
+# nameless copies a browser prints): by the byte a character has on a Mac.
+# From what the vote calls each in the drawn pieces: 33 characters, the same
+# in every font that has them (2027-01-01).
+_SONATA = {
+    0x23: "accid_sharp", 0x62: "accid_flat", 0x6E: "accid_natural",
+    0x26: "clef_G2", 0x3F: "clef_F4", 0x2F: "clef_perc",
+    0xCF: "black", 0xFA: "half", 0x77: "whole", 0xC0: "black",
+    0xB7: "rest_whole", 0xEE: "rest_half", 0xCE: "rest_quarter", 0xE4: "rest_eighth", 0xC5: "rest_16th",
+    0x2E: "dot", 0xD4: "again", 0x3E: "harmless", 0x55: "harmless",
+    0x5E: "harmless", 0x2D: "harmless", 0x21: "stroke", 0x40: "stroke", 0xBE: "stroke",
+    0x6A: "flag", 0x4A: "flag", 0x72: "flag", 0x52: "flag",
+}
+_SONATA_FLAGS = {0x6A: 1, 0x4A: 1, 0x72: 2, 0x52: 2}
+# Their second fonts, for the signs there was no room for, have a layout of their own.
+_SPECIAL = {0xAA: "dot", 0xBE: "stroke", 0x3C: "harmless", 0x3E: "harmless"}      # the brackets of a "(b)" too
+_SONATA_STROKES = {0x21: 1, 0x40: 2, 0xBE: 3}
+_SONATA_FONTS = re.compile(r"(Opus|Helsinki|Inkpen2|Maestro|Jazz)(Special)?(Std|Wide)?$")
+
+
+def _mac(code: int) -> int | None:
+    """The byte of a character in a symbol font (U+F0xx) or on a Mac."""
+    if 0xF000 <= code <= 0xF0FF:
+        return code & 0xFF
+    try:
+        return chr(code).encode("mac_roman")[0]
+    except (UnicodeEncodeError, ValueError):
+        return None
+
+
+def _sonata(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
+    """As `_smufl`, for the older layout: in a font known by its name, or
+    whose characters the vote named are what the layout says, and none of it
+    against.  Every box a character stands in must be that sort of sign; one
+    that was never boxed is named only in a font the vote has proven (the
+    detector saw none of a small line's rests).  A character seen too seldom for the vote
+    stopped about 60 bars of 25 pieces, and the line after it."""
+    def table(font: str) -> dict[int, str]:
+        return _SPECIAL if "Special" in font else _SONATA
+
+    named: dict[str, list[bool]] = defaultdict(list)
+    for key, name in signs.names.items():
+        sort = table(key[0]).get(_mac(key[1]) or 0)
+        if sort:
+            named[key[0]].append(sort == name or name == "either" and sort in signs.kinds.get(key, ()))
+    for key in {*signs.boxed, *(mark.key for layer in layers.values() for mark in layer.marks)}:
+        agree, boxed = named.get(key[0], []), signs.boxed.get(key) or {}
+        proven = len(agree) >= LEAST
+        if key in signs.names or not boxed and not proven or sum(agree) < PURE * len(agree) \
+                or not _SONATA_FONTS.match(key[0]) and not proven:
+            continue
+        byte = _mac(key[1]) or 0
+        sort = table(key[0]).get(byte)
+        called = "head" if sort in ("black", "half", "whole") else sort
+        bracket = "Special" in key[0] and sort == "harmless"
+        if sort is None or any(n and name != called and not (sort in ("stroke", "dot") and name == "harmless")
+                               and not (bracket and name.startswith("accid_")) for name, n in boxed.items()):
+            continue
+        signs.names[key] = sort
+        if sort == "stroke" and "Special" not in key[0]:
+            signs.strokes[key] = _SONATA_STROKES[byte]
+        if byte in _SONATA_FLAGS and sort == "flag":
+            signs.flags[key] = _SONATA_FLAGS[byte]
 
 
 _PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")

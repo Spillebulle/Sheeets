@@ -711,6 +711,36 @@ def test_a_standard_music_font_s_character_seen_too_seldom_takes_the_name_its_co
     assert (other, 0xE4E5) not in signs.names          # a font that does not follow the layout
 
 
+def test_an_older_music_font_s_rare_character_takes_the_name_its_layout_has():
+    """Opus, Inkpen, Maestro and the copies a browser prints keep the layout
+    of the first music font, by a character's byte on a Mac (`U+F0xx` or the
+    letter).  Signs seen once or twice stopped about 60 bars of 25 pieces,
+    among them eight of a shaker read under a bass clef."""
+    from collections import Counter
+
+    opus, copy, other = "OpusStd", "TT218t00", "TT9"
+    signs = confirm.Signs(
+        names={(copy, 0xF0CF): "black", (copy, 0xF0FA): "half", (copy, 0xF0EE): "rest_half",
+               (other, 0xF0CF): "dot", (other, 0xF0FA): "half", (other, 0xF0EE): "flag"},
+        boxed={(opus, ord("Œ")): Counter(rest_quarter=1),       # 0xCE on a Mac
+               (opus, 0x2F): Counter(clef_perc=1), (opus, 0x4A): Counter(flag=1),
+               (opus, 0x40): Counter(harmless=1), ("OpusSpecialStd", 0x3C): Counter(accid_flat=1),
+               (opus, 0x23): Counter(accid_natural=1), (opus, 0x6E): Counter(),
+               ("OpusSpecialStd", 0xE6): Counter(harmless=2), ("OpusTextStd", 0x2F): Counter(clef_perc=1),
+               (copy, 0xF077): Counter(head=1), (other, 0xF077): Counter(head=1)})
+    confirm._sonata({}, signs)
+    assert signs.names[(opus, ord("Œ"))] == "rest_quarter" and signs.names[(opus, 0x2F)] == "clef_perc"
+    assert signs.names[(opus, 0x4A)] == "flag" and signs.flags[(opus, 0x4A)] == 1
+    assert signs.names[("OpusSpecialStd", 0xE6)] == "stroke"    # a layout of its own
+    assert signs.names[("OpusSpecialStd", 0x3C)] == "harmless"  # a bracket of a cautionary flat, boxed with it
+    assert signs.names[(opus, 0x40)] == "stroke" and signs.strokes[(opus, 0x40)] == 2
+    assert signs.names[(copy, 0xF077)] == "whole"
+    assert (opus, 0x23) not in signs.names             # the detector saw another sign
+    assert (opus, 0x6E) not in signs.names             # never boxed
+    assert ("OpusTextStd", 0x2F) not in signs.names    # a font of letters
+    assert (other, 0xF077) not in signs.names          # its known characters are not this layout
+
+
 def test_a_tempo_mark_over_the_staff_is_text_and_a_number_alone_is_not():
     """"q = 108", its note in one font and its number in another, stood half
     a space over the staff and stopped three bars of a timpani part."""

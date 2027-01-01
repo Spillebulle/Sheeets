@@ -186,3 +186,21 @@ def test_a_sign_with_no_note_after_it_is_asked_about(monkeypatch):
                           {0: "sharp", 1: "flat"}, {0, 1}, lost={1})
     assert _sounds(tree) == ["A#", "E"] and not doubt["resolved"]
     assert "no note read after it" in doubt["detail"]
+
+
+def test_an_unexplained_note_that_got_its_tie_later_is_no_longer_asked():
+    """One bar of the drawn pieces: the tie was written from the drawing,
+    after the question."""
+    def tree(tie):
+        return ET.ElementTree(ET.fromstring(
+            '<score-partwise><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths>'
+            '</key></attributes><note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>4</duration>'
+            '<tie type="start"/><accidental>sharp</accidental></note></measure><measure number="2"><note><pitch><step>F</step>'
+            f'<alter>1</alter><octave>4</octave></pitch><duration>4</duration>{tie}</note></measure></part></score-partwise>'))
+
+    def asked():
+        return SimpleNamespace(kind=ink.UNSURE, resolved="", part="P1", staff=None, measure=1,
+                               detail="F4 is sharp or flat in the reading with no sign in the bar")
+    still, gone = asked(), asked()
+    assert ink.settled(tree(""), [still]) == 0 and not still.resolved
+    assert ink.settled(tree('<tie type="stop"/>'), [gone]) == 1 and gone.resolved == ink.EXPLAINED

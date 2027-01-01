@@ -28,6 +28,8 @@ import numpy as np
 KIND = "written-as-printed"
 UNSURE = "accidental-unexplained"
 RESOLVED = "accidentals written as the original prints them"
+EXPLAINED = "a later step wrote what explains the note: its tie, or its sign"
+NAMES_NOTES = " is sharp or flat in the reading with no "
 SIGNS = {"accid_flat": ("flat", -1), "accid_sharp": ("sharp", 1), "accid_natural": ("natural", 0)}
 PRINTED = .82       # so alike, a sign is printed: nothing was seen between 0.75 and 0.85
 CLEAR = .76         # under this, none is
@@ -370,7 +372,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                 "detail": "; ".join(said) + "; written as the original has it"})
                 if open_[staff]:
                     out.append({**where, "kind": UNSURE, "resolved": "",
-                                "detail": f"{', '.join(dict.fromkeys(open_[staff]))} is sharp or flat in the reading with no "
+                                "detail": f"{', '.join(dict.fromkeys(open_[staff]))}{NAMES_NOTES}"
                                           "sign in the bar, in the key or across a tie, and the "
                                           "original does not settle it: something stands before the "
                                           "note, a sign in the bar has lost its note, or the "
@@ -384,3 +386,23 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                             "detail": "the original prints a sharp, flat or natural in this bar "
                                       "with no note read after it: a note may be missing"})
     return out
+
+
+def settled(tree: ET.ElementTree, doubts: Sequence) -> int:
+    """Answer, in place, the unexplained notes a later step explained: the
+    original's drawing gave the bar its sign, or the note the tie it had lost.
+    Returns how many."""
+    asked = [d for d in doubts if d.kind == UNSURE and not d.resolved and NAMES_NOTES in d.detail]
+    if not asked:
+        return 0
+    bare: set[tuple] = set()
+    for part in tree.getroot().findall("part"):
+        keys: dict[str, int] = {}
+        for index, measure in enumerate(part.findall("measure")):
+            bare |= {(part.get("id"), index, _place(note)[0]) for note, meant in _walk(measure, keys)
+                     if _alter(note) != meant and not _tied_in(note)}
+    answered = [d for d in asked if not any(part == d.part and index == d.measure and (not d.staff or staff == str(d.staff))
+                                            for part, index, staff in bare)]
+    for doubt in answered:
+        doubt.resolved = EXPLAINED
+    return len(answered)
