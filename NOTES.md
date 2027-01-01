@@ -23539,3 +23539,7 @@ triplet printed without its number came out as two notes glued into a chord.
 reader of digits failed. It is now held against the numbers made out at the page's other clefs, also at a clef the detector took for a plain one: the same
 number scores 0.80 to 0.99, a clef without one 0.07 to 0.30 (37 pairs on 12 pages), and 0.70 is asked for. All 18 lines are right. Two parts that truly
 change between an octave clef and a plain one are as before.
+
+**What teaching the first engine could still win.** Against the bars the drawing confirms, clean pictures have 4,155 of 4,238 bars right and mildly damaged
+ones 4,052 of 4,184: two or three bars in a hundred on printed parts. Real scans and handwriting have no key. The next thing to want
+is therefore corrected real pages, not a training run (see "An evidence model taught on percussion" for what the last one did on real paper).
