@@ -153,3 +153,12 @@ def test_six_eight_is_two_slashes_of_a_dotted_quarter():
     assert slashes._written(measure, 2, slashes.Fraction(3, 2), 2, "percussion")
     assert [(n.findtext("duration"), n.findtext("type"), len(n.findall("dot")))
             for n in measure.findall("note")] == [("3", "quarter", 1)] * 2
+
+
+def test_one_stroke_among_notes_in_a_part_without_slashes_is_not_one():
+    page = _page()
+    notes = [_token("note_quarter", _slash(page, 450)), _token("note_quarter", _note(page, 580))]
+    for token, pos in zip(notes, (0, 1)):
+        token["pos"] = {"v": pos, "p": 1.0}
+    tree = _score(A, _n("C") + _n("D"))
+    assert _run(tree, page, [], notes) == (set(), []) and _heads(tree, 1)[0][:2] == ("C", None)

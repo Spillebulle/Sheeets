@@ -239,6 +239,15 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[
     divisions = {id(part): noteheads._divisions(part) for part, _n in staves}
     alone = {id(part) for part, _n in staves if sum(1 for p, _ in staves if p is part) == 1}
     done: set[tuple[int, int]] = set()
+    among: list[tuple] = []
+
+    def say(page: int, row: int, index: int, detail: str) -> None:
+        part, number = staves[row]
+        doubts.append(Doubt(KIND, detail, page=page, part=part.get("id"),
+                            staff=None if id(part) in alone else number, measure=index,
+                            number=part.findall("measure")[index].get("number"),
+                            resolved=WRITTEN))
+
     for span in spans:
         if span.page not in pages:
             continue
@@ -277,11 +286,22 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[
                         doubt.resolved = "the bar holds rhythm slashes, not notes"
                         doubt.suggestions = []
             else:
-                detail = _among_notes(gray, tokens, at, measure, number, ticks, bar.clef)
+                among.append((span.page, row, index, bar.clef,
+                              _among_notes(gray, tokens, at, measure, number, ticks)))
             if detail:
-                doubts.append(Doubt(KIND, detail, page=span.page, part=part.get("id"),
-                                    staff=None if id(part) in alone else number, measure=index,
-                                    number=measure.get("number"), resolved=WRITTEN))
+                say(span.page, row, index, detail)
+    # A stroke alone among notes is believed only in a part that prints
+    # slashes: a roll's stroke by a head was one on a part that has none.
+    printing = {row for row, _index in done} | {row for _p, row, _i, _c, notes in among
+                                                if len(notes) > 1}
+    for page, row, index, clef, notes in among:
+        if not notes or row not in printing:
+            continue
+        for note in notes:
+            _slash(note, clef)
+        say(page, row, index, f"{len(notes)} of the notes in this bar "
+            + ("is a rhythm slash" if len(notes) == 1 else "are rhythm slashes")
+            + " in the original (keep playing): written as slashes, their values as read")
     return done
 
 
@@ -290,20 +310,15 @@ _OF_NOTES = ("engines-differ", "second-reading-differs", "notehead-differs", "ba
 
 
 def _among_notes(gray: np.ndarray, tokens: Sequence[dict], at: tuple, measure: ET.Element,
-                 number: int, divisions: int, clef: str | None) -> str | None:
-    """Give the slash head to each note of a bar that is a plain stroke."""
+                 number: int, divisions: int) -> list[ET.Element]:
+    """The notes of a bar that are each a plain stroke on the page."""
     plain = strokes(gray, *at)
     if not plain:
-        return None
+        return []
     paired = noteheads.pair(tokens, noteheads._staff_notes(measure, number, divisions)) or []
-    mine = [note for token, (_onset, note) in paired
+    return [note for token, (_onset, note) in paired
             if note.find("chord") is None
             and any(_one_box(token["box"], box) >= SAME_BOX for box in plain)]
-    for note in mine:
-        _slash(note, clef)
-    return None if not mine else (
-        f"{len(mine)} of the notes in this bar {'is a rhythm slash' if len(mine) == 1 else 'are rhythm slashes'}"
-        " in the original (keep playing): written as slashes, their values as read")
 
 
 def follow(tree: ET.ElementTree, spans: Sequence, signs: Sequence[tuple[int, int]],
