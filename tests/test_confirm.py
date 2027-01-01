@@ -6,6 +6,7 @@ way.  No PDF and no score.  The figures are in `NOTES.md`, "The page's own
 drawing against the file"; `tools/plant.py` is the same on real pages.
 """
 
+from fractions import Fraction
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -384,7 +385,7 @@ def test_the_bars_are_held_against_the_page_after_every_step_that_writes():
     after = body.split("held_against_drawing(", 1)[1]
     assert after[after.index("say)") + 4:].strip().startswith("# And the doubts of one cause")
     last = after.split("grouped.together(tree, doubts)", 1)[1].strip()
-    assert last.startswith("doubts = grouped.with_repeats(tree, doubts)")
+    assert last.startswith("doubts = grouped.headings(grouped.with_repeats(tree, doubts))")
     assert last.split("\n", 1)[1].strip().startswith("tree.write(out")
 
 
@@ -869,3 +870,17 @@ def test_a_line_with_a_bar_lost_and_nothing_too_long_is_not_lined_up():
     assert given(_line([1, 1, 1]), _held([1, 1])) == [(), (), ()]
     assert given(_line([1, 1]), _held([1, 1, 1])) == [(), ()]
     assert given(_line([1, 1, 1]), _held([1, 1], longer={0, 1})) == [(), (), ()]   # two for one
+
+
+def test_a_bar_of_only_the_repeat_sign_is_as_sure_as_the_bar_it_repeats():
+    """246 bars of the drawn pieces were not checked for "a sign that changes
+    what is played"; nearly all print the sign that repeats the bar before."""
+    def bar(place):
+        return confirm.FileBar([confirm.Note(Fraction(0), Fraction(1), False, "quarter", 0, Fraction(1), 1,
+                                             [(place, 0, "percussion")], 0)])
+    held = [bar(3), bar(4), bar(4), bar(3), bar(1)]
+    assert confirm._again(2, held, 1, confirm.AGREES) == (confirm.AGREES, [])
+    assert confirm._again(2, held, 1, confirm.UNCHECKED)[0] == confirm.UNCHECKED
+    assert confirm._again(3, held, 1, confirm.AGREES)[0] == confirm.UNCHECKED      # two bars before: a longer sign
+    assert confirm._again(4, held, 1, confirm.AGREES)[0] == confirm.DIFFERS
+    assert confirm._again(0, held, None, "")[0] == confirm.UNCHECKED

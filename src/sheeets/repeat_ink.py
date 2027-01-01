@@ -300,12 +300,13 @@ def by_shape(reading: dict, gray: np.ndarray, tokens: Sequence[dict]) -> bool:
 
 
 def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
-         found: Sequence[np.ndarray]) -> dict | None:
+         found: Sequence[np.ndarray], at: tuple[float, float, float, float] | None = None) -> dict | None:
     """How the bar whose reading is `tokens` matches the page's signs: the
     best correlation, where, and the ink beside it (`score`, `x`, `extra`);
     None where the bar cannot be placed on the picture -- it does not end in
-    exactly one barline, or nothing on its staff opens it."""
-    at = place(reading, tokens)
+    exactly one barline, or nothing on its staff opens it.  `at`: where it
+    stands, known otherwise (as `place` gives it)."""
+    at = at or place(reading, tokens)
     if at is None or not found:
         return None
     left, right, top, bottom = at

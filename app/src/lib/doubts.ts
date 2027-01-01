@@ -85,6 +85,7 @@ export const KINDS: Record<string, string> = {
   "octave-line-unsure": "Should these notes sound an octave away from where they are written?",
   "repeat-signs": "Bars printed as a repeat sign were written out as the bar before them.",
   "repeat-sign-unread": "This bar is empty in the reading and may be a repeat sign.",
+  "repeat-sign-two-slashes": "Which bars do these repeat signs repeat?",
   "two-bar-repeat": "A two-bar repeat sign was written as one bar.",
   "multi-bar-repeat": "The original prints one sign for several bars played again; they are not written out.",
   "drawing-differs": "This bar differs from the original.",

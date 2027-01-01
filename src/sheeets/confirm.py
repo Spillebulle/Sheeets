@@ -61,7 +61,11 @@ _ALTER = {"sharp": 1, "flat": -1, "natural": 0, "dsharp": 2, "dflat": -2}
 _CUE = 0.85
 _VALUES = ("quarter", "eighth", "16th", "32nd", "64th", "128th")
 # Signs that change what a bar sounds and are not read here.
-_CHANGES = ("octave", "mRpt", "multiRpt", "fTrem", "gliss")
+_CHANGES = ("octave", "multiRpt", "fTrem", "gliss")
+# The sign that repeats the bar before it: alone in its bar, and beside notes
+# of the bar's own (a drum part's cymbal over a groove that goes on).
+AGAIN = "a sign that repeats the bar before"
+AMONG = "a sign that repeats the bar before, beside notes of the bar's own"
 # Signs that say nothing of a bar's notes or values.
 _HARMLESS = ("artic", "dynam", "fermata", "hairpin", "trill", "mordent", "turn", "breath",
              "caesura", "arpeg", "pedal", "ending", "repeatMark", "curve", "spanEnd", "beam",
@@ -110,6 +114,8 @@ def _sort(name: str) -> str:
         return "number"
     if name.startswith(("rest_", "accid_", "clef_")) or name == "flag":
         return name
+    if name.startswith("mRpt"):
+        return "again"
     if name.startswith(_CHANGES):
         return "changes"
     if name.startswith(_HARMLESS):
@@ -1164,6 +1170,8 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
         held_key = _signature(lone, sorted(under), signs, line)
         own = [m for m in own if not any(m is k for k in lone)]
     key = state.key = held_key
+    if any(name == "again" for _m, name in named):
+        raise Unsure(AMONG if heads or any(name.startswith("rest_") for _m, name in named if name) else AGAIN)
     for mark, name in named:                # nothing may be left over
         if name == "changes":
             raise Unsure("a sign that changes what is played")
@@ -2378,6 +2386,24 @@ def judge(one: Printed, held: Sequence[FileBar]) -> tuple[str, list[str]]:
     return (DIFFERS, found) if found else (AGREES, [])
 
 
+def _again(index: int, held: Sequence[FileBar], base: int | None, said: str) -> tuple[str, list[str]]:
+    """(what, why) of a bar that prints only the sign repeating the bar before:
+    the notes of the last bar with no sign again, and as sure as that bar
+    (`base`, of which the drawing said `said`).  A copy of the bar two before
+    is a sign of more bars (`two_slashes`): not judged."""
+    def notes(k: int) -> list:
+        return [(n.onset, n.length, n.rest, n.heads, n.roll) for n in held[k].notes]
+
+    if base is None or not any(not n.rest for n in held[base].notes):
+        return UNCHECKED, [AGAIN]
+    if notes(index) == notes(base):
+        return (AGREES, []) if said == AGREES else (UNCHECKED, ["the bar it repeats could not be checked"])
+    if base and notes(index) == notes(base - 1):
+        return UNCHECKED, [AGAIN]
+    return DIFFERS, ["the original prints only the sign that repeats the bar before, and the reading "
+                     "has other notes than that bar"]
+
+
 def check(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
           boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[Verdict]:
     """What the drawing says of every measure of the file that stands on a
@@ -2387,8 +2413,13 @@ def check(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Lay
     for row, printed in read(tree, spans, layers, boxes).items():
         part, staff = staves[row]
         held = file_bars(part, staff)
+        base: tuple[int | None, str] = (None, "")       # the last bar with no sign, and what was said of it
         for one in printed:
             what, why = judge(one, held)
+            if one.why == AGAIN and len(one.indices) == 1:
+                what, why = _again(one.indices[0], held, *base)
+            elif one.why != AMONG:
+                base = (one.indices[-1], what) if one.indices else (None, "")
             out += [Verdict(part.get("id") or "", staff, index, one.number, what, why)
                     for index in one.indices]
     return out

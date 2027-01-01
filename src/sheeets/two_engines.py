@@ -2712,6 +2712,11 @@ def read_with_two_engines(
             signs = repeat_signs.seen(tree, main.pages, page_readings)
             sign_bars = repeat_signs.written_out(tree, main.pages, signs)
             sign_shapes = repeat_signs.shapes(tree, sign_bars)
+            if any(sign.cls == "mRpt" for sign in signs.values()):
+                from . import repeat_ink, sign_beside, two_slashes
+                inked = repeat_ink.load(holder / "first" / "xml", holder / "first" / "pages", main.pages)
+                two_slashes.look(tree, main.pages, inked)
+                sign_beside.look(tree, main.pages, inked)
             doubts.extend(Doubt(**found) for found in repeat_signs.unread_doubts(
                 tree, main.pages, signs,
                 repeat_signs.signed_pages(tree, main.pages, page_readings)))
@@ -3022,8 +3027,13 @@ def read_with_two_engines(
 
         # Every staff named is stated, from the part's first bar: no note is touched.
         staves_declared(tree, doubts)
-        from . import repeat_signs
+        from . import repeat_signs, two_slashes
         repeat_signs.ended_by_rests(tree)
+        slashes = two_slashes.noted(tree)
+        signs_beside_notes(tree, holder, main.pages, source, doubts, warnings, say)
+        double = two_slashes.write_out(tree, main.pages, doubts, slashes)
+        if double:
+            say(f"{double} bar(s) under a repeat sign of two slashes written out as the two bars before, going on")
         again = repeat_signs.renewed(tree)
         if again:
             say(f"{again} bar(s) under a repeat sign written out again as the bar they repeat now stands")
@@ -3332,6 +3342,35 @@ def waves_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     written = sum(1 for fields in found if fields["resolved"])
     if written:
         say(f"{written} roll(s) or trill(s) written that the page draws as a wavy line")
+
+
+def signs_beside_notes(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
+                       doubts: list[Doubt], warnings: list[str], say) -> None:
+    """The bar a repeat sign repeats, written under the notes printed over the
+    sign (`sign_beside`): where a page's drawing shows the two together, or the
+    ink did as the page was read.  On a copy: a failure leaves the file as it was."""
+    from . import confirm, drawn, noteheads, sign_beside
+
+    known = sign_beside.noted(tree)
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
+        if layers:
+            staves = confirm.witness._staves(tree)
+            for row, bars in confirm.read(tree, spans, layers, seen_boxes(pages, spans)).items():
+                known |= {(staves[row][0].get("id") or "", bar.indices[0]) for bar in bars
+                          if bar.why == confirm.AMONG and len(bar.indices) == 1}
+        if not known:
+            return
+        trial, asked = copy.deepcopy(tree), copy.deepcopy(doubts)
+        written = sign_beside.write_out(trial, spans, known, asked)
+    except Exception as exc:
+        warnings.append(f"no repeat sign beside notes of its own was written out ({exc})")
+        return
+    if written:
+        tree._setroot(trial.getroot())
+        doubts[:] = asked
+        say(f"{written} bar(s) from a repeat sign with notes of its own: what the sign repeats goes on under them")
 
 
 def held_against_drawing(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,

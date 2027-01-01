@@ -23386,3 +23386,37 @@ nothing.  Asked.
 
 **What the drawing calls an invented roll** (six bars of one part) is a printed one: its strokes are a
 character the drawing's reader does not know.  They are right.
+
+### What stands under a repeat sign (the same evening)
+
+Of 895 bars of the drawn finding pieces that were not held against the drawing
+(bk-071 apart), 246 said "a sign that changes what is played". Nearly all print
+the one-bar repeat sign. `confirm` knows it now: a bar of only that sign is the
+last bar with no sign again, and as sure as that bar (`_again`); another bar's
+notes there are a difference. bk-152 is confirmed whole (147 bars), bk-055
+270 -> 303, bk-019 55 -> 83. Looking at the rest found two faults nothing asked about:
+
+- **Notes over the sign** (`sign_beside`). A kit part prints a bar of the
+  groove, then signs, with the band's rhythm over the staff above some of them.
+  The reader took those notes for the bar and copied them for the next sign:
+  the groove was gone from 84 of 116 bars (bk-061), asked about in 11. Now the
+  bar repeated is written under them in voices of its own and goes on alone under the
+  signs after; asked once for the part, since the notes above may be another
+  player's. Confirmed by the drawing 32 -> 70 bars, none contradicted, and the
+  other 46 are the bars asked about. On pictures the sign is found by the page's own
+  signs as patterns, in bars whose notes all stand off the staff: 0.92 and more where
+  there is one, at most 0.69 in 536 other bars of 11 pieces (a bar at 0.94 in
+  bk-019 is a sign the reader read notes into). Against the drawn reading the
+  damaged picture went from 33 to 111 bars of 116, the clean one from 32 to 92
+  (its bar 90, the second groove, lacks one cymbal note, which is asked, and 23 bars repeat it). The detector's own boxes
+  were no help: it saw all 42 signs of a page, and the reader kept 11.
+- **Two slashes in every bar** (`two_slashes`). The sign of two bars, one in each
+  bar: a two-bar pattern goes on (bk-060, 12 bars; the bar before was copied, so six
+  were wrong). Slashes are counted along their slant with the dots looked
+  through; of 45 pieces with such signs only this one has two, a worn scan's
+  dot and slash being told by the sign's width (1.49 times its height against at most
+  1.25). Written as the two bars before, going on, and asked about, since the
+  player may know better. On the damaged picture 114 -> 135 bars of 150.
+
+Headings: the same line at the head of several parts is asked once
+(`grouped.headings`): 874 -> 726 open over the last readings.
