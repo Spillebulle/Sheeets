@@ -139,6 +139,21 @@ def test_a_sign_between_two_lines_of_music_is_over_the_notes_of_its_own():
     assert [(d["measure"], d["resolved"]) for d in found] == [(1, octave_ink.UNDONE)]
 
 
+def test_a_sign_the_engine_filed_under_a_bar_of_another_line_is_still_its_own_lines():
+    """Ten pedals of sv-071 stood in the engine's list under bars lines away."""
+    page = _page()
+    above = [_head(page, x, 0) for x in (200, 400)]
+    above = [[x0, y0 - 13 * GAP, x1, y1 - 13 * GAP] for x0, y0, x1, y1 in above]
+    heads = [_head(page, x, 0) for x in (200, 400)]
+    sign = _ped(page, 190, TOP - 7 * GAP, 430)          # under the upper line
+    tree = _score(_shift("up") + _note(0, -1) + _note(0, -1) + _shift("stop"), _note(0) + _note(0))
+    reading = _reading([("note_half", b, 0) for b in above],
+                       [("octave_8b", sign, 0)] + [("note_half", b, 0) for b in heads])
+    found = _read(page, tree, reading, 2)
+    assert _octaves(tree) == ["4"] * 4
+    assert [(d["measure"], d["resolved"]) for d in found] == [(0, octave_ink.UNDONE)]
+
+
 def test_a_page_that_cannot_be_lined_up_is_put_right_by_the_files_own_line():
     page = _page()
     tree, reading = _two_bars(page, _ped(page, 190, UNDER, 430))

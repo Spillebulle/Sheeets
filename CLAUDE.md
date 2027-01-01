@@ -1597,7 +1597,7 @@ actually writes one.
 | `test_repeat_shape.py` | 12 | The one-bar repeat sign and the signs on a barline known by their ink. |
 | `test_sign_bars.py` | 9 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
 | `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
-| `test_octave_ink.py` | 9 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's. |
+| `test_octave_ink.py` | 10 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's. |
 | `test_one_staff.py` | 7 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
 | `test_drum_clef.py` | 3 | A percussion clef known by its shape, boxed as a barline. |
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |

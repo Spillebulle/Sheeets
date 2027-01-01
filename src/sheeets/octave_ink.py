@@ -333,8 +333,8 @@ def lines_as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[in
             mine = {i: tokens for (r, i), tokens in bars.items() if r == row}
             lines = [(i, t) for i, tokens in sorted(mine.items()) for t in tokens
                      if _octaves(t) and "box" in t]
-            for begun, token in lines:
-                token["line"] = _line_of(token, begun, mine, space)
+            for _begun, token in lines:
+                token["line"] = _line_of(token, mine, space)
             for begun, token in lines:
                 out += _one(token, begun, lines, mine, part, number, divisions[id(part)],
                             page, space, span, sum(1 for p, _n in staves if p is part) > 1)
@@ -456,22 +456,19 @@ def _said(part, number, several, measures, index, page, count, pedal) -> dict:
                       + f", and {count} note(s) are back in the octave they are printed in"}
 
 
-def _line_of(token: dict, begun: int, bars: Mapping[int, list], space: float) -> float | None:
-    """The bottom line of the staff an octave sign belongs to: the one of the
-    bar it was seen in, or of the nearest bar with a head.  Between two lines
-    set close a sign is within reach of both (2027-01-01: a trill's wave over
-    bar 264 took in the note above it in bar 255, and nothing was mended).
-    None where no note of that line stands under the sign."""
-    feet = {index: [(waved._foot(h, space), h) for h in waved._heads({"tokens": dict(enumerate(tokens))})]
-            for index, tokens in bars.items()}
+def _line_of(token: dict, bars: Mapping[int, list], space: float) -> float | None:
+    """The bottom line of the staff an octave sign belongs to: of those with a
+    note at the sign's place across the page, the nearest, a sign of an octave
+    up (and a trill's wave) measured from over its staff, one of an octave down
+    (and a pedal) from under it.  Between two lines of music set close a sign
+    is within reach of both (2027-01-01: a wave over bar 264 took in the note
+    above it in bar 255).  The bar the engine filed it under is no guide: it
+    can be lines away."""
     y = (token["box"][1] + token["box"][3]) / 2
-    near = min((index for index, own in feet.items() if own), default=None,
-               key=lambda index: (abs(index - begun), abs(feet[index][0][0] - 2 * space - y)))
-    if near is None:
-        return None
-    line = float(np.median([foot for foot, _h in feet[near]]))
-    return line if any(abs(foot - line) <= 4 * space and _covers(token, h, space)
-                       for own in feet.values() for foot, h in own) else None
+    feet = [waved._foot(h, space) for tokens in bars.values()
+            for h in waved._heads({"tokens": dict(enumerate(tokens))}) if _covers(token, h, space)]
+    up = _octaves(token) > 0
+    return min(feet, key=lambda foot: abs(foot - (4 * space if up else 0) - y), default=None)
 
 
 def _level(head: dict, token: dict, space: float) -> bool:

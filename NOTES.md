@@ -22901,10 +22901,12 @@ what it cannot tell is an open `octave-line-unsure` doubt. Notes put right:
 sv-071 64, sv-054 66, sv-063 55, and 43 bars of sv-052 and sv-053.
 
 A sign stands between two lines of music and can be within reach of both. It
-belongs to the line of the bar it was seen in (`_line_of`): on the fleet's
-timpani part a trill's wave, read as an 8va over bar 264, was looked for over the
-note above it in bar 255, and three notes went on sounding an octave high with a
-doubt at the wrong bar.
+belongs to the nearer, an 8va measured from over its staff and an 8vb from under
+it (`_line_of`): on the fleet's timpani part a trill's wave, read as an 8va over
+bar 264, was looked for over the note above it in bar 255, and four notes went on
+sounding an octave high with a doubt at the wrong bar. The bar the engine files
+the sign under is no guide (tried: on sv-071 it is often lines away, and four
+pedals that had been settled came open again).
 
 ## Clefs after a bar's rest, and a clef taken for a barline (2027-01-01)
 
