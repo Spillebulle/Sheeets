@@ -11,12 +11,19 @@ Two witnesses are asked for.  A heading that was read and written over a line
 from there on: the first of them is smaller than the last before the heading,
 they climb, and they say what the file's own bars counted from the heading say.
 Bars that were lost before a line make its number differ, so a line or two may;
-where none fits nothing is changed.
+where none fits nothing is changed.  A movement that opens with a bar shorter
+than its metre opens with a pickup, which a page does not count: its numbers
+then run from the bar after it.
 
 Only the numbers are changed, and the barline before the new beginning is made
 a final one where the file has a plain one.  Two bars of one part may then have
 one number, which the app has to bear first: it is done only where
 `SHEEETS_MOVEMENT_NUMBERS` is set.
+
+`first_bar` is the other way round and always on: the first engine calls a
+first bar it read too short a pickup and numbers it 0, and a part whose lines
+print 5 and 12 was numbered 4 and 11 from end to end (a bar of four slashes
+read as three, 2027-01-01).
 """
 
 from __future__ import annotations
@@ -24,6 +31,8 @@ from __future__ import annotations
 import os
 import xml.etree.ElementTree as ET
 from typing import Callable, Sequence
+
+from . import rest_counts
 
 SWITCH = "SHEEETS_MOVEMENT_NUMBERS"
 AT_HEAD = 1.5        # a line's own number begins within this many spaces of its left end
@@ -68,18 +77,24 @@ def printed_numbers(source, spans: Sequence) -> dict[tuple[int, int], int]:
 
 
 def where(starts: Sequence[int], lines: dict[tuple[int, int], int], numbers: dict[tuple[int, int], int],
-          bars: int) -> list[int]:
-    """Which of the headed bars `starts` the page numbers 1 again."""
+          bars: int, short: Callable[[int], bool] = lambda _at: False) -> list[tuple[int, int]]:
+    """Which of the headed bars `starts` the page numbers from 1 again, and
+    what each is itself: 1, or 0 for a pickup (`short`: a bar not as long as
+    its metre)."""
     printed = sorted((lines[key], value) for key, value in numbers.items() if key in lines)
     out = []
     ends = [*starts[1:], bars]
     for start, end in zip(starts, ends):
         before = [value for at, value in printed if at < start]
-        after = [(at - start + 1, value) for at, value in printed if start < at < end]
-        climbs = [value for _at, value in after]
-        if len(after) >= LINES and climbs == sorted(set(climbs)) and (not before or climbs[0] < before[-1]) \
-                and 2 * sum(counted == value for counted, value in after) >= len(after) > 0:
-            out.append(start)
+        after = [(at - start, value) for at, value in printed if start < at < end]
+        if len(after) < LINES or before and after[0][1] >= before[-1]:
+            continue
+        # a number misread in one line (18 as 8) says nothing of the others
+        fits = {first: sum(counted + first == value for counted, value in after)
+                for first in ((1, 0) if short(start) else (1,))}
+        first = max(fits, key=fits.get)
+        if fits[first] >= LINES and 2 * fits[first] >= len(after):
+            out.append((start, first))
     return out
 
 
@@ -93,26 +108,70 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, front: dict | None, source
         return []
     bars = len(parts[0].findall("measure"))
     lines = lines_of(parts[0], spans)
-    begins = where(sorted(headed), lines, printed_numbers(source, spans), bars)
+    measures = parts[0].findall("measure")
+    lengths = rest_counts._bar_durations(parts[0])
+    begins = where(sorted(headed), lines, printed_numbers(source, spans), bars,
+                   lambda at: _length(measures[at]) < lengths[at])
     found = []
     for part in parts:
         measures = part.findall("measure")
-        for start, end in zip(begins, [*begins[1:], len(measures)]):
+        for (start, first), end in zip(begins, [*(at for at, _n in begins[1:]), len(measures)]):
             for at in range(start, end):
-                measures[at].set("number", str(at - start + 1))
+                measures[at].set("number", str(at - start + first))
+            if not first:
+                measures[start].set("implicit", "yes")
             _closed(measures[start - 1])
     for doubt in doubts:
-        if doubt.measure is not None and begins and doubt.measure >= begins[0]:
-            doubt.number = str(doubt.measure - max(b for b in begins if b <= doubt.measure) + 1)
-    for start in begins:
+        if doubt.measure is not None and begins and doubt.measure >= begins[0][0]:
+            start, first = max(b for b in begins if b[0] <= doubt.measure)
+            doubt.number = str(doubt.measure - start + first)
+    for start, first in begins:
         page = next((s.page for s in spans if s.first_measure <= start < s.first_measure + s.measures), None)
         found.append({"kind": "written-as-printed", "detail": "the original numbers its bars from 1 again here"
                       + (f", at {headed[start]!r}" if headed[start] else ""), "page": page,
-                      "part": parts[0].get("id"), "measure": start, "number": "1",
-                      "resolved": "numbered from 1 again, after a final barline"})
+                      "part": parts[0].get("id"), "measure": start, "number": str(first),
+                      "resolved": "numbered from 1 again, after a final barline"
+                                  + ("" if first else "; its first bar is a pickup and not counted")})
     if begins:
         say(f"the bar numbers begin again at {len(begins)} place(s), as printed")
     return found
+
+
+def _length(measure: ET.Element) -> int:
+    """How long what is in a bar is, in its divisions: its first voice's."""
+    notes = [n for n in measure.findall("note") if n.find("chord") is None and n.find("grace") is None]
+    voice = notes[0].findtext("voice") if notes else None
+    return sum(int(float(n.findtext("duration") or 0)) for n in notes if n.findtext("voice") == voice)
+
+
+def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
+              say: Callable[[str], None], numbers: dict[tuple[int, int], int] | None = None) -> list[dict]:
+    """A first bar numbered 0 that the page counts as bar 1: where two lines
+    or more print the number it then has and none prints the one it has now,
+    every bar is given the next number."""
+    parts = tree.getroot().findall("part")
+    measures = parts[0].findall("measure") if parts else []
+    if not measures or measures[0].get("implicit") != "yes" or measures[0].get("number") != "0":
+        return []
+    lines = lines_of(parts[0], spans)
+    numbers = printed_numbers(source, spans) if numbers is None else numbers
+    printed = [(lines[key], value) for key, value in numbers.items() if lines.get(key)]
+    if sum(at + 1 == value for at, value in printed) < LINES or any(at == value for at, value in printed) \
+            or any(m.get("number") != str(k) for k, m in enumerate(measures)):
+        return []
+    for part in parts:
+        for k, measure in enumerate(part.findall("measure")):
+            measure.set("number", str(k + 1))
+            measure.attrib.pop("implicit", None)
+    for doubt in doubts:
+        if doubt.measure is not None and doubt.number == str(doubt.measure):
+            doubt.number = str(doubt.measure + 1)
+    say("the first bar is counted, as the numbers printed at the lines do")
+    return [{"kind": "written-as-printed", "page": spans[0].page if spans else None, "part": parts[0].get("id"),
+             "measure": 0, "number": "1", "resolved": "counted as bar 1",
+             "detail": "the first engine took this bar for a pickup, which is not counted, and the numbers the "
+                       "original prints at its lines count it: it is bar 1, and every bar after it has the "
+                       "number printed.  It is shorter than its time signature, so something in it was not read"}]
 
 
 def _closed(measure: ET.Element) -> None:

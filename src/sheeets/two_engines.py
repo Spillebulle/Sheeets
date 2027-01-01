@@ -2804,6 +2804,12 @@ def read_with_two_engines(
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
+        try:  # a first bar the page counts, numbered 0
+            from . import begins_again
+            doubts.extend(Doubt(**found) for found in begins_again.first_bar(
+                tree, main.pages, source, doubts, say))
+        except Exception as exc:
+            warnings.append(f"the first bar's number was not held against the original ({exc})")
         try:  # numbers only: behind a switch until the app bears two bars of one number
             from . import begins_again
             doubts.extend(Doubt(**found) for found in begins_again.as_printed(
