@@ -4,6 +4,8 @@
 //   node tools/qa/lift.mjs <local base> <token-file> <web dir> <out dir> ink=<piece> text=<piece> stamp=<piece> [--cpu 4] [--step 10] [--to 150]
 // With down=<piece> and downstamp=<piece> the pen comes DOWN so many ms after the answer was let through (0-320, a stroke of about 100 ms): a stroke takes its page as it is at pen-down.
 // own=<piece>: no other device; a note moved in Edit, then Play, and the pen down so many ms after that press (0-960).
+// killed=<piece>: as down=, and the page is crashed (no goodbye to the app) 0, 60 or 200 ms after the lift; then begun again: is the stroke on the server?
+// ownoff=<piece>: as own=, with no network; counted on the server once the network is back.
 // Pieces of places_seed.mjs.  A round where the new drawing was not waited for, or came at another time than the pen was down, is counted apart: it proves nothing.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -29,20 +31,26 @@ const LOG = () => {
 const browser = await chromium.launch({ channel: "msedge" }), totals = [];
 async function one(kind, piece) {
   const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, serviceWorkers: "block" });
-  let gate = null, waiting = 0;
+  let gate = null, waiting = 0, cut = false;
   await context.addInitScript(([t, b]) => { window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", b); }, [token, base]);
   await context.addInitScript(LOG);
   await context.route((u) => u.href.startsWith(base), async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (cut && (path.startsWith("/api/") || path === "/desk/sheeets.zip")) return route.abort("internetdisconnected").catch(() => {});
     if (gate && /preview|view\/page/.test(path)) { const r = await route.fetch().catch(() => null); waiting++; await gate.open; return r ? route.fulfill({ response: r }).catch(() => {}) : route.abort().catch(() => {}); }
     if (path.startsWith("/api/")) return route.continue().catch(() => {});
     const at = join(web, path), file = existsSync(at) && extname(at) ? at : join(web, "index.html");
     return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "application/octet-stream" }).catch(() => {});
   });
-  const p = await context.newPage(), cdp = await context.newCDPSession(p), sum = { kind, kept: 0, lost: [], missed: 0 }; totals.push(sum); p.setDefaultTimeout(20000);
-  p.on("pageerror", (e) => console.log("BAD", `${kind}: page error`, e.message.slice(0, 200)));
-  let came_now = () => {}; await p.exposeFunction("__came", () => came_now());
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  const sum = { kind, kept: 0, lost: [], missed: 0 }; totals.push(sum);
+  let p, cdp, came_now = () => {};
+  const begin = async () => {
+    p = await context.newPage(); cdp = await context.newCDPSession(p); p.setDefaultTimeout(20000);
+    p.on("pageerror", (e) => console.log("BAD", `${kind}: page error`, e.message.slice(0, 200)));
+    await p.exposeFunction("__came", () => came_now());
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  };
+  await begin();
   const current = async () => (await api(`/api/pieces/${piece}`)).current_version_id, live = async () => (await api(`/api/pieces/${piece}/annotations?version=${await current()}`)).added.map((m) => m.id);
   const pen = (type, x, y) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.5 });
   const DRAWN = `!!document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])")`, go = (h) => p.goto(`${base}/#/${h}`);
@@ -50,8 +58,10 @@ async function one(kind, piece) {
   try {
     await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN); await sleep(4000);
     const rounds = []; for (let d = 0; d <= TO; d += kind === "ink" ? STEP : 2 * STEP) rounds.push(d);
-    const down = kind.startsWith("down"), tool = down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 320; d += tool === "ink" ? 13 : 20) rounds.push(d); }
-    if (kind === "own") for (let d = 0; d <= 960; d += 40) {
+    const killed = kind === "killed", down = killed || kind.startsWith("down"), tool = killed ? "ink" : down ? kind.slice(4) || "ink" : kind; if (down) { rounds.length = 0; for (let d = 0; d <= 320; d += tool === "ink" && !killed ? 13 : 20) rounds.push(d); }
+    const off = kind === "ownoff", before = await live(); let made = 0;
+    if (off) { await go(`piece/${piece}/edit`); await p.waitForFunction(`document.querySelector(".editor")?.dataset.busy==="false"`, null, { timeout: 60000 }); await sleep(24000); cut = true; await sleep(1500); }   // (its own editor is up)
+    if (kind === "own" || off) for (let d = 0; d <= 960; d += 40) {
       const act = `own ${d} ms`, had = await live(), y = 480 + ((d / 40) % 8) * 70; await go(`piece/${piece}/edit`);
       await p.waitForFunction(`!!document.querySelector(".spot.desk-row .ink:not(.off) g.note .notehead")&&document.querySelector(".editor")?.dataset.busy==="false"`, null, { timeout: 60000 }); await sleep(800);
       await p.evaluate(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); document.activeElement?.blur(); });
@@ -59,14 +69,16 @@ async function one(kind, piece) {
       const was = await current(); await p.mouse.click(...at); await sleep(400); await p.keyboard.press(d % 80 ? "ArrowDown" : "ArrowUp"); await sleep(d % 120 ? 150 : 1500);
       const play = p.getByRole("button", { name: "Play", exact: true }).first(); await play.hover(); await p.evaluate(() => { window.__lift.length = 0; }); await p.mouse.down(); await p.mouse.up(); await sleep(d);
       await pen("mousePressed", 300, y); for (let j = 1; j <= 4; j++) { await pen("mouseMoved", 300 + j * 8, y + (j % 2) * 3); await sleep(12); } await pen("mouseReleased", 332, y);
-      let fresh = []; for (let j = 0; j < 20 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
+      let fresh = []; for (let j = 0; j < 20 && !fresh.length && !off; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
       const log = await p.evaluate(() => window.__lift), inPlay = await p.evaluate(() => !!document.querySelector(".viewer.annotating")), saved = (await current()) !== was;
+      if (off) { await sleep(900); if (inPlay) made++; else sum.missed++; await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); }); await sleep(200); continue; }
       // A pen that came before Play was there to take it drew nothing: no ink, no loss.
       if (fresh.length) sum.kept++; else if (!inPlay) { sum.missed++; if (d > 600) await p.screenshot({ path: `${out}/early-own-${d}.png` }); } else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-own-${d}.png` }); }
       console.log(fresh.length ? "    kept" : inPlay ? "    LOST" : "    early", act, saved ? "" : "(the edit is not saved)", JSON.stringify(log));
       if (await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); return !!b; })) await sleep(200);
     }
     else for (const [k, d] of rounds.entries()) {
+      const then = [0, 60, 200][k % 3];
       await go("library"); await sleep(900);
       const v = await current(), had = await live();
       await api(`/api/versions/${v}/edits`, { ops: [{ op: k % 2 ? "delete-bar" : "insert-bar", part: "P1", measure: 6 }], previous: v, since: 0 });
@@ -94,6 +106,13 @@ async function one(kind, piece) {
       if (kind === "text") await p.keyboard.press("Enter"); else await pen("mouseReleased", x + 40, y);
       }
       gate = null;
+      if (killed) {
+        if (then) await sleep(then);
+        cdp.send("Page.crash").catch(() => {}); await sleep(700); await p.close().catch(() => {}); await begin(); await go(`piece/${piece}/play`); await p.waitForFunction(DRAWN);
+        let fresh = []; for (let j = 0; j < 30 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
+        if (fresh.length) sum.kept++; else { sum.lost.push(d); await p.screenshot({ path: `${out}/lost-killed-${d}.png` }); }
+        console.log(fresh.length ? "    kept" : "    LOST", act, `killed ${then} ms after the lift`); continue;
+      }
       let fresh = []; for (let j = 0; j < 14 && !fresh.length; j++) { fresh = (await live()).filter((i) => !had.includes(i)); if (!fresh.length) await sleep(400); }
       const log = await p.evaluate(() => window.__lift), end = log.filter(([w]) => w === (kind === "text" ? "enter" : "pointerup")).at(-1), began = log.find(([w]) => w === "pointerdown"), came = log.find(([w, n]) => w === "drawn" && Number(n) > 1) ?? (await p.evaluate(() => new Promise((r) => setTimeout(() => r(window.__lift.find(([w, n]) => w === "drawn" && Number(n) > 1)), 1200))));
       const note = down ? `pen down ${came && began ? `${began[2] - came[2]} ms after the new drawing was shown` : "and no new drawing seen"}` : `new drawing ${came && end ? `${came[2] - end[2]} ms after the ${kind === "text" ? "text was closed" : "pen was lifted"}` : "not seen"}`;
@@ -102,7 +121,12 @@ async function one(kind, piece) {
       await p.keyboard.press("Escape");
       if (await p.evaluate(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Done"); b?.click(); return !!b; })) await sleep(200);
     }
-  } catch (e) { console.log("BAD", `${kind}: to the end`, e.message.split("\n")[0].slice(0, 250)); sum.lost.push("stopped"); await p.screenshot({ path: `${out}/${kind}-bad.png` }).catch(() => {}); }
+    if (off) {
+      cut = false; await go("library"); await sleep(1000); await go(`piece/${piece}/play`); let n = 0;
+      for (let j = 0; j < 60 && n < made; j++) { await sleep(1000); n = (await live()).filter((i) => !before.includes(i)).length; }
+      sum.kept = n; for (let j = n; j < made; j++) sum.lost.push("?"); console.log(n === made ? "    kept" : "    LOST", `ownoff: ${made} strokes drawn without a network, ${n} on the server after`); await p.screenshot({ path: `${out}/ownoff-end.png` });
+    }
+  } catch (e) { cut = false; console.log("BAD", `${kind}: to the end`, e.message.split("\n")[0].slice(0, 250)); sum.lost.push("stopped"); await p.screenshot({ path: `${out}/${kind}-bad.png` }).catch(() => {}); }
   await context.close();
 }
 await Promise.all(asked.map((a) => one(...a.split("="))));
