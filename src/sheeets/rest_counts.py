@@ -45,6 +45,8 @@ from . import frame, rest_cells, witness
 KIND = frame.KIND
 RESOLVED = "rest count written in"
 UNREAD = "rest-count-unread"
+BY_ONE = ("the number over this long rest is written by hand, or in a type only one of the two number readers knows, and "
+          "such a 3 is easily read as a 5: hold the rest's length against the original")
 DIFFERS = "rest-count-differs"
 
 SIGNS = ("mRest", "multiRest")
@@ -170,7 +172,7 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
                 continue
             low, high = SHAPES.get(len(text), (0, 0))
             if low <= found[2] / max(1, found[3]) < high:
-                return int(text), found
+                return (ByOne if isinstance(text, barnum.ByOne) else int)(text), found
             return None, found
         return barnum.NOTHING, None
 
@@ -942,6 +944,20 @@ def _with_empties(measures: Sequence[ET.Element], index: int, held: int, count: 
     return first
 
 
+class ByOne(int):
+    """A count only one of the two number readers vouches for (`barnum.ByOne`)."""
+
+
+def asked(fields: dict, count: int | None) -> dict:
+    """The doubt of a rest written as `count` bars, open where the number was
+    read by one reader only.  `line_numbers` answers it where the numbers
+    printed at the lines count the same."""
+    if not isinstance(count, ByOne):
+        return fields
+    return {**fields, "kind": DIFFERS, "resolved": "", "cause": BY_ONE, "suggestions": [],
+            "detail": f"the reading has a rest of {int(count)} bars here: {BY_ONE}"}
+
+
 def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dict]:
     """The doubts of a bar written again as the rests its cells are."""
     counts = one["cells"]
@@ -976,14 +992,14 @@ def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dic
                                   "numbered too low by the rest's length less one"})
         elif count > 1 or len(counts) > 1 or one["notes"]:
             rest = f"a rest of {count} bars" if count > 1 else "a bar of rest"
-            out.append({**here, "kind": KIND, "resolved": RESOLVED,
+            out.append(asked({**here, "kind": KIND, "resolved": RESOLVED,
                         "suggestions": [f"{was}, as the first engine wrote it"],
                         "detail": f"{rest}: the original prints "
                                   + (f"a thick line from barline to barline with {count} over or "
                                      "under it" if count > 1 else "a bar's rest and nothing else")
                                   + (f", one of {len(counts)} rests the first engine ran into one bar"
                                      if len(counts) > 1 else f", and the first engine wrote {was}")
-                                  + ".  Nothing else checks the number: look at it"})
+                                  + ".  Nothing else checks the number: look at it"}, count))
         at += count or 1
     return out
 
@@ -1057,13 +1073,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      "numbered too low"})
             continue
         if held is None and (count or 0) >= 2:
-            doubts.append({**base, "kind": KIND, "resolved": RESOLVED,
+            doubts.append(asked({**base, "kind": KIND, "resolved": RESOLVED,
                            "suggestions": ["one bar of rest, as the first engine wrote it"],
                            "detail": f"a rest of {count} bars: the original prints one bar with "
                                      f"{count} over or under it, the first engine wrote one bar of rest, "
                                      f"and the count was read off the original and written in "
                                      f"({count - 1} bars added; the bars after are renumbered).  "
-                                     "Nothing else checks the number: look at it"})
+                                     "Nothing else checks the number: look at it"}, count))
         elif held is not None and count is not None and count != held and len(parts) == 1 \
                 and (begins := _with_empties(now, at, held, count)) is not None:
             doubts.append({**base, "measure": begins, "number": now[begins].get("number"),
@@ -1077,6 +1093,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                            "suggestions": [f"a rest of {count} bars"],
                            "detail": f"the reading has a rest of {held} bars here and the number "
                                      f"over or under it on the original reads {count}; the reading is unchanged"})
+        elif held is not None and count == held and isinstance(count, ByOne):
+            doubts.append(asked(base, count))       # written before, from the same number
         elif held is None and count is None and one["line"]:
             doubts.append({**base, "kind": UNREAD, "resolved": "",
                            "suggestions": ["set the rest's length to the number the original prints"],

@@ -145,6 +145,17 @@ def test_the_pieces_of_a_worn_line_in_one_sign_are_one_rest():
     assert len(rest_cells.of_bar([*two, barline(420)], 180, TOP, SPACE, [(200, 260), (275, 400)], over)) == 2
 
 
+def test_a_number_only_one_reader_vouches_for_is_written_and_asked_about():
+    """tesseract reads a copyist's 3 as a 5 and is sure of it; the shapes know
+    fonts only.  Two such rests of 5 stood for rests of 3, said by nothing."""
+    tree = score(NOTE, NOTE, NOTE)
+    bars = [(10, 300, [head(150)]), (300, 700, [number_as_note(500)]), (700, 990, [head(850)])]
+    now, doubts, put = written(tree, bars, picture((340, 660)), {5: rest_counts.ByOne(5)})
+    assert put == [(1, 4)] and now[1].findtext("attributes/measure-style/multiple-rest") == "5"
+    assert [(d["kind"], d["resolved"]) for d in doubts] == [(rest_counts.DIFFERS, "")]
+    assert "a rest of 5 bars here" in doubts[0]["detail"]
+
+
 def test_a_line_the_printed_numbers_prove_is_left_to_the_drawing():
     """Cut first with counts off the picture, a page of a percussion part could
     no longer be lined up with its drawing, and rests of 8 and 4 were lost."""

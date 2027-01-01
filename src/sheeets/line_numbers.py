@@ -36,6 +36,7 @@ _SYSTEM = re.compile(r"^page (\d+) system (\d+): ")
 LACKING = "missing-bars"
 _LINE = re.compile(r"\bin line (\d+) of page (\d+)")     # a bar lacking on one line, as `drawn_bars` says it
 UNREAD = "rest-count-unread"
+LENGTH = "rest-count-differs"
 # A thick line the first engine has no sign for, as `rest_counts` says it.
 _THICK = re.compile(r"^line (\d+) of this page shows a multi-bar rest")
 MOST = 400           # a step of more bars than this between two lines is no count
@@ -204,6 +205,9 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
             if thick is not None and any(_within(s, doubt.page, int(thick[1]) - 1) and _rests(measures, s)
                                          for s in right):
                 doubt.resolved, doubt.suggestions = AGREES, []
+        elif doubt.kind == LENGTH and doubt.cause and not doubt.resolved and doubt.measure is not None \
+                and any(s.first.at <= doubt.measure < s.last.at for s in right):
+            doubt.resolved, doubt.suggestions, doubt.cause = AGREES, [], None
     out = []
     for stretch in wrong:
         many = abs(stretch.short)
