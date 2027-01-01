@@ -83,3 +83,26 @@ def test_a_part_put_behind_another_takes_the_bars_of_its_doubts_along():
     assert moved.measure == 10 and moved.bars == [10, 11, 12, 13] and moved.heads[0][0] == 10
     later = several_parts._moved(one, {"P1": "P2"}, 0, 59)
     assert later.number == "60" and later.detail.endswith("Bars: 60-63.")
+
+
+def _sign(kind):
+    return f"<attributes><measure-style><measure-repeat type='{kind}'>1</measure-repeat></measure-style></attributes>"
+
+
+def test_a_question_reaches_the_bars_that_repeat_its_bar_and_is_asked_once():
+    """3 of 14 bars under a sign that nothing was asked about were wrong, each
+    a copy of a wrong bar (a musician's lot of 96, 2027-01-01)."""
+    tree = _tree(held=lambda k: _sign("start") if k == 4 else _sign("stop") if k == 7 else "")
+    asked = Doubt("second-reading-differs", "the two differ.", part="P1", measure=3, number="4")
+    again = Doubt("second-reading-differs", "the two differ.", part="P1", measure=5, number="6")
+    other = Doubt("printed-signature", "a time signature", part="P1", measure=3, number="4")
+    one, two, three = grouped.with_repeats(tree, [asked, again, other])
+    assert one.repeats == [4, 5, 6] and one.detail.endswith("when this is: bars 5-7.")
+    assert not one.resolved and two.resolved == grouped.ASKED
+    assert three.repeats is None and "repeats" not in three.as_dict()
+
+
+def test_a_question_only_a_repeated_bar_has_stays():
+    tree = _tree(held=lambda k: _sign("start") if k == 4 else _sign("stop") if k == 7 else "")
+    lone = Doubt("second-reading-differs", "the two differ.", part="P1", measure=5, number="6")
+    assert grouped.with_repeats(tree, [lone]) == [lone]

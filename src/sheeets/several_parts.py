@@ -322,6 +322,7 @@ def _moved(doubt: Doubt, ids: Mapping[str, str], lead: int, more: int) -> Doubt:
     return replace(doubt, part=ids.get(doubt.part, doubt.part) if doubt.part else next(iter(ids.values()), None),
                    measure=None if doubt.measure is None else doubt.measure + lead, number=number,
                    bars=None if doubt.bars is None else [k + lead for k in doubt.bars],
+                   repeats=None if doubt.repeats is None else [k + lead for k in doubt.repeats],
                    heads=None if doubt.heads is None else [[head[0] + lead, *head[1:]] for head in doubt.heads])
 
 
