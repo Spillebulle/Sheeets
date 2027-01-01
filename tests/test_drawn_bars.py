@@ -1216,3 +1216,22 @@ def test_a_page_whose_rest_is_still_short_is_not_whole():
     placed = [(line, [drawn_bars.Placed(line, bar, 1, row) for bar in line.bars]) for row, line in enumerate(given)]
     of_bar = {id(one.bar): bar for one, bar in zip([p for _l, mine in placed for p in mine], bars)}
     assert drawn_bars._still_short(tree.getroot().find("part"), placed, of_bar) == {1}
+
+
+def test_the_end_cut_off_a_long_rest_earlier_is_no_stray_bar():
+    """`reconcile` cuts a rest of 7 off the notes it was read with; the line
+    was then not given to its drawing at all, and a part lost 16 bars of its
+    2/2 (2027-01-01)."""
+    from types import SimpleNamespace as Line
+
+    from sheeets.reconcile import CUT_OFF
+
+    part = ET.fromstring(
+        "<part><measure><attributes><measure-style><multiple-rest>3</multiple-rest></measure-style>"
+        f'</attributes></measure><measure/><measure/><measure id="{CUT_OFF}1"/></part>')
+    measures = part.findall("measure")
+    printed = [drawn_bars.Placed(None, Line(count=3), 1, 0, index=0),
+               drawn_bars.Placed(None, Line(count=1), 1, 0, index=0, cut=1)]
+    assert drawn_bars._put_in_since(printed, [0], measures, (0, 4)) is printed
+    measures[3].set("id", f"{drawn_bars.witness.PUT_IN}9x")      # put in by another step: a stray still
+    assert drawn_bars._put_in_since(printed, [0], measures, (0, 4)) is None

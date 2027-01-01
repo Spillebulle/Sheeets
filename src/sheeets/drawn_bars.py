@@ -432,6 +432,12 @@ def _put_in_since(placed: list[Placed] | None, group: Sequence[int], measures: S
                 one.index = k
         at = stop
     left = {k for k in range(*ends) if put(k)} - {one.index for one in placed} if ends else set()
+    # The end `reconcile` cut off a bar stands over the printed bar that one was read over as well.
+    # (Taken for a stray it cost a line its drawing, and a part 16 bars of 2/2.)
+    for one in placed:
+        rest = _cut_by_reconcile(measures, one.index) if one.cut else None
+        if rest is not None:
+            left.discard(next(k for k, measure in enumerate(measures) if measure is rest))
     if not left:
         return placed
     known = _in_order(placed, measures, ends)
