@@ -8,7 +8,7 @@ import { followLocal, localBack } from "./lib/offline/localkeep";
 import { theSafe } from "./lib/offline/safe";
 import { guardUnsent } from "./lib/outbox";
 import { firstScreen, otherScreens } from "./lib/screens.svelte";
-import { route } from "./lib/client.svelte";
+import { route, shell } from "./lib/client.svelte";
 import { askEarly, firstOf, readCopy } from "./lib/early";
 import { showPresses } from "./lib/pressed";
 import { noStrayCaret } from "./lib/caret";
@@ -41,7 +41,11 @@ askEarly();
 startSender();
 await Promise.all([readCopy(), screen]);
 mount(App, { target: document.getElementById("app")! });
-requestAnimationFrame(() => setTimeout(otherScreens, 0));
+// (and then what the pieces on the screen open on, so that a press shows it: `piece/firstlook.ts`)
+requestAnimationFrame(() => setTimeout(async () => {
+  await otherScreens();
+  if (shell) await import("./lib/piece/firstcover.svelte").then((m) => m.startFirstLooks()).catch((error) => console.warn("Pieces open without their page shown first:", error));
+}, 0));
 // Sound packs chosen in Settings: a download that was going on carried on, new or changed sounds fetched
 // (`soundpacks.svelte.ts`); well after the start, and nothing of it loaded where nothing was chosen.
 if (/"(packs":\["|all":true)/.test(localStorage.getItem("sheeets.soundpacks") ?? "")) {

@@ -451,6 +451,13 @@ export function savedAs(piece: string, is: string, of: string, bars: (number | n
   found.link(is, of, bars);
 }
 
+/** A piece's markings looked at without opening it (`piece/firstlook.ts`): the object its screen will have. */
+export function heldMarkings(piece: string): Markings {
+  let found = opened.get(piece);
+  if (!found) { found = new Markings(piece, keeper); opened.set(piece, found); }
+  return found;
+}
+
 /** The markings of a piece for as long as the tab lives: opened again (with
  *  or without a network) they are what they were, history included. */
 export function markingsFor(piece: string, onChange: () => void): Markings {

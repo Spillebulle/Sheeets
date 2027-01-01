@@ -389,6 +389,7 @@ async function forget(): Promise<void> {
   forgetUnsent();
   forgetLists();
   forgetPrefs();
+  void import("../piece/firstcover.svelte").then((m) => m.forgetFirstLooks()).catch(() => {});
   await local?.clear(true);
   // (the copy is not in the database this time, and what is there is theirs)
   if (link.footing === "no database" || link.footing === "nothing") try { indexedDB.deleteDatabase("sheeets"); } catch { /* it could not be opened either */ }

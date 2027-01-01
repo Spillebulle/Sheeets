@@ -954,6 +954,8 @@
   // The stand's presses come from the page box (`PageStack`'s), and are left
   // alone while it is the desk's: two handlers must not act on one press
   // (carried from Task 8).
+  // (a press kept while the piece opened is given on by hand, `firstcover.svelte.ts`: its finger may be up by then)
+  const capture = (box: HTMLElement | null | undefined, id: number) => { try { box?.setPointerCapture?.(id); } catch { /* the pointer is gone */ } };
   function onpointerdown(e: PointerEvent) {
     settleTurn();
     if (!active) return;
@@ -965,7 +967,7 @@
       if (touches.size === 2 && !penDown && !half && !writing && stage) {
         if (drag?.kind === "gesture" && drag.follows) { stack?.release(screen); stack?.release(screen + drag.follows); }
         cancelWork();
-        box?.setPointerCapture?.(e.pointerId);
+        capture(box, e.pointerId);
         const { middle, apart } = fingers();
         pinch = { from: middle, apart, was: zoom };
         return;
@@ -988,7 +990,7 @@
     if (penPicksUp(e.pointerType, tool, canDraw)) flushSync(() => { overTools = true; startAnnotating("pen"); });
     const drawing = tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger);
     const loc = drawing ? locate(e.clientX, e.clientY) : null;
-    box?.setPointerCapture?.(e.pointerId);
+    capture(box, e.pointerId);
     if (!drawing || !loc) {
       // Anything that does not draw turns the page, as it does while reading.
       drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
@@ -1368,7 +1370,7 @@
     {#if entries.loading}
       <p class="gate">Opening…</p>
     {:else if entries.fatal}
-      <div class="gate"><p class="error">{entries.fatal}</p><button class="vbtn solid" onclick={close}>Back</button></div>
+      <div class="gate" data-fatal><p class="error">{entries.fatal}</p><button class="vbtn solid" onclick={close}>Back</button></div>
     {:else}
       {@render children()}
       {#if foldShown}<div class="fold" class:trying={!half} aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
