@@ -23594,3 +23594,52 @@ Measured on the PC at x4 (an invented part, 420 bars, a pen stroke in each), ms:
 
 So the first page waits for its markings, about 80 ms at x4 in the two middle rows, and page
 and markings together are there sooner than they were. Not measured on the tablet yet.
+## A piece opened: its page in the frame of the press (2027-01-01)
+
+The owner: "When I click on one I want it to open as fast as possible", and markings never after their page.
+Opening was 480-690 ms on the PC at x6 for a piece opened before and 700-1,600 after a start of the app: the
+screen made (100), the piece's row and its first page read (150-250), the stand built (80-160), the picture made
+(60-230). No step of it can go, so it is the other way round: the page is got ready before the press, the press
+only moves it in, and the piece's screen is built under it.
+
+- `lib/piece/firstlook.ts` works out what the first page is (`plan`): which page, which drawing of it on this
+  device, where it stands, how large its picture is, what its markings are placed by. Null wherever any of that is
+  not certain, and the piece opens as it did: a reading with edits not sent, a set list with two pages side by
+  side, a bar that is on another page by now, no picture of that size, markings not known, or staves in the picture
+  that are not those the server lists. A piece left on its original, or never read, is planned from its row and the
+  picture of the original alone (`scanpic.ts` paints it as `ScanLeaf` does).
+- `lib/piece/firstcover.svelte.ts` says when. In quiet moments the pieces on the screen and the last six opened are
+  planned (24 at most) and the likeliest pictures held, up to `KEPT_BYTES`, what Play itself holds (55 MB, six
+  pages of the tablet); the next ones' lie packed in the picture worker, 0.2 MB each. All are let go as a piece
+  opens and as the app is put away. A scroll ends the round. Finger down: the page is laid beside the screen, two
+  frames later. Lift: an animation that stands ready moves it in, which is the compositor's work alone.
+- Whether a plan still holds is told without reading (`Plan.still`): `Local.stands` gives for each kept answer an
+  object that is another once the answer is written anew, doubted, or has a change on its way into it; settings,
+  bookmark and unsent edits are compared as the text they are kept as. Reading the row and index again at the
+  finger took 170-650 ms at x6.
+- What is pressed on the page while the screen is built is kept and given to the stand, in order, once its page is
+  there with its markings: a turn, a tap, a pen's stroke, also one that is under way at the change.
+
+Figures, PC at x6, from the lift of the finger to the page with its markings (`cover.mjs`, 420 pen strokes):
+
+| | before | now |
+|---|---|---|
+| a reading, after a start of the app | 700-1,600 | 7-73 |
+| a reading, opened before | 480-690 | 7-17 |
+| an original, 60 strokes | not measured | 1-78 |
+| from a set list | not measured | 5-52 |
+
+The page shown and the stand's after it are the same picture to the last pixel (2,304,000 points, 0 differ; a reading
+and an original). The stand itself is there 220-1,300 ms after the press: a turn pressed sooner waits for it.
+**Not measured on the tablet yet.**
+
+Two things that cost time to find:
+
+- The round in quiet moments did nothing at first, and every figure looked like "not ready in time": it asked for
+  `.piece` to see whether a piece was open, and a row of the library is a `.piece` too.
+- **A timer set as a finger lands is held back by the browser, 180 ms here**, while it waits to see whether the finger
+  will scroll. Work that must be done while the finger is down goes in `requestAnimationFrame`, never behind
+  `setTimeout` (so not `afterFrame`).
+
+`localStorage["sheeets.first-look"] = "off"` opens pieces the old way, to measure against.
+
