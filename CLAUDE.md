@@ -383,13 +383,31 @@ read differently, while all 90 bars they agreed on were right. So:
 - **A file of several printed parts is read as the parts it holds**
   (`several_parts.read`, in front of both readers, 2026-12-31; `NOTES.md`,
   "Several printed parts in one file"). `sheets` cuts a sheet of cards or of
-  two facing pages and leaves out a card printed twice; `printed_parts.split`
-  tells from the heads of the pages where another part begins; each is read on
-  its own and they stand under one another from their own bar 1, the shorter
-  filled with empty bars, all of it said (`several-parts`, `sheet-cut`). Only
-  then does a page's span in the sidecar carry `part` (and `box`): look a bar
-  up through `page_spans`, never by its index alone. A file of one part goes to
-  the reader with the very arguments it came with.
+  two facing pages; a part printed twice is in the reading once, its other
+  print a second reading of it (`beside`). `printed_parts.split` tells from the
+  heads of the pages where another part begins; each is read on its own and
+  they stand under one another, each from the bar its own page prints, filled
+  at its ends only with bars whose ids begin `filled-`, all of it said
+  (`several-parts`, `sheet-cut`, `part-begins-later`). Only then does a page's
+  span in the sidecar carry `part` (and `box`): look a bar up through
+  `page_spans`, never by its index alone. `printed_parts` in the sidecar, and
+  the same in the MusicXML (`sheeets-printed-parts`), is agreed with the app:
+  every part id in exactly one entry, in the order printed. One staff stays one
+  part however many instruments it names. A file of one part goes to the
+  reader with the very arguments it came with.
+- **The ink is the witness for what the first engine has no class for**
+  (2026-12-31; `NOTES.md`, from "Rests of many bars that were lost" on). Each
+  of these looks at the picture itself, between barlines the reading kept, and
+  writes only what stands there: `rest_cells` and `rest_signs` (a thick line,
+  or the old block signs), `rest_run_in` (a long rest run into the bar of music
+  beside it: 34 on 25 of 153 pieces, silent), `repeat_shape` and `sign_bars`,
+  `slashes`, `waved`, `octave_ink` (a pedal mark is not an 8vb), `drum_clef`.
+  A shape rule is tried on every allowed piece and every find looked at before
+  it may write. A bar put in gets an id that begins `witness.PUT_IN`, and every
+  doubt, movement, word and page span moves with it (`two_engines.bars_put_in`).
+- **One unread count may be solved for, never a read one changed**
+  (`rest_by_marks`, as `reconcile` does with the lines' numbers): three boxed
+  bar numbers or more after it agree, all before it right.
 - **One review order over every doubt** (`review.py`, a pure leaf; the sidecar
   carries `review_order`, the API a `rank` per doubt computed at request
   time): bars or a page the file lacks, bars Copisteria read two ways, other
@@ -1534,7 +1552,7 @@ actually writes one.
 | `test_cli.py` | 4 | `inspect` and `extract` from the command line, including the overlay. |
 | `test_book.py` | 8 | Splitting a book of parts by its page headers, using headers as OCR really returned them. |
 | `test_recognize.py` | 30 | The recognition *seam*. No engine ships here, so what is tested is the registry, the protocol and the wiring — plus rejoining the movement files Audiveris writes when it thinks a system is indented, which is where the photograph case lost two thirds of its music. |
-| `test_barnum.py` | 9 | Reading the page's own bar numbers and multi-measure rest counts, and `bars_wanted` arithmetic over them, including boxed numbers printed high and two unnumbered systems split only when the sum is exact. |
+| `test_barnum.py` | 20 | Reading the page's own bar numbers and multi-measure rest counts, and `bars_wanted` arithmetic over them, including boxed numbers printed high and two unnumbered systems split only when the sum is exact. |
 | `test_reconcile.py` | 13 | Which witness is believed where — the printed numbers or the barline count — and the two placement guards. Getting this backwards silently drops bars out of the middle of a part, which is exactly what it did once. |
 | `test_marks.py` | 25 | Rehearsal boxes and the words beside the staff: finding a box by its four strokes, keeping one whose letter cannot be read, the sequence logic, and the vocabulary matcher with the junk readings that broke it. |
 | `test_score_xml.py` | 48 | The biggest file, and the part of retyping that needs no engine at all: joining pages, checking every bar against its time signature, multi-measure rests, spanners, voices, over-long bars, note naming, and LilyPond's own complaints. |
@@ -1547,7 +1565,7 @@ actually writes one.
 | `test_decisions.py` | 8 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
 | `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
 | `test_rhythm.py` | 66 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
-| `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
+| `test_lineup.py` | 21 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_device.py` | 9 | What a device asks for its own sake: a page in the shape of its screen and refused outside sane sizes, a system taller than the page made to fit it, a scan kept without being read and read later, and a piece, a set list or a remark sent twice under one id being one. |
 | `test_one_page.py` | 10 | One page of a score drawn without the rest: the same bars as in the whole drawing, its clef and key stated, no bar lost between two pages however wrong the starts were, and the same drawing from a process of its own. |
@@ -1566,10 +1584,24 @@ actually writes one.
 | `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
 | `test_strokes.py` | 19 | Tremolo strokes counted from the image, on a stem and over or under a whole note: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
 | `test_sheets.py` | 13 | The printed pages on one sheet: framed cards and facing pages cut, a copy told mark for mark, the box a system draws round itself not taken for a card. |
-| `test_printed_parts.py` | 14 | Where one printed part ends and the next begins, from the heads of the pages: another name with a title, the title block again, another number; a movement's heading, an instrument over the first bar and "wooden mallets" are none of these. |
-| `test_several_parts.py` | 8 | A file of several printed parts read part by part and set under one another, a card printed twice a part each time, one part's failure not costing the others, and an ordinary file handed on untouched. |
+| `test_printed_parts.py` | 18 | Where one printed part ends and the next begins, from the heads of the pages: another name with a title, the title block again, another number; a movement's heading, an instrument over the first bar and "wooden mallets" are none of these. |
+| `test_several_parts.py` | 12 | A file of several printed parts read part by part and set under one another, a part printed twice in it once, a part that begins on a later page numbered from there, one part's failure not costing the others, and an ordinary file handed on untouched. |
 | `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
+| `test_rest_cells.py` | 12 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said. |
+| `test_rest_signs.py` | 10 | The old rest signs counted by what they are, on worn copies too. |
+| `test_rest_run_in.py` | 11 | A long rest the engine ran into the bar of music beside it put in as its own, the notes kept; not where the heads differ or the drawing was there first; words go with their bar; a leaning line. |
+| `test_rest_by_marks.py` | 5 | An unread rest's length from three or more boxed bar numbers after it, and every reason not to. |
+| `test_waved.py` | 8 | A roll or trill drawn as a wavy line written on the notes it stands over. |
+| `test_digits.py` | 26 | A music font's digits told by shape, the second witness for a count. |
+| `test_repeat_shape.py` | 12 | The one-bar repeat sign and the signs on a barline known by their ink. |
+| `test_sign_bars.py` | 9 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
+| `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
+| `test_octave_ink.py` | 7 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb. |
+| `test_one_staff.py` | 5 | A staff the engine found twice is one. |
+| `test_drum_clef.py` | 3 | A percussion clef known by its shape, boxed as a barline. |
+| `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |
+| `test_begins_again.py` | 4 | Bar numbers beginning again at a headed movement, only behind the switch. |
 | `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
