@@ -46,7 +46,7 @@ export type PageIndex = {
   whose?: number[]; sheets?: { staff: number; numbers?: (string | null)[] }[];
 };
 
-export type ScoreView = { surface: "score"; version: string; index: PageIndex; maps: Record<string, (number | null)[]> };
+export type ScoreView = { surface: "score"; version: string; index: PageIndex; maps: Record<string, (number | null | undefined)[]> };
 export type ScanView = { surface: "scan" };
 export type View = ScoreView | ScanView;
 
@@ -120,6 +120,13 @@ export function placeIn(view: ScoreView, anchor: ScoreAnchor): { measure: number
 /** The bar alone. */
 export function barIn(view: ScoreView, anchor: ScoreAnchor): number | null {
   return placeIn(view, anchor)?.measure ?? null;
+}
+
+/** Whether nothing is known of where an anchor's bar is in the version shown, not even that it is gone. */
+export function untold(view: ScoreView, anchor: Anchor): boolean {
+  if (anchor.surface !== "score" || anchor.version === view.version) return false;
+  const own = view.maps[`${anchor.version}/${anchor.staff}`];
+  return (own ? own[2 * anchor.measure + 1] : view.maps[anchor.version]?.[anchor.measure]) === undefined;
 }
 
 /** Where an anchor is on the pages shown, or null where it has no place
@@ -290,6 +297,22 @@ export function spanBetween(view: View, page: number, x1: number, y1: number, x2
   if (!anchor || !to) return null;
   const unit = unitOf(view);
   return { ...like, kind: "span", id: newId(), anchor, to, d: [round((x2 - x1) / unit), round((y2 - y1) / unit)] };
+}
+
+/** Where a marking is put on a page, as fractions of its width ((x2, y2): a span's far end), and the unit its shape was drawn in. */
+export type Put = { m: Marking; page: number; x: number; y: number; x2: number; y2: number; unit: number };
+
+/** A marking put at a place is anchored there, and keeps its name.  Null where no bar is known on that page.
+ *  A stroke drawn in another unit (the page's staves were not known yet) is the size it was seen in. */
+export function anchored({ m, page, x, y, x2, y2, unit }: Put, view: View): Marking | null {
+  if (m.kind === "span") {
+    const made = spanBetween(view, page, x, y, x2, y2, m);
+    return made && { ...made, id: m.id };
+  }
+  const anchor = anchorAt(view, page, x, y), k = unit / unitOf(view);
+  if (!anchor) return null;
+  if (m.kind !== "ink" || Math.abs(k - 1) < 1e-6) return { ...m, anchor };
+  return { ...m, anchor, width: m.width * k, points: m.points.map((v, i) => (i % 3 === 2 ? v : Math.round(v * k * 1e4) / 1e4)) };
 }
 
 /** The page a bar is on, for "go to bar": by its place in the file. */

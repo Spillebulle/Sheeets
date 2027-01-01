@@ -3,7 +3,7 @@
 // In a browser none of this starts and every request goes straight out.
 import { Api } from "../api";
 import { api, desk, route, server, session, shell, signOut, way } from "../client.svelte";
-import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
+import { keepMarkingsIn, markingsKept, nothingKept, type Kept, type Seen } from "../markstore";
 import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/sender.svelte";
 import { forgetPrefs, loadPrefs } from "../prefstore";
 import { forgetLists, sendLists } from "../listkeep";
@@ -88,7 +88,7 @@ async function openMarks(from: Shelf): Promise<void> {
     load: (piece) => marks.get(piece) ?? { pending: [], refused: [] },
     save: (piece, kept) => {
       const plain = JSON.parse(JSON.stringify(kept)) as Kept;
-      const none = !kept.pending.length && !kept.refused.length;
+      const none = nothingKept(kept);
       if (none) marks.delete(piece); else marks.set(piece, plain);
       (none ? from.del("pending", piece) : from.put("pending", piece, plain)).catch((e) => { link.trouble = (e as Error).message; });
       tally();
@@ -169,10 +169,10 @@ export async function startCopy(first: string[] = []): Promise<void> {
   setInterval(() => {
     if (!local || !session.token) return;
     // (put away with nothing to send: asked when it is back, above)
-    if (document.visibilityState === "hidden" && !local.waiting && !marks.size) return;
+    if (document.visibilityState === "hidden" && !local.waiting && !drawn()) return;
     if (!local.online) local.check();
     else if (local.waiting) local.flush();
-    else if (marks.size) sendMarks();
+    else if (drawn()) sendMarks();
   }, CHECK);
   setInterval(() => soon(0), LOOK);
   for (const kind of ["pointerdown", "keydown", "wheel"]) addEventListener(kind, () => { busyAt = Date.now(); }, { capture: true, passive: true });
@@ -239,6 +239,8 @@ const signals: Calm = {
   eager: () => eager,
 };
 
+/** Whether anything drawn waits to be sent (what else is kept beside it waits for the piece to be opened). */
+const drawn = (): boolean => [...marks.values()].some((k) => k.pending.length || k.refused.length);
 /** The markings of every piece, whichever is open, and the viewer's settings. */
 async function sendMarks(): Promise<void> {
   for (const [piece, kept] of [...marks]) {

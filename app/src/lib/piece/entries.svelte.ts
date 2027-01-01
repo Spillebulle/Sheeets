@@ -24,7 +24,7 @@ import { desk, shell } from "../client.svelte";
 import { barsOf } from "../doubts";
 import { flat, type Op } from "../editor";
 import { storedIn } from "./papers";
-import { Markings, markingsFor, marksSender } from "../markstore";
+import { Markings, markingsFor, marksSender, savedAs } from "../markstore";
 import { printAddress } from "../desk";
 import { between } from "../quiet";
 import { shapeSeen } from "../offline/link.svelte";
@@ -226,7 +226,8 @@ export class Entries {
     // Edits kept from last time are drawn on the version they were made on
     // (a batch sent since is in it again), so the drawing is what was left.
     const on = this.editsOf(pieceId)?.on ?? versionId;
-    return new Drawing({ desk, kept: await keptOnce(), version: on, unsent: () => this.editsOf(pieceId)?.ops ?? [], view: viewOf(print), opens, fills: shell && !this.older });
+    return new Drawing({ desk, kept: await keptOnce(), version: on, unsent: () => this.editsOf(pieceId)?.ops ?? [], view: viewOf(print), opens, fills: shell && !this.older,
+      ...(this.older ? {} : { savedAs: (is: string, of: string, bars: (number | null)[] | null) => savedAs(pieceId, is, of, bars) }) });
   }
 
   /** How many pages a version has in an entry's print, from its index. */

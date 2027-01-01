@@ -46,16 +46,16 @@ beforeEach(() => { desk = fakeDesk(); unsent = []; });
 const made: Drawing[] = [];
 afterEach(() => { off["no-kept"] = false; off["server-draws"] = false; made.splice(0).forEach((d) => d.close()); });
 
-function drawing(deps: { kept?: KeptStore; version?: string; opens?: boolean; againQuiet?: number } = {}) {
+function drawing(deps: { kept?: KeptStore; version?: string; opens?: boolean; againQuiet?: number; savedAs?: (is: string, of: string, bars: (number | null)[] | null) => void } = {}) {
   const d = new Drawing({ desk: desk as unknown as DeskLike, kept: deps.kept ?? memoryStore(), version: deps.version ?? "v1",
-    unsent: () => unsent, view: {}, opens: deps.opens, againQuiet: deps.againQuiet ?? 0 });
+    unsent: () => unsent, view: {}, opens: deps.opens, againQuiet: deps.againQuiet ?? 0, savedAs: deps.savedAs });
   made.push(d);
   return d;
 }
 /** Everything asked has been answered: the fakes answer in microtasks. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const settled = async () => { for (let k = 0; k < 6; k++) await settle(); };
-async function drawingWith(pages: number[], deps: { kept?: KeptStore } = {}) {
+async function drawingWith(pages: number[], deps: Parameters<typeof drawing>[0] = {}) {
   const d = drawing(deps);
   d.keepReady(pages);
   await settle();
@@ -573,8 +573,8 @@ describe("which bar is which after a bar was put in and saved", () => {
   const PUT = { op: "insert-bar", part: "P1", measure: 6 } as Op;
   const put = [...identity.slice(0, 7), null, ...identity.slice(7)], through = Array.from({ length: BARS + 1 }, (_, k) => k);
   const page = (n: number, of?: string) => ({ ...pageOf(n, evenStarts, [...put]), ...(of ? { of } : {}) });
-  async function saved(behind = false) {
-    const kept = memoryStore(), d = await drawingWith([1, 2], { kept });
+  async function saved(behind = false, savedAs?: (is: string, of: string, bars: (number | null)[] | null) => void) {
+    const kept = memoryStore(), d = await drawingWith([1, 2], { kept, savedAs });
     unsent = [PUT];
     d.edited(page(1, "v1"));
     unsent = [];
@@ -586,6 +586,17 @@ describe("which bar is which after a bar was put in and saved", () => {
     expect(storedBars(d.now(1)!, "v2")).toEqual(through);
     expect(storedBars(d.now(1)!, "v1")).toEqual(put);
     expect(storedBars(d.now(1)!, "v3").every((b) => b === null)).toBe(true);
+  });
+  it("the markings are told so at once, once a save, and nothing of pages without the last press", async () => {
+    // (they waited for the server to say it, and were gone from Play until then: qa, 2027-01-01)
+    const told: unknown[][] = [];
+    await saved(false, (...said) => told.push(said));
+    expect(told).toEqual([["v2", "v1", put]]);
+    told.length = 0;
+    const { d } = await saved(true, (...said) => told.push(said));
+    expect(told).toEqual([]);
+    d.edited(page(1, "v1"));
+    expect(told).toEqual([["v2", "v1", put]]);
   });
   it("so is one opened again from the device, also where an older app kept it and said nothing of it", async () => {
     const { kept } = await saved();
