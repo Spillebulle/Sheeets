@@ -148,8 +148,9 @@ function arm(hash: string): Arming {
   const one: Arming = { hash, plan: planNow(hash), come: Promise.resolve(null) };
   arming = one;
   step(one.plan ? "first: asked, known" : "first: asked");
-  // (the frame that answers the finger first: most that land on a list are about to move it)
-  const answered = new Promise<void>((go) => { afterFrame(go); });
+  // (the frame that answers the finger first: most that land on a list are about to move it.  In the frame after it, no
+  // timer: the browser holds timers back while a finger is down and may be going to scroll, 180 ms of them, 2027-01-01)
+  const answered = new Promise<void>((go) => { requestAnimationFrame(() => requestAnimationFrame(() => go())); });
   one.come = (async () => {
     if (!one.plan) { const t = await resolve(hash); one.plan = t && await ready(t); step("first: known"); }
     const p = one.plan;
