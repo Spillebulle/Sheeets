@@ -386,6 +386,23 @@ def test_a_dynamic_the_page_does_not_draw_is_taken_out_and_one_it_draws_is_put_i
     assert "does not draw there: p in bar 14" in found[0]["detail"]
 
 
+def test_a_dynamic_drawn_with_a_character_seen_once_is_not_taken_out():
+    """One character for a whole sfz, in a font of its own: one vote gives it
+    no name, and "not known" was taken for "not drawn" (2027-01-01)."""
+    read, bars, count = _page()
+    box = _ink("sfz", 12, 0)
+    bars.append(_bar((0, _dyn("sfz"))))
+    alone = [vector.Glyph("Petrucci", 0xDF, box[0], box[3] - 6, 29.0, box[2])]
+    tree = _score(*bars)
+    _run(tree, count + 1, [*read, ("sfz", 12, box)], drawn=_drawn(read) + alone)
+    assert (12, 0, "sfz") in _held(tree)
+    # A digit is drawn in many places nothing was boxed as a dynamic: that is known enough.
+    more = [vector.Glyph("Petrucci", 0xDF, 200.0 + 90 * k, 20.0, 29.0, 216.0 + 90 * k) for k in range(3)]
+    tree = _score(*bars)
+    _run(tree, count + 1, [*read, ("sfz", 12, box)], drawn=_drawn(read) + alone + more)
+    assert (12, 0, "sfz") not in _held(tree)
+
+
 def test_a_dynamic_read_as_another_is_what_the_page_draws():
     read, bars, count = _page()
     bars.append(_bar((0, _dyn("f"))))
