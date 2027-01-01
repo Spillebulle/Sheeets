@@ -128,7 +128,7 @@
   }
 
   /** The pages with a bar of the number asked for, where there are several such bars: one button each. */
-  const places = $derived.by(() => {
+  const sameNumber = $derived.by(() => {
     const drawing = panel === "goto" && entry?.surface === "score" ? entry.drawing : null, found = drawing ? barsNamed(entry!, gotoBar) : [];
     return found.length > 1 ? [...new Set(found.map((k) => drawing!.pageOf(k)))] : [];
   });
@@ -253,10 +253,10 @@
         {/if}
         <button class="vbtn solid" type="submit">Go</button>
       </form>
-      {#if places.length > 1}
+      {#if sameNumber.length > 1}
         <p class="hint">The numbers begin again in this piece. Bar {gotoBar.trim()} is on these pages:</p>
         <div class="row2 places" data-places>
-          {#each places as page (page)}
+          {#each sameNumber as page (page)}
             <button class="vbtn text" onclick={() => { onjump(leafOf(all, leaf?.entry ?? 0, page)); gotoBar = ""; panel = null; }}>Page {page}</button>
           {/each}
         </div>
