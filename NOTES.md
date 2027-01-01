@@ -23420,3 +23420,12 @@ notes there are a difference. bk-152 is confirmed whole (147 bars), bk-055
 
 Headings: the same line at the head of several parts is asked once
 (`grouped.headings`): 874 -> 726 open over the last readings.
+
+**Clefs with an 8 or a 15** (`confirm._OCTAVE_CLEFS`). 153 more bars said "the clef is not certain": glockenspiel
+and crotales parts under a G clef with a figure over it. The file says the same with `clef-octave-change`, so the
+places on the staff are held against each other as under any clef. In fonts where clef and figure are two
+characters the detector calls both by the one name, so each needs the other beside it. Three parts of one work went from
+12 to 35 bars confirmed of 44, bk-060 from 51 to 77. Over the last readings of 48 drawn pieces, the
+frozen scorer against today's check: confirmed 3,961 -> 4,212, not checked 623 -> 344, contradicted 43 -> 70. 42 of
+the confirmed and 10 fewer contradicted are the small percussion clef of two parts, known since the day before. All 37
+newly contradicted bars are wrong in those readings: 35 the groove of bk-061, one each in bk-019 and bk-060, both asked.

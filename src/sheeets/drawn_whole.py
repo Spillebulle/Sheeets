@@ -49,7 +49,7 @@ _CLEFS = {"percussion": drawn_notes.PERCUSSION}
 
 
 def _clef(name: str) -> frame.Clef:
-    return _CLEFS.get(name) or (name[0], int(name[1]), 0)
+    return _CLEFS.get(name) or (name[0], int(name[1]), int(name[2:] or 0))
 
 
 def _height(name: str, place: int) -> int:

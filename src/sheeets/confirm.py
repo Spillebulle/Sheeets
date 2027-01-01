@@ -54,6 +54,10 @@ _SHARPS, _FLATS = "FCGDAEB", "BEADGCF"
 # The height (an octave is seven) of the middle line under a clef.
 _MIDDLE = {"G2": 4 * 7 + 6, "percussion": 4 * 7 + 6, "F4": 3 * 7 + 1, "F3": 3 * 7 + 3,
            "C3": 4 * 7, "C4": 3 * 7 + 5, "C1": 4 * 7 + 4, "C2": 4 * 7 + 2, "G1": 5 * 7 + 1}
+# A clef with a small 8 or 15 at it, as the detector names it and as it is called here:
+# what is written under it sounds so many octaves off.
+_OCTAVE_CLEFS = {"G2_8a": "G2+1", "G2_15a": "G2+2", "G2_8b": "G2-1", "F4_8b": "F4-1", "F4_8a": "F4+1"}
+_MIDDLE.update({name: _MIDDLE[name[:2]] + 7 * int(name[2:]) for name in _OCTAVE_CLEFS.values()})
 _OCTAVES = ("8", "15", "22")
 _ONE_LINE = 4 * 7 + 2                       # E4, where `one_line` writes the one line
 _ALTER = {"sharp": 1, "flat": -1, "natural": 0, "dsharp": 2, "dflat": -2}
@@ -997,6 +1001,17 @@ def _octave_figure(clef: vector.Glyph, line: ruled.Line, layer: vector.Layer) ->
                for word in words)
 
 
+def _with_figure(mark: vector.Glyph, name: str, clefs: Sequence[vector.Glyph], signs: Signs) -> str | None:
+    """What a character named as a clef with an 8 or a 15 is, here.  In a font
+    where clef and figure are two characters both are called so: each has to
+    have the other beside it, and nothing else, or the clef stands on this
+    line without its figure (or the figure is another's)."""
+    beside = [m for m in clefs if m is not mark and abs(m.x - mark.x) <= 3 * mark.size]
+    alike = [m for m in beside if signs.names[m.key] == signs.names[mark.key] and m.key != mark.key]
+    two = any(key != mark.key and called == signs.names[mark.key] for key, called in signs.names.items())
+    return _OCTAVE_CLEFS[name] if len(alike) == len(beside) == int(two) else None
+
+
 def _metronome(head: Head, layer: vector.Layer, space: float) -> bool:
     """The note of a tempo mark: an equals sign stands right of it."""
     return any(g.text == "=" and 0 < g.x - head.mark.x <= 6 * space
@@ -1113,6 +1128,9 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     for mark in clefs:
         name = signs.names[mark.key].split("_", 1)[1]
         name = "percussion" if name == "perc" else name
+        if name in _OCTAVE_CLEFS:
+            changes.append((mark.x, _with_figure(mark, name, clefs, signs)))
+            continue
         changes.append((mark.x, name if name in _MIDDLE
                         and not _octave_figure(mark, line, layer) else None))
     changes.sort(key=lambda one: one[0])
@@ -1560,7 +1578,7 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
                     clef = sign if sign == "percussion" else \
                         sign + (node.findtext("line") or "").strip()
                     if shift not in ("0", ""):
-                        clef += shift
+                        clef += shift if shift.startswith("-") else f"+{shift}"
                 node = child.find("time")
                 if node is not None:
                     _n, metre = frame._stated(measure)
@@ -2413,9 +2431,13 @@ def check(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Lay
     for row, printed in read(tree, spans, layers, boxes).items():
         part, staff = staves[row]
         held = file_bars(part, staff)
+        after: int | None = None
         base: tuple[int | None, str] = (None, "")       # the last bar with no sign, and what was said of it
         for one in printed:
             what, why = judge(one, held)
+            if one.indices and one.indices[0] != after:     # bars between that no printed bar was given to
+                base = None, ""
+            after = one.indices[-1] + 1 if one.indices else None
             if one.why == AGAIN and len(one.indices) == 1:
                 what, why = _again(one.indices[0], held, *base)
             elif one.why != AMONG:

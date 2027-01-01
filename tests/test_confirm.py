@@ -884,3 +884,48 @@ def test_a_bar_of_only_the_repeat_sign_is_as_sure_as_the_bar_it_repeats():
     assert confirm._again(3, held, 1, confirm.AGREES)[0] == confirm.UNCHECKED      # two bars before: a longer sign
     assert confirm._again(4, held, 1, confirm.AGREES)[0] == confirm.DIFFERS
     assert confirm._again(0, held, None, "")[0] == confirm.UNCHECKED
+
+
+def octave_page(figures=(0, 1, 2)):
+    """The page of these tests in a font whose clef with an 8 over it is two
+    characters, which the detector boxes as one: the figure on the rows named."""
+    out = Drawn()
+    for row, bars in enumerate(((mixed, fours, known), (known, known, known), (mixed, mixed, fours))):
+        out.staff_of(*bars)
+        y = TOP + row * DOWN
+        if row in figures:
+            out.sign(THREE + 1, "clef_G2_8a", LEFT + 8, y - 3 * SPACE, 8.0, 10.0)
+    out.boxes = [("clef_G2_8a" if name == "clef_G2" else name, box) for name, box in out.boxes]
+    return out
+
+
+def octave_up(tree, change="1"):
+    """The same places on the staff under a clef that sounds an octave higher."""
+    for octave in tree.iter("octave"):
+        octave.text = str(int(octave.text) + 1)
+    for clef in tree.iter("clef"):
+        ET.SubElement(clef, "clef-octave-change").text = change
+    return tree
+
+
+def test_a_bar_under_a_clef_with_an_8_is_held_against_the_page():
+    """A glockenspiel's clef: 153 bars of the drawn pieces said "the clef is
+    not certain", most of them under a G clef with an 8 or a 15 over it."""
+    found = held(octave_page(), octave_up(file()))
+    assert [v.what for v in found] == [confirm.AGREES] * 9
+
+
+def test_a_file_an_octave_off_the_clef_drawn_is_not_confirmed():
+    assert not any(v.what == confirm.AGREES for v in held(octave_page(), file()))
+
+
+def test_a_clef_of_two_characters_standing_without_its_figure_is_not_certain():
+    """Clef and figure are called the same: the clef alone is another clef."""
+    from sheeets import vector
+
+    clef, figure = (vector.Glyph(MUSIC, code, x, 0.0, 56.0, x + 20) for code, x in ((1, 10.0), (2, 14.0)))
+    both = confirm.Signs(names={clef.key: "clef_G2_8a", figure.key: "clef_G2_8a"})
+    assert confirm._with_figure(clef, "G2_8a", [clef, figure], both) == "G2+1"
+    assert confirm._with_figure(clef, "G2_8a", [clef], both) is None
+    one = confirm.Signs(names={clef.key: "clef_G2_8a"})             # a font with the two in one character
+    assert confirm._with_figure(clef, "G2_8a", [clef], one) == "G2+1"
