@@ -30,13 +30,19 @@ export type Plan = { piece: string; version: string; room: Size; paper: Prefs["p
   /** What its markings are placed by; null where it has none. */
   view: ScoreView | null; hidden: string[];
   /** What it was worked out from besides the version: another now, and it is not used (`stampOf`). */
-  stamp: string };
+  stamp: string;
+  /** It is still THE page: nothing it was worked out from has been written anew.  Told at once, nothing is read. */
+  still(): boolean };
 /** What an address opens: a piece by itself, or an entry of a set list. */
 export type Target = { piece: string; setlist?: string; cards?: boolean };
 
 export type Deps = {
   /** An answer the device's copy has and can vouch for (`way.kept`). */
   read<T>(path: string): Promise<T | null>;
+  /** What is kept of it this moment, another each time it is written (`way.stands`). */
+  stands(path: string): object | null;
+  /** The settings, the bookmark and the unsent edits of a piece as they are written down. */
+  said(piece: string): string;
   prefs(): AllPrefs | null;
   bookmark(piece: string): Bookmark | null;
   /** Edits not sent yet: the page is drawn with them. */
@@ -52,7 +58,7 @@ export type Deps = {
 /** What a plan hangs on that can be read without waiting. */
 export function stampOf(d: Deps, t: Target): string {
   const room = d.room();
-  return JSON.stringify([d.prefs(), t.setlist ? null : d.bookmark(t.piece), d.bookmark(t.piece)?.surface, d.edits(t.piece), room.width, room.height, d.density()]);
+  return [d.said(t.piece), room.width, room.height, d.density()].join();
 }
 
 /** Near enough to be the same staff: a thousandth of the page's width is a pixel. */
@@ -68,7 +74,9 @@ export async function plan(d: Deps, t: Target): Promise<Plan | null> {
   const stamp = stampOf(d, t), prefs = d.prefs(), edits = d.edits(t.piece);
   // (a page with edits on it is another drawing, whose bars only the editor can name)
   if (!prefs || edits?.ops.length) return null;
-  const row = await d.read<{ current_version_id: string | null }>(`/api/pieces/${t.piece}`), version = row?.current_version_id;
+  const rowPath = `/api/pieces/${t.piece}`, rowStands = d.stands(rowPath);
+  if (!rowStands) return null;
+  const row = await d.read<{ current_version_id: string | null }>(rowPath), version = row?.current_version_id;
   if (!version || (edits && edits.on !== version)) return null;
   const values = inForce(prefs, t.setlist ?? null, t.piece).values, mark = d.bookmark(t.piece);
   const surface = values.surface === "last" ? mark?.surface ?? "score" : values.surface;
@@ -76,7 +84,7 @@ export async function plan(d: Deps, t: Target): Promise<Plan | null> {
   const room = d.room(), two = values.two && room.width > room.height && values.fit === "page";
   if (t.setlist && two) return null;                // (beside it may stand another piece's card)
   const print = printOf(values, placeOf(values, room.width, room.height)), address = printAddress(viewOf(print)), store = await d.kept();
-  const index = await d.read<PageIndex>(indexPath(version, print));
+  const listing = indexPath(version, print), listingStands = d.stands(listing), index = await d.read<PageIndex>(listing);
   let page = !t.setlist && mark?.surface === "score" ? mark.page : 1;
   // The bar the player was at says the page, as it does when the piece opens (`Entries.open`).
   if (!t.setlist && mark?.surface === "score" && mark.bar !== null) {
@@ -113,7 +121,8 @@ export async function plan(d: Deps, t: Target): Promise<Plan | null> {
       view = { surface: "score", version, index: { ...index, width: 1, height: out[0].aspect, unit: glanced[0].staves!.unit, boxes, numbers: [] }, maps: {} };
     }
   }
-  const made: Plan = { piece: t.piece, version, room, paper: values.paper, surround: surroundOf(values), pages: out, view, hidden: (t.setlist ? d.bookmark(t.piece) : mark)?.hidden ?? [], stamp };
+  const made: Plan = { piece: t.piece, version, room, paper: values.paper, surround: surroundOf(values), pages: out, view, hidden: (t.setlist ? d.bookmark(t.piece) : mark)?.hidden ?? [], stamp,
+    still: () => d.stands(rowPath) === rowStands && d.stands(listing) === listingStands && stampOf(d, t) === stamp && pages.every((p, k) => store.idOf(pageKey(version, address, p)) === ids[k]) };
   return itemsOf(made, marks) ? made : null;
 }
 

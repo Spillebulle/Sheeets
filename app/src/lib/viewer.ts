@@ -256,6 +256,9 @@ export function loadBookmark(piece: string): Bookmark | null {
   return null;
 }
 
+/** The same as it is written down. */
+export function bookmarkText(piece: string): string | null { try { return localStorage.getItem(BOOKMARK + piece); } catch { return null; } }
+
 export function saveBookmark(piece: string, bookmark: Bookmark): void {
   try { localStorage.setItem(BOOKMARK + piece, JSON.stringify(bookmark)); } catch { /* this visit only */ }
 }

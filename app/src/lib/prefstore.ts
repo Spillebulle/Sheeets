@@ -87,6 +87,9 @@ export function keptPrefs(keeper: Keeper = browserKeeper): AllPrefs | null {
   return all;
 }
 
+/** The same as it is written down: another text, other settings. */
+export const prefsText = (keeper: Keeper = browserKeeper): string => `${keeper.get(CACHE)}${keeper.get(UNSENT)}`;
+
 /** Somebody signed out: the next person's pieces do not open in these. */
 export function forgetPrefs(): void {
   try { localStorage.removeItem(CACHE); } catch { /* storage blocked */ }

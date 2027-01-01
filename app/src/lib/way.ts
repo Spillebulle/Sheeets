@@ -6,6 +6,10 @@ export const way = {
   /** What the app's copy has kept of an answer and can vouch for; none in a
    *  browser, which has no copy (`lib/first.ts`). */
   kept: async (_path: string): Promise<Response | null> => null,
+  /** The same told without waiting, and without the answer: a thing that is
+   *  another each time the answer is written; null where there is none that can
+   *  be trusted this moment. */
+  stands: (_path: string): object | null => null,
   forget: async (): Promise<void> => {},
   entered: (): void => {},
 };

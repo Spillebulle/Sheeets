@@ -5,6 +5,7 @@
   import MarkCanvas from "../viewer/MarkCanvas.svelte";
   import { emptyCanvas, putPicture } from "../../lib/piece/pictures";
   import type { Plan } from "../../lib/piece/firstlook";
+  import { step } from "../../lib/timing";
   import type { Placed } from "../../lib/marks";
 
   let { plan, bitmaps, items, on }: { plan: Plan; bitmaps: ImageBitmap[]; items: Placed[][];
@@ -12,7 +13,7 @@
     on: { state: "aside" | "in" | "caught"; laid: number } } = $props();
   const picture = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => {
     let here = true;
-    void putPicture(canvas, bitmap, () => here).then(() => { on.laid += 1; }, () => {});
+    void putPicture(canvas, bitmap, () => here).then(() => { on.laid += 1; step("first: laid"); }, () => {});
     return { destroy() { here = false; emptyCanvas(canvas); } };
   };
 </script>

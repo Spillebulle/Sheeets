@@ -78,6 +78,8 @@ export class Local {
   private sending: Promise<void> | null = null;
   private checking: Promise<boolean> | null = null;
   private turn: Promise<unknown> = Promise.resolve();
+  /** Changes still on their way into the copy. */
+  private turning = 0;
 
   constructor(private shelf: Shelf, private network: Fetcher, private base: () => string,
     private token: () => string | null,
@@ -121,6 +123,10 @@ export class Local {
   has(path: string): boolean { return this.listed.has(path); }
   /** Here, and nothing said here since can have changed it. */
   trusts(path: string): boolean { const row = this.listed.get(path); return !!row && !row.doubt; }
+  /** What is kept of it, as it stands this moment: another object each time it
+   *  is written; null where it cannot be trusted, and while something said here
+   *  is still on its way into the copy. */
+  stands(path: string): object | null { return !this.turning && this.trusts(path) ? this.listed.get(path)! : null; }
   when(path: string): number { return this.listed.get(path)?.at ?? 0; }
   paths(): string[] { return [...this.listed.keys()]; }
   fact<T>(name: string): Promise<T | undefined> { return this.shelf.get<T>("facts", name); }
@@ -191,10 +197,11 @@ export class Local {
    *  doubtful instead of being written again. */
   private teach(piece: string, says: Record<string, unknown>): Promise<unknown> {
     const path = `/api/pieces/${piece}`;
+    this.turning++;
     const done = this.turn.then(async () => {
       const row = this.keeping ? await this.answers.read<Record<string, unknown>>(path) : undefined;
       if (row) await this.answers.write(path, { ...row, ...says });
-    });
+    }).finally(() => { this.turning--; });
     this.turn = done.catch(() => {});
     return this.turn;
   }
@@ -269,7 +276,8 @@ export class Local {
   /** One at a time: each change reads an answer and writes it back. */
   private here(change: Change): Promise<unknown> {
     this.said++;
-    const done = this.turn.then(() => (this.keeping ? doHere(this.answers, change) : undefined));
+    this.turning++;
+    const done = this.turn.then(() => (this.keeping ? doHere(this.answers, change) : undefined)).finally(() => { this.turning--; });
     this.turn = done.catch(() => {});
     return done;
   }

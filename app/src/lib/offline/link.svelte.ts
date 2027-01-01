@@ -125,6 +125,7 @@ function startOn(first: string[]): Promise<void> {
     setWays({ ahead: (path) => copyApi!.request("GET", path) });
     way.fetch = (input, init) => screens(made, input, init);
     way.kept = (path) => made.atHand(path);
+    way.stands = (path) => made.stands(path);
     way.forget = forget;
     way.entered = () => soon(5000);      // the first look is not at a quarter past
     link.checked = last;
