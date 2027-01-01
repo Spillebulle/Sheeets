@@ -33,6 +33,7 @@
     context.imageSmoothingQuality = "high";
     context.drawImage(image, 0, 0, size.width, size.height);
     drawnFor = `${image.src}/${w}/${h}/${z}`;
+    canvas.parentElement?.removeAttribute("data-bare");         // (what is written on it is not seen before it)
   }
 
   $effect(() => {
@@ -71,7 +72,7 @@
   const handle = $derived(width > 0 ? (11 / (width * closer)) * K : 10);
 </script>
 
-<div class="paper {paper}" data-leaf={leaf} style:width={`${width}px`} style:height={`${height}px`}>
+<div class="paper {paper}" data-leaf={leaf} data-bare data-unmarked={picture && items.length && !marked && wait > 0 ? "" : undefined} style:width={`${width}px`} style:height={`${height}px`}>
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   {#if !picture}
     <p class="wait" class:error={!!problem}>{problem || "Fetching this page…"}</p>
@@ -106,6 +107,7 @@
   .warm canvas { mix-blend-mode: multiply; }
   .night canvas { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
   .marks { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
+  [data-bare] > .marks { visibility: hidden; }
   .wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; text-align: center; padding: 24px;
     color: #6B6E73; font-size: 15px; }
   .wait.error { color: #B3261E; }

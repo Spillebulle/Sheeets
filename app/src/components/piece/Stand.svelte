@@ -39,7 +39,7 @@
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import type { PlayPlace } from "../../lib/piece/handover";
-  import { aheadPages, aspectOf, readyPages } from "../../lib/piece/stack";
+  import { aheadPages, aspectOf, boxesHere, readyPages } from "../../lib/piece/stack";
   import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
   import { paperOf as partOn, soundPath } from "../../lib/piece/papers";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
@@ -184,6 +184,18 @@
     // (kept in a task of its own: it places every marking of the piece again)
     if (got) later(() => { if (!gone && !places.has(p)) places.keep(p, got); });
   }
+  // A page about to be put on the screen, or one whose staves came with its picture: what is written on it is placed
+  // now, so that it is there in the page's own frame.  (Any other waiting page is measured once it is drawn.)
+  const putting_ = new Map<number, () => void>();
+  const puttingOf = (i: number) => {
+    let f = putting_.get(i);
+    if (!f) putting_.set(i, (f = () => {
+      const l = all[i], e = l?.kind === "page" ? pieces[l.entry] : null, p = l?.kind === "page" ? e?.drawing?.now(l.page) : null;
+      if (gone || !e || !p || l?.kind !== "page" || !needsPlaces(e) || (!shown.includes(i) && !boxesHere(p.svg))) return;
+      places.now(e, l.page);
+    }));
+    return f;
+  };
   const later = (work: () => void) => requestAnimationFrame(() => setTimeout(work, 0));
   // Something now needs the places of the pages already drawn (a tool taken up, listening begun).
   $effect(() => {
@@ -316,7 +328,7 @@
     const doubts = same(`d${i}`, doubtsOf(l), rectsEqual);
     const heardNow = heardOn(l);
     const heard = same(`h${i}`, heardNow, (a, b) => a === b || (!!a && !!b && rectsEqual([a], [b])));
-    const out: PageExtras = { size, paper, marks, doubts, heard, onpresented: presentedOf(i) };
+    const out: PageExtras = { size, paper, marks, doubts, heard, onpresented: presentedOf(i), onputting: puttingOf(i) };
     if (e && surfaceOf(e) === "scan") {
       void pictures;
       const path = pathOf(l), got = path ? pictureNow(path) : null;

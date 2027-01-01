@@ -20,6 +20,7 @@ import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
 import { between, whenQuiet } from "../quiet";
 import { pageKey, stateKey, type KeptStore } from "./kept";
+import type { Boxes } from "./stack";
 import { barsOn, originsOf, ownOf, pageWith, paperOf, paperWith, type Laid } from "./papers";
 import { spanText } from "./spans";
 
@@ -240,6 +241,32 @@ export class Drawing {
   }
   /** The picture worker read the page and says which bars it holds. */
   spanIs(page: number, id: string, span: string): void { this.kept.spanIs(this.keyOf(page), id, span); }
+
+  // Where the bars are on a page, by what the device calls its drawing: known with its picture, before
+  // the page itself is read, so that what is written on it is on it from the first frame (`places.svelte.ts`).
+  private staves = new Map<string, Boxes>();
+  /** Counts those that came. */
+  placed = $state(0);
+  stavesAre(id: string, staves: Boxes): void {
+    if (this.staves.has(id)) return;
+    this.staves.set(id, staves);
+    if (!this.telling) { this.telling = true; queueMicrotask(() => { this.telling = false; if (!this.over) this.placed += 1; }); }
+  }
+  private telling = false;
+  stavesOf(page: number): Boxes | null { const id = this.pictureId(page); return (id && this.staves.get(id)) || null; }
+  /** A page there is only a picture of, as far as placing by bar needs one: no drawing, and the staves `stavesOf` has.
+   *  (The same object while nothing about it changed.) */
+  glimpse(page: number): Preview | null {
+    if (this.shown.has(page) || !this.starts.length || !this.stavesOf(page)) return null;
+    const on = barsOn(this.laid, page), id = this.pictureId(page)!, had = this.glimpses.get(page);
+    if (!on) return null;
+    if (had && had.id === id && had.state === this.state && had.starts === this.starts && had.origins === this.origins) return had.as;
+    const own = ownOf(this.laid, page), as = { page, pages: this.pages, svg: "", starts: this.starts, origins: own?.origins ?? this.origins, whose: this.whose, sheets: this.sheets,
+      through: on[1], measures: own?.measures ?? this.origins.length, numbers: own?.numbers ?? [], of: this.version, is: this.state === this.version ? this.version : undefined } as unknown as Preview;
+    this.glimpses.set(page, { id, state: this.state, starts: this.starts, origins: this.origins, as });
+    return as;
+  }
+  private glimpses = new Map<number, { id: string; state: string; starts: number[]; origins: (number | null)[]; as: Preview }>();
 
   /** Edit is on the screen, or Play or Check: what is got ready waits for nobody there. */
   editing(on: boolean): void {

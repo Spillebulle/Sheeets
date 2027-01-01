@@ -111,7 +111,7 @@ export type Span = { first: number; last: number };
 /** What is said about bars, as a colour on them (Check). */
 export type Tone = "good" | "critical" | "unclear" | "doubt" | null;
 
-type Boxes = { boxes: PageIndex["boxes"]; unit: number };
+export type Boxes = { boxes: PageIndex["boxes"]; unit: number };
 const LINE = /\sd="M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/;
 const TAG = /<(\/?)(svg|g|path)\b([^>]*?)(\/?)>/g;
 const attr = (tag: string, name: string): string | null => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
@@ -134,6 +134,14 @@ export function forgetBoxes(): void { worked.clear(); kept = 24; }
  * view box, its margin added, lengths in page widths.  Null for a drawing
  * with no page view box.
  */
+/** Worked out elsewhere (the picture worker, with the page's picture): not again here. */
+export function boxesKnown(svg: string, got: Boxes | null): void {
+  if (worked.has(svg)) return;
+  worked.set(svg, got);
+  while (worked.size > kept) worked.delete(worked.keys().next().value!);
+}
+/** Whether a page's staves are here without working them out. */
+export const boxesHere = (svg: string): boolean => worked.has(svg);
 export function svgBoxes(svg: string, page: number): Boxes | null {
   const had = worked.get(svg);
   if (had !== undefined) {

@@ -483,6 +483,16 @@ describe("pages an edit did not touch", () => {
     await saving;
     expect(d.pictureId(20)).toBe(was(20));
   });
+  it("and so is where their bars are, without the page being read; not of the page edited", async () => {
+    const { kept, d } = await edited(LOCAL, [52]), staves = { boxes: [], unit: 0.01 };
+    for (const p of [6, 20]) d.stavesAre(kept.idOf(pageKey("v1", "page", p))!, staves);
+    await settle();
+    expect(d.placed).toBe(1);                                // (said once for all that came together)
+    expect([d.stavesOf(20), d.stavesOf(6), d.stavesOf(21)]).toEqual([staves, null, null]);
+    const one = d.glimpse(20)!;
+    expect([one.page, one.svg, one.through, d.glimpse(20) === one]).toEqual([20, "", 200, true]);
+    expect([d.glimpse(6), d.glimpse(21)]).toEqual([null, null]);      // (held, and not known)
+  });
   it("one moved, or an edit that may have reached anywhere, is found by none", async () => {
     const { d } = await edited(LOCAL, null);
     expect([d.pictureId(6), d.pictureId(20)]).toEqual([null, null]);

@@ -213,6 +213,27 @@ describe("the page stack", () => {
     forgetPictures();
   });
 
+  it("a page flicked past has its markings on it, in the frame it is shown in", async () => {
+    // (they came 200 ms after the last turn, with the page itself: the owner, 2027-01-01)
+    const ctx = new Proxy({}, { get: (_, n) => (n === "getTransform" ? () => ({ a: 1 }) : n === "transferFromImageBitmap" ? undefined : () => {}), set: () => true });
+    vi.stubGlobal("Path2D", class {});
+    const get = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    const whole = { width: 700, height: 990, close() {} } as ImageBitmap;
+    const drawing = { now: preview, keepReady: () => {}, pictureId: (p: number) => `i${p}` } as unknown as Drawing;
+    const pen = { m: { id: "a", kind: "ink", tool: "pen", layer: "mine", colour: "blue", width: 0.1, points: [0, 0, 0.5, 1, 1, 0.5] }, page: 1, x: 0.1, y: 0.1, unit: 0.02, x2: 0.1, y2: 0.1 };
+    const marks = { items: Array(40).fill(pen), hide: null, ghost: [], live: null, picked: null } as unknown as PageExtras["marks"];
+    const s = stack({ drawing, perPage: () => ({ ...plain(), marks }) });
+    await afterTurn();
+    const { width, height } = pictureSize(parseInt(s.target.querySelector<HTMLElement>(".spot.seen")!.style.width), aspectOf(preview(5)!.svg) ?? 1.414, 1);
+    for (const p of [6, 7, 8]) keepBitmap(`#i${p}`, width, height, whole);
+    s.props.screen += 1; flushSync();
+    s.props.screen += 1; flushSync();
+    await null;
+    const paper = s.target.querySelector<HTMLElement>(".spot.seen .paper.waiting")!;
+    expect([paper.dataset.music, paper.querySelector<HTMLElement>(".drawn")?.dataset.whole, paper.hasAttribute("data-bare")]).toEqual(["whole", "1", false]);
+    forgetPictures(); get.mockRestore(); vi.unstubAllGlobals();
+  });
+
   it("changing to the desk and back mounts nothing and draws nothing", async () => {
     const s = stack({ desk: 5 });
     await afterTurn();                                      // the neighbours are built two frames on

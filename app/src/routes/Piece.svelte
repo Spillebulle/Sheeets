@@ -38,6 +38,7 @@
   import { Editing } from "../lib/piece/editing.svelte";
   import type { Entry } from "../lib/piece/entries.svelte";
   import { forgetPictures } from "../lib/piece/pictures";
+  import { forgetMarks } from "../lib/markpics";
   import { letPicturesGo, warmPictures } from "../lib/piece/flatpic";
   import { BarBoxes } from "../lib/piece/barboxes.svelte";
   import { forgetBoxes, keepBoxesFor, spannedOf, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
@@ -131,7 +132,7 @@
     editing.close(); entries.close();
     for (const c of checks.values()) { c.checking.close(); c.scans.close(); }
     // (the stand's pictures kept for a turn back, about 54 MB: carried from Task 12)
-    forgetPictures(); letPicturesGo(); forgetBoxes();
+    forgetPictures(); forgetMarks(); letPicturesGo(); forgetBoxes();
   });
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
 

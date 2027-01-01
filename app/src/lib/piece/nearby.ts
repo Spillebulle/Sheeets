@@ -20,11 +20,11 @@
 // A page is got ready by its name on the device (version, edits, print, page)
 // and its picture kept by the drawing's own text (`picshelf.ts`).
 import { pictureSize } from "../pages";
-import { aspectOf } from "./stack";
+import { aspectOf, type Boxes } from "./stack";
 import type { Drawing } from "./drawing.svelte";
 
 type Bitmap = ImageBitmap;
-export type Near = { drawing: Pick<Drawing, "bring" | "now" | "keyOf" | "onDevice" | "isFresh" | "pictureId" | "spanIs">; page: number;
+export type Near = { drawing: Pick<Drawing, "bring" | "now" | "keyOf" | "onDevice" | "isFresh" | "pictureId" | "spanIs"> & Partial<Pick<Drawing, "stavesAre">>; page: number;
   /** Its width on the stand, from its shape. */
   width: (aspect: number) => number };
 /** `by`: how many screens on it is, the way the pages are turned; 0 the one shown. */
@@ -42,12 +42,12 @@ export type Hands = {
   has(name: string, width: number, height: number): boolean;
   make(svg: string, width: number, height: number): Promise<Bitmap | null> | null;
   /** A finished picture kept on the device, found by its name alone. */
-  whole(id: string, width: number, height: number): Promise<{ bitmap: Bitmap; span: string } | null>;
+  whole(id: string, width: number, height: number): Promise<{ bitmap: Bitmap; span: string; staves?: Boxes | null } | null>;
   hold(name: string, width: number, height: number, bitmap: Bitmap): void;
   drop(bitmap: Bitmap): void;
-  ready(key: string, id: string, width: number, height: number, aspect: number, how?: "now"): Promise<{ kept: boolean; bitmap: Bitmap | null; aspect?: number; span?: string; refused?: boolean } | null> | null;
+  ready(key: string, id: string, width: number, height: number, aspect: number, how?: "now"): Promise<{ kept: boolean; bitmap: Bitmap | null; aspect?: number; span?: string; staves?: Boxes | null; refused?: boolean } | null> | null;
   /** What the device knows of the pages of these names, those it has pictures of. */
-  glances(ids: string[]): Promise<{ page: string; aspect: number; span: string; sizes: string[] }[]>;
+  glances(ids: string[]): Promise<{ page: string; aspect: number; span: string; sizes: string[]; staves?: Boxes | null }[]>;
   /** Finished pictures taken into the worker's memory, in this order. */
   load(pages: { page: string; size: string }[]): Promise<void>;
   /** Nothing pressed for long and every page ready: only these pictures are held whole.  True where the worker's memory went too. */
@@ -167,6 +167,7 @@ export class Nearby {
       for (const g of got) {
         const of = pages.get(g.page)!;
         of.drawing.spanIs(of.page, g.page, g.span);
+        if (g.staves) of.drawing.stavesAre?.(g.page, g.staves);
         this.aspect = g.aspect;
         this.shapes.set(g.page, g.aspect);
         this.sizes.set(g.page, new Set([...(this.sizes.get(g.page) ?? []), ...g.sizes]));
@@ -198,6 +199,7 @@ export class Nearby {
     const got = await this.hands.whole(id, width, height);
     if (!got) return false;
     of.drawing.spanIs(of.page, id, got.span);
+    if (got.staves) of.drawing.stavesAre?.(id, got.staves);
     if (this.hands.has(nameOf(id, ""), width, height)) { this.hands.drop(got.bitmap); return true; }   // (another look asked too: `drop` leaves the one held)
     if (this.over || of.drawing.pictureId(of.page) !== id) { this.hands.drop(got.bitmap); return false; }
     this.hands.hold(nameOf(id, ""), width, height, got.bitmap);
@@ -239,6 +241,7 @@ export class Nearby {
       const got = await this.hands.ready(key, id, width, height, aspect, how);
       if (!got) return false;
       if (got.span) of.drawing.spanIs(of.page, id, got.span);
+      if (got.staves) of.drawing.stavesAre?.(id, got.staves);
       if (got.kept) {
         this.shapes.set(id, aspect);
         this.sizes.set(id, (this.sizes.get(id) ?? new Set()).add(size));

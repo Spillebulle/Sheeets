@@ -49,6 +49,36 @@ describe("markings placed by bar on a drawing that is written on", () => {
     expect(places.layoutOf(e).pages.get(2)).toBe(before.pages.get(2));
   });
 
+  it("are placed on a page there is only a picture of, whose staves came with it, and stay as its drawing is read", () => {
+    // (flicked by, a page is its kept picture alone: its markings came 200 ms after the last turn, 2027-01-01)
+    const places = new Places(), { e, drawing } = entry(new Map([[1, page(1, SVG1)]]), [stamp(0), stamp(3)]);
+    const only = { ...page(2, ""), through: 4 }, known = new Map([[2, { boxes: staves(0).boxes.map((b, k) => [0, 2 + k, b[2], b[3], b[4], b[5], b[6]]), unit: 0.01 }]]);
+    Object.assign(drawing, { placed: 0, stavesOf: (p: number) => known.get(p) ?? null, glimpse: (p: number) => (p === 2 && !drawing.shown.has(2) && known.has(2) ? only : null) });
+    places.keep(drawing.shown.get(1)!, staves(1));
+    const had = places.layoutOf(e).pages.get(2)!;
+    expect(had.map((p) => p.m.id)).toEqual(["m3"]);
+    drawing.shown = new Map([...drawing.shown, [2, page(2, SVG2)]]);
+    expect(places.layoutOf(e).pages.get(2)).toBe(had);              // (the very list: nothing is painted again)
+    expect(places.has(drawing.shown.get(2)!)).toBe(true);           // nor is the page measured
+  });
+  it("of a page held are placed as soon as its staves come with its picture", () => {
+    const places = new Places(), { e, drawing } = entry(new Map([[1, page(1, SVG1)], [2, page(2, SVG2)]]), [stamp(0)]);
+    const known = new Map<number, ReturnType<typeof staves>>(), more = { placed: 0, stavesOf: (p: number) => known.get(p) ?? null, glimpse: () => null };
+    Object.assign(drawing, more);
+    expect(places.layoutOf(e).pages.get(1)).toBeUndefined();
+    known.set(1, staves(1)); (drawing as unknown as typeof more).placed = 1;
+    expect(places.layoutOf(e).pages.get(1)).toHaveLength(1);
+  });
+  it("of a page just written are not worked out in the press: they stand where they stood", () => {
+    const places = new Places(), one = page(1, SVG1), { e, drawing } = entry(new Map([[1, one]]), [stamp(0)]);
+    places.keep(one, staves(1));
+    places.layoutOf(e);
+    const written = page(1, SVG2);
+    drawing.state = "v/b"; drawing.shown = new Map([[1, written]]);
+    places.now(e, 1);
+    expect(places.has(written)).toBe(false);
+  });
+
   it("are placed again where the page written on turns out to have moved a staff", () => {
     const places = new Places();
     const one = page(1, SVG1), two = page(2, SVG1 + " ");

@@ -93,7 +93,7 @@
     /** Of several printed parts, which of them the chosen bars are in. */
     paper?: number };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false, known = null }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, onputting, ontapbar, ahead = false, soon = false, waiting = false, known = null }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
@@ -107,7 +107,9 @@
     known?: string | null;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
-    onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean, page?: number) => void;
+    onpresented: () => void;
+    /** It goes on now: what is written on it is to be known (`Stand.puttingOf`). */
+    onputting?: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean, page?: number) => void;
   } = $props();
 
   let root: HTMLDivElement | undefined = $state();
@@ -299,6 +301,8 @@
     else if (layer.building) base = null;      // (another page: measured when it is whole, `build`)
     else if (base) later(layer);
     else placesNow();
+    onputting?.();
+    inked();
     shown += 1;
     onpresented();
   }
@@ -504,6 +508,7 @@
    *  Drawn again only when the width is set anew (a zoom settled) or the
    *  screen's density changes (the window moved to a screen of another
    *  scaling: the width in CSS px stays, and the old picture was stretched). */
+  const inked = () => root?.removeAttribute("data-bare");
   function paint(layer: Layer) {
     const target = w, dense = density.now, canvas = layer.el as HTMLCanvasElement, page = preview.page;
     if (!target || (layer.painted === target && layer.dense === dense)) { if (layer.painted) { shown += 1; onpresented(); } return; }
@@ -514,7 +519,8 @@
       layer.making = undefined;
       const began = performance.now();
       const mine = layer.ticket;
-      void putPicture(canvas, had, () => !gone && mine === layer.ticket);
+      onputting?.();
+      void putPicture(canvas, had, () => !gone && mine === layer.ticket).then(inked);
       performance.measure?.("picture kept", { start: began });
       layer.painted = target;
       layer.dense = dense;
@@ -540,7 +546,8 @@
       madeNow();
       if (stale()) return;
       const drawing = performance.now();
-      void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket);
+      onputting?.();
+      void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket).then(inked);
       performance.measure?.("picture painted", { start: drawing });
       performance.measure?.("picture made", { start: began, detail: { page, width: target, aside: true } });
       layer.painted = target;
@@ -565,8 +572,9 @@
       if (ticket === layer.ticket) layer.making = undefined;
       if (stale()) return;
       const drawing = performance.now();
-      if (bitmap) void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket);
-      else { canvas.width = size.width; canvas.height = size.height; canvas.getContext("2d")?.drawImage(made, 0, 0); }
+      onputting?.();
+      if (bitmap) void putPicture(canvas, bitmap, () => !gone && ticket === layer.ticket).then(inked);
+      else { inked(); canvas.width = size.width; canvas.height = size.height; canvas.getContext("2d")?.drawImage(made, 0, 0); }
       emptyCanvas(made);
       performance.measure?.("picture painted", { start: drawing });
       // (which page and width: a trace names the page each picture was for)
@@ -1380,7 +1388,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="page paper {paper}" class:writing={writingLook} class:taps={!edit && !!ontapbar} bind:this={root}
+<div class="page paper {paper}" class:writing={writingLook} class:taps={!edit && !!ontapbar} bind:this={root} data-bare
   style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 

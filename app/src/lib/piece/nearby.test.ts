@@ -137,6 +137,13 @@ describe("getting them ready", () => {
     expect(w.log.slice(0, 3)).toEqual(["glances 2", "whole v1.2", "whole v1.3"]);
     expect(w.log).not.toContain("make v1/2");
   });
+  it("where a page's bars are is handed on with its picture, by the name of its drawing", async () => {
+    const w = world(2, { pictured: [1, 2] }), told: string[] = [], staves = { boxes: [], unit: 0.01 }, glances = w.hands.glances;
+    (w.of(1).drawing as unknown as { stavesAre: (id: string) => void }).stavesAre = (id) => { told.push(id); };
+    w.hands.glances = async (ids) => (await glances(ids)).map((g) => ({ ...g, staves }));
+    await w.near.look(plan1(w, w.nears(1, 2), []));
+    expect(new Set(told)).toEqual(new Set(["v1.1", "v1.2"]));
+  });
   it("asks what the device has of every page as it opens, once, twelve at a time", async () => {
     const w = world(30, { pictured: [] });
     await w.near.look(plan1(w, []));

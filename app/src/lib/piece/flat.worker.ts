@@ -9,7 +9,10 @@
 // into memory as runs (`runs.ts`), out of which a page is had in a few ms.
 import { drawing, facesIn, fontBytes } from "./flat";
 import { onDevice, pictureName, PicShelf, type Shot } from "./picshelf";
-import { aspectOf } from "./stack";
+import { aspectOf, forgetBoxes, svgBoxes, type Boxes } from "./stack";
+import { markSteps, type Fonts as MarkFonts } from "../markcanvas";
+import type { Placed } from "../marks";
+import type { Paper } from "../viewer";
 import type { Body } from "./kept";
 import { fromRuns, runsSize, toRuns } from "./runs";
 import { spanIn, spanText } from "./spans";
@@ -29,8 +32,12 @@ type Glances = { id: number; glances: string[] };
 /** Finished pictures taken into memory, those the device has. */
 type Load = { id: number; load: { page: string; size: string }[] };
 type Tidy = { id: number; tidy: string[] };
-export type Seen = { page: string; aspect: number; span: string; sizes: string[] };
-type Done = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
+/** A page's markings painted, for a page a turn may bring (`markpics.ts`). */
+export type MarksAsk = { items: Placed[]; highlights: boolean; width: number; height: number; K: number; aspect: number; night: boolean; paper?: Paper;
+  fonts: MarkFonts; face: { family: string; url: string } | null };
+type Marks = { id: number; marks: MarksAsk };
+export type Seen = { page: string; aspect: number; span: string; sizes: string[]; staves?: Boxes | null };
+type Done = { id: number; bitmap?: ImageBitmap; glow?: ImageBitmap; staves?: Boxes | null; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
 type Fonts = { add(face: FontFace): void };
 const say = (what: Done, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(what, transfer);
 
@@ -159,8 +166,19 @@ const textureOf = (bytes: ArrayBuffer, width: number, height: number): Promise<I
 const letGo = (canvas: OffscreenCanvas) => { canvas.width = canvas.height = 0; };
 
 /** The picture as it is kept. */
-const shotOf = async (image: ImageData): Promise<Shot> =>
-  ({ full: toRuns(new Uint32Array(image.data.buffer), image.width, image.height)?.buffer ?? await packed(image) });
+const shotOf = async (image: ImageData, staves: Boxes | null): Promise<Shot> =>
+  ({ staves, full: toRuns(new Uint32Array(image.data.buffer), image.width, image.height)?.buffer ?? await packed(image) });
+
+/** Where the bars are on a page, out of its drawing's text (remembered: `svgBoxes`); the page's number is put in by who knows it. */
+let lastStaves: { svg: string; staves: Boxes | null } | null = null;
+function stavesIn(svg: string): Boxes | null {
+  if (lastStaves?.svg === svg) return lastStaves.staves;
+  let staves: Boxes | null = null;
+  try { staves = svgBoxes(svg, 0); } catch { /* worked out where it is shown */ }
+  forgetBoxes();               // (it would keep the drawings' texts)
+  lastStaves = { svg, staves };
+  return staves;
+}
 
 /** Pictures asked for now and not answered: getting others ready waits for them. */
 let urgent = 0;
@@ -174,17 +192,17 @@ async function picture({ id, svg, width, height }: Ask) {
     const began = performance.now();
     name = shelf ? await pictureName(DRAWER, svg, width, height) : "";
     const here = drew.get(name);
-    if (here) { const bitmap = put(here); say({ id, bitmap, kept: true, ms: performance.now() - began }, [bitmap]); return; }
+    if (here) { const bitmap = put(here); say({ id, bitmap, staves: stavesIn(svg), kept: true, ms: performance.now() - began }, [bitmap]); return; }
     const had = name ? await shelf!.get(name) : null;
     if (had) {
       const bitmap = await textureOf(had.full, width, height).catch(() => null);
-      if (bitmap && bitmap.width === width && bitmap.height === height) { say({ id, bitmap, kept: true, ms: performance.now() - began }, [bitmap]); return; }
+      if (bitmap && bitmap.width === width && bitmap.height === height) { say({ id, bitmap, staves: had.staves ?? stavesIn(svg), kept: true, ms: performance.now() - began }, [bitmap]); return; }
       bitmap?.close();
     }
     // (drawn by its name meanwhile: `keep`)
     made = drew.get(name) ?? await drawn(svg, width, height, name, "now");
     const bitmap = put(made);
-    say({ id, bitmap, ms: performance.now() - began }, [bitmap]);
+    say({ id, bitmap, staves: stavesIn(svg), ms: performance.now() - began }, [bitmap]);
   } catch (error) {
     say({ id, refused: error instanceof Error ? error.message : String(error) });
     made = null;
@@ -192,7 +210,7 @@ async function picture({ id, svg, width, height }: Ask) {
     urgent -= 1;
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
-  if (made && name) later(name, made);
+  if (made && name) later(name, made, stavesIn(svg));
 }
 
 // Making the runs is 35 ms of the tablet (WebP was 330), and nothing can be
@@ -203,8 +221,10 @@ async function picture({ id, svg, width, height }: Ask) {
 // each: then the oldest is done at once.
 const DREW = 4;
 const drew = new Map<string, ImageData>();
-function later(name: string, image: ImageData): void {
+const drewStaves = new Map<string, Boxes | null>();
+function later(name: string, image: ImageData, staves: Boxes | null): void {
   drew.set(name, image);
+  drewStaves.set(name, staves);
   if (drew.size > DREW) void one();
   void compress();
 }
@@ -213,11 +233,11 @@ async function one(): Promise<void> {
   if (!next) return;
   const [name, image] = next;
   try {
-    const shot = await shotOf(image);
+    const shot = await shotOf(image, drewStaves.get(name) ?? null);
     const kept = shelf!.put(name, shot);       // (in memory at once: found there from now on)
-    drew.delete(name);
+    drew.delete(name); drewStaves.delete(name);
     await kept;
-  } catch { drew.delete(name); /* drawn again next time */ }
+  } catch { drew.delete(name); drewStaves.delete(name); /* drawn again next time */ }
 }
 let going: Promise<void> = Promise.resolve();
 const compress = (): Promise<void> => (going = going.then(async () => { while (drew.size) { await free(); await one(); } }));
@@ -248,12 +268,12 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
   try {
     await turn();
     const began = performance.now(), size = `${width}x${height}`;
+    const [seen] = shelf ? await shelf.glances([page]) : [null];
     const answer = async (shot: Shot | null, span: string) => {
       const bitmap = how === "now" && shot ? await textureOf(shot.full, width, height) : null;
-      say({ id, kept: true, span, ms: performance.now() - began, ...(bitmap ? { bitmap } : {}) }, bitmap ? [bitmap] : []);
+      say({ id, kept: true, span, staves: shot?.staves ?? seen?.staves, ms: performance.now() - began, ...(bitmap ? { bitmap } : {}) }, bitmap ? [bitmap] : []);
     };
     // (made before: nothing of the page is read)
-    const [seen] = shelf ? await shelf.glances([page]) : [null];
     if (seen && Math.abs(seen.aspect - aspect) > 1e-9) { say({ id, kept: false, aspect: seen.aspect }); return; }
     const called = seen?.names[size];
     if (called && how === "aside" && await shelf!.has(called)) { await answer(null, seen.span); return; }
@@ -265,24 +285,24 @@ async function keep({ id, keep: { key, page, width, height, aspect, how } }: Kee
     // (a page of another shape is another size: asked again with it)
     const own = aspectOf(svg) ?? 1.414;
     if (Math.abs(own - aspect) > 1e-9) { say({ id, kept: false, aspect: own }); return; }
-    const name = await pictureName(DRAWER, svg, width, height);
+    const name = await pictureName(DRAWER, svg, width, height), staves = stavesIn(svg);
     if (how !== "now") await compress();
     let shot = await shelf!.get(name);
     if (!shot && how === "now") {
       const image = drew.get(name) ?? await drawn(svg, width, height, name, "now"), bitmap = put(image);
-      say({ id, kept: true, bitmap, span, ms: performance.now() - began }, [bitmap]);
+      say({ id, kept: true, bitmap, span, staves, ms: performance.now() - began }, [bitmap]);
       // (named first: where its picture is not kept after all, it is made again)
-      void shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
-      later(name, image);
+      void shelf!.glance(page, { aspect: own, span, staves, names: { ...seen?.names, [size]: name } });
+      later(name, image, staves);
       return;
     }
     if (!shot) {
       await turn();
-      shot = await shotOf(await drawn(svg, width, height, name, "aside"));
+      shot = await shotOf(await drawn(svg, width, height, name, "aside"), staves);
       await shelf!.put(name, shot, how === "aside");
     }
-    await shelf!.glance(page, { aspect: own, span, names: { ...seen?.names, [size]: name } });
-    await answer(shot, span);
+    await shelf!.glance(page, { aspect: own, span, staves, names: { ...seen?.names, [size]: name } });
+    await answer({ ...shot, staves }, span);
   } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); } finally {
     if (how === "now") { urgent -= 1; if (!urgent) for (const go of waiting.splice(0)) go(); }
   }
@@ -293,7 +313,7 @@ async function whole({ id, whole: { page, width, height } }: Whole) {
   try {
     const began = performance.now(), [seen] = shelf ? await shelf.glances([page]) : [null], name = seen?.names[`${width}x${height}`];
     const had = name ? await shelf!.get(name) : null, bitmap = had ? await textureOf(had.full, width, height).catch(() => null) : null;
-    if (bitmap && bitmap.width === width && bitmap.height === height) say({ id, bitmap, kept: true, span: seen!.span, ms: performance.now() - began }, [bitmap]);
+    if (bitmap && bitmap.width === width && bitmap.height === height) say({ id, bitmap, kept: true, span: seen!.span, staves: seen!.staves ?? had!.staves, ms: performance.now() - began }, [bitmap]);
     else { bitmap?.close(); say({ id }); }
   } catch { say({ id }); } finally {
     urgent -= 1; quick -= 1;
@@ -306,9 +326,42 @@ async function glances({ id, glances: pages }: Glances) {
   const seen: Seen[] = [];
   try {
     const got = shelf ? await shelf.glances(pages) : [];
-    got.forEach((g, k) => { if (g) seen.push({ page: pages[k], aspect: g.aspect, span: g.span, sizes: Object.keys(g.names) }); });
+    got.forEach((g, k) => { if (g) seen.push({ page: pages[k], aspect: g.aspect, span: g.span, sizes: Object.keys(g.names), staves: g.staves }); });
   } catch { /* those that came */ }
   say({ id, seen });
+}
+
+// A page's markings painted here as the page itself is: 239 of them are 60-75
+// ms of the tablet's main thread at once, and painted there a few at a time
+// they came after their page (the owner, 2027-01-01: "Drawn notes sometimes
+// takes a bit of time to pop up after a page turn").
+let faced: Promise<boolean> | null = null;
+const faceOf = (face: MarksAsk["face"]): Promise<boolean> => (!face ? Promise.resolve(true) : (faced ??= (async () => {
+  // (from its bytes: see `fontBytes`)
+  const got = await fetch(face.url);
+  if (!got.ok) return false;
+  const font = new FontFace(face.family, await got.arrayBuffer(), { weight: "100 900" });
+  await font.load();
+  (self as unknown as { fonts: Fonts }).fonts.add(font);
+  return true;
+})().catch(() => { faced = null; return false; })));
+async function marks({ id, marks: m }: Marks) {
+  quick += 1;
+  try {
+    if (!(await faceOf(m.face))) { say({ id, refused: "the markings' font did not load" }); return; }
+    const pass = (which: "ink" | "highlight"): ImageBitmap => {
+      const canvas = new OffscreenCanvas(m.width, m.height), ctx = canvas.getContext("2d")!;
+      for (const _ of markSteps(ctx, m.items, { K: m.K, sx: m.width / m.K, sy: m.height / (m.K * m.aspect), night: m.night, paper: m.paper, pass: which, fonts: m.fonts })) { /* all */ }
+      const made = canvas.transferToImageBitmap();
+      letGo(canvas);
+      return made;
+    };
+    const bitmap = pass("ink"), glow = m.highlights ? pass("highlight") : undefined;
+    say({ id, bitmap, glow }, glow ? [bitmap, glow] : [bitmap]);
+  } catch (error) { say({ id, refused: error instanceof Error ? error.message : String(error) }); } finally {
+    quick -= 1;
+    if (!quick) for (const go of unquick.splice(0)) go();
+  }
 }
 
 async function load({ id, load: pages }: Load) {
@@ -319,10 +372,11 @@ async function load({ id, load: pages }: Load) {
   say({ id });
 }
 
-self.onmessage = (e: MessageEvent<Ask | Keep | Whole | Glances | Load | Tidy | { let: "go" | "all"; id?: number }>) => {
+self.onmessage = (e: MessageEvent<Ask | Keep | Whole | Glances | Load | Tidy | Marks | { let: "go" | "all"; id?: number }>) => {
   const m = e.data;
-  if ("let" in m) { if (m.let === "go") { shelf?.close(); drew.clear(); } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
+  if ("let" in m) { if (m.let === "go") { shelf?.close(); drew.clear(); drewStaves.clear(); lastStaves = null; } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
   if ("keep" in m) void keep(m);
+  else if ("marks" in m) void marks(m);
   else if ("whole" in m) void whole(m);
   else if ("glances" in m) void glances(m);
   else if ("load" in m) void load(m);

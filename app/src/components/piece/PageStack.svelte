@@ -23,6 +23,8 @@
     heard?: PageRect | null;
     ontapbar?: (bars: Span, staff: number, extend?: boolean, page?: number) => void;
     onpresented?: () => void;
+    /** Its drawing or picture goes on now: what stands on it is to be known. */
+    onputting?: () => void;
     /** A page of the original: its picture, drawn into a canvas, instead of the reading. */
     scan?: { picture: Picture | null; problem?: string };
     /** A set list's card, instead of a page: given the entry it is the card of. */
@@ -85,6 +87,8 @@
   import type { Leaf, Zoom } from "../../lib/viewer";
   import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
+  import MarkCanvas from "../viewer/MarkCanvas.svelte";
+  import { forgetMarks } from "../../lib/markpics";
 
   let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), checkZoom = $bindable(1), checkWidth = $bindable(0),
     perPage, drawingAt = null, onturn, desk: deskPage = null, inset = null, check = false }: {
@@ -403,7 +407,7 @@
   let lookSoon: ReturnType<typeof setTimeout> | undefined;
   // What the graphics chip held is lost: every picture is had again and every page built anew, or they stay white.
   let chip = $state(0);
-  $effect(() => watchChip(() => { forgetPictures(); chip += 1; pictured += 1; }));
+  $effect(() => watchChip(() => { forgetPictures(); forgetMarks(); chip += 1; pictured += 1; }));
   $effect(() => () => { clearTimeout(lookSoon); nearby.stop(); });
   let way: 1 | -1 = 1, lastScreen = -1;
   const farDrawings = $derived(drawingAt ? [...new Set(leaves.map((l, i) => (l.kind === "page" ? drawingAt(i) : null)))].map((d) => (d ? `${idOf(d)}/${d.state}/${d.printed}` : "")).join() : "");
@@ -440,7 +444,7 @@
   const knownAt = (r: Ready, _: Preview): string | null => (r.kind === "page" ? untrack(() => drawingOf(r.leaf)?.pictureId?.(r.page!) ?? null) : null);
   const glanced = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => {
     let on: ImageBitmap | null = null;
-    const put = (now: ImageBitmap) => { if (now === on) return; on = now; void putPicture(canvas, now, () => on === now).catch(() => {}); };
+    const put = (now: ImageBitmap) => { if (now === on) return; on = now; void putPicture(canvas, now, () => on === now).then(() => canvas.parentElement?.removeAttribute("data-bare"), () => {}); };
     put(bitmap);
     return { update: put, destroy() { on = null; emptyCanvas(canvas); } };
   };
@@ -543,7 +547,7 @@
   let ahead: { from: number; ways: Map<1 | -1, Way> } | null = null;
   const STEP_MS = 1000;                     // (a turn with no motion: shown from its first instant, held until let go)
 
-  const undrawn = (els: HTMLElement[]) => els.some((el) => !el.isConnected || el.querySelector('.paper.waiting:not([data-music]), [data-drawn="0"]') || !el.firstElementChild);
+  const undrawn = (els: HTMLElement[]) => els.some((el) => !el.isConnected || el.querySelector('.paper.waiting:not([data-music]), [data-drawn="0"], [data-whole="0"], [data-unmarked]') || !el.firstElementChild);
   /** Make the turns from the screen shown ready.  Asked when nothing is
    *  pressed.  False where a page either side is not drawn yet: ask again. */
   export function prepareTurns(kind: "slide" | "fade" | "none"): boolean {
@@ -748,7 +752,7 @@
         {#if deskPreview}
           <Page bind:this={deskSheet} preview={deskPreview} width={at.width} paper={dex.paper} presentation="dom" ahead={!desk} soon={!!dex.soon}
             edit={dex.edit ?? null} marks={dex.marks ?? null} tones={dex.tones ?? null} doubts={dex.doubts ?? NONE} heard={dex.heard ?? null}
-            onpresented={dex.onpresented ?? noop} ontapbar={dex.ontapbar} />
+            onpresented={dex.onpresented ?? noop} onputting={dex.onputting ?? noop} ontapbar={dex.ontapbar} />
         {:else}
           <div class="paper waiting {dex.paper}" data-page={deskPage.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
         {/if}
@@ -780,10 +784,10 @@
             {@const glance = preview && (g.leaving || built.has(r.leaf)) ? null : glanceAt(r, at)}
             {#if preview && (g.leaving || built.has(r.leaf) || (at.visible && !(quick && (glance || known(r)))))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
-                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} known={knownAt(r, preview)} />
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} onputting={ex.onputting ?? noop} {ontapbar} waiting={!at.visible} known={knownAt(r, preview)} />
             {:else}
               <!-- (its picture while the page is not built, or which page it is: never a bare white page) -->
-              <div class="paper waiting {paper}" data-page={r.page} data-music={glance ? "whole" : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="whole" use:glanced={glance}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
+              <div class="paper waiting {paper}" data-bare data-page={r.page} data-music={glance ? "whole" : undefined} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if glance}<canvas class="whole" use:glanced={glance}></canvas>{#if marks?.items.length}<MarkCanvas items={marks.items} night={paper === "night"} {paper} aspect={at.width > 0 ? at.height / at.width : 1.414} waiting={!at.visible} hide={marks.hide} width={at.width} height={at.height} />{/if}{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
           {/key}

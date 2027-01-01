@@ -10,6 +10,7 @@
 // to change.  The other way round a page that did not change keeps its picture
 // over any number of saves.
 import { pack, unpack } from "../offline/shelf";
+import type { Boxes as Staves } from "./stack";
 
 /** On the device at most, counted as they are in memory (packed for the device
  *  they are about 40 % of it); the one used longest ago goes first.  Some 1,200
@@ -19,14 +20,16 @@ export const ON_DEVICE = 256 * 1024 * 1024;
  *  longer than that the pages used longest ago are read from the device. */
 export const IN_HAND = 32 * 1024 * 1024;
 
-export type Shot = { full: ArrayBuffer };
+/** `staves`: where the bars are on the page (`svgBoxes`), known with its picture, so that what is
+ *  written on it stands on it from its first frame. */
+export type Shot = { full: ArrayBuffer; staves?: Staves | null };
 type Meta = { bytes: number; used: number };
 /** A page's shape and bars, and what its finished pictures are called by their size: kept
  *  under what the store of drawings calls the page's own drawing
  *  (`KeptStore.idOf`), so that a page is shown without its drawing, 0.4 MB of
  *  text, being read, unpacked and hashed first.  That name is another each
  *  time a page is drawn, so an old picture cannot be found by it. */
-export type Glance = { drawer: string; aspect: number; span: string; names: Record<string, string> };
+export type Glance = { drawer: string; aspect: number; span: string; names: Record<string, string>; staves?: Staves | null };
 /** Where they lie on the device. */
 export interface Backing {
   glances(ids: string[]): Promise<(Glance | null)[]>;
@@ -171,7 +174,7 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
     },
     async read(at) {
       const got = (await done((await open()).transaction("pictures").objectStore("pictures").get(at))) as Shot | undefined;
-      return got ? { full: await unpack(got.full) } : null;
+      return got ? { ...got, full: await unpack(got.full) } : null;
     },
     async glances(ids) {
       const s = (await open()).transaction("glances").objectStore("glances");
@@ -188,7 +191,7 @@ export function onDevice(name = "sheeets-pictures"): Backing | null {
       await finished(tx);
     },
     async write(at, shot, meta) {
-      const packed = shot && { full: await pack(shot.full) };
+      const packed = shot && { ...shot, full: await pack(shot.full) };
       const tx = (await open()).transaction(shot ? ["pictures", "meta"] : ["meta"], "readwrite");
       if (packed) tx.objectStore("pictures").put(packed, at);
       tx.objectStore("meta").put({ ...meta }, at);

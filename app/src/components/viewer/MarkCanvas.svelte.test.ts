@@ -52,15 +52,25 @@ describe("a page's markings as a picture", () => {
     expect([painted, wiped]).toEqual([2, 2]);
   });
 
-  it("is painted a few at a time where there are many", () => {
+  // (a few at a time they came after their page: the owner, 2027-01-01)
+  it("is painted whole with a page in sight, however many there are", () => {
     put({});
-    expect(painted).toBe(0);
-    vi.advanceTimersToNextTimer();
-    expect(painted).toBeGreaterThan(0);
-    expect(painted).toBeLessThan(100);
-    vi.advanceTimersByTime(20_000);
     expect(painted).toBe(300);
     expect(wiped).toBe(1);
+    expect(document.querySelector<HTMLElement>(".drawn")!.dataset.whole).toBe("1");
+  });
+
+  it("is finished at once on a page turned to before it was done", () => {
+    const props = $state({ items, aspect: 1.4, width: 800, height: 1120, waiting: true });
+    on = mount(MarkCanvas, { target: document.body, props });
+    flushSync();
+    expect(document.querySelector<HTMLElement>(".drawn")!.dataset.whole).toBe("0");
+    vi.advanceTimersToNextTimer();
+    expect(painted).toBeLessThan(300);
+    props.waiting = false; flushSync();
+    expect(painted).toBe(300);
+    expect(wiped).toBe(1);
+    expect(document.querySelector<HTMLElement>(".drawn")!.dataset.whole).toBe("1");
   });
 
   it("is painted a few at a time on a page waiting for its turn", () => {

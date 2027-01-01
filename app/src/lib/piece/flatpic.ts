@@ -4,9 +4,10 @@
 // has no OffscreenCanvas in workers): the page is then drawn the old way.
 
 import { pictureCoarse, pictureSize } from "../pages";
-import type { Seen } from "./flat.worker";
+import type { MarksAsk, Seen } from "./flat.worker";
+import { boxesKnown, type Boxes } from "./stack";
 
-type Answer = { id: number; bitmap?: ImageBitmap; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
+type Answer = { id: number; bitmap?: ImageBitmap; glow?: ImageBitmap; staves?: Boxes | null; refused?: string; ms?: number; kept?: boolean; aspect?: number; span?: string; seen?: Seen[] };
 
 let worker: Worker | null | undefined;
 let asked = 0;
@@ -204,7 +205,8 @@ export function flatPicture(svg: string, width: number, height: number): Promise
   if (same) return same.come;
   const id = ++asked;
   const come = new Promise<ImageBitmap | null>((done) => {
-    waiting.set(id, (bitmap) => { drawing = drawing.filter((d) => d.id !== id); done(bitmap); });
+    // (where its bars are comes with it: known before the picture is put on)
+    waiting.set(id, (bitmap, a) => { drawing = drawing.filter((d) => d.id !== id); if (bitmap && a?.staves) boxesKnown(svg, a.staves); done(bitmap); });
     out.set(id, name);
     mark(true);
     if (watch === undefined) heard();
@@ -222,9 +224,9 @@ let drawing: { id: number; svg: string; width: number; height: number; come: Pro
  *  so of another size, than asked for.  `how`: "now", it is wanted on the
  *  screen and comes back; "aside", for a piece not open, on the device alone.
  *  Null where there is no worker to do it. */
-export type Made = { kept: boolean; bitmap: ImageBitmap | null; aspect?: number; span?: string; refused?: boolean };
+export type Made = { kept: boolean; bitmap: ImageBitmap | null; aspect?: number; span?: string; staves?: Boxes | null; refused?: boolean };
 export function pictureReady(key: string, page: string, width: number, height: number, aspect: number, how?: "now" | "aside"): Promise<Made | null> | null {
-  return askFor(key, { keep: { key, page, width, height, aspect, how } })?.then(({ bitmap, a }) => (a ? { kept: !!a.kept, bitmap, aspect: a.aspect, span: a.span, refused: !!a.refused } : null)) ?? null;
+  return askFor(key, { keep: { key, page, width, height, aspect, how } })?.then(({ bitmap, a }) => (a ? { kept: !!a.kept, bitmap, aspect: a.aspect, span: a.span, staves: a.staves, refused: !!a.refused } : null)) ?? null;
 }
 function askFor(key: string, what: object): Promise<{ bitmap: ImageBitmap | null; a: Answer | null }> | null {
   const w = bench();
@@ -241,14 +243,19 @@ function askFor(key: string, what: object): Promise<{ bitmap: ImageBitmap | null
 /** A page's finished picture found by what its drawing is called on the
  *  device (`KeptStore.idOf`), nothing of the drawing read; null where none is
  *  kept at that size.  One asked for twice is made once. */
-export function wholePicture(page: string, width: number, height: number): Promise<{ bitmap: ImageBitmap; span: string } | null> {
+type WholeOne = { bitmap: ImageBitmap; span: string; staves?: Boxes | null };
+export function wholePicture(page: string, width: number, height: number): Promise<WholeOne | null> {
   const name = `${page}|${width}x${height}`, had = wholes.get(name);
   if (had) return had;
-  const come = (askFor(name, { whole: { page, width, height } }) ?? Promise.resolve(null)).then((got) => (got?.bitmap ? { bitmap: got.bitmap, span: got.a?.span ?? "" } : null)).finally(() => wholes.delete(name));
+  const come = (askFor(name, { whole: { page, width, height } }) ?? Promise.resolve(null)).then((got) => (got?.bitmap ? { bitmap: got.bitmap, span: got.a?.span ?? "", ...(got.a?.staves ? { staves: got.a.staves } : {}) } : null)).finally(() => wholes.delete(name));
   wholes.set(name, come);
   return come;
 }
-const wholes = new Map<string, Promise<{ bitmap: ImageBitmap; span: string } | null>>();
+const wholes = new Map<string, Promise<WholeOne | null>>();
+/** A page's markings painted in the worker; null where it cannot: they are painted here. */
+export function marksPicture(ask: MarksAsk): Promise<{ ink: ImageBitmap; glow: ImageBitmap | null } | null> | null {
+  return askFor("markings", { marks: ask })?.then((got) => (got?.bitmap ? { ink: got.bitmap, glow: got.a?.glow ?? null } : null)) ?? null;
+}
 /** The picture of a page of a piece not open, `width` across the screen from the
  *  page's shape: made and kept on the device, true once it is. */
 export async function pictureMade(key: string, page: string, width: (aspect: number) => number, density: number): Promise<boolean> {

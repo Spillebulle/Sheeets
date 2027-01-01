@@ -12,9 +12,8 @@ import { storedBars, type Preview } from "../editor";
 import { barIn, barRect, laidOut, untold, type Marking, type PageIndex, type Placed, type Rect, type ScoreView, type View } from "../marks";
 import type { Entry } from "./entries.svelte";
 import { paperOf, paperWith, storedIn } from "./papers";
-import { aspectOf } from "./stack";
+import { aspectOf, svgBoxes, type Boxes } from "./stack";
 
-type Boxes = { boxes: PageIndex["boxes"]; unit: number };
 /** Whether two indexes place everything the same: their pages, shape and every staff box. */
 export function sameIndex(a: PageIndex, b: PageIndex): boolean {
   if (a.pages !== b.pages || a.height !== b.height || a.unit !== b.unit || a.boxes.length !== b.boxes.length) return false;
@@ -122,6 +121,33 @@ export class Places {
     return { surface: "score", version, index: { pages: p.pages, width: 1, height: aspectOf(p.svg) ?? 1.414, unit, boxes, numbers: [] }, maps: e.marks.mapsTo(version) };
   }
 
+  /** The pages of an entry placed by: those drawn and held, and those there is only a picture of, whose staves came with it. */
+  private pagesOf(e: Entry): Map<number, Preview> {
+    const d = e.drawing!, held = d.shown, at = `${d.state}/${d.pages}/${d.placed ?? 0}/${d.printed}`, had = this.all.get(d);
+    if (had && had.held === held && had.at === at) return had.pages;
+    const pages = new Map<number, Preview>();
+    for (let p = 1; p <= (d.pages || 0); p++) {
+      const own = held.get(p), by = d.stavesOf?.(p), one = own ?? d.glimpse?.(p);
+      if (one && by && !this.raw.has(one)) this.raw.set(one, { ...by, boxes: by.boxes.map((b) => [p, b[1], b[2], b[3], b[4], b[5], b[6]] as PageIndex["boxes"][number]) });
+      if (one && !own) pages.set(p, one);
+    }
+    // (none but those drawn: the very map there is)
+    const out = pages.size ? new Map([...held, ...pages]) : held;
+    this.all.set(d, { held, at, pages: out });
+    return out;
+  }
+  private all = new WeakMap<object, { held: Map<number, Preview>; at: string; pages: Map<number, Preview> }>();
+
+  /** A page about to be put on the screen: its staves known before it is, so that what is written on it comes with it.
+   *  Read off its drawing's text where nobody has (a few ms; with a picture from the worker they came with it). */
+  now(e: Entry, page: number): void {
+    const p = e.drawing?.shown.get(page);
+    // (a page just written keeps the places it had until it is measured after its frame: the press does not wait for it)
+    if (!p || e.surface !== "score" || this.rawOf(p) || this.standing(e, p) !== p) return;
+    const got = svgBoxes(p.svg, page);
+    if (got) this.keep(p, got);
+  }
+
   /** A drawn page's staves (as `Page.staffBoxes` gives them, by drawn bar),
    *  kept by its drawing; turned into the version's bars where it is used. */
   keep(p: Preview, got: Boxes): void {
@@ -167,7 +193,7 @@ export class Places {
   /** Those of the pages shown: one, but for that moment. */
   private tongues(e: Entry): string[] {
     const out: string[] = [];
-    for (const p of e.drawing?.shown.values() ?? []) { const v = this.tongue(e, this.standing(e, p)); if (!out.includes(v)) out.push(v); }
+    for (const p of e.drawing ? this.pagesOf(e).values() : []) { const v = this.tongue(e, this.standing(e, p)); if (!out.includes(v)) out.push(v); }
     return out.length ? out : [e.versionId ?? ""];
   }
 
@@ -177,7 +203,7 @@ export class Places {
   indexOf(e: Entry, version: string | null = e.versionId, stands = false): PageIndex | null {
     const d = e.drawing;
     if (!d || e.surface !== "score") return null;
-    const name = `${e.key}|${version}${stands ? "|stands" : ""}`, at = `${this.rev}/${d.state}/${d.pages}`, held = d.shown, found = this.indexes.get(name);
+    const name = `${e.key}|${version}${stands ? "|stands" : ""}`, at = `${this.rev}/${d.state}/${d.pages}/${d.placed ?? 0}`, held = this.pagesOf(e), found = this.indexes.get(name);
     if (found && found.at === at && found.held === held) return found.index;
     const boxes: PageIndex["boxes"] = [], bars = new Map<number, string>(), ends: Record<number, number> = {};
     let unit = 0, tall = 1.414;
@@ -219,7 +245,7 @@ export class Places {
   /** What is on a page is placed, and stored, by this. */
   viewOf(e: Entry, page?: number): View | null {
     if (e.surface === "scan") return { surface: "scan" };
-    const p = page === undefined ? undefined : e.drawing?.shown.get(page);
+    const p = page === undefined || !e.drawing ? undefined : this.pagesOf(e).get(page);
     return this.viewIn(e, p ? this.tongue(e, this.standing(e, p)) : this.tongues(e)[0]);
   }
   private viewIn(e: Entry, version: string): ScoreView | null {
@@ -248,13 +274,13 @@ export class Places {
       // (each page by what it speaks of)
       if (spoken.length > 1) for (const v of spoken) {
         const other = this.viewIn(e, v), by = other ? laidOut(seen, other).pages : null;
-        for (const [page, p] of e.drawing!.shown) if (this.tongue(e, this.standing(e, p)) === v) { const list = by?.get(page); if (list) placed.pages.set(page, list); else placed.pages.delete(page); }
+        for (const [page, p] of this.pagesOf(e)) if (this.tongue(e, this.standing(e, p)) === v) { const list = by?.get(page); if (list) placed.pages.set(page, list); else placed.pages.delete(page); }
       }
       // Where the server has not said yet which bar of this version a marking's is, and it cannot be told from here
       // (another device's version): it stays where it stood.  Every one of them was gone until the answer came, and with
       // no network for good.
       if (found) for (const [page, had] of found.pages) {
-        const p = e.drawing?.shown.get(page), v = p ? this.tongue(e, this.standing(e, p)) : "";
+        const p = e.drawing ? this.pagesOf(e).get(page) : undefined, v = p ? this.tongue(e, this.standing(e, p)) : "";
         if (!p) continue;
         const view = { surface: "score", version: v, maps: e.marks.mapsTo(v) } as ScoreView, here = new Set(seen.map((m) => m.id));
         const stay = had.filter((one) => here.has(one.m.id) && waits(e, view, one.m.anchor));
