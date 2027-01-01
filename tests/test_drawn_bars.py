@@ -985,3 +985,15 @@ def test_a_rehearsal_mark_is_held_against_the_lines_of_its_own_page_only():
     assert len(now) == 12 and not said(written, drawn_bars.MARK_PUT)
     assert [r.text for r in now[10].iter("rehearsal")] == ["G"]
     assert not list(now[3].iter("rehearsal"))
+
+
+def test_a_movement_numbered_from_its_own_bar_1_keeps_its_numbers_when_a_rest_before_it_is_shortened():
+    """Two bars too many in the first movement are none too many in the
+    second, which the page numbers from 1 (2027-01-01)."""
+    part = ET.Element("part", id="P1")
+    for number in (1, 2, 3, 4, 5, 6, 1, 2, 3):
+        measure = ET.SubElement(part, "measure", number=str(number))
+        ET.SubElement(ET.SubElement(measure, "note"), "rest")
+    bars = part.findall("measure")
+    assert drawn_bars._shorten(part, bars[1:5], 2)
+    assert [m.get("number") for m in part.findall("measure")] == ["1", "2", "3", "4", "1", "2", "3"]

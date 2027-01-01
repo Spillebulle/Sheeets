@@ -470,9 +470,14 @@ def _shorten(part: ET.Element, bars: Sequence[ET.Element], count: int) -> bool:
             if not len(attributes):
                 keep[0].remove(attributes)
     later = part.findall("measure")
+    last = 0
     for measure in later[later.index(extra[-1]) + 1:]:
         if (measure.get("number") or "").isdigit():
-            measure.set("number", str(int(measure.get("number")) - len(extra)))
+            number = int(measure.get("number"))
+            if number < last:           # a movement counted from its own bar 1
+                break
+            last = number
+            measure.set("number", str(number - len(extra)))
     for bar in extra:
         part.remove(bar)
     return True
