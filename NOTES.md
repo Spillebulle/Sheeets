@@ -23712,7 +23712,7 @@ the very next frame. A handler's time is the browser's own to give: `Performance
 Counted again, four were over 22 ms, each for building as it was pressed. In `SplitSome.svelte`: the rows of a name's places (18 in a part of
 264 bars) are made one by one while nothing is pressed, and wait hidden; "Leave out" and its tag stand in every row from the
 start; what is hidden hears of a choice a frame later. PC at x6, the handler's lowest of three: showing the places 37 -> 9 ms, the first tick 21 -> 9.
-"Leave out the others" was 28 for another reason: the button goes as it is pressed, and **an element that is taken away, or
+"Leave out the others" was 28, now 8, for another reason: the button goes as it is pressed, and **an element that is taken away, or
 given `hidden`, while it has the focus makes the browser work out the whole page's style at once**. Gone by a class it does not.
 
 ## Right bars, not fewer questions (2027-01-01, evening)
