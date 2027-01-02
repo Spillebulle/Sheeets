@@ -1235,11 +1235,57 @@ def _courtesy(box, row, dets) -> bool:
         for d in dets if not d.get("cls", "").startswith(("meterSig", "keySig", "measure", "clef")))
 
 
-def _printed_times(dets, rows, staves) -> list[tuple[int, tuple[int, int]]]:
+def _systems_of(dets, rows, staves: int, systems: int) -> list[int] | None:
+    """The system each staff row of a page is in, where its systems do not all
+    have the piece's `staves` staves; None where that cannot be told.
+
+    A part for two players prints the second staff only where it differs.  Counted
+    two by two, its single lines were taken for the other half of the line before,
+    and the page's time signatures stood in another order than the file's: 40
+    questions on one part, none of them true (2027-01-02).  Copisteria says how many systems
+    it found, so as many staves as are left over hang on the one above them, and
+    those are the ones whose barlines stand under its barlines."""
+    joins = len(rows) - systems
+    if systems < 1 or joins < 0 or staves < 2:
+        return None
+    lines: list[list[float]] = [[] for _ in rows]
+    for d in dets:
+        if str(d.get("cls", "")).startswith("barLine") and float(d.get("conf", 0)) >= 0.5:
+            lines[_row_of(d["xyxy"], rows)].append(_middle(d["xyxy"])[0])
+    near = 0.15 * sum(bottom - top for top, bottom in rows) / len(rows)
+
+    def alike(a, b):
+        """How many of two rows' barlines stand over each other, of all there are."""
+        both = sum(any(abs(x - y) <= near for y in b) for x in a) + sum(any(abs(x - y) <= near for x in a) for y in b)
+        return both / max(1, len(a) + len(b))
+
+    order = sorted(range(1, len(rows)), key=lambda k: -alike(lines[k - 1], lines[k]))
+    hangs: set[int] = set()
+    for k in order:
+        if len(hangs) == joins:
+            break
+        run = 1
+        while k - run in hangs:
+            run += 1
+        below = 1
+        while k + below in hangs:
+            below += 1
+        if run + below <= staves and alike(lines[k - 1], lines[k]) >= 0.6:
+            hangs.add(k)
+    if len(hangs) != joins:
+        return None
+    out = [0]
+    for k in range(1, len(rows)):
+        out.append(out[-1] + (k not in hangs))
+    return out
+
+
+def _printed_times(dets, rows, staves, systems: Sequence[int] | None = None) -> list[tuple[int, tuple[int, int]]]:
     """(line, metre) of each time signature printed, in reading order.
 
     Every staff of a system prints it; those level with each other are one
-    signature, and the staves vote on what it says.
+    signature, and the staves vote on what it says.  `systems`: the system of
+    each row, where they are not all of `staves` (`_systems_of`).
     """
     found = []
     for d in dets:
@@ -1249,8 +1295,8 @@ def _printed_times(dets, rows, staves) -> list[tuple[int, tuple[int, int]]]:
         row = _row_of(d["xyxy"], rows)
         if _courtesy(d["xyxy"], rows[row], dets):
             continue
-        found.append((row // staves, row % staves, _middle(d["xyxy"])[0],
-                      (int(match[1]), int(match[2]))))
+        line, place = divmod(row, staves) if systems is None else (systems[row], row)
+        found.append((line, place, _middle(d["xyxy"])[0], (int(match[1]), int(match[2]))))
     near = sum(bottom - top for top, bottom in rows) / len(rows)
     out = []
     for line in sorted({f[0] for f in found}):
@@ -1403,10 +1449,18 @@ def printed_signature_doubts(tree: ET.ElementTree, spans: Sequence[PageRead],
                   or [1]) for part in parts]
     staves = sum(counts)
     read: dict[int, tuple[list[dict], list]] = {}
+    mixed: dict[int, list[int]] = {}       # page -> the system of each row, where they have not all the staves
     for span in spans:
         dets = _detections(Path(pages), span.page) if span.measures else None
         rows = _staff_rows(dets) if dets else []
-        if rows and len(rows) % staves == 0:
+        systems = _systems_read(Path(pages), span.page) if rows and staves > 1 else None
+        if systems and systems * staves != len(rows):
+            at = _systems_of(dets, rows, staves, systems)
+            if at is None:
+                continue
+            mixed[span.page] = at
+            read[span.page] = (dets, rows)
+        elif rows and len(rows) % staves == 0:
             read[span.page] = (dets, rows)
     used = [span for span in spans if span.page in read]
     if not used:
@@ -1414,20 +1468,33 @@ def printed_signature_doubts(tree: ET.ElementTree, spans: Sequence[PageRead],
     out: list[Doubt] = []
     first = parts[0]
     numbers = [m.get("number", "") for m in first.findall("measure")]
-    lines = {span.page: (_line_starts(first, span), len(read[span.page][1]) // staves)
-             for span in used}
+    lines = {span.page: (_line_starts(first, span), mixed[span.page][-1] + 1 if span.page in mixed
+                         else len(read[span.page][1]) // staves) for span in used}
 
     def place(page, line):
         starts, count = lines[page]
         return starts[line] if len(starts) == count and line is not None else None
 
-    out.extend(_time_doubts(first, used, read, staves, place, numbers))
-    out.extend(_key_doubts(parts, counts, used, read, staves, place))
+    out.extend(_time_doubts(first, used, read, staves, place, numbers, mixed))
+    # Which of the piece's staves a line of fewer is, is not known: nothing is said of its keys.
+    out.extend(_key_doubts(parts, counts, [span for span in used if span.page not in mixed], read, staves, place))
     number_doubts(tree, out)
     return out
 
 
-def _time_doubts(part, spans, read, staves, place, numbers) -> list[Doubt]:
+def _systems_read(pages: Path, page: int) -> int | None:
+    """How many systems copisteria's reading of a page says it has."""
+    from .recognize.engines import page_file
+
+    path = page_file(pages.parent / "xml", page, ".reading.json")
+    try:
+        said = json.loads(path.read_text(encoding="utf-8")).get("systems") if path is not None else None
+    except (OSError, ValueError):
+        return None
+    return said if isinstance(said, int) else None
+
+
+def _time_doubts(part, spans, read, staves, place, numbers, mixed=None) -> list[Doubt]:
     measures = part.findall("measure")
     mine, printed = [], []   # (measure, page, metre, shown) / (page, line, metre)
     for span in spans:
@@ -1439,7 +1506,7 @@ def _time_doubts(part, spans, read, staves, place, numbers) -> list[Doubt]:
                 if metre:
                     mine.append((index, span.page, metre, node.get("print-object") != "no"))
         printed.extend((span.page, line, metre)
-                       for line, metre in _printed_times(dets, rows, staves))
+                       for line, metre in _printed_times(dets, rows, staves, (mixed or {}).get(span.page)))
     printed = _collapse(printed, lambda p: p[2])
 
     def text(metre):

@@ -273,6 +273,12 @@ def _lone_bar_rest(measure: ET.Element) -> bool:
         and counted[0].find("rest").get("measure") == "yes" and measure.find("forward") is None
 
 
+def _filler(note: ET.Element) -> bool:
+    """A rest the writer hid and gave no value: it fills a voice up to the
+    metre the writer believed in, and nothing like it was read."""
+    return note.find("rest") is not None and note.get("print-object") == "no" and note.find("type") is None
+
+
 def close_up(measure: ET.Element, divisions: int, metre: Metre,
              plain: Sequence[str] = (), apply: bool = True) -> str:
     """Take the gaps out of a measure when every voice then adds up to `metre`
@@ -291,6 +297,11 @@ def close_up(measure: ET.Element, divisions: int, metre: Metre,
     for run in runs:
         notes = [e for e in run if e.tag == "note"]
         gaps = [e for e in run if e.tag != "note"]
+        # A 4/8 taken for a 3/8: the last note was laid over the rest before
+        # it and a hidden rest put behind (2027-01-02).
+        filled = [n for n in notes if _filler(n)]
+        if gaps and filled and sum(_ticks(n) for n in notes if _counts(n)) != want:
+            notes, gaps = [n for n in notes if n not in filled], gaps + filled
         if not notes:
             if gaps:
                 return ""
@@ -367,6 +378,8 @@ def _write_time(measure: ET.Element, metre: Metre, shown: bool) -> None:
         for child in list(node):
             node.remove(child)
         node.attrib.pop("symbol", None)
+        if shown:
+            node.attrib.pop("print-object", None)
     else:
         attributes = measure.find("attributes")
         if attributes is None:
@@ -498,7 +511,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             continue
         node, stated = _stated(measures[0][index])
         if node is not None and stated != want and stated is not None:
-            shown = node.get("print-object") != "no"
+            shown = node.get("print-object") != "no" or sighted.get(index) == want
             for p in range(len(parts)):
                 if _stated(measures[p][index])[0] is not None:
                     _write_time(measures[p][index], want, shown)

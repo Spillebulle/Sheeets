@@ -23607,3 +23607,9 @@ A faint closing line at the staff's end is held to the same: a signature that on
 
 **"About 29 bars may be missing", and none was** (`missing_bars.upright`). That count is the page's barlines, and the leaning stroke of a repeat sign by hand is called a single
 barline at 0.3. What is less than twice as tall as it is wide is no single barline. On 56 scans two such questions go and three name the right lines.
+
+**Time signatures of a part for two players** (`two_engines._systems_of`, `frame._filler`). Such a part prints its second staff only where the two differ. The check that lines the printed time
+signatures up with the reading's counted staves two by two, so a page of 7 systems and 10 staves stood in another order than the file: 41 questions on one part and 8 on another, nearly
+all untrue. The engine says how many systems it found, and the staves left over hang on the one whose barlines stand over theirs: 26 and 2, and those are true. Behind them was a second
+fault: in 5/8 4/8 3/8, bar by bar, the writer took the 4/8 for a 3/8, laid the last note over the rest before it and hid a rest behind, so the bar "did not fill" 4/8. A rest
+it hid and gave no value is a gap of its own making and goes out like one. On 56 scans that sets two bars of 4/8 and the 3/8 after each, all printed.

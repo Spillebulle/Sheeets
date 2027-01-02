@@ -2676,3 +2676,17 @@ def test_a_second_reading_under_another_clef_and_with_a_shorter_rest_is_still_li
     found = two.reread_doubts(tree, again, wanted, _spans(12))
     assert {d.measure for d in found} == {0, 1, 2, 3, 8, 9, 10, 11}
     assert all("another clef" in d.detail and not d.suggestions for d in found)
+
+
+def test_staves_of_a_page_with_systems_of_one_and_of_two_go_with_the_barlines_over_them():
+    """A part for two players prints the second staff only where it differs.  Taken two by
+    two, its single lines went with the line before: 40 questions, none true (2027-01-02)."""
+    rows = [(100 * k, 100 * k + 40) for k in range(4)]
+
+    def lines(row, *xs):
+        return [{"cls": "barLine_single", "conf": .9, "xyxy": [x, 100 * row, x + 2, 100 * row + 40]} for x in xs]
+
+    dets = [*lines(0, 300, 600, 900), *lines(1, 300, 600, 900), *lines(2, 220, 500, 900), *lines(3, 400, 710, 900)]
+    assert two._systems_of(dets, rows, 2, 3) == [0, 0, 1, 2]
+    assert two._systems_of(dets, rows, 2, 2) is None        # two joins wanted, and one pair alike
+    assert two._systems_of(dets, rows, 1, 4) is None

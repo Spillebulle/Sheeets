@@ -1070,3 +1070,16 @@ def test_a_signature_alone_in_a_bar_is_the_bars_where_it_stands_at_its_head():
                             [_mark("meterSig_4_4")] + [_seen()] * 8])
         frame.as_printed(tree, _one_page(3), {1: reading})
         assert ((1, 2, 4, True) in _times(tree)) is taken
+
+
+def test_a_rest_the_writer_hid_to_fill_its_own_metre_comes_out_with_the_gap():
+    """A page prints 5/8 4/8 3/8 bar by bar; the writer took the 4/8 for a 3/8, laid the last
+    note over the rest before it and put a hidden rest of no value behind (2027-01-02)."""
+    hidden = f'<note print-object="no"><rest/><duration>1</duration></note>'
+    tree = _score([(_time(3, 8), _note() * 3), (_time(3, 8, shown=False), _note() * 3 + _backup(1) + _note() + hidden)],
+                  time=None)
+    found = frame.as_printed(tree, _one_page(2), {1: _reading(
+        [[_mark("meterSig_3_8")] + [_seen()] * 3, [_mark("meterSig_4_8")] + [_seen()] * 4])})
+    assert _times(tree) == [(0, 3, 8, True), (1, 4, 8, True)]          # printed, so it shows
+    assert _shape(_measure(tree, 1)) == [("note", 1)] * 4
+    assert all(d["resolved"] for d in found)
