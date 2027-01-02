@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
 from . import begins_again
@@ -50,6 +50,7 @@ class Head:
     row: int         # of the page, from 0
     at: int          # index of the bar
     number: int
+    opens: bool = True       # the line's first bar; else a mark inside the line
 
 
 @dataclass(frozen=True)
@@ -101,24 +102,86 @@ def heads(part: ET.Element, spans: Sequence, numbers: Mapping[tuple[int, int], i
     return out
 
 
-def trusted(found: Sequence[Head]) -> list[Head]:
-    """The numbered lines without the numbers their neighbours deny."""
-    out = list(found)
-    k = 1
-    while k < len(out) - 1:
-        a, b, c = out[k - 1:k + 2]
-        if (b.number - a.number != b.at - a.at and c.number - b.number != c.at - b.at
-                and c.number - a.number == c.at - a.at):
-            del out[k]
-            k = max(k - 1, 1)
-        else:
-            k += 1
+def framed(part: ET.Element, spans: Sequence) -> list[Head]:
+    """The bars whose mark in a frame is the bar's own number, as `Head`s: many
+    parts number their rehearsal marks so, and such a mark says where the
+    reading stands as surely as a number at a line's head.  A mark that is not
+    its bar's number may be no number of a bar, and says nothing."""
+    lines = sorted((at, page, row) for (page, row), at in begins_again.lines_of(part, spans).items())
+    out = []
+    for at, measure in enumerate(part.findall("measure")):
+        marks = ["".join(mark.itertext()).strip() for mark in measure.iter("rehearsal")]
+        on = [line for line in lines if line[0] <= at]
+        if on and len(marks) == 1 and marks[0].isdigit() and marks[0] == measure.get("number"):
+            out.append(Head(on[-1][1], on[-1][2], at, int(marks[0]), on[-1][0] == at))
     return out
 
 
-def stretches(found: Sequence[Head], bars: int, end: int | None = None) -> list[Stretch]:
+def printed(measures: Sequence[ET.Element]) -> list[int]:
+    """How many bars the original prints before each bar of the file, a rest of
+    several bars being one."""
+    out, left = [0], 0
+    for measure in measures:
+        out.append(out[-1] + (left <= 0))
+        text = measure.findtext("attributes/measure-style/multiple-rest") or ""
+        left = int(text) - 1 if left <= 0 and text.strip().isdigit() else left - 1
+    return out
+
+
+#: What a step between two numbers is worth: one the reading agrees with, and
+#: one it does not and that is possible.  Two that are possible and do not
+#: agree are worth less than one over both that does.  Bars too many are much
+#: rarer than bars missing: a number that makes a line too long and the next
+#: too short is misread, unless it is only a bar or two (`FEW`).  The part's first number is the surest there is.
+AGREED, POSSIBLE, TOO_MANY, OPENING = 2.5, 1.0, -0.3, 1.0
+FEW = 2
+
+
+def _step(a: Head, b: Head, bars: Sequence[int] | None) -> float | None:
+    """What the step from one numbered line to another is worth, None where the
+    numbers cannot both be right: a line cannot count far fewer bars than are
+    printed on it.  One or two too few is no such thing -- a reading may have
+    a bar too many -- and a smaller number is a movement that begins again."""
+    want = b.number - a.number
+    if want == b.at - a.at:
+        return AGREED
+    if want < 0:
+        return 0.0
+    there = bars[b.at] - bars[a.at] if bars is not None else 0
+    if want == 0 or want > MOST or want < 0.75 * there - 1:
+        return None
+    over = b.at - a.at - want
+    return POSSIBLE if over < 0 else 0.0 if over <= FEW else TOO_MANY
+
+
+def trusted(found: Sequence[Head], bars: Sequence[int] | None = None) -> list[Head]:
+    """The numbered lines without the numbers that the others deny: of all
+    ways to go from number to number, the one whose steps are worth most.
+    `bars` is `printed` of the file.
+
+    24 was read as 2 and 11 as 1 on lines of ten and six bars, and the reading,
+    right there, was said to hold seven bars too many and 17 too few
+    (2027-01-02: five such pairs of questions on 56 scans)."""
+    order = sorted(found, key=lambda head: head.at)
+    best: list[tuple[float, int | None]] = []
+    for k, head in enumerate(order):
+        ways = [(best[j][0] + worth, j) for j in range(k)
+                if order[j].at < head.at for worth in [_step(order[j], head, bars)] if worth is not None]
+        best.append(max([(0.0 if k else OPENING, None), *ways], key=lambda way: (way[0], way[1] is not None, way[1] or 0)))
+    if not best:
+        return []
+    k = max(range(len(best)), key=lambda k: (best[k][0], k))
+    out = []
+    while k is not None:
+        out.append(order[k])
+        k = best[k][1]
+    return out[::-1]
+
+
+def stretches(found: Sequence[Head], bars: int, end: int | None = None,
+              measures: Sequence[ET.Element] | None = None) -> list[Stretch]:
     """`end` is the number of the part's last bar, where the original says."""
-    line = trusted(found)
+    line = trusted(found, printed(measures) if measures is not None else None)
     out = [Stretch(a, b) for a, b in zip(line, line[1:])
            if b.at > a.at and 0 < b.number - a.number <= MOST]
     if end is not None and line and end >= line[-1].number:
@@ -127,12 +190,22 @@ def stretches(found: Sequence[Head], bars: int, end: int | None = None) -> list[
     return out
 
 
+def _all(part: ET.Element, spans: Sequence, numbers: Mapping[tuple[int, int], int],
+         rows: Mapping[int, int], end: int | None) -> list[Stretch]:
+    """The stretches from the numbers at the lines and the marks that are numbers."""
+    at_lines = heads(part, spans, numbers, rows)
+    here = {head.at for head in at_lines}
+    marks = [head for head in framed(part, spans) if head.at not in here]
+    measures = part.findall("measure")
+    return stretches([*at_lines, *marks], len(measures), end, measures)
+
+
 def _named(stretch: Stretch) -> str:
     a, b = stretch.first, stretch.last
     lines = f"line {a.row + 1} of page {a.page}"
     if stretch.end:
         return f"from {lines} to the end"
-    if (b.page, b.row) != (a.page, a.row + 1):
+    if (b.page, b.row) not in ((a.page, a.row), (a.page, a.row + 1)):
         lines += f" to line {b.row + 1} of page {b.page}"
     return f"in {lines}"
 
@@ -140,6 +213,19 @@ def _named(stretch: Stretch) -> str:
 def _within(stretch: Stretch, page: int, row: int) -> bool:
     a, b = stretch.first, stretch.last
     return (a.page, a.row) <= (page, row) and (stretch.end or (page, row) < (b.page, b.row))
+
+
+def _joined(right: Sequence[Stretch]) -> list[Stretch]:
+    """The stretches that agree, one after another as one, from a line's start:
+    what is said of a line is answered only where all of it agrees."""
+    out: list[Stretch] = []
+    for one in right:
+        if out and out[-1].last == one.first:
+            out[-1] = Stretch(out[-1].first, one.last, one.end)
+        else:
+            out.append(one)
+    return [one if one.first.opens else Stretch(replace(one.first, row=one.first.row + 1), one.last, one.end)
+            for one in out]
 
 
 def _rests(measures: Sequence[ET.Element], stretch: Stretch) -> bool:
@@ -161,7 +247,7 @@ def too_long(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, 
     part = tree.getroot().find("part")
     if part is None or not numbers:
         return []
-    found = stretches(heads(part, spans, numbers, rows), len(part.findall("measure")), end)
+    found = _all(part, spans, numbers, rows, end)
     return [(s.first.at, s.last.at, -s.short) for s in found if s.short < 0]
 
 
@@ -174,8 +260,8 @@ def held(tree: ET.ElementTree, spans: Sequence, numbers: Mapping[tuple[int, int]
         return []
     measures = parts[0].findall("measure")
     lines = begins_again.lines_of(parts[0], spans)
-    found = stretches(heads(parts[0], spans, numbers, rows), len(measures), end)
-    right, wrong = [s for s in found if not s.short], [s for s in found if s.short]
+    found = _all(parts[0], spans, numbers, rows, end)
+    right, wrong = _joined([s for s in found if not s.short]), [s for s in found if s.short]
     for doubt in doubts:
         system = _SYSTEM.match(doubt.detail or "") if doubt.kind == KIND else None
         if system is not None:

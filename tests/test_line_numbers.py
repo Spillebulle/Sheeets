@@ -140,3 +140,52 @@ def test_an_unread_rest_on_a_short_line_is_offered_the_count_the_numbers_leave_r
     doubts = [unread(3), unread(8)]
     line_numbers.held(tree, spans, numbers(1, 12, 16), {1: 3}, doubts)
     assert not doubts[0].suggestions and not doubts[1].suggestions
+
+
+def test_a_number_that_leaves_no_room_for_the_bars_on_its_line_is_misread():
+    """13 was read as 1 and 24 as 2 (2027-01-02); the lines hold twelve, eleven and nine bars."""
+    tree, spans = part(12, 11, 9, 5)
+    assert line_numbers.held(tree, spans, numbers(1, 1, 2, 33), {1: 4}, []) == []
+
+
+def test_a_rest_of_many_bars_is_one_bar_of_its_line():
+    tree, spans = part(9, 4, 4)
+    ET.SubElement(ET.SubElement(ET.SubElement(tree.find(".//measure"), "attributes"), "measure-style"),
+                  "multiple-rest").text = "8"
+    found = line_numbers.held(tree, spans, numbers(1, 3, 7), {1: 3}, [])
+    assert len(found) == 1 and "7 bars too many" in found[0]["detail"]
+
+
+def mark(tree, number, text):
+    ET.SubElement(ET.SubElement(ET.SubElement(tree.find(f".//measure[@number='{number}']"), "direction"),
+                                "direction-type"), "rehearsal").text = text
+
+
+def test_marks_that_are_their_bars_own_numbers_deny_a_number_misread():
+    """A part that prints no numbers but 9, 18 and 30 in frames, each on its bar, was said to lack eight bars."""
+    tree, spans = part(17, 7, 9, 6)
+    for number in (9, 18, 30):
+        mark(tree, number, str(number))
+    assert line_numbers.held(tree, spans, numbers(1, None, 16, None), {1: 4}, []) == []
+
+
+def test_marks_that_agree_either_side_of_a_line_answer_what_was_said_of_it():
+    tree, spans = part(4, 5, 4)
+    mark(tree, 3, "3")
+    mark(tree, 11, "11")
+    doubts = [old(2), old(1)]
+    assert line_numbers.held(tree, spans, {(1, 2): 10}, {1: 3}, doubts) == []
+    assert [bool(d.resolved) for d in doubts] == [True, False]     # nothing vouches for the bars before 3
+
+
+def test_a_number_that_makes_one_line_too_long_and_the_next_too_short_is_misread():
+    """24 was read as 10 after a line whose rest of 9 was read as 2: one question, of the seven bars."""
+    tree, spans = part(16, 3, 3, 3)
+    found = line_numbers.held(tree, spans, numbers(1, 14, 27, 30), {1: 4}, [])
+    assert len(found) == 1 and "7 bars missing" in found[0]["detail"]
+
+
+def test_a_bar_too_many_on_the_last_numbered_line_is_still_said():
+    tree, spans = part(5, 6, 4)
+    found = line_numbers.held(tree, spans, numbers(1, 6, 11), {1: 3}, [])
+    assert len(found) == 1 and "1 bar too many" in found[0]["detail"]

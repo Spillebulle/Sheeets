@@ -23566,3 +23566,20 @@ new ones all printed. **A sign behind the last barline the engine saw** (`sign_b
 behind it was not detected. It is the bar's own where it stands at least the staff's height before the bar's end. Where two rests were run into one bar (five bars in 2/4,
 one in 3/4) the second now keeps the signature printed before it, if the bar after says what it goes on in. On the 105 finding pieces the first changes one
 part, seven bars of rest, all as printed.
+
+**Barlines the first engine saw and dropped** (`recognize/bar_ends.py`, loaded by `docker/copisteria-safe.py`). Most bars missing from a finished scan
+reading were not overlooked: the detector had boxed their barline, and the engine's own front end left it out. Three ways. The staff lines are pale at one
+end, so the staff is measured too short and every barline past its end is ignored. The barline is less than 85 % sure on pale print, though a bar's own box
+ends there. A first or last bar in which no note or rest was seen is joined to its neighbour. Two bars then come back as one, or the
+notes of one are laid over the other's, and every number after is one too low. The staff now reaches from its clef to its last barline, an unsure barline counts where
+a bar's box ends, and an empty bar at an edge stays a bar (empty: a later step reads its rest or sign). Only on systems of one staff. Left alone: the end ticks of a
+long rest's line, the strokes of a repeat sign by hand, the line that opens a staff. Bars after the front end: 105 scan pages 6,262 to 6,397 (54 pages
+change), 88 drawn pages 3,942 to 4,027, the same with scan damage 3,938 to 4,041 (without it exactly as drawn). Every one of the 113 lines changed on drawn
+and damaged pages was looked at and every added barline is printed; on scans about 140 of 147 were, and the kinds that were not are the ones now left alone.
+A page already read keeps its old bars: its cached reading has to go before it is read again.
+
+**Printed bar numbers that cannot be** (`line_numbers.trusted`). Five pairs of questions on 56 scans, "seven bars too many" and on the next line "17 missing", came from one
+misread number: 24 read as 2, 11 as 1, 24 as 10. The numbers are now taken as a chain, the one whose steps are worth most. A line cannot count far fewer bars than are
+printed on it (a long rest being one), a number that makes one line too long and the next too short is misread unless it is a bar or two, and a rehearsal
+mark in a frame that is its bar's own number is a witness too. On eleven scans 24 questions became 15; none of a stretch the
+numbers agree about was lost, and a single bar too many is still said.
