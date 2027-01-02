@@ -23650,3 +23650,12 @@ True and lost were:
 
 Over the four sets since the morning: 6,414 -> 6,424 bars on scans, 4,035 -> 4,042 drawn, 4,035 -> 4,042 their
 pictures clean and 4,047 -> 4,053 damaged.
+
+**The bar whose second voice only rests (2027-01-02).** Of the bars on 56 scans that do not add up, drawn beside their
+pages, a dozen have a whole-bar rest printed under the notes for a voice that is silent. The first engine's reader has
+every note at its beat; its writer ends the voice at that rest, drops what is printed behind it and hides the rest
+after what it kept (named in these notes since December and never mended on a scan). `rest_aside.put_back`, run in
+`set_frame` before the rhythm, writes the bar from the reader's own notes where they fill the metre one after another
+and the file's are the first of them; the rest goes to a second voice, as printed. 13 bars on four scans, 23 notes put
+back, each bar as printed; one more on the damaged pictures, none on the others. Left as they were: seven whose
+reader lost a dot or took a quarter for an eighth, and systems of two staves.

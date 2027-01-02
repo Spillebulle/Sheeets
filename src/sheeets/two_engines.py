@@ -2407,7 +2407,16 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
                 alike = agreed_bars(trial, other)
             except Exception:
                 alike = set()
-        more = rhythm.as_read(again, spans, boxed, alike)
+        from . import rest_aside
+
+        beside = copy.deepcopy(again)
+        try:            # before the rhythm: its heads are then all in the file
+            more = rest_aside.put_back(again, spans, boxed or {})
+        except Exception as exc:
+            again, more = beside, []
+            if warnings is not None:
+                warnings.append(f"the bars with a silent second voice were not looked at ({exc})")
+        more += rhythm.as_read(again, spans, boxed, alike)
     except Exception as exc:
         if warnings is not None:
             warnings.append(f"the rhythm of the bars was not read again from the original ({exc})")
