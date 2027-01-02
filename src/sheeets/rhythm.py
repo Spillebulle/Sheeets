@@ -186,7 +186,7 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence) -> dict[int, 
                 from PIL import Image
 
                 gray = np.asarray(Image.open(picture).convert("L"))
-                rolled(out[span.page], gray < 128)
+                rolled(out[span.page], gray < 128, gray)
                 numbered(out[span.page], gray)
                 from . import tuplet_brackets
 
@@ -212,7 +212,7 @@ def numbered(reading: dict, gray) -> None:
                 token["number"] = number
 
 
-def rolled(reading: dict, ink) -> None:
+def rolled(reading: dict, ink, gray=None) -> None:
     """Each head of `reading` (tokens with boxes) whose stem is found in
     `ink`, the page the detections were made on (True where it is dark),
     gets `roll`: [strokes across the stem, beams at its end]
@@ -224,8 +224,12 @@ def rolled(reading: dict, ink) -> None:
     (`strokes.direction`): until 2027-01-01 no chord was ever given a roll,
     and nothing said so.  Three strokes seen that way were printed on 46
     chords of 46 with a key; of five scanned chords with one or two, two or
-    three were, so fewer than three is `faint_roll`, asked and not written."""
-    from . import strokes
+    three were, so fewer than three is `faint_roll`, asked and not written.
+
+    Given the grey page too, each head is shown to a second reader
+    (`roll_net.settled`), which overrules the count where it is sure; a z
+    across the stem is `buzz` beside a `roll` of one."""
+    from . import roll_net, strokes
 
     heads = [t for t in (reading.get("tokens") or {}).values()
              if isinstance(t, dict) and "box" in t
@@ -255,6 +259,14 @@ def rolled(reading: dict, ink) -> None:
             token["roll"] = list(found)
             if not named and 1 <= found[0] < 3:
                 token["roll"], token["faint_roll"] = [0, found[1]], found[0]
+    for token in heads if gray is not None else ():
+        had = token.get("roll") or [0, 0]
+        said = roll_net.settled(token.get("faint_roll") or had[0], gray, token["box"], space)
+        if said is not None:
+            token.pop("faint_roll", None)
+            token["roll"] = [1 if said == roll_net.BUZZ else said, had[1]]
+            if said == roll_net.BUZZ:
+                token["buzz"] = True
 
 
 # ---------------------------------------------------------------- the layout
@@ -535,6 +547,19 @@ def marked(voice: Sequence[Event], figures: Sequence[float],
             return False
         return abs(over[0] - (left + right) / 2) <= 1.5 * width
 
+    def inner(first: int, last: int) -> bool:
+        """The figure stands over three equal notes in the group, clearly
+        nearer their middle than the group's: an eighth and a triplet of
+        sixteenths under one beam, no five in the time of four."""
+        left, right = voice[first].x, voice[last].x
+        over = [x for x in figures if left - 0.8 * width <= x <= right + 0.8 * width]
+        if len(over) != 1:
+            return False
+        off = abs(over[0] - (left + right) / 2)
+        return any(len({e.printed for e in voice[k:k + 3]}) == 1
+                   and abs(over[0] - (voice[k].x + voice[k + 2].x) / 2) < off - 0.25 * width
+                   for k in range(first, last - 1)) if last - first > 2 else False
+
     out: dict[tuple[int, int], Fraction] = {}
     bunches: dict[int, list[int]] = {}
     for k, event in enumerate(voice):
@@ -555,7 +580,8 @@ def marked(voice: Sequence[Event], figures: Sequence[float],
         if left < voice[first].x - early * width or right > voice[last].x + late * width:
             continue                # the beam runs on: a head under it was not read
         span = length(first, last)
-        if span is not None and not three(first, last, span)                 and figured(voice[first].x, voice[last].x):
+        if span is not None and not three(first, last, span) and not inner(first, last) \
+                and figured(voice[first].x, voice[last].x):
             out[(first, last)] = span
     for left, right in spans:
         ks = [k for k, event in enumerate(voice)
@@ -1318,6 +1344,7 @@ def _timed(measure: ET.Element, number: int) -> list[tuple[int, int | None, ET.E
 
 
 def _tremolo(note: ET.Element, strokes: int) -> None:
+    """Write a roll of so many strokes on `note`; 0 is a z (a buzz roll)."""
     notations = note.find("notations")
     if notations is None:
         notations = ET.Element("notations")
@@ -1327,7 +1354,8 @@ def _tremolo(note: ET.Element, strokes: int) -> None:
     ornaments = notations.find("ornaments")
     if ornaments is None:
         ornaments = ET.SubElement(notations, "ornaments")
-    ET.SubElement(ornaments, "tremolo", {"type": "single"}).text = str(min(strokes, 4))
+    kind = "single" if strokes else "unmeasured"
+    ET.SubElement(ornaments, "tremolo", {"type": kind}).text = str(min(strokes, 4))
 
 
 def _chord_of(measure: ET.Element, note: ET.Element) -> list[ET.Element]:
@@ -1433,7 +1461,7 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     faint.add(at)
                 if count >= 1 and all(n.find("notations/ornaments/tremolo") is None
                                       for n in chord):
-                    _tremolo(chord[0], count)
+                    _tremolo(chord[0], 0 if token.get("buzz") else count)
                     marked += 1
             if faint:
                 out.append({**unpaired,

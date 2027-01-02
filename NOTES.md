@@ -23689,3 +23689,36 @@ for both voices, and the first try gave it to both. The second reading may divid
 notes are looked at, not one voice's.
 
 56 finding scans: 12 bars filled, each looked at beside its page and as printed.
+
+### A figure over three of a beam's notes (2027-01-02)
+
+An eighth and a triplet of sixteenths under one beam come to five sixteenths, and read as a five in the time of four
+they fill the beat too. Two right bars of a snare part were offered that. The figure's place tells: over the last three
+notes, nearer their middle than the beam's. `rhythm.marked` leaves such a group alone (`inner`); with the figure over the
+middle of the whole beam it is a five as before.
+
+### A reader for rolls (2027-01-02)
+
+`strokes` counts a roll's strokes by rules: follow the stem, count what crosses it. Drawn in sheets beside what was
+written, the open notes of 56 finding scans showed what that loses without a word: of 1,049 half and whole notes 341 had
+a roll, and about 120 more have one printed (grey scans, where strokes are paler than the 128 the rules take for ink;
+a whole note's strokes on the staff lines; a z over or under it). Another 90 had one or two strokes of their three,
+and a z was two strokes.
+
+`roll_net.py` is a small network in numpy (550 kB, 7 ms a note) that sees the window round the head, 5 by 9 staff
+spaces, and says none, one, two, three or a z. It was taught on 300,000 notes drawn for it from free music fonts
+(`tools/roll_net.py`: other voices, beams, ties, text, staff lines broken and thick, grain, pale print, hard
+thresholds) and on no real note. On drawn notes kept aside 96.3 % right, a roll invented on 0.75 %.
+
+On the 19,043 heads of the 56 scans, none of which it was taught on, against the rules, every difference looked at:
+
+| | the reader | |
+|---|---|---|
+| no roll by the rules | three strokes, two or a z, sure | 156 notes, all printed |
+| one or two strokes by the rules | three, or a z | 200 notes, all as the reader says |
+| one stroke by the rules | none, sure | 7 notes, none printed (flags, ties, the next beam) |
+| three strokes by the rules | three | 348 of 348 open and black but for 5 it is not sure of |
+
+Its limits are where that stops being so: three from 0.90, two from 0.95, a z from 0.97, none from 0.95. The limits were set
+on these scans, so they want another look on scans not seen yet. One stroke it takes a rhythm part's slash for (300 on two
+pieces), so one is never put in by it; four it was not taught, so four stands.

@@ -705,6 +705,27 @@ def test_two_sixteenths_and_a_triplet_under_one_beam_are_not_five_in_four():
     assert _onsets(found)[:5] == [0, F(1, 4), F(1, 2), F(2, 3), F(5, 6)]
 
 
+def test_an_eighth_and_a_triplet_of_sixteenths_under_one_beam_are_not_five_in_four():
+    """An eighth and three sixteenths come to five sixteenths, and as a five
+    in the time of four they fill the beat as well as the eighth and the
+    triplet do.  The figure stands over the last three.  Two right bars of a
+    real snare part were offered the five (2027-01-02)."""
+    tokens = [_figure(2 * STEP), _beam(0, 3 * STEP), _head(0)] \
+        + [_head(k * STEP, "16th") for k in (1, 2, 3)] \
+        + [_head(4 * STEP + k * STEP, "quarter") for k in range(3)]
+    found = rhythm.rebuild(tokens, F(4))
+    assert found is not None and found.how == rhythm.FIGURES
+    assert _onsets(found)[:5] == [0, F(1, 2), F(2, 3), F(5, 6), 1]
+
+
+def test_an_eighth_and_three_sixteenths_with_the_figure_over_their_middle_are_five_in_four():
+    tokens = [_figure(1.5 * STEP), _beam(0, 3 * STEP), _head(0)] \
+        + [_head(k * STEP, "16th") for k in (1, 2, 3)] \
+        + [_head(4 * STEP + k * STEP, "quarter") for k in range(3)]
+    found = rhythm.rebuild(tokens, F(4))
+    assert found is not None and found.how == rhythm.MARKED
+
+
 def test_a_group_the_page_marks_whole_is_offered_and_the_file_is_left_as_it_was():
     """Ten quintuplet eighths that Copisteria's writer fitted to 4/4 as four
     plain and two triplets.  The heads at the times the page marks are the
