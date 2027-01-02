@@ -1,7 +1,7 @@
 """The printed rests that fill a hole in a bar, found by their shape.
 
 Many holes (`holes`) are a plain rest the first engine's detector did not
-box, as clear as the rests it read beside it: 47 in the finding scans, every
+box, as clear as the rests it read beside it: 49 in the finding scans, every
 one looked at on the page (2027-01-02).  The page's own rests,
 those the reader was sure of, are held against the picture between the note
 before the hole and the note after it.  Rests are written only where
@@ -33,10 +33,10 @@ from . import frame, repeat_ink, rest_signs, witness
 LENGTH = {"rest_half": Fraction(2), "rest_quarter": Fraction(1), "rest_eighth": Fraction(1, 2),
           "rest_16th": Fraction(1, 4)}
 # The likeness asked of each.
-SURE = {"rest_half": 0.95, "rest_quarter": 0.7, "rest_eighth": 0.8, "rest_16th": 0.85}
-NONE = 0.65            # under this at its best, no quarter rest is printed there
+SURE = {"rest_half": 0.95, "rest_quarter": 0.75, "rest_eighth": 0.82, "rest_16th": 0.85}
+NONE = 0.7             # under this at its best, no quarter rest is printed there
 OWN = 0.6              # the confidence of a rest used as a template
-MOST = 4               # templates of a value
+MOST = 12              # templates of a value: rests written by hand are not alike
 SPILL = 0.5            # staff spaces of other ink a hole may hold
 KINDS = ("note", "rest")
 # Signs of the music beside a hole that may reach into it.
