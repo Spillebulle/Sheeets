@@ -23669,12 +23669,12 @@ the rest stayed out.
 
 `hole_rests.py` holds the page's own sure rests against the picture between the note before the hole and the note
 after it (normalised correlation). Likeness of the best quarter rest in holes of a quarter: 0.70 to 1.00 where one is
-printed, 0.56 or less where none is. Of an eighth: 0.79 to 0.96 against 0.75 or less. A half rest is a short thick line on a staff line and much
+printed, 0.62 or less where none is. Of an eighth: 0.79 to 0.96 against 0.75 or less. A half rest is a short thick line on a staff line and much
 of any staff is 0.7 to 0.88 like it, so it is taken from 0.95. Written only where the rests found come to exactly the hole and no other ink
 stands between the staff lines there.
 
 56 finding scans, from the same readings: 47 rests written, each looked at on the page and printed there; open questions
-2,084 -> 2,044. 14 of them were in no like bar and had been missing. Four bars had been filled with two quarter rests
+2,084 -> 2,044. 15 of them had been missing: no like bar of the piece had filled them. Four bars had been filled with two quarter rests
 where the page has a half note or a sign for the bar before; a quarter rest is now not copied from a like bar where the
 picture has none, and those bars are asked about as they are. Not reached: one publisher's pen-drawn eighth rests (0.54 to 0.60 like
 each other), dotted rests (the dot is other ink), a bar whose place on the page is not known.
