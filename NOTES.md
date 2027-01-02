@@ -23615,7 +23615,7 @@ fault: in 5/8 4/8 3/8, bar by bar, the writer took the 4/8 for a 3/8, laid the l
 it hid and gave no value is a gap of its own making and goes out like one. On 56 scans that sets two bars of 4/8 and the 3/8 after each, all printed.
 
 **Pale double barlines, and a final barline in a bar with no known place (2027-01-02).** Twenty open questions on 56
-scans said that the strokes of a final barline inside a part could not be told apart. Two causes. Seven were thin
+scans said that the strokes of a final barline inside a part could not be told apart. Two causes. Six were thin
 double barlines too pale for the one darkness `end_lines` used (140; theirs 137 to 194): what is darker than the paper
 beside it is now looked at, at a fifth of the way from paper to ink (at half the way one of eleven lost a stroke and
 would have been called a plain barline). Only where nothing darker stands there: handwriting over the staff otherwise

@@ -1625,7 +1625,7 @@ actually writes one.
 | `test_line_numbers.py` | 19 | The numbers at the lines held against the finished reading: a stretch that agrees answers what was said of it, one that does not is one open doubt, a misread number is left out. The one unread count of a short line is offered what the numbers leave room for. |
 | `test_count_net.py` | 16 | The small network that reads the number over a long rest from the whole window, and how it is weighed: two readers alike are not asked about, one alone or against is, only over a thick line, never half a number in the window's corner. Its weights `count_net.npz` ship in the package. |
 | `test_empty_bars.py` | 10 | Bars the reading holds nothing in. |
-| `test_end_lines.py` | 5 | A final barline inside a part held against its ink: double where its strokes are alike, said where they cannot be told apart. |
+| `test_end_lines.py` | 7 | A final barline inside a part held against its ink: double where its strokes are alike, said where they cannot be told apart. |
 | `test_grouped.py` | 7 | One doubt for one cause, however many bars it is in. |
 | `test_jumps.py` | 9 | Segno, coda and the words that send a player on: false signs out, missed ones found by shape and written with a second witness, an order that leads nowhere said. |
 | `test_one_player.py` | 4 | Two staves under one instrument's name are one part on two staves; a choir and two players are not. |
