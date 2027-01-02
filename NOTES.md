@@ -23742,3 +23742,25 @@ The first engine's second detector boxes the strokes over or under a rolled half
 was asked about: 49 of some 620 such questions on 56 scans, each looked at, none a head; 45 more where the roll itself had not
 been written. Once the roll is in the file such a question is settled (`two_engines._only_strokes`): every head too many has the
 beat and the length of a rolled half or whole note and stands two to nine places from it, and nothing of the bar is missing.
+
+## A rest's number on a line that bends (2027-01-02)
+
+The musician found a printed rest of 4 read as 21, every later bar 17 too high,
+with nothing said. `reconcile._fit_counts` solves one unread count from the
+printed bar numbers; six of the 56 scans had one, and three of the six were wrong: a
+2 became 17, a 4 became 21, a 3 became 4. The pages print all of them clearly.
+
+1. *Why they were unread.* `barnum.thick_bars` asks for the same rows from end to
+   end. Curled paper leaves them at the right edge, so a piece of the last rest's
+   bar answered (124 px of 284, 59 of 269) and the number was looked for over that piece.
+   One rest at a line's head was not found at all. `barnum._bars_followed` now
+   takes the bar whole (`rest_cells.followed`, which a later step already used) and
+   reads over the line as it stands there. On the three pages: 2, 4 and the missing 4 read, and
+   four more bars that had come as pieces (4, 3, 2, 2).
+2. *What a sum may do.* Where `count_net` sees a number it is not sure of
+   (0.5 or more, `MultiRest.like`) and the sum says another, the sum is refused and the
+   shortfall asked. Where both say the same it is settled. A sum nobody bears out is still
+   written, and is now an open question (`reconcile.SOLVED`).
+
+Not done: this publisher prints the bars a rest stands for under it, "(29-32)", a
+second witness for the count that nothing reads.

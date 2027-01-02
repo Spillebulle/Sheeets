@@ -921,6 +921,7 @@ class MultiRest:
     x0: int
     x1: int
     count: int | None
+    like: int | None = None     # where no count is vouched for, what the number looks like
 
     @property
     def centre_x(self) -> int:
@@ -961,6 +962,31 @@ def thick_bars(image: np.ndarray, staff, threshold: int = 160,
         if b - a >= FULL * space and not any(x0 <= b and a <= x1 for x0, x1 in out):
             out.append((a, b))
     return sorted(out)
+
+
+def _bars_followed(image: np.ndarray, staff, threshold: int, min_width_spaces: float
+                   ) -> list[tuple[int, int, float]]:
+    """(left, right, middle row) of each thick bar, whole where the line bends.
+
+    `thick_bars` asks for the same rows from end to end.  Where a page is curled
+    at its edge only a piece of the last rest of a line answered: a 2 and a 4
+    were looked for beside their bars, not over them, came back as no number, and the next
+    printed bar number made them 17 and 21 (2027-01-02)."""
+    from . import rest_cells
+
+    lines = [float(y) for y in staff.lines]
+    space = float(staff.space)
+    flat = thick_bars(image, staff, threshold, min_width_spaces)
+    if getattr(image, "ndim", 0) != 2:
+        return [(a, b, lines[2]) for a, b in flat]
+    whole = rest_cells.followed(image, 0, image.shape[1], lines[2] - 2 * space, space, threshold)
+    out = []
+    for a, b in flat:
+        over = [one for one in whole if one[0] <= b and a <= one[1]]
+        if not any(one[1] - one[0] > b - a + space for one in over):
+            out.append((a, b, lines[2]))        # it stands level: as it was seen
+    return sorted(out + [one for one in whole
+                         if not any(one[0] <= b and a <= one[1] for a, b, _y in out)])
 
 
 #: The least length, in spaces, of a rest's bar drawn a whole space thick.
@@ -1017,7 +1043,8 @@ def multi_rests(
     space = float(staff.space)
     out: list[MultiRest] = []
     pad = max(1, int(round(0.4 * space)))
-    for x0, x1 in thick_bars(image, staff, threshold, min_width_spaces):
+    for x0, x1, middle in _bars_followed(image, staff, threshold, min_width_spaces):
+        lines = [middle + (k - 2) * space for k in range(5)]
 
         def side(found: list, under: bool):
             said, box = read(found, under)
@@ -1039,11 +1066,25 @@ def multi_rests(
                     return (CountByOne if isinstance(text, ByOne) else int)(text), box
             return NOTHING, None
 
-        out.append(MultiRest(x0, x1, count_beside(
+        count = count_beside(
             lambda under: _clusters_between(image, x0, x1, int(lines[-1 if under else 0]),
                                             space, threshold, under),
-            side, lines[0], lines[-1], space, others)))
+            side, lines[0], lines[-1], space, others)
+        out.append(MultiRest(x0, x1, count, _looks_like(image, x0, x1, lines[0], space)
+                             if count is None else None))
     return out
+
+
+def _looks_like(image: np.ndarray, x0: int, x1: int, top: float, space: float) -> int | None:
+    """The number over a long rest as `count_net` sees it where it is not sure
+    enough to be a reading.  It writes nothing: it is held against what the
+    bar numbers make of that rest (`reconcile._fit_counts`)."""
+    from . import count_net
+
+    if getattr(image, "ndim", 0) != 2:
+        return None
+    number, sure = count_net.read(count_net.window(image, (x0 + x1) / 2, top, space))
+    return number if number is not None and number >= 2 and sure >= count_net.LIKE else None
 
 
 #: What a side of the staff gives where no ink there is a number at all.
@@ -1128,8 +1169,11 @@ class SystemFacts:
     rests: list[int | None] = None     # multi-measure rest counts, left to right
     rest_bars: list[int] = None        # which written bar each of those is
     written: int = 0                   # written bars in the system, from barlines
+    likes: list[int | None] = None     # per rest, what an unread count looks like (`MultiRest.like`)
 
     def __post_init__(self) -> None:
+        if self.likes is None:
+            self.likes = []
         if self.rests is None:
             self.rests = []
         if self.rest_bars is None:
@@ -1189,6 +1233,7 @@ def survey(detected_pages, staff_of_page=None, threshold: int = 160,
             facts.append(SystemFacts(
                 index, system_index,
                 rests=[r.count for r in rests],
+                likes=[r.like for r in rests],
                 rest_bars=[sum(1 for c in columns if c < r.centre_x) for r in rests],
                 written=len(columns),
             ))

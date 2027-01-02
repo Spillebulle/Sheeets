@@ -45,7 +45,12 @@ def staves_by_page(extraction: Extraction) -> dict[int, int]:
     }
 
 
-def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, str]:
+#: A rest's count that is the bar numbers' alone: written, and asked about.
+SOLVED = "one multi-bar rest could not be read; the bar numbers make it"
+
+
+def _fit_counts(read: list[int | None], target: int, likes: list[int | None] = ()
+                ) -> tuple[list[int] | None, str]:
     """Make the multi-measure rest counts add up to what the page demands.
 
     The total is not in doubt: the difference between two printed bar numbers
@@ -66,6 +71,12 @@ def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, 
     themselves (a 5 tesseract read as 53, 7s read as 4; `NOTES.md`, "The scan
     campaign, round s2").  The written bars it trusts are the recognition's,
     and on a scan those are the weaker witness.
+
+    `likes`: what an unread count looks like, where a reader sees a number but
+    is not sure of it.  A sum that says another number is refused: a printed 3
+    over a rest became 4 in silence, and where a whole line's number is unread
+    the sum is more than one line's (2027-01-02).  A sum no reader bears out
+    is used and asked about (`SOLVED`).
     """
     if not read:
         return ([], "") if target == 0 else (None, "there are no multi-bar rests")
@@ -78,7 +89,14 @@ def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, 
         if value < 2:
             return None, "the unreadable multi-bar rest would have to be under two bars"
         out = [value if count is None else count for count in read]
-        return out, f"one multi-bar rest could not be read; the bar numbers make it {value}"
+        like = likes[blanks[0]] if blanks[0] < len(likes) else None
+        if like == value:
+            return out, (f"the number over one multi-bar rest looks like {value}, and the "
+                         f"bar numbers make it {value}")
+        if like is not None:
+            return None, (f"the number over one multi-bar rest looks like {like} where the "
+                          f"bar numbers would make it {value}")
+        return out, f"{SOLVED} {value}"
     counts = [int(count) for count in read]
     if sum(counts) == target:
         return counts, ""
@@ -221,7 +239,8 @@ def reconcile(tree, facts, wanted, page_index: int,
             shaky.add(fact.system_index)
             grew[position] += _pad(tree, span, want, where, notes, pad)
             continue
-        counts, note = _fit_counts(fact.rests, want - len(printed) + len(fact.rests))
+        counts, note = _fit_counts(fact.rests, want - len(printed) + len(fact.rests),
+                                   fact.likes or ())
         rest_bars = list(fact.rest_bars)
         run = _run_together(tree, printed, fact, want) if counts is None else []
         if run:

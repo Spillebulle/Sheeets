@@ -530,3 +530,17 @@ def test_notes_as_long_as_the_bar_beside_a_whole_bar_rest_are_not_a_rest_run_int
     short = _system_with_a_rest_run_into_notes(notes_after=2)
     assert score_xml.rest_run_into_notes(full.getroot().find("part").findall("measure")[3]) is None
     assert score_xml.rest_run_into_notes(short.getroot().find("part").findall("measure")[3]) == 2
+
+def test_a_sum_never_overrules_a_number_a_reader_sees_over_the_rest():
+    """A printed 3 was made 4 because the bar numbers wanted it, and nobody was
+    told (2027-01-02).  Where a reader sees another number the sum is refused; where
+    it sees the same one the two bear each other out; where nobody sees any, the
+    sum is written and asked about."""
+    from sheeets.reconcile import SOLVED, _fit_counts
+
+    counts, note = _fit_counts([4, None], 8, [None, 3])
+    assert counts is None and "looks like 3" in note and "4" in note
+    counts, note = _fit_counts([4, None], 7, [None, 3])
+    assert counts == [4, 3] and SOLVED not in note
+    counts, note = _fit_counts([4, None], 7, [None, None])
+    assert counts == [4, 3] and SOLVED in note

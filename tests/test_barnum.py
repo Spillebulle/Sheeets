@@ -426,3 +426,20 @@ def test_a_rests_bar_a_whole_space_thick_is_one_and_a_notehead_is_not():
     page[middle - 9:middle + 9, 626:650] = 0         # and one a second chord's beside it
     found = thick_bars(page, staff)
     assert len(found) == 1 and abs(found[0][0] - 200) <= 1 and abs(found[0][1] - 419) <= 1
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_the_last_rest_of_a_line_that_bends_is_whole_and_its_number_is_read():
+    """Curled paper: the staff leaves its rows at the right edge, and only a
+    piece of the last rest's bar answered there.  Its number was looked for
+    beside it, found none, and the next printed bar number made a 2 into 17
+    and a 4 into 21 in silence (two scanned parts, 2027-01-02)."""
+    image, staff = page_with_rests((4, 6))
+    bent = image.copy()
+    for x in range(1100, image.shape[1]):
+        bent[:, x] = np.roll(image[:, x], int((x - 1100) * 0.02))
+    found = multi_rests(bent, staff)
+    assert [r.count for r in found] == [4, 6]
+    assert found[1].x1 - found[1].x0 > 180

@@ -1785,7 +1785,8 @@ def transcribe(
                                 BAR_COUNT, line, page=index + 1,
                                 suggestions=["find the missing bar(s) of this system "
                                              "on the original and enter them"] if missing else [],
-                                resolved="" if missing else "see the detail"))
+                                resolved="" if missing or reconcile_mod.SOLVED in line
+                                else "see the detail"))
                             say(line)
 
     # A part a later page is the first to print: the second engine's file is
