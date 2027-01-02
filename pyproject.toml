@@ -47,6 +47,7 @@ where = ["src"]
 # non-editable install; without this the image served "not built" (2026-11-11).
 [tool.setuptools.package-data]
 "sheeets.server" = ["web/*", "web/**/*"]
+"sheeets" = ["count_net.npz"]      # the reader of the number over a rest, taught by tools/count_net.py
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
