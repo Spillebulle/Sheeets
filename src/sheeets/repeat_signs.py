@@ -412,6 +412,11 @@ def ended_by_rests(tree: ET.ElementTree) -> int:
     return count
 
 
+def _with_heads(measure: ET.Element) -> list[tuple]:
+    notes = measure.findall("note")
+    return [(*shape, n.findtext("notehead") or "normal") for shape, n in zip(_shape(notes), notes)]
+
+
 def renewed(tree: ET.ElementTree) -> int:
     """Write out again each bar under a repeat sign whose bar to repeat has
     changed since; how many.
@@ -419,7 +424,8 @@ def renewed(tree: ET.ElementTree) -> int:
     The app draws the sign and plays the bar before, whatever such a bar
     holds, so this is for whoever takes the file elsewhere (2027-01-01: a head
     written in from the drawing after the signs were written out was missing
-    from the six bars that repeat it).  Not across a change of time, nor from
+    from the six bars that repeat it; 23 copies on the 56 scans had round heads
+    where the bar they repeat has its crosses, 2027-01-02).  Not across a change of time, nor from
     a bar with nothing in it."""
     from .sounding import copied
 
@@ -430,7 +436,7 @@ def renewed(tree: ET.ElementTree) -> int:
             old, new = measures[index], measures[source]
             if not new.findall("note") or new.find("attributes/measure-style/multiple-rest") is not None \
                     or any(m.find("attributes/time") is not None for m in measures[source + 1:index + 1]) \
-                    or _shape(old.findall("note")) == _shape(new.findall("note")):
+                    or _with_heads(old) == _with_heads(new):
                 continue
             _copy_bar(old, new)
             count += 1

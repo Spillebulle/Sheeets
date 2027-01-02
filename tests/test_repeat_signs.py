@@ -610,3 +610,16 @@ def test_a_long_rest_put_in_under_signs_ends_them():
     assert [b.find("note/rest") is not None for b in bars] == [False, False, True, True, True, False]
     assert [(b.get("number"), e.get("type")) for b in bars for e in b.iter("measure-repeat")] == [("2", "start"), ("3", "stop")]
     assert repeat_signs.ended_by_rests(tree) == 0
+
+
+def test_a_bar_under_a_sign_follows_the_heads_of_its_bar():
+    """23 copies on 56 scans had round heads where the bar they repeat has its
+    crosses: the heads are judged by their ink, and under a sign there is none
+    (2027-01-02)."""
+    tree = _score(_n("C"), _n("C"), _n("C"))
+    measures = tree.getroot().find("part").findall("measure")
+    repeat_signs.mark_longer(tree, [(0, 1, 1), (0, 2, 1)])
+    ET.SubElement(measures[0].find("note"), "notehead").text = "x"
+    repeat_signs.renewed(tree)
+    assert [m.find("note").findtext("notehead") for m in measures] == ["x", "x", "x"]
+    assert repeat_signs.renewed(tree) == 0
