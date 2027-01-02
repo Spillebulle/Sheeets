@@ -54,6 +54,19 @@ def _barlines(dets: Sequence[dict]) -> list[dict]:
     return out
 
 
+def upright(dets: Sequence[dict]) -> list[dict]:
+    """The detections without what is called a single barline and is no upright:
+    the leaning stroke of a repeat sign drawn by hand, as wide as half its
+    height.  On one page 28 of them were counted, and the reading, right on ten
+    of its fifteen lines, was said to lack 29 bars (2027-01-02)."""
+    def leans(d: dict) -> bool:
+        box = d.get("xyxy", ())
+        return str(d.get("cls", "")) == "barLine_single" and len(box) == 4 \
+            and box[3] - box[1] < 2 * (box[2] - box[0])
+
+    return [d for d in dets if not leans(d)]
+
+
 def line_count(dets: Sequence[dict], staves: int = 1) -> int:
     """Bars on the page from every barline, line by line, whether or not a
     clef was seen.  Barlines that overlap in height are one line; on a line,
@@ -256,7 +269,7 @@ def missing_bar_doubts(tree: ET.ElementTree, spans: Sequence, pages: str | Path)
             continue
         if not isinstance(dets, list):
             continue
-        dets = [d for d in dets if isinstance(d, dict)]
+        dets = upright([d for d in dets if isinstance(d, dict)])
         written = len(witness.printed_bars(parts[0], span.first_measure, span.measures))
         by_clef, by_line = page_counts(dets, staves)
         if by_clef is not None and by_clef - written >= CLEF_SHORT:

@@ -23599,3 +23599,11 @@ over one bar of rest a bar number may stand. Above a five-line staff only. Its "
 over lines that begin with the fifth, ninth and twenty-ninth bar: every bar had one number too many, and a question asked for a bar to be taken out that is printed. On a scan
 the first engine's barlines now bear the first line out, if no rest's count on it is in question. A 3 read as 4 over a rest looks just the same; it did on a fourth part of the set,
 and it is the number reader above that tells them apart. A bar missing farther down no longer hides it where the first three numbers all leave the bar out.
+
+**An unbroken line is a barline however pale** (`bar_ends.stroke`). What was still lost after that were thin double barlines on pale prints, 0.3 to 0.8 sure, with no bar's box ending at them: the
+engine asks for a stroke as dark as the notes. Asked instead is that every row between the staff lines is darker there than the paper beside it, by a tenth of the staff lines' own
+dark. Bars: scans 6,402 to 6,414, drawn pages 4,027 to 4,035, damaged pictures 4,041 to 4,047; each of the 26 was looked at and is printed, most of them two long rests that were one.
+A faint closing line at the staff's end is held to the same: a signature that only warns of the next line, with the staff running on behind it, was nearly a bar.
+
+**"About 29 bars may be missing", and none was** (`missing_bars.upright`). That count is the page's barlines, and the leaning stroke of a repeat sign by hand is called a single
+barline at 0.3. What is less than twice as tall as it is wide is no single barline. On 56 scans two such questions go and three name the right lines.

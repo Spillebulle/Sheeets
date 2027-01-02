@@ -27,9 +27,11 @@ from __future__ import annotations
 #: How sure the detector is of a bar's box (`BOX`), of one whose ends are taken
 #: for a barline's witness (`EDGE`), of a barline with such a witness (`LINE`),
 #: of one that closes a bar (`ENDS`; a faint one will do where the staff itself
-#: ends: a double line on pale print was 0.15), and of one that needs none (`FIRM`, which
+#: ends and the line is in the picture: a double line on pale print was 0.15), and of one that needs none (`FIRM`, which
 #: is copisteria's own).
 BOX, EDGE, LINE, ENDS, FIRM = 0.6, 0.9, 0.3, 0.5, 0.85
+#: How dark an unbroken barline is at the least, of the staff lines' own dark.
+PALE = 0.1
 #: So near, in staff spaces, a barline and the end of a box are one thing.
 AT = 1.0
 #: A barline is as tall as the staff, four spaces.  The ticks that end a long
@@ -65,18 +67,51 @@ def _level(sym, staff) -> bool:
     return staff.y0 - staff.sp <= sym.cy <= staff.y1 + staff.sp
 
 
-def seen_lines(syms: list, staff, seen: list) -> list[tuple[float, float]]:
+def stroke(grey, box, staff) -> bool:
+    """Whether one upright line stands in a box from the staff's top line to
+    its bottom line, however pale.
+
+    Copisteria asks for ink as dark as the notes' over nine tenths of the
+    height.  A thin double barline on a pale print has none, and the two bars
+    beside it were one.  Here every row between the staff lines has only to be
+    darker in the line's column than the paper beside it, by a tenth of what
+    the staff's own lines are."""
+    import numpy as np
+
+    sp = staff.sp
+    x0, x1 = max(0, int(box[0] - 0.3 * sp)), int(box[2] + 0.3 * sp) + 1
+    y0, y1 = max(0, int(staff.y0 - 0.5 * sp)), int(staff.y1 + 0.5 * sp) + 1
+    piece = np.asarray(grey[y0:y1, x0:x1], dtype=float)
+    if piece.shape[0] < 4 * sp or piece.shape[1] < 3:
+        return False
+    paper = np.percentile(piece, 80)
+    black = paper - np.percentile(piece, 2)
+    dark = paper - np.median(piece, axis=1)          # the rows a staff line runs in
+    rows = dark < 0.3 * max(black, 1.0)
+    rows[:int(0.6 * sp)] = rows[-int(0.6 * sp):] = False
+    if rows.sum() < 1.5 * sp or black < 20:
+        return False
+    there = paper - piece[rows] >= max(PALE * black, 8.0)
+    near = there.copy()                              # a page leans: a pixel to either side will do
+    near[:, 1:] |= there[:, :-1]
+    near[:, :-1] |= there[:, 1:]
+    return bool(near.mean(axis=0).max() >= 0.95)
+
+
+def seen_lines(syms: list, staff, seen: list, grey=None) -> list[tuple[float, float]]:
     """(x, how sure) of the barlines on a staff that are no stroke of another
-    sign, and that are sure or stand where a bar's sure box begins or ends."""
+    sign, and that are sure, or stand where a bar's sure box begins or ends, or
+    are an unbroken line in the picture (`stroke`)."""
     others = [s.box for s in syms if s.fam in OTHER and s.p >= MAYBE and _level(s, staff)]
     edges = [x for box, p in seen if p >= EDGE for x in (box[0], box[2])]
     return sorted((s.cx, s.p) for s in syms if s.fam == "barLine" and _level(s, staff)
                   and s.box[3] - s.box[1] >= TALL * staff.sp
-                  and (s.p >= FIRM or s.p >= LINE and any(abs(s.cx - x) <= AT * staff.sp for x in edges))
+                  and (s.p >= FIRM or s.p >= LINE and (any(abs(s.cx - x) <= AT * staff.sp for x in edges)
+                                                    or grey is not None and stroke(grey, s.box, staff)))
                   and not any(box[0] <= s.cx <= box[2] for box in others))
 
 
-def reach(syms: list, staff, staves: list, seen: list) -> None:
+def reach(syms: list, staff, staves: list, seen: list, grey=None) -> None:
     """The staff from its clef or its first sure bar to its last barline, where
     its lines were found much shorter, in place.  Not across another staff at
     its height (two pages side by side on one sheet)."""
@@ -85,7 +120,7 @@ def reach(syms: list, staff, staves: list, seen: list) -> None:
     high = min([s.x0 for s in beside if s.x0 >= staff.x1 - staff.sp], default=float("inf"))
     starts = [*(box[0] for box, p in seen if p >= BOX),
               *(s.box[0] for s in syms if s.fam == "clef" and s.p >= FIRM and _level(s, staff))]
-    ends = [*(box[2] for box, p in seen if p >= BOX), *(x for x, _p in seen_lines(syms, staff, seen))]
+    ends = [*(box[2] for box, p in seen if p >= BOX), *(x for x, _p in seen_lines(syms, staff, seen, grey))]
     left = min((x for x in starts if x > low), default=staff.x0)
     right = max((x for x in ends if x < high), default=staff.x1)
     if left < staff.x0 - SHORT * staff.sp:
@@ -105,12 +140,12 @@ def _room(syms: list, staff, left: float, right: float) -> bool:
     return right - max([left, *(s.box[2] for s in head if left <= s.cx <= right)]) >= EMPTY * staff.sp
 
 
-def missed(syms: list, staff, seen: list) -> list[float]:
+def missed(syms: list, staff, seen: list, grey=None) -> list[float]:
     """The barlines inside the staff's bars as they stand."""
     music = [s.cx for s in syms if s.fam in MUSIC and s.p >= 0.4
              and staff.y0 - 4 * staff.sp <= s.cy <= staff.y1 + 4 * staff.sp]
-    strokes = seen_lines(syms, staff, seen)
-    shuts = [(s.box[0], s.box[2], s.p) for s in syms if s.fam == "barLine" and _level(s, staff)]
+    strokes = seen_lines(syms, staff, seen, grey)
+    shuts = [(s.box[0], s.box[2], s.p, s.box) for s in syms if s.fam == "barLine" and _level(s, staff)]
     out: list[float] = []
     for i in staff.bars:
         left, _top, right, _bottom = syms[i].box
@@ -123,8 +158,9 @@ def missed(syms: list, staff, seen: list) -> list[float]:
         begun = False
         for a, b in zip(at, [*at[1:], right]):
             bar = any(a <= x <= b for x in music) or _room(syms, staff, a, b) \
-                and any(x0 - AT * staff.sp <= b <= x1 + AT * staff.sp and p >= (MAYBE if last and b == right else ENDS)
-                        for x0, x1, p in shuts)
+                and any(x0 - AT * staff.sp <= b <= x1 + AT * staff.sp
+                        and (p >= ENDS or last and b == right and p >= MAYBE
+                             and (grey is None or stroke(grey, box, staff))) for x0, x1, p, box in shuts)
             if bar and begun:
                 out.append(a)
             begun = begun or bar
@@ -150,17 +186,22 @@ def cut(front, syms: list, staff, at: list[float]) -> None:
 
 def patch(front) -> None:
     """Have copisteria's `front` divide its lines so."""
-    segment = front._segment
+    segment, unframe = front._segment, front.unframe
+    page = [None]            # the grey picture: the bar step itself is given only what is ink
+
+    def _unframe(picture, *more, **named):
+        page[0] = unframe(picture, *more, **named)
+        return page[0]
 
     def _segment(syms, staves, system, gray):
         here = [staves[k] for k in system.staves]
         seen = [boxes(syms, staff) for staff in here]
         for staff, own in zip(here, seen):
-            reach(syms, staff, staves, own)
+            reach(syms, staff, staves, own, page[0])
         segment(syms, staves, system, gray)
         if len(here) == 1:
-            found = missed(syms, here[0], seen[0])
+            found = missed(syms, here[0], seen[0], page[0])
             if found:
                 cut(front, syms, here[0], found)
 
-    front._segment = _segment
+    front._segment, front.unframe = _segment, _unframe

@@ -33,7 +33,7 @@ def _front(cuts):
         return N(**fields, fam="measure", cx=(fields["box"][0] + fields["box"][2]) / 2,
                  cy=(fields["box"][1] + fields["box"][3]) / 2)
 
-    front = N(Sym=sym, CLS_ID={"measure": 0})
+    front = N(Sym=sym, CLS_ID={"measure": 0}, unframe=lambda picture: picture)
 
     def _segment(syms, staves, system, gray):
         for k in system.staves:
@@ -180,3 +180,36 @@ def test_a_double_barline_at_the_staffs_end_closes_the_last_bar_however_faint():
     _line(syms, 400)
     _sym(syms, "barLine_final", 575, 595, .15)
     assert _bars(syms, staff) == [(0, 200), (200, 400), (400, 600)]
+
+
+def _picture(line=None, dark=225, upto=140):
+    """Five black staff lines on paper of 250, and a thin pale upright at `line`."""
+    import numpy as np
+
+    grey = np.full((240, 900), 250, dtype=np.uint8)
+    for k in range(5):
+        grey[100 + 10 * k:102 + 10 * k] = 20
+    if line is not None:
+        grey[100:upto, line:line + 2] = np.minimum(grey[100:upto, line:line + 2], dark)
+    return grey
+
+
+def test_an_unbroken_line_in_the_picture_vouches_for_a_barline_seen_faintly():
+    """A thin double barline on a pale print, 42 % sure, no box ending at it: the
+    two bars beside it were one.  A stem reaches no more than part of the way."""
+    def bars(grey):
+        syms = []
+        staff = _staff(syms, 100.0, 500.0, (100, 500, .8))
+        for x in (150, 250, 350, 450):
+            _sym(syms, "note_black", x - 5, x + 5)
+        _line(syms, 300, .42)
+        _line(syms, 500)
+        front = _front(())
+        bar_ends.patch(front)
+        front.unframe(grey)
+        front._segment(syms, [staff], N(staves=[0]), None)
+        return [round(syms[i].box[2]) for i in staff.bars]
+
+    assert bars(_picture(300)) == [300, 500]
+    assert bars(_picture(300, upto=125)) == [500]
+    assert bars(_picture()) == [500]

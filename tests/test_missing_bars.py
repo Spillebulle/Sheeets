@@ -311,3 +311,10 @@ def test_on_a_page_with_repeat_signs_a_dropped_bar_is_first_of_all_a_repeat_sign
     fix = found[0]["suggestions"][0]
     assert fix.index("a bar-repeat sign") < fix.index("a whole-bar rest")
     assert "copisteria saw 1 on this page" in fix
+
+
+def test_the_stroke_of_a_repeat_sign_by_hand_is_no_barline():
+    line = {"cls": "barLine_single", "conf": 0.39, "xyxy": [2326, 690, 2336, 765]}
+    stroke = {"cls": "barLine_single", "conf": 0.36, "xyxy": [536, 699, 578, 751]}
+    repeat = {"cls": "barLine_repeatBoth", "conf": 0.9, "xyxy": [900, 690, 950, 765]}
+    assert missing_bars.upright([line, stroke, repeat]) == [line, repeat]

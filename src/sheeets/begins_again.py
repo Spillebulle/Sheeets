@@ -219,7 +219,7 @@ def opening_seen(tree: ET.ElementTree, spans: Sequence, pages: str | Path, doubt
     if first[0] != 0 or any(d.measure is not None and d.measure < lines[1][0] and not d.resolved and d.kind in
                             (rest_counts.UNREAD, rest_counts.DIFFERS, missing_bars.KIND) for d in doubts):
         return None
-    dets = [d for d in json.loads(found.read_text(encoding="utf-8")) if isinstance(d, dict)]
+    dets = missing_bars.upright([d for d in json.loads(found.read_text(encoding="utf-8")) if isinstance(d, dict)])
     seen = systems_from_detections(dets, 1)
     if not seen or seen[0] != len(first):
         return None
