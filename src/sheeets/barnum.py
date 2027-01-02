@@ -592,6 +592,48 @@ class ByOne(str):
     2027-01-01), so a length written from one is asked about."""
 
 
+class CountByOne(int):
+    """A rest's count only one of the number readers vouches for (`ByOne`)."""
+
+
+def seen_whole(image: np.ndarray, box, top: float, space: float, said):
+    """What is read over a long rest, held against the reader of the whole
+    window there (`count_net`); `said` is a count, None or NOTHING.
+
+    The two know different things: tesseract and the shapes read print, and the
+    network was taught on hundreds of typefaces, so a number both give is two
+    readers' whichever way the first came to it.  Where they differ the network's is
+    taken and asked about (it was right in all eight on real paper),
+    and so is a number only it reads, but only over a thick line: over one bar of rest
+    a bar number may stand.  A number in the window's corner can be half of one
+    ("6" of 16), so it has to be read alike from half a space to either side."""
+    from . import count_net
+
+    centre = (box[0] + box[2]) / 2
+    number, sure = count_net.read(count_net.window(image, centre, top, space))
+    if isinstance(said, int) and said == number and sure >= count_net.LIKE:
+        return number
+    if number is None or sure < count_net.SURE:
+        return said
+    if not isinstance(said, int) and not _thick_at(image, box, top, space):
+        return said
+    for off in (-0.5, 0.5):
+        if count_net.read(count_net.window(image, centre + off * space, top, space))[0] != number:
+            return said
+    return CountByOne(number)
+
+
+def _thick_at(image: np.ndarray, box, top: float, space: float) -> bool:
+    """Whether the thick bar of a long rest stands where the sign in `box` is."""
+    from types import SimpleNamespace
+
+    left = max(0, int(box[0] - 2 * space))
+    piece = image[:, left:int(box[2] + 2 * space)]
+    return any(a + left < box[2] and b + left > box[0] for off in (0.0, -0.2, 0.2)
+               for a, b in thick_bars(piece, SimpleNamespace(
+                   lines=[top + (k + off) * space for k in range(5)], space=space)))
+
+
 def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
                  under: bool = False) -> str | None:
     """The digits of the count over a multi-bar rest; "" where nothing is
@@ -978,6 +1020,13 @@ def multi_rests(
     for x0, x1 in thick_bars(image, staff, threshold, min_width_spaces):
 
         def side(found: list, under: bool):
+            said, box = read(found, under)
+            if under or any(0 <= lines[0] - bottom < 7 * space for _top, bottom in others):
+                return said, box
+            whole = seen_whole(image, (x0, lines[2], x1, lines[2]), lines[0], space, said)
+            return (said if isinstance(whole, int) and whole < 2 else whole), box
+
+        def read(found: list, under: bool):
             for box in found:
                 if under and abs(box[0] + box[2] / 2 - (x0 + x1) / 2) > space + 0.1 * (x1 - x0):
                     continue        # under the staff a count is centred on its rest
@@ -987,7 +1036,7 @@ def multi_rests(
                 if text is None:
                     return None, box    # digits there that cannot be vouched for: not the next ink
                 if text and text.isdigit() and 2 <= int(text) <= 999:
-                    return int(text), box
+                    return (CountByOne if isinstance(text, ByOne) else int)(text), box
             return NOTHING, None
 
         out.append(MultiRest(x0, x1, count_beside(

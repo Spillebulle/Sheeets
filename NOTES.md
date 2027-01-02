@@ -23584,3 +23584,13 @@ misread number: 24 read as 2, 11 as 1, 24 as 10. The numbers are now taken as a 
 printed on it (a long rest being one), a number that makes one line too long and the next too short is misread unless it is a bar or two, and a rehearsal
 mark in a frame that is its bar's own number is a witness too. On eleven scans 24 questions became 15; none of a stretch the
 numbers agree about was lost, and a single bar too many is still said.
+
+**A reader for the number over a rest** (`count_net`, `barnum.seen_whole`; taught by `tools/count_net.py`). tesseract reads text and the shapes know a few
+fonts, and both want each digit cut out first, which a staff line through the number spoils. On 404 long rests of the finding scans they gave 382 right numbers,
+4 wrong (a copyist's 3 as 5 three times, a 9 as 2) and 18 none. A small network (four layers, 0.5 MB, in numpy, 5 ms a rest) is now shown the whole window over the rest: the
+staff's top lines, words, half a neighbour and all. It was taught only on numbers drawn from some hundred free typefaces on made-up staves, bent, worn and blurred,
+never on a real page. All 404 came out right, and 531 of 532 on damaged pictures (the last, cut off at the top, it gives no number). Then a test nobody had looked at before: 874
+rests on 122 other scans and parts. Where the two ways differ every number it is sure of (0.8) was right: 18 that were unread, 4 that were wrong. One was half a number in the window's
+corner (the 6 of 16), so what it says alone must be read alike from half a space to either side; of 1,810 windows that refuses that one only. The same number
+from both is not asked about; one only the network gives, or gives differently, is written and asked. Without a thick line under it, it gives no number of its own:
+over one bar of rest a bar number may stand. Above a five-line staff only. Its "sure" never comes much over 0.97, for it was taught with softened answers.

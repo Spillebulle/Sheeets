@@ -20,6 +20,8 @@ import numpy as np
 W, H = 96, 72            # the window, in pixels
 UNIT = 15.0              # of them to a staff space
 UP = 3.6                 # spaces from the window's top to the staff's top line
+SURE = 0.8               # how sure a number is used from: it never comes much over 0.97
+LIKE = 0.5               # and from where it bears out the same number read another way
 
 
 @lru_cache(maxsize=1)

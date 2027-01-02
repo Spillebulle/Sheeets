@@ -9,7 +9,7 @@ import base64
 import numpy as np
 import pytest
 
-from sheeets import count_net
+from sheeets import barnum, count_net
 from sheeets.digit_shapes import SHAPES
 from sheeets.digits import SIZE
 
@@ -58,3 +58,55 @@ def test_nothing_over_a_rest_is_no_number():
 def test_a_window_past_the_pages_edge_is_white_there():
     picture = count_net.window(page(), 5, TOP, SPACE)
     assert picture.shape == (count_net.H, count_net.W) and (picture[:, :20] == 255).all()
+
+
+def _resting(thick=True):
+    """A staff with a long rest's thick bar on it, or a plain bar."""
+    gray = np.full((240, 300), 255, dtype=np.uint8)
+    for k in range(5):
+        gray[120 + 10 * k] = 0
+    if thick:
+        gray[137:144, 60:140] = 0
+    return gray
+
+
+def _told(monkeypatch, *answers):
+    """The network giving these answers, one a window, the last for ever."""
+    left = list(answers)
+    monkeypatch.setattr(count_net, "read", lambda _w: left.pop(0) if len(left) > 1 else left[0])
+
+
+BOX = (60, 135, 140, 145)
+
+
+def test_a_number_two_readers_give_is_not_asked_about(monkeypatch):
+    _told(monkeypatch, (7, 0.6))
+    said = barnum.seen_whole(_resting(), BOX, 120.0, 10.0, barnum.CountByOne(7))
+    assert said == 7 and not isinstance(said, barnum.CountByOne)
+
+
+def test_where_the_readers_differ_the_networks_number_is_asked_about(monkeypatch):
+    """A copyist's 3 read as a 5: the network was right in all eight."""
+    _told(monkeypatch, (3, 0.9))
+    said = barnum.seen_whole(_resting(), BOX, 120.0, 10.0, 5)
+    assert said == 3 and isinstance(said, barnum.CountByOne)
+
+
+def test_a_number_nobody_else_read_is_taken_over_a_thick_line_only(monkeypatch):
+    """Over one bar of rest a bar number may stand."""
+    _told(monkeypatch, (12, 0.95))
+    assert barnum.seen_whole(_resting(), BOX, 120.0, 10.0, None) == 12
+    assert barnum.seen_whole(_resting(), BOX, 120.0, 10.0, barnum.NOTHING) == 12
+    assert barnum.seen_whole(_resting(thick=False), BOX, 120.0, 10.0, None) is None
+
+
+def test_half_a_number_in_the_windows_corner_is_not_a_number(monkeypatch):
+    """The 6 of a 16 that stood left of its rest was read as 6, 0.94 sure."""
+    _told(monkeypatch, (6, 0.94), (None, 0.5))
+    assert barnum.seen_whole(_resting(), BOX, 120.0, 10.0, None) is None
+
+
+def test_an_unsure_network_changes_nothing(monkeypatch):
+    _told(monkeypatch, (3, 0.7))
+    assert barnum.seen_whole(_resting(), BOX, 120.0, 10.0, 5) == 5
+    assert barnum.seen_whole(_resting(), BOX, 120.0, 10.0, None) is None

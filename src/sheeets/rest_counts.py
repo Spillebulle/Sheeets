@@ -41,6 +41,7 @@ from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from . import frame, repeat_shape, rest_cells, witness
+from .barnum import CountByOne as ByOne
 
 KIND = frame.KIND
 RESOLVED = "rest count written in"
@@ -161,8 +162,15 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
     # raster of the owner's backup); the counts printed there are centred
     # on the sign within half a space.
     reach_under = 1.0 * space + 0.1 * (box[2] - box[0])
+    five = under
 
     def side(near: list, under: bool):
+        said, found = one_side(near, under)
+        if not five or under or any(0 <= top - foot < 7 * space for _top, foot in others):
+            return said, found
+        return barnum.seen_whole(gray, box, top, space, said), found
+
+    def one_side(near: list, under: bool):
         for found in near[:2]:
             if abs(found[0] + found[2] / 2 - cx) > (reach_under if under else reach):
                 continue
@@ -196,7 +204,7 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
         return barnum.NOTHING, None
 
     bottom = top + 4 * space
-    sides = (False, True) if under else (False,)
+    sides = (False, True) if five else (False,)
     return barnum.count_beside(
         lambda below: barnum._clusters_between(gray, int(box[0]), int(box[2]),
                                                int(bottom if below else top), space, 160, below)
@@ -1025,10 +1033,6 @@ def _with_empties(measures: Sequence[ET.Element], index: int, held: int, count: 
         attributes.append(style)
     style.find("multiple-rest").text = str(count)
     return first
-
-
-class ByOne(int):
-    """A count only one of the two number readers vouches for (`barnum.ByOne`)."""
 
 
 def asked(fields: dict, count: int | None) -> dict:
