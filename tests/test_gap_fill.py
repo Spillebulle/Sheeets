@@ -123,7 +123,7 @@ def test_notes_that_do_not_cover_the_gap_exactly_fill_nothing():
     assert gap_fill.fill(tree, over) == []
 
 
-def test_a_bar_of_two_voices_is_not_filled():
+def test_a_bar_whose_voices_cannot_be_told_apart_is_not_filled():
     tree = score([("n", "C", 4), ("f", 4), ("n", "C", 8), ("b", 16), ("r", 16)])
     again = score([("n", "C", 4), ("n", "D", 4), ("n", "C", 8), ("b", 16), ("r", 16)])
     assert gap_fill.fill(tree, again) == []
@@ -198,3 +198,42 @@ def test_a_bar_written_out_from_a_sign_is_left_for_its_source_to_say():
     done = gap_fill.fill(tree, again, {("P1", 1, 1)})
     assert [index for _part, _staff, index, _put in done] == [0]
     assert events(tree, 1) == [("C", 4), ("f", 4), ("C", 8)]
+
+
+def voiced(*bars):
+    """`score`, each part of a bar after a backup in the next voice."""
+    tree = score(*bars)
+    for measure in tree.getroot().iter("measure"):
+        voice = 1
+        for child in measure:
+            voice += child.tag == "backup"
+            if child.find("voice") is not None:
+                child.find("voice").text = str(voice)
+    return tree
+
+
+UNDER = [("b", 16), ("n", "F", 4), ("r", 4), ("r", 8)]
+
+
+def test_a_gap_in_one_of_two_voices_is_filled_with_the_note_of_the_second_reading():
+    """Snare over bass drum, one head of the snare not boxed: 12 such bars on
+    the finding scans, each then as printed (2027-01-02)."""
+    tree = voiced([("n", "C", 4), ("f", 4), ("n", "C", 8), *UNDER])
+    # the second reading has its voices another way round
+    again = voiced([("n", "F", 4), ("r", 4), ("r", 8), ("b", 16), ("n", "C", 4), ("n", "C", 4), ("n", "C", 8)])
+    [(_part, _staff, _bar, put)] = gap_fill.fill(tree, again)
+    assert [e.pitch for e in put] == ["C4"]
+    assert events(tree) == [("C", 4), ("C", 4), ("C", 8), ("F", 4), ("r", 4), ("r", 8)]
+    assert [n.findtext("voice") for n in tree.getroot().iter("note")] == ["1", "1", "1", "2", "2", "2"]
+
+
+def test_a_rest_that_stands_for_both_voices_is_not_given_to_the_second():
+    tree = voiced([("r", 4), ("n", "C", 4), ("n", "C", 8), ("b", 16), ("f", 4), ("n", "F", 4), ("r", 8)])
+    again = voiced([("r", 4), ("n", "C", 4), ("n", "C", 8), ("b", 16), ("r", 4), ("n", "F", 4), ("r", 8)])
+    assert gap_fill.fill(tree, again) == []
+
+
+def test_a_note_that_could_be_of_either_voice_is_not_put_in():
+    tree = voiced([("n", "C", 4), ("f", 4), ("n", "C", 8), ("b", 16), ("n", "F", 4), ("f", 4), ("n", "F", 8)])
+    again = voiced([("n", "C", 4), ("n", "C", 4), ("n", "C", 8), ("b", 16), ("n", "F", 4), ("r", 4), ("n", "F", 8)])
+    assert gap_fill.fill(tree, again) == []
