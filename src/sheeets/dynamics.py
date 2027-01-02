@@ -36,6 +36,7 @@ tree, the pages' readings and their layers.
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Mapping, Sequence
@@ -110,7 +111,10 @@ class Word:
 # ---------------------------------------------------------------- what a drawn page has
 
 def _inside(glyph: vector.Glyph, box: Sequence[float]) -> bool:
-    return box[0] - 3 <= glyph.x <= box[2] and box[1] - 3 <= glyph.y <= box[3] + 3
+    """Whether the character's pen stands in the box.  The pen of an f or a p
+    is up to 0.07 of the font's height left of its ink, which the box is round."""
+    left = max(3, 0.1 * glyph.size)
+    return box[0] - left <= glyph.x <= box[2] and box[1] - 3 <= glyph.y <= box[3] + 3
 
 
 def _dynamic(name: str) -> str | None:
@@ -128,6 +132,52 @@ def _in_a_word(held: Sequence[vector.Glyph], every: Sequence[vector.Glyph]) -> b
                for g in every if not any(g is h for h in held))
 
 
+# What the characters of the two layouts music fonts share are, where they have one
+# for a whole dynamic: SMuFL's by its code, the older fonts' (`confirm._SONATA`) by the
+# byte on a Mac.  The older ones are what the detector called each in 49 drawn pieces, some 490
+# boxes, the same in every font; the ppp and the sfz stand on a page looked at.
+_SMUFL = dict(zip(range(0xE520, 0xE53E), (
+    "p m f r s z n pppppp ppppp pppp ppp pp mp mf pf ff fff ffff fffff ffffff "
+    "fp fz sf sfp sfpp sfz sfzp sffz rf rfz").split()))
+_SONATA = {0x70: "p", 0x66: "f", 0x50: "mp", 0x46: "mf", 0x5A: "fz", 0xB9: "pp", 0xC4: "ff",
+           0xEC: "fff", 0xB8: "ppp", 0xA7: "sfz"}
+
+
+def _layout(font: str, votes: Mapping[tuple[str, int], Counter]) -> dict[int, str] | None:
+    """Code -> dynamic for a font that keeps one of the two layouts: known by
+    its name, or three of its characters were called what the layout says;
+    none where more than one box in five on them says another."""
+    from . import confirm
+
+    mine = {code: counted for (f, code), counted in votes.items() if f == font}
+    for known, table in ((confirm._SMUFL_FONTS, _SMUFL), (confirm._SONATA_FONTS, _SONATA)):
+        smufl = table is _SMUFL
+        called = {code: table.get(code if smufl else confirm._mac(code) or 0) for code in mine}
+        right = {code for code, name in called.items()
+                 if name and name == mine[code].most_common(1)[0][0]}
+        boxes = sum(sum(mine[code].values()) for code, name in called.items() if name)
+        agree = sum(mine[code][name] for code, name in called.items() if name)
+        # A font of plain letters is the same in both: only whole dynamics prove a layout.
+        whole = {code for code in right if len(called[code]) > 1}
+        if boxes and agree >= CONFIRMED * boxes and (known.match(font) or len(whole) >= 2 and len(right) >= 3):
+            codes = range(0xE520, 0xE53E) if smufl else range(0x20, 0x10000)
+            return {code: table[key] for code in codes
+                    if (key := code if smufl else confirm._mac(code) or 0) in table}
+    return None
+
+
+_TEXT = re.compile(r"Times|Arial|Helvetica|Garamond|Palatino|Georgia|Verdana|Calibri|Cambria|Academico|Edwin")
+
+
+def _may_be(font: str, code: int, name: str) -> bool:
+    """A digit or a bracket is no dynamic, whatever the detector called it (64
+    printed 2s were a p to it), and a font of words has an f only for an f."""
+    if 0xE080 <= code <= 0xE09F:            # SMuFL's digits of a time signature
+        return False
+    sign = chr(code & 0xFF if 0xF000 <= code <= 0xF0FF else code)
+    return not (sign.isdigit() or sign in "()[]") and (sign == name or not _TEXT.match(font))
+
+
 def letters(drawn: Mapping[int, vector.Layer],
             seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
             ) -> dict[tuple[str, int], str]:
@@ -143,7 +193,9 @@ def letters(drawn: Mapping[int, vector.Layer],
     characters are the letters themselves, its other letters of dynamics are
     believed as well: the one `sfz` of a piece has an s nothing else has.
 
-    A box whose characters are part of a longer word says nothing.
+    A box whose characters are part of a longer word says nothing.  In a font
+    that keeps a known layout (`_layout`) the layout says it all: one f of six
+    was boxed, and the fff once as an ff (2027-01-02).
     """
     votes: dict[tuple[str, int], Counter] = defaultdict(Counter)
     boxed: Counter = Counter()
@@ -164,9 +216,14 @@ def letters(drawn: Mapping[int, vector.Layer],
                         votes[glyph.key][letter] += 1
                 boxed.update(g.key for g in mine)
     everywhere = Counter(g.key for layer in drawn.values() for g in layer.glyphs)
+    layouts = {font: _layout(font, votes) for font in {font for font, _code in votes}}
+    sure = {key: layouts[key[0]][key[1]] for key in everywhere
+            if layouts.get(key[0]) and key[1] in layouts[key[0]]}
     out, agreed = {}, Counter()
     for key, counted in votes.items():
         name, n = counted.most_common(1)[0]
+        if layouts[key[0]] or not _may_be(*key, name):
+            continue
         if n >= CONFIRMED * sum(counted.values()) and 2 * boxed[key] >= everywhere[key]:
             out[key] = name
             agreed[key[0]] += n
@@ -177,7 +234,7 @@ def letters(drawn: Mapping[int, vector.Layer],
         if all(chr(code) == name for code, name in named):
             for letter in "pmfszrn":
                 out.setdefault((font, ord(letter)), letter)
-    return out
+    return {**out, **sure}
 
 
 def unnamed(drawn: Mapping[int, vector.Layer],
@@ -201,7 +258,8 @@ def unnamed(drawn: Mapping[int, vector.Layer],
             if name is None:
                 continue
             held = [g for g in layer.glyphs if _inside(g, box)]
-            if len(held) != 1 or held[0].key in named or _in_a_word(held, layer.glyphs):
+            if len(held) != 1 or held[0].key in named or _in_a_word(held, layer.glyphs) \
+                    or not _may_be(*held[0].key, name):
                 continue
             boxed[held[0].key] += 1
             found.setdefault(page, []).append(
@@ -211,11 +269,11 @@ def unnamed(drawn: Mapping[int, vector.Layer],
     everywhere = Counter(g.key for layer in drawn.values() for g in layer.glyphs)
     wanted = {g.font for each in found.values() for _word, g in each}
     words: Counter = Counter()
-    for layer in drawn.values():
-        for glyph in layer.glyphs:
-            if glyph.font in wanted and chr(glyph.key[1]).isalpha() and glyph.key not in named \
-                    and not boxed[glyph.key]:
-                words[glyph.font] += _in_a_word([glyph], layer.glyphs)
+    for layer in drawn.values():            # (a music font's heads are letters too, such as the oe)
+        text = [g for g in layer.glyphs if g.font in wanted and chr(g.key[1]).isascii() and chr(g.key[1]).isalpha()]
+        for glyph in text:
+            if glyph.key not in named and not boxed[glyph.key]:
+                words[glyph.font] += _in_a_word([glyph], text)
     return {page: kept for page, each in found.items() for kept in [[
         word for word, g in each if 2 * boxed[g.key] >= everywhere[g.key] and words[g.font] < FEWEST]] if kept}
 

@@ -23722,3 +23722,16 @@ On the 19,043 heads of the 56 scans, none of which it was taught on, against the
 Its limits are where that stops being so: three from 0.90, two from 0.95, a z from 0.97, none from 0.95. The limits were set
 on these scans, so they want another look on scans not seen yet. One stroke it takes a rhythm part's slash for (300 on two
 pieces), so one is never put in by it; four it was not taught, so four stands.
+
+### Printed dynamics taken out (2027-01-02)
+
+On a drawn page a dynamic the drawing does not have is taken out. The musician had found printed ones gone; the step's first
+mend (`unnamed`, the day before) did not reach the worst of them, a jazz part that lost every f and fff. Held against the
+boxes of six pieces: the older fonts' noteheads have the code of the letter oe, so rows of notes passed for words and the
+font for one of text; the pen of an f stands up to 0.07 of the font's height left of its ink, outside the detector's box (all ten
+boxes of three pieces that "held nothing"); and an fff boxed once as an ff had no name by the vote.
+
+What the detector calls each character that is one whole dynamic, over 49 drawn pieces: some 490 boxes on the older layout,
+116 on SMuFL's, the same dynamic in every font. So a font that keeps a layout is named by it (`dynamics._layout`) and
+the vote is for the others. The same count showed 64 printed 2s boxed as a p (time signatures, signs over two bars), a 4 named mf
+and a bracket named f: a digit or a bracket is no dynamic, and a font of words has an f only for an f.

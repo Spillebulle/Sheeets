@@ -403,6 +403,45 @@ def test_a_dynamic_drawn_with_a_character_seen_once_is_not_taken_out():
     assert (12, 0, "sfz") not in _held(tree)
 
 
+OLDER = {"p": 0x70, "f": 0x66, "mf": 0x46, "ff": 0x192, "fff": 0xCF}     # the older fonts' characters
+
+
+def _older(name, box, font="Jazz"):
+    """One character for the whole dynamic, its pen 4 px left of its ink."""
+    return [vector.Glyph(font, OLDER[name], box[0] - 4, box[3] - 6, 72.0, box[2])]
+
+
+def test_a_font_of_the_older_layout_names_a_dynamic_boxed_once_or_as_another():
+    """Each f and fff of a jazz part was taken out: the fff had been boxed once
+    as an ff, the f was boxed at two of its six places, with its pen left of
+    the box at the rest, and the font's noteheads, which have the code of the
+    letter oe, passed for words of text (2027-01-02)."""
+    read, bars, count = _page()
+    more = [("f", 12, _ink("f", 12, 0)), ("fff", 13, _ink("fff", 13, 0)), ("fff", 14, _ink("fff", 14, 0))]
+    drawn = [g for name, _at, box in [*read, *more] for g in _older(name, box)]
+    drawn += [vector.Glyph("Jazz", 0x153, 200.0 + 20 * k, 20.0, 72.0, 220.0 + 20 * k) for k in range(9)]
+    drawn += _older("f", [700.0, 20.0, 716.0, 46.0]) + _older("f", [900.0, 20.0, 916.0, 46.0])
+    bars += [_bar((0, _dyn(name))) for name, _at, _box in more]
+    tree = _score(*bars)
+    _run(tree, count + 3, [*read, *more], drawn=drawn,
+         seen=[*read, *more[:2], ("ff", 14, more[2][2])])
+    held = _held(tree)
+    assert [h for h in held if h[0] >= 12] == [(12, 0, "f"), (13, 0, "fff"), (14, 0, "fff")]
+
+
+def test_a_printed_two_is_no_p_whatever_the_detector_says():
+    """64 twos of time signatures and repeat signs in 49 drawn pieces were
+    boxed as a p, all those of two pieces among them."""
+    read, _bars, _count = _page()
+    for font, code in (("Opus", 0x32), ("FinaleMaestro", 0xE082), ("Opus", 0xF032)):
+        spots = [[200.0 + 300 * k, 20.0, 216.0 + 300 * k, 46.0] for k in range(4)]
+        twos = [vector.Glyph(font, code, b[0], b[3] - 6, 29.0, b[2]) for b in spots]
+        layer = vector.Layer(glyphs=_drawn(read) + twos)
+        seen = {1: [(f"dynam_{n}", b) for n, _at, b in read] + [("dynam_p", b) for b in spots]}
+        named = dynamics.letters({1: layer}, seen)
+        assert (font, code) not in named and not dynamics.unnamed({1: layer}, seen, named)
+
+
 def test_a_dynamic_read_as_another_is_what_the_page_draws():
     read, bars, count = _page()
     bars.append(_bar((0, _dyn("f"))))
