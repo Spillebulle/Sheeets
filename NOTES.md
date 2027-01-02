@@ -23735,3 +23735,10 @@ What the detector calls each character that is one whole dynamic, over 49 drawn 
 116 on SMuFL's, the same dynamic in every font. So a font that keeps a layout is named by it (`dynamics._layout`) and
 the vote is for the others. The same count showed 64 printed 2s boxed as a p (time signatures, signs over two bars), a 4 named mf
 and a bracket named f: a digit or a bracket is no dynamic, and a font of words has an f only for an f.
+
+### Strokes of a roll read as heads (2027-01-02)
+
+The first engine's second detector boxes the strokes over or under a rolled half or whole note as more heads of it, and the bar
+was asked about: 49 of some 620 such questions on 56 scans, each looked at, none a head; 45 more where the roll itself had not
+been written. Once the roll is in the file such a question is settled (`two_engines._only_strokes`): every head too many has the
+beat and the length of a rolled half or whole note and stands two to nine places from it, and nothing of the bar is missing.

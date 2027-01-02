@@ -487,6 +487,34 @@ def _only_less(bar, rest: bool, keys: Sequence, theirs: Sequence) -> str:
     return ""
 
 
+ROLLED = "the second reading took the strokes of the roll printed here for more heads of the note"
+
+
+def _place(pitch: str) -> int:
+    """Lines and spaces from a fixed one, whatever the clef: "x:B4", "Eb2"."""
+    return 7 * int(pitch[-1]) + "CDEFGAB".index(pitch.removeprefix("x:")[0])
+
+
+def _only_strokes(bar, theirs: Sequence) -> bool:
+    """Whether all the second reading has more than the bar is heads that
+    stand with a rolled note, as long as it, where its strokes are: the other
+    detector boxes the strokes over or under a half or whole note as heads of
+    the same chord.  Of 49 such questions on 56 real scans, each looked at, none
+    was a head (2027-01-02).  A roll has three strokes at most here, the
+    nearest a space from the head, the last under five."""
+    have, saw = Counter(e.key() for e in bar.notes), Counter(theirs)
+    extra = list((saw - have).elements())
+    rolled = [e for e in bar.notes if e.roll and e.duration >= 2]
+    if not extra or have - saw or not rolled:
+        return False
+    try:
+        with_note = [[k for k, e in enumerate(rolled) if (e.onset, e.duration) == tuple(key[:2])
+                      and 2 <= abs(_place(key[2]) - _place(e.pitch)) <= 9] for key in extra]
+    except (ValueError, IndexError):
+        return False
+    return all(with_note) and len(extra) <= 3 * len({at[0] for at in with_note})
+
+
 def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
     """Answer, in place, the bars read two ways that no longer are: a later
     step wrote the notes the second reading had (a bar written out from its
@@ -525,6 +553,9 @@ def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
         elif why := _only_less(bar, any(note.find("rest") is not None and int(note.findtext("staff") or 1) == number
                                         for note in measures[doubt.part][doubt.measure].findall("note")), keys, theirs):
             doubt.resolved = why
+        elif len(keys) == len(bar.notes) and number not in single.get((doubt.part, doubt.measure), ()) \
+                and _only_strokes(bar, theirs):
+            doubt.resolved = ROLLED
         else:
             continue
         doubt.suggestions = []

@@ -114,3 +114,25 @@ def test_a_bars_rest_read_as_a_whole_note_is_no_question_but_notes_over_a_rest_a
     found = two_engines.reread_doubts(mine, again, [("P1", 1, k) for k in range(2)], [], asked=False)
     assert two_engines.reread_settled(mine, found) == 1
     assert [d.resolved for d in found] == [two_engines.A_REST, ""]
+
+
+def test_strokes_of_a_roll_taken_for_heads_are_the_second_readings_own_fault():
+    """A rolled whole note on D3 and, as long and at its beat, "heads" on A2 and F2
+    where the strokes stand under it: 49 such questions on 56 scans, none a head."""
+    from types import SimpleNamespace as NS
+
+    def note(pitch, onset=0, duration=4, roll=3):
+        e = NS(onset=onset, duration=duration, pitch=pitch, roll=roll)
+        e.key = lambda: (e.onset, e.duration, e.pitch)
+        return e
+
+    def strokes(notes, theirs):
+        return two_engines._only_strokes(NS(notes=notes), theirs)
+
+    d3 = (0, 4, "D3")
+    assert strokes([note("D3")], [d3, (0, 4, "A2"), (0, 4, "F2")])
+    assert not strokes([note("D3", roll=0)], [d3, (0, 4, "A2")])            # no roll there
+    assert not strokes([note("D3")], [d3, (0, 2, "A2")])                    # another length
+    assert not strokes([note("D3")], [(0, 4, "E3"), (0, 4, "A2")])          # its own note gone
+    assert not strokes([note("D3")], [d3, (0, 4, "C3")])                    # right beside the head
+    assert not strokes([note("D3", duration=1)], [(0, 1, "D3"), (0, 1, "A2")])
