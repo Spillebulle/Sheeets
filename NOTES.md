@@ -23714,10 +23714,10 @@ On the 19,043 heads of the 56 scans, none of which it was taught on, against the
 
 | | the reader | |
 |---|---|---|
-| no roll by the rules | three strokes, two or a z, sure | 156 notes, all printed |
-| one or two strokes by the rules | three, or a z | 200 notes, all as the reader says |
+| no roll by the rules | three strokes, two or a z, sure | 160 notes, all printed |
+| one or two strokes by the rules | three, or a z | 201 notes, all as the reader says |
 | one stroke by the rules | none, sure | 7 notes, none printed (flags, ties, the next beam) |
-| three strokes by the rules | three | 348 of 348 open and black but for 5 it is not sure of |
+| three strokes by the rules | the same | 348 of 350; one of the others has two, and of one it is not sure |
 
 Its limits are where that stops being so: three from 0.90, two from 0.95, a z from 0.97, none from 0.95. The limits were set
 on these scans, so they want another look on scans not seen yet. One stroke it takes a rhythm part's slash for (300 on two
