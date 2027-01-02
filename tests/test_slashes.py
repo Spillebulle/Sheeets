@@ -162,3 +162,32 @@ def test_one_stroke_among_notes_in_a_part_without_slashes_is_not_one():
         token["pos"] = {"v": pos, "p": 1.0}
     tree = _score(A, _n("C") + _n("D"))
     assert _run(tree, page, [], notes) == (set(), []) and _heads(tree, 1)[0][:2] == ("C", None)
+
+
+def _bent(page, x0, x1, fall):
+    """The page with its staff falling `fall` px from x0 to x1."""
+    out = page.copy()
+    for x in range(x0, x1):
+        down = int(round(fall * (x - x0) / (x1 - x0)))
+        out[:, x] = np.roll(page[:, x], down)
+    return out
+
+
+def test_slashes_on_a_line_that_bends_are_slashes_and_no_repeat_signs():
+    """A "fill" of four slashes, three of them boxed as repeat signs, was the
+    bar before it again: the line falls most of a space within the bar
+    (2027-01-02)."""
+    page = _page()
+    for x in (150, 215, 280, 345):
+        box = _slash(page, x)
+    bent = _bent(page, 100, 420, int(0.8 * SPACE))
+    boxed = [_token("mRpt", box)]
+    tree = _score(A, A)
+    assert _run(tree, bent, [], [])[0] == set()         # nothing says it may be a sign
+    done, _doubts = _run(tree, bent, boxed, [])
+    assert done == {(0, 0)} and _heads(tree, 0) == [BEAT] * 4
+
+
+def test_a_level_staff_is_left_as_it_is():
+    page = _page()
+    assert slashes.levelled(page, 105, 395, TOP, TOP + 4 * SPACE) is None

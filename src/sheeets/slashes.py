@@ -25,7 +25,7 @@ given and returns what it did.
 from __future__ import annotations
 
 from fractions import Fraction
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 import numpy as np
@@ -51,7 +51,13 @@ SAME_BOX = 0.45
 # Straightness of one stroke: its ink's x and y go together, and no ink is
 # further than this from its line (spaces).
 STRAIGHT = 0.85
-OFF_LINE = 0.5
+OFF_LINE = 0.75     # a heavy stroke is as wide as that: 0.5 left 20 slashes of 284 on two parts ordinary notes
+JOIN = 0.4          # how long a cut in a stroke is mended, in spaces
+# `levelled`: how far a staff's end may stand from its rows, in spaces; how dark
+# its lines are then, and how much darker than unlevelled
+LEAN = 0.9
+ON_LINES = 0.8
+GAIN = 0.15
 # What is printed at the head of a line, before its first beat.
 _OPENING = ("clef", "keySig", "meterSig", "accid")
 _VALUES = {Fraction(4): ("whole", 0), Fraction(2): ("half", 0), Fraction(3, 2): ("quarter", 1),
@@ -73,6 +79,48 @@ def _ink(gray: np.ndarray, left: float, right: float, top: float, bottom: float
         return None
     middle = (top + bottom) / 2 - y0
     return repeat_shape._off_the_lines(ink, middle, space), x0, y0, middle
+
+
+def levelled(gray: np.ndarray, left: float, right: float, top: float, bottom: float
+             ) -> tuple[np.ndarray, Callable[[float], float]] | None:
+    """(the page with this bar's piece of staff set level between `top` and
+    `bottom`, how far down it stood at each x); None where it is level, or no
+    five lines are found near.
+
+    Curled paper: a staff can fall most of a space within one bar, and a slash
+    then reaches over the height a slash may have (a bar of four was taken for
+    the repeat signs the detector had called three of them, 2027-01-02)."""
+    space = (bottom - top) / 4
+    a, b = max(int(left), 0), min(int(right), gray.shape[1])
+    room = int(round(LEAN * space))
+    y0, y1 = int(round(top)) - 2 * room, int(round(bottom)) + 2 * room + 1
+    if space < 4 or b - a < 2 * space or y0 < 0 or y1 > gray.shape[0]:
+        return None
+    xs = np.arange(a, b, 3)
+    dark = gray[y0:y1, xs] < repeat_shape.DARK
+    dark[1:-1] |= dark[:-2] | dark[2:]      # a thin line need not be on its very row
+    lines = [int(round(top + k * space)) - y0 for k in range(5)]
+    along = (xs - a) / max(b - a - 1, 1)
+    column = np.arange(len(xs))
+
+    def on_lines(at_left: int, at_right: int) -> float:
+        down = np.rint(at_left + along * (at_right - at_left)).astype(int)
+        return float(np.mean([dark[y + down, column].mean() for y in lines]))
+
+    flat = on_lines(0, 0)
+    step = max(room // 6, 1)
+    wide = range(-room, room + 1, step)
+    _best, p, q = max((on_lines(p, q), p, q) for p in wide for q in wide)
+    near = range(-step + 1, step)
+    best, p, q = max((on_lines(p + i, q + j), p + i, q + j) for i in near for j in near
+                     if abs(p + i) <= room and abs(q + j) <= room)
+    if best < ON_LINES or best - flat < GAIN:
+        return None
+    out = gray.copy()
+    for x in range(a, b):
+        down = int(round(p + (x - a) / max(b - a - 1, 1) * (q - p)))
+        out[y0 + room:y1 - room, x] = gray[y0 + room + down:y1 - room + down, x]
+    return out, lambda x: p + (min(max(x, a), b) - a) / max(b - a - 1, 1) * (q - p)
 
 
 def _straight(ys: np.ndarray, xs: np.ndarray, space: float) -> bool:
@@ -127,7 +175,9 @@ def strokes(gray: np.ndarray, left: float, right: float, top: float, bottom: flo
         return []
     ink, x0, y0, middle = found
     space = (bottom - top) / 4
-    named, _count = ndimage.label(ink, structure=np.ones((3, 3)))
+    # Taking the staff's lines away cuts a stroke where it crosses one.
+    whole = ink | ndimage.binary_closing(ink, np.ones((max(int(JOIN * space), 3), 1)))
+    named, _count = ndimage.label(whole, structure=np.ones((3, 3)))
     out = []
     for n, where in enumerate(ndimage.find_objects(named), 1):
         rows, cols = where
@@ -268,6 +318,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[
                 continue
             ticks = divisions[id(part)][index]
             held = len(beats(gray, left, right, top, bottom))
+            bent = None
+            if not held and any(repeat_ink._family(t) in ("mRpt", "multiRpt") for t in tokens):
+                bent = levelled(gray, left, right, top, bottom)
+            if bent is not None:
+                held = len(beats(bent[0], left, right, top, bottom))
             # A note the reader kept over or under the staff is the bar's too.
             if any(repeat_ink._family(t) in ("note", "rest") and "box" in t
                    and witness._real(t) >= witness.REAL
@@ -287,7 +342,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[
                         doubt.suggestions = []
             else:
                 among.append((span.page, row, index, bar.clef,
-                              _among_notes(gray, tokens, at, measure, number, ticks)))
+                              _among_notes(gray, tokens, at, measure, number, ticks, bent)))
             if detail:
                 say(span.page, row, index, detail)
     # A stroke alone among notes is believed only in a part that prints
@@ -310,9 +365,14 @@ _OF_NOTES = ("engines-differ", "second-reading-differs", "notehead-differs", "ba
 
 
 def _among_notes(gray: np.ndarray, tokens: Sequence[dict], at: tuple, measure: ET.Element,
-                 number: int, divisions: int) -> list[ET.Element]:
-    """The notes of a bar that are each a plain stroke on the page."""
+                 number: int, divisions: int, bent=None) -> list[ET.Element]:
+    """The notes of a bar that are each a plain stroke on the page.  `bent`:
+    the page with this bar set level, and how far down it stood (`levelled`)."""
     plain = strokes(gray, *at)
+    if bent is not None:
+        for x0, y0, x1, y1 in strokes(bent[0], *at):
+            down = bent[1]((x0 + x1) / 2)
+            plain.append((x0, y0 + down, x1, y1 + down))
     if not plain:
         return []
     paired = noteheads.pair(tokens, noteheads._staff_notes(measure, number, divisions)) or []

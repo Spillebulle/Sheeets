@@ -23777,3 +23777,16 @@ head so.
 five of forty). 49 notes looked at: a p under the staff taken for a half note -0.01, 0.14 and 0.16, a count's digit 0.04, an eighth rest
 0.51; printed heads 0.49 to 0.98, 42 of them over 0.6. Under 0.6, or with no head boxed at that beat, the question stays. About
 15 questions come back on the 56 scans, some on right bars (crosses beside round heads, a hand-drawn whole note).
+
+### Slashes taken for repeat signs, and copies with round heads (2027-01-02)
+
+A bar of four slashes ("fill") was written as the bar before it again, and the question about it settled by that sign. The
+detector had boxed three of the four as `mRpt`; `slashes.beats` saw all four and refused them for their height, because the line
+falls 14 px (most of a space) within the bar. Where a bar holds such a box its piece of staff is now set level first
+(`slashes.levelled`: the two offsets that put the five lines on their rows, about 40 ms a bar). A slash among notes is found as
+one piece again after the staff's lines are taken out of it (`JOIN`), and may be as thick as 0.75 space off its middle line:
+17,615 heads of 56 scans, 20 more slashes on the two parts that print them, each a slash; one note on a part without any,
+which the rule for such parts leaves alone.
+
+`repeat_signs.renewed` compared a copy with its bar by notes only, so 23 of 531 copies kept round heads where the bar they
+repeat had got its crosses. It compares heads too.
