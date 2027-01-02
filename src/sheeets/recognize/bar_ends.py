@@ -26,7 +26,8 @@ from __future__ import annotations
 
 #: How sure the detector is of a bar's box (`BOX`), of one whose ends are taken
 #: for a barline's witness (`EDGE`), of a barline with such a witness (`LINE`),
-#: of one that closes a bar (`ENDS`), and of one that needs none (`FIRM`, which
+#: of one that closes a bar (`ENDS`; a faint one will do where the staff itself
+#: ends: a double line on pale print was 0.15), and of one that needs none (`FIRM`, which
 #: is copisteria's own).
 BOX, EDGE, LINE, ENDS, FIRM = 0.6, 0.9, 0.3, 0.5, 0.85
 #: So near, in staff spaces, a barline and the end of a box are one thing.
@@ -109,10 +110,11 @@ def missed(syms: list, staff, seen: list) -> list[float]:
     music = [s.cx for s in syms if s.fam in MUSIC and s.p >= 0.4
              and staff.y0 - 4 * staff.sp <= s.cy <= staff.y1 + 4 * staff.sp]
     strokes = seen_lines(syms, staff, seen)
-    ends = [s.cx for s in syms if s.fam == "barLine" and s.p >= ENDS and _level(s, staff)]
+    shuts = [(s.box[0], s.box[2], s.p) for s in syms if s.fam == "barLine" and _level(s, staff)]
     out: list[float] = []
     for i in staff.bars:
         left, _top, right, _bottom = syms[i].box
+        last = i == staff.bars[-1]
         at = [left]
         for x, _p in strokes:
             if x - at[-1] >= NARROW * staff.sp and right - x >= NARROW * staff.sp:
@@ -121,7 +123,8 @@ def missed(syms: list, staff, seen: list) -> list[float]:
         begun = False
         for a, b in zip(at, [*at[1:], right]):
             bar = any(a <= x <= b for x in music) or _room(syms, staff, a, b) \
-                and any(abs(x - b) <= AT * staff.sp for x in ends)
+                and any(x0 - AT * staff.sp <= b <= x1 + AT * staff.sp and p >= (MAYBE if last and b == right else ENDS)
+                        for x0, x1, p in shuts)
             if bar and begun:
                 out.append(a)
             begun = begun or bar

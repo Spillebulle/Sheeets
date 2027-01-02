@@ -169,3 +169,14 @@ def test_a_system_of_several_staves_gets_no_bar():
     bar_ends.patch(front)
     front._segment(syms, staves, N(staves=[0, 1]), None)
     assert [len(staff.bars) for staff in staves] == [1, 1]
+
+
+def test_a_double_barline_at_the_staffs_end_closes_the_last_bar_however_faint():
+    # two bars of repeat signs at the end of a line were one: the double line stood a little inside, 15 % sure
+    syms = []
+    staff = _staff(syms, 0, 600)
+    _sym(syms, "note_eighth", 50, 60)
+    _line(syms, 200)
+    _line(syms, 400)
+    _sym(syms, "barLine_final", 575, 595, .15)
+    assert _bars(syms, staff) == [(0, 200), (200, 400), (400, 600)]

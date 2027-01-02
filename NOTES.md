@@ -23573,9 +23573,10 @@ end, so the staff is measured too short and every barline past its end is ignore
 ends there. A first or last bar in which no note or rest was seen is joined to its neighbour. Two bars then come back as one, or the
 notes of one are laid over the other's, and every number after is one too low. The staff now reaches from its clef to its last barline, an unsure barline counts where
 a bar's box ends, and an empty bar at an edge stays a bar (empty: a later step reads its rest or sign). Only on systems of one staff. Left alone: the end ticks of a
-long rest's line, the strokes of a repeat sign by hand, the line that opens a staff. Bars after the front end: 105 scan pages 6,262 to 6,397 (54 pages
+long rest's line, the strokes of a repeat sign by hand, the line that opens a staff. Bars after the front end: 105 scan pages 6,262 to 6,402 (55 pages
 change), 88 drawn pages 3,942 to 4,027, the same with scan damage 3,938 to 4,041 (without it exactly as drawn). Every one of the 113 lines changed on drawn
-and damaged pages was looked at and every added barline is printed; on scans about 140 of 147 were, and the kinds that were not are the ones now left alone.
+and damaged pages was looked at, and every one of the 89 on scans: each added barline is printed. A line's last bar needs only a faint closing line at the staff's
+end: a double barline's middle stood a little too far inside, and the last of a line of repeat signs was lost on three parts of the first read.
 A page already read keeps its old bars: its cached reading has to go before it is read again.
 
 **Printed bar numbers that cannot be** (`line_numbers.trusted`). Five pairs of questions on 56 scans, "seven bars too many" and on the next line "17 missing", came from one
