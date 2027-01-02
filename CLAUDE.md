@@ -1616,7 +1616,7 @@ actually writes one.
 | `test_sign_bars.py` | 18 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
 | `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
 | `test_octave_ink.py` | 11 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's, and a damaged 15 over a clef is known by the 15 at another line. |
-| `test_bar_ends.py` | 14 | Barlines Copisteria's detector saw and its front end dropped: a staff pale at one end, an unsure barline where a bar's box ends, an empty bar at an edge, a pale line unbroken over the staff; not a rest's end ticks, a repeat sign's strokes or the line before a clef. |
+| `test_bar_ends.py` | 16 | Barlines Copisteria's detector saw and its front end dropped: a staff pale at one end, an unsure barline where a bar's box ends, an empty bar at an edge, a pale line unbroken over the staff; not a rest's end ticks, a repeat sign's strokes or the line before a clef. |
 | `test_repeat_ink.py` | 22 | Repeat signs found by their ink: one bar or several by the line through the sign, a counting number over it, one dot lost to a staff line. |
 | `test_one_staff.py` | 11 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
 | `test_drum_clef.py` | 4 | A percussion clef known by its shape, boxed as a barline. Also printed small inside a line. |

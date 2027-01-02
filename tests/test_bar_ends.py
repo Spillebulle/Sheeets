@@ -229,3 +229,43 @@ def test_a_long_rest_seen_faintly_is_a_bar_though_nothing_closes_it():
     _sym(syms, "mRest_measure", 140, 160)
     _line(syms, 300)
     assert _bars(syms, staff) == [(0, 900)]
+
+
+def test_a_long_rest_ends_at_the_line_in_the_picture_where_a_clef_hid_it():
+    """A percussion clef before the barline: the detector saw no line, and the
+    rest of many bars was one bar with the notes after it."""
+    def bars(grey):
+        syms = []
+        staff = _staff(syms, 100.0, 500.0, (100, 500, .8))
+        _sym(syms, "multiRest", 120, 250, .99)
+        _sym(syms, "note_half", 330, 342)
+        _line(syms, 500)
+        front = _front(())
+        bar_ends.patch(front)
+        front.unframe(grey)
+        front._segment(syms, [staff], N(staves=[0]), None)
+        return [round(syms[i].box[2]) for i in staff.bars]
+
+    assert bars(_picture(300)) == [300, 500] or bars(_picture(300)) == [301, 500]
+    assert bars(_picture()) == [500]
+    assert bars(_picture(300, upto=125)) == [500]                # a clef's stroke, a stem
+
+
+def test_a_barline_hardly_seen_counts_where_the_picture_shows_it_whole():
+    """0.06 to 0.26 sure: fourteen on four sets, each printed."""
+    def bars(grey, stem=False):
+        syms = []
+        staff = _staff(syms, 100.0, 500.0, (100, 500, .8))
+        for x in (150, 250, 350, 450, *((304,) if stem else ())):
+            _sym(syms, "note_black", x - 5, x + 5)
+        _line(syms, 301, .06)
+        _line(syms, 500)
+        front = _front(())
+        bar_ends.patch(front)
+        front.unframe(grey)
+        front._segment(syms, [staff], N(staves=[0]), None)
+        return [round(syms[i].box[2]) for i in staff.bars]
+
+    assert bars(_picture(300)) == [301, 500]
+    assert bars(_picture()) == [500]
+    assert bars(_picture(300), stem=True) == [500]

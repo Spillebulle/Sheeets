@@ -320,12 +320,29 @@ def test_the_stroke_of_a_repeat_sign_by_hand_is_no_barline():
     assert missing_bars.upright([line, stroke, repeat]) == [line, repeat]
 
 
-def test_a_repeat_right_after_the_time_signature_closes_no_bar(tmp_path):
+def _bar(x0, x1, y=200, conf=0.95):
+    return {"cls": "measure", "conf": conf, "xyxy": [x0, y, x1, y + 40]}
+
+
+def test_a_repeat_right_after_the_time_signature_closes_no_bar():
     """Under a tempo's quarter note it was counted as one, and the page was
     said to lack a bar (two scans).  A bar as narrow that holds a repeat sign
     nobody read has the detector's own box of a bar."""
-    line = _staff(200, FOUR)
+    line = [*_staff(200, FOUR), _bar(400, 800)]
     opens = [_box("barLine_repeat_start", 55, 200, 240), _box("note_quarter", 40, 170, 189)]
-    assert sum(missing_bars.page_counts(line + opens)[:1]) == 4
-    bar = {"cls": "measure", "conf": 0.5, "xyxy": [32, 200, 54, 240]}
-    assert sum(missing_bars.page_counts(line + opens + [bar])[:1]) == 5
+    assert missing_bars.page_counts(line + opens)[0] == 4
+    assert missing_bars.page_counts(line + opens + [_bar(32, 54, conf=.5)])[0] == 5
+
+
+def test_a_stroke_shorter_than_the_staff_closes_no_bar():
+    """The slash of a repeat sign, a percussion clef's strokes, the uprights
+    of a rest drawn the old way: seven "missing" bars on a page of fifteen."""
+    line = [*_staff(200, FOUR), _bar(400, 800)]
+    assert missing_bars.page_counts(line + [_box("barLine_single", 600, 210, 231)])[0] == 4
+    assert missing_bars.page_counts(line + [_box("barLine_single", 600, 200, 240)])[0] == 5
+
+
+def test_a_staff_of_one_line_keeps_its_short_barlines():
+    low = [_box("clef_perc", 20, 400, 440), *(_box("rest_16th", x - 99, 400, 440) for x in FOUR),
+           *(_box("barLine_single", x, 410, 430) for x in FOUR)]
+    assert missing_bars.page_counts([*_staff(200, FOUR), _bar(400, 800), *low])[0] == 8

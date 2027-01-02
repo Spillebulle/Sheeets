@@ -38,6 +38,9 @@ AT = 1.0
 #: rest's thick line are two, and were called barlines where that line was worn
 #: away between them.
 TALL = 3.2
+#: The least sure a barline may be where the picture shows it, and its height
+#: then (2027-01-02: at 0.05 to 0.26 five on 56 scans, each printed).
+HINT, WHOLE = 0.05, 3.6
 #: What may be another sign, for a stroke inside it: a repeat sign written by
 #: hand is seen faintly, its slash as a sure barline.
 MAYBE = 0.1
@@ -108,10 +111,21 @@ def seen_lines(syms: list, staff, seen: list, grey=None) -> list[tuple[float, fl
     are an unbroken line in the picture (`stroke`)."""
     others = [s.box for s in syms if s.fam in OTHER and s.p >= MAYBE and _level(s, staff)]
     edges = [x for box, p in seen if p >= EDGE for x in (box[0], box[2])]
+    heads = [s.box for s in syms if s.fam == "note" and s.p >= MAYBE]
+
+    def faint(s) -> bool:
+        """Hardly seen, but as tall as the staff, unbroken in the picture, and
+        no note's stem."""
+        return grey is not None and s.p >= HINT and s.box[3] - s.box[1] >= WHOLE * staff.sp \
+            and not any(box[0] - 0.5 * staff.sp <= s.cx <= box[2] + 0.5 * staff.sp
+                        and box[3] >= staff.y0 - 4 * staff.sp and box[1] <= staff.y1 + 4 * staff.sp for box in heads) \
+            and stroke(grey, s.box, staff)
+
     return sorted((s.cx, s.p) for s in syms if s.fam == "barLine" and _level(s, staff)
                   and s.box[3] - s.box[1] >= TALL * staff.sp
                   and (s.p >= FIRM or s.p >= LINE and (any(abs(s.cx - x) <= AT * staff.sp for x in edges)
-                                                    or grey is not None and stroke(grey, s.box, staff)))
+                                                    or grey is not None and stroke(grey, s.box, staff))
+                       or faint(s))
                   and not any(box[0] <= s.cx <= box[2] for box in others))
 
 
@@ -144,11 +158,45 @@ def _room(syms: list, staff, left: float, right: float) -> bool:
     return right - max([left, *(s.box[2] for s in head if left <= s.cx <= right)]) >= EMPTY * staff.sp
 
 
+def _after_rest(syms: list, staff, grey) -> list[float]:
+    """The barlines the detector did not see between a long rest and music.
+
+    A rest of many bars is alone in its bar.  Where a note, a rest or another
+    of them stands beside it with no barline between, the picture has one: a
+    percussion clef before it hid it from the detector (2027-01-02: two scans).
+    The clef's own two strokes are two spaces tall, a barline is four.  Only
+    where there is one such line; a stem has its note's head on it."""
+    if grey is None:
+        return []
+    sp = staff.sp
+    long = [s for s in syms if s.cls == "multiRest" and s.p >= EDGE and _level(s, staff)]
+    music = [s for s in syms if s.fam in MUSIC and s.p >= ENDS
+             and staff.y0 - 4 * sp <= s.cy <= staff.y1 + 4 * sp]
+    lines = [s.cx for s in syms if s.fam == "barLine" and s.p >= LINE and _level(s, staff)]
+    out: list[float] = []
+    for rest in long:
+        for side in (1, -1):
+            edge = rest.box[2] if side > 0 else rest.box[0]
+            near = [s.box[0] if side > 0 else s.box[2] for s in music
+                    if s is not rest and side * (s.cx - rest.cx) > 0 and not rest.box[0] <= s.cx <= rest.box[2]]
+            if not near:
+                continue
+            other = min(near, key=lambda x: abs(x - edge))
+            a, b = sorted((edge + side * 0.4 * sp, other - side * 0.8 * sp))    # clear of its stem
+            if b - a < sp or any(a - sp <= x <= b + sp for x in lines):
+                continue
+            step = max(1, int(0.1 * sp))
+            there = [x for x in range(int(a), int(b), step) if stroke(grey, (x - 0.2 * sp, 0, x + 0.2 * sp, 0), staff)]
+            if there and there[-1] - there[0] <= 1.5 * sp:
+                out.append((there[0] + there[-1]) / 2)
+    return out
+
+
 def missed(syms: list, staff, seen: list, grey=None) -> list[float]:
     """The barlines inside the staff's bars as they stand."""
     music = [s.cx for s in syms if s.fam in MUSIC and s.p >= 0.4
              and staff.y0 - 4 * staff.sp <= s.cy <= staff.y1 + 4 * staff.sp]
-    strokes = seen_lines(syms, staff, seen, grey)
+    strokes = sorted([*seen_lines(syms, staff, seen, grey), *((x, FIRM) for x in _after_rest(syms, staff, grey))])
     shuts = [(s.box[0], s.box[2], s.p, s.box) for s in syms if s.fam == "barLine" and _level(s, staff)]
     heads = [s.box for s in syms if s.fam in HEAD and s.p >= LINE and _level(s, staff)]
     rests = [s.cx for s in syms if s.cls in ("mRest_measure", "multiRest") and s.p >= REST and _level(s, staff)

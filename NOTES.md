@@ -23630,6 +23630,23 @@ barline of a line with the margin behind it, or the first half of a `:||:`. The 
 31 or 32 % sure of, alone at the end of a line whose last barline is faint or not there: joined to the bar before.
 `bar_ends` now takes a bar's or a long rest at 0.25 as what a bar holds, where it stands alone between two barlines
 and is not inside a clef or signature: 3 bars on two scans, none on 264 pages of the drawn sets. Of the false ones,
-the page's own count took a repeat right after the time signature, a percussion clef called a double barline and a
-long rest's end tick for bars. Narrower than 3.2 staff spaces with no box of a bar and no music in it is no bar now.
-Narrow alone was wrong: 13 of 21 such were true bars holding a repeat sign nobody had read, and each had its box.
+the page's own count took a repeat right after the time signature for a bar; narrower than 3.2 staff spaces with no
+box of a bar and no music in it is no bar now. Narrow alone was wrong: 13 of 21 such were true bars holding a repeat
+sign nobody had read, and each had its box.
+
+**Two more ways a barline is lost, and why the page's own count said too many (2027-01-02).** Line by line, the bars
+of the reading against the barlines seen: 66 of them on 56 scans ended no bar. Drawn and looked at, 40 were the slash
+of a repeat sign, a percussion clef's strokes or the two uprights of an old-style rest, all 2.0 to 2.8 staff spaces
+tall where a barline is four. The count now takes only strokes three quarters as tall as the detector's boxes of bars
+(a line with none such is a one-line staff and keeps its own): pages whose count is the file's 46 -> 50 of 84 on
+scans, 33 -> 35 and 30 -> 34 of 86 on the pictures of drawn pieces; "29 bars missing" on one page becomes 2.
+True and lost were:
+
+* a barline after a percussion clef that follows a long rest. The detector boxes the clef, not the line, and the rest
+  and the notes after it were one bar. A rest of many bars is alone in its bar, so the line between is looked for in
+  the picture (`bar_ends._after_rest`): 2 bars on scans, 11 on three sets of 88 pages, each printed.
+* a barline seen at 0.05 to 0.26. Taken where the picture shows it whole, 3.6 staff spaces tall, with no notehead on
+  it: 5 on scans and 9 on the others, all 14 printed.
+
+Over the four sets since the morning: 6,414 -> 6,424 bars on scans, 4,035 -> 4,042 drawn, 4,035 -> 4,042 their
+pictures clean and 4,047 -> 4,053 damaged.

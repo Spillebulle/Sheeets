@@ -777,6 +777,10 @@ def _closing_barlines(clefs, lines, marks, detections) -> list[tuple[float, list
     def level(d, top, bottom):
         return not (d["xyxy"][3] < top or d["xyxy"][1] > bottom)
 
+    # How tall a staff is: as tall as the detector's boxes of its bars.
+    tall = sorted(d["xyxy"][3] - d["xyxy"][1] for d in detections
+                  if d.get("cls") == "measure" and float(d.get("conf", 1)) >= SURE)
+    high = tall[len(tall) // 2] if tall else 0.0
     out = []
     for clef in clefs:
         top, bottom = clef["xyxy"][1] - 10, clef["xyxy"][3] + 10
@@ -798,9 +802,15 @@ def _closing_barlines(clefs, lines, marks, detections) -> list[tuple[float, list
         # tempo's note; a percussion clef's strokes called a double barline.
         # The box is what tells them from bars as narrow that hold a repeat
         # sign nobody read (13 of 13 had one, 2027-01-02).
+        # And one much shorter than the staff is none: the slash of a
+        # bar-repeat sign, a percussion clef's strokes, one of the two
+        # uprights of a rest drawn the old way (2.0 to 2.8 staff spaces; 40 of
+        # the 66 on 56 scans that no bar ended at).  A line that has only
+        # short ones is a staff of one line, and keeps them.
         own = [d for d in lines if level(d, top, bottom)]
-        tall = sorted(d["xyxy"][3] - d["xyxy"][1] for d in own)
-        room = ROOM * tall[len(tall) // 2] if tall else 0.0
+        full = [d for d in own if d["xyxy"][3] - d["xyxy"][1] >= STANDS * high]
+        own = full or own
+        room = ROOM * high
         bars = [(d["xyxy"][0] + d["xyxy"][2]) / 2 for d in detections if level(d, top, bottom)
                 and (d.get("cls") == "measure" and float(d.get("conf", 1)) >= BAR_BOX
                      or str(d.get("cls", "")).split("_", 1)[0] in MUSIC_CLASSES)]
@@ -843,6 +853,8 @@ MUSIC_CLASSES = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt")
 #: A bar's least width, of the staff's height: 3.2 staff spaces (the narrowest true one on 56 scans 3.3).
 ROOM = 0.79
 BAR_BOX = 0.3
+#: A barline's least height, of the staff's, and how sure a bar's box is to say that.
+STANDS, SURE = 0.75, 0.85
 STRUCTURE_CLASSES = ("clef_", "keySig", "meterSig", "barLine", "measure", "grpSym")
 
 
