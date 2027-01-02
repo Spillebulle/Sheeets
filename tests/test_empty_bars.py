@@ -191,3 +191,12 @@ def test_a_clef_before_a_repeat_that_opens_the_line_is_no_bar(monkeypatch):
     assert first.find("attributes") is None
     second.remove(repeat)
     assert seen(115) == []
+
+
+def test_a_bar_asked_about_as_empty_that_was_made_a_counted_rest_is_no_question():
+    tree = _tree()
+    style = ET.SubElement(tree.getroot().find("part/measure/attributes"), "measure-style")
+    ET.SubElement(style, "multiple-rest").text = "3"
+    asked = [Doubt("repeat-sign-unread", "nothing was read in this bar", part="P1", measure=k) for k in (0, 1)]
+    assert empty_bars.answer_counted(tree, asked) == 1
+    assert asked[0].resolved and not asked[1].resolved

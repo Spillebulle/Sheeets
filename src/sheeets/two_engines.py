@@ -3032,6 +3032,8 @@ def read_with_two_engines(
         main = rests_run_in(tree, holder, main, doubts, front_block, text_block, warnings, say,
                             leave=[*(stretches or {}), *(drawn or {})])
         main = empty_bars_as_printed(tree, holder, main, doubts, front_block, text_block, warnings, say)
+        from . import empty_bars
+        empty_bars.answer_counted(tree, doubts)
         holes_said(tree, main.pages, doubts, warnings, say)
         ties_possible(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)

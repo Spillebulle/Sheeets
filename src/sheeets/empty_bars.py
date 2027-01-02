@@ -439,3 +439,24 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                           "original prints there is not known",
                 "suggestions": ["look at each of them on the original: music, a rest or nothing"]})
     return out
+
+
+def answer_counted(tree: ET.ElementTree, doubts: Iterable) -> int:
+    """Close the questions that say nothing was read in a bar where a rest of
+    several bars has been written in since, its number read off the original
+    (five such were still asked on 56 scans, 2027-01-02).  How many."""
+    bars = {part.get("id"): part.findall("measure") for part in tree.getroot().findall("part")}
+    closed = 0
+    for doubt in doubts:
+        if doubt.kind != SIGN_UNREAD or doubt.resolved or doubt.measure is None \
+                or not doubt.detail.startswith("nothing was read"):
+            continue
+        measures = bars.get(doubt.part) or next(iter(bars.values()), [])
+        if not 0 <= doubt.measure < len(measures):
+            continue
+        count = measures[doubt.measure].findtext("attributes/measure-style/multiple-rest")
+        if count:
+            doubt.detail += f"; a rest of {count} bars is printed here, and it was written in"
+            doubt.suggestions, doubt.resolved = [], rest_counts.RESOLVED
+            closed += 1
+    return closed
