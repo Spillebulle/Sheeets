@@ -318,3 +318,14 @@ def test_the_stroke_of_a_repeat_sign_by_hand_is_no_barline():
     stroke = {"cls": "barLine_single", "conf": 0.36, "xyxy": [536, 699, 578, 751]}
     repeat = {"cls": "barLine_repeatBoth", "conf": 0.9, "xyxy": [900, 690, 950, 765]}
     assert missing_bars.upright([line, stroke, repeat]) == [line, repeat]
+
+
+def test_a_repeat_right_after_the_time_signature_closes_no_bar(tmp_path):
+    """Under a tempo's quarter note it was counted as one, and the page was
+    said to lack a bar (two scans).  A bar as narrow that holds a repeat sign
+    nobody read has the detector's own box of a bar."""
+    line = _staff(200, FOUR)
+    opens = [_box("barLine_repeat_start", 55, 200, 240), _box("note_quarter", 40, 170, 189)]
+    assert sum(missing_bars.page_counts(line + opens)[:1]) == 4
+    bar = {"cls": "measure", "conf": 0.5, "xyxy": [32, 200, 54, 240]}
+    assert sum(missing_bars.page_counts(line + opens + [bar])[:1]) == 5

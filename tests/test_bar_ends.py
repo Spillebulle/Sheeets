@@ -213,3 +213,19 @@ def test_an_unbroken_line_in_the_picture_vouches_for_a_barline_seen_faintly():
     assert bars(_picture(300)) == [300, 500]
     assert bars(_picture(300, upto=125)) == [500]
     assert bars(_picture()) == [500]
+
+
+def test_a_long_rest_seen_faintly_is_a_bar_though_nothing_closes_it():
+    # 0.31 sure of the rest, no barline at the line's end or a faint one: three long rests were joined to the bar before
+    syms = []
+    staff = _staff(syms, 0, 900, (0, 300, .99))
+    _sym(syms, "mRest_measure", 140, 160)
+    _line(syms, 300)
+    _sym(syms, "multiRest", 400, 700, .31)
+    _sym(syms, "clef_F4", 870, 905, .47)
+    assert _bars(syms, staff) == [(0, 300), (300, 900)]
+    syms = []
+    staff = _staff(syms, 0, 900, (0, 300, .99))
+    _sym(syms, "mRest_measure", 140, 160)
+    _line(syms, 300)
+    assert _bars(syms, staff) == [(0, 900)]

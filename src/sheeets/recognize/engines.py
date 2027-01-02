@@ -792,12 +792,23 @@ def _closing_barlines(clefs, lines, marks, detections) -> list[tuple[float, list
         # And a barline that starts where the last one ended is the same
         # barline: `:||:` comes as an end-repeat and a start-repeat 0-3 px
         # apart (10 pairs on 177 pages, never further).
+        # Nor does one so near the last that a bar has hardly room between
+        # them, where the detector drew no bar and saw no note, rest or sign:
+        # the repeat that opens a line after its time signature, under a
+        # tempo's note; a percussion clef's strokes called a double barline.
+        # The box is what tells them from bars as narrow that hold a repeat
+        # sign nobody read (13 of 13 had one, 2027-01-02).
+        own = [d for d in lines if level(d, top, bottom)]
+        tall = sorted(d["xyxy"][3] - d["xyxy"][1] for d in own)
+        room = ROOM * tall[len(tall) // 2] if tall else 0.0
+        bars = [(d["xyxy"][0] + d["xyxy"][2]) / 2 for d in detections if level(d, top, bottom)
+                and (d.get("cls") == "measure" and float(d.get("conf", 1)) >= BAR_BOX
+                     or str(d.get("cls", "")).split("_", 1)[0] in MUSIC_CLASSES)]
         at, end, closing = clef["xyxy"][2], None, []
-        for line, right in sorted((d["xyxy"][0], d["xyxy"][2]) for d in lines
-                                  if level(d, top, bottom)):
+        for line, right in sorted((d["xyxy"][0], d["xyxy"][2]) for d in own):
             touching = end is not None and line - end <= 5
             end = right
-            if touching:
+            if touching or line - at < room and not any(at < x < line for x in bars):
                 continue
             if any(at < x < line for x in here) or (closing and line - at > 30):
                 closing.append(line)
@@ -828,6 +839,10 @@ def bars_and_rests_from_detections(detections: list[dict], staves: int = 1
 
 # What copisteria's detections call the page's furniture rather than its
 # music: none of these is anything printed inside a bar.
+MUSIC_CLASSES = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt")
+#: A bar's least width, of the staff's height: 3.2 staff spaces (the narrowest true one on 56 scans 3.3).
+ROOM = 0.79
+BAR_BOX = 0.3
 STRUCTURE_CLASSES = ("clef_", "keySig", "meterSig", "barLine", "measure", "grpSym")
 
 

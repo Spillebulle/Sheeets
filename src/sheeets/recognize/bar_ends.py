@@ -51,6 +51,10 @@ NARROW = 2.0
 EMPTY = 4.0
 #: The middle of a clef stands this near the line that opens its staff.
 OPENS = 4.0
+#: How sure of a bar's or a long rest that is alone between two barlines, where
+#: there is white for it: at 0.31 and 0.32 three of them were joined to the bar
+#: before, whose line has no barline at its end or a faint one.
+REST = 0.25
 #: What stands at the head of a bar and is no music, and what a stroke inside
 #: is no barline of: the percussion clef's two bars, a repeat sign's slashes.
 HEAD = ("clef", "keySig", "meterSig")
@@ -146,6 +150,9 @@ def missed(syms: list, staff, seen: list, grey=None) -> list[float]:
              and staff.y0 - 4 * staff.sp <= s.cy <= staff.y1 + 4 * staff.sp]
     strokes = seen_lines(syms, staff, seen, grey)
     shuts = [(s.box[0], s.box[2], s.p, s.box) for s in syms if s.fam == "barLine" and _level(s, staff)]
+    heads = [s.box for s in syms if s.fam in HEAD and s.p >= LINE and _level(s, staff)]
+    rests = [s.cx for s in syms if s.cls in ("mRest_measure", "multiRest") and s.p >= REST and _level(s, staff)
+             and not any(box[0] <= s.cx <= box[2] for box in heads)]
     out: list[float] = []
     for i in staff.bars:
         left, _top, right, _bottom = syms[i].box
@@ -157,7 +164,9 @@ def missed(syms: list, staff, seen: list, grey=None) -> list[float]:
         # a stretch that is no bar goes with the one before it, or at the head of the line the one after
         begun = False
         for a, b in zip(at, [*at[1:], right]):
-            bar = any(a <= x <= b for x in music) or _room(syms, staff, a, b) \
+            bar = any(a <= x <= b for x in music) \
+                or b - a >= EMPTY * staff.sp and any(a + staff.sp <= x <= b - staff.sp for x in rests) \
+                or _room(syms, staff, a, b) \
                 and any(x0 - AT * staff.sp <= b <= x1 + AT * staff.sp
                         and (p >= ENDS or last and b == right and p >= MAYBE
                              and (grey is None or stroke(grey, box, staff))) for x0, x1, p, box in shuts)

@@ -23623,3 +23623,13 @@ counted as two strokes alike. Twelve stood in a bar the page's reading does not 
 where every final barline the detector saw on that page and no placed bar has is drawn alike, and none as a final one,
 that is what it is (the music's last barline set apart). Six are left: two by hand, one on a page with both kinds, and
 three bars where the detector's boxes hold no final barline at all.
+
+**What the bars still said to be missing were (2027-01-02).** Every barline the detector saw on 56 scans that still
+lies inside a bar was drawn and looked at (80 without the line ends' warning signatures): all but three are the last
+barline of a line with the margin behind it, or the first half of a `:||:`. The three are long rests the detector was
+31 or 32 % sure of, alone at the end of a line whose last barline is faint or not there: joined to the bar before.
+`bar_ends` now takes a bar's or a long rest at 0.25 as what a bar holds, where it stands alone between two barlines
+and is not inside a clef or signature: 3 bars on two scans, none on 264 pages of the drawn sets. Of the false ones,
+the page's own count took a repeat right after the time signature, a percussion clef called a double barline and a
+long rest's end tick for bars. Narrower than 3.2 staff spaces with no box of a bar and no music in it is no bar now.
+Narrow alone was wrong: 13 of 21 such were true bars holding a repeat sign nobody had read, and each had its box.
