@@ -3530,6 +3530,11 @@ def lines_held(tree: ET.ElementTree, holder: Path, main: TranscribeResult, sourc
             if lines:
                 doubts.extend(Doubt(**fields) for fields in begins_again.not_counted(
                     tree, main.pages, numbers, [bar.count for bar in lines[0].bars], doubts, say))
+        elif numbers and not layers:
+            opening = begins_again.opening_seen(tree, main.pages, pages, doubts)
+            if opening:
+                doubts.extend(Doubt(**fields) for fields in begins_again.not_counted(
+                    tree, main.pages, numbers, opening, doubts, say))
         gone = extra_bars.as_counted(tree, line_numbers.too_long(tree, main.pages, numbers, rows, end), doubts)
         if gone:
             main = bars_taken_out(tree, main, gone, doubts, front, text)

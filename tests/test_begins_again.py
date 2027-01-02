@@ -88,6 +88,7 @@ def test_a_whole_first_bar_the_page_does_not_count_is_bar_0():
     assert counted({1: 9, 2: 21}, opening=[8])[0] == ["1", "2", "3"]
     assert counted({1: 9, 2: 21}, opening=[1, None])[1] == []      # a rest whose count is not known
     assert counted({1: 9, 2: 21, 3: 32})[1] == [] and counted({1: 9})[1] == []
+    assert counted({1: 9, 2: 21, 3: 31, 4: 36})[1]                 # a bar missing on the fourth line
 
 
 def test_a_first_bar_the_page_counts_is_bar_1():
@@ -110,3 +111,22 @@ def test_a_first_bar_the_page_counts_is_bar_1():
     assert opening({(1, 1): 10}) == ("0", "yes", 0, "36")                   # one line is not enough
     # a pickup this original counts: bar 1, and still as long as it is
     assert opening({(1, 1): 10, (1, 2): 22}, long=1) == ("1", "yes", 1, "37")
+
+
+def test_on_a_scan_the_barlines_of_the_first_line_bear_out_its_bars(tmp_path, monkeypatch):
+    """No drawing to hold the first line against: the first engine saw as many bars there,
+    and no rest's count on the line is in question (a 3 read as 4 looks just the same)."""
+    from sheeets.recognize import engines
+
+    tree = part(45, HEADS)
+    for k, measure in enumerate(tree.getroot().iter("measure")):
+        if k == 0:
+            style = ET.SubElement(ET.SubElement(measure, "attributes"), "measure-style")
+            ET.SubElement(style, "multiple-rest").text = "4"
+    (tmp_path / "page001-x.dets_v7.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(engines, "systems_from_detections", lambda _dets, _staves: [6, 12])
+    assert begins_again.opening_seen(tree, SPANS, tmp_path, []) == [4, 1, 1, 1, 1, 1]
+    asked = [Doubt("rest-count-differs", "a rest of 4", part="P1", measure=0, number="1")]
+    assert begins_again.opening_seen(tree, SPANS, tmp_path, asked) is None
+    monkeypatch.setattr(engines, "systems_from_detections", lambda _dets, _staves: [5, 12])
+    assert begins_again.opening_seen(tree, SPANS, tmp_path, []) is None

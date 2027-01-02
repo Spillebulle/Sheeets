@@ -29,8 +29,10 @@ read as three, 2027-01-01).
 
 from __future__ import annotations
 
+import json
 import os
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Callable, Sequence
 
 from . import dropped_bars, rest_counts
@@ -198,6 +200,32 @@ def first_bar(tree: ET.ElementTree, spans: Sequence, source, doubts: list,
                                            "may not have been read")}]
 
 
+def opening_seen(tree: ET.ElementTree, spans: Sequence, pages: str | Path, doubts: Sequence) -> list[int] | None:
+    """The bars of the reading's first line, each rest with its count, where a
+    page with no drawing bears them out (`not_counted`'s `opening`): the first
+    engine saw as many bars between barlines there, and no rest's count on that
+    line is in question.  None where it does not."""
+    from . import missing_bars
+    from .recognize.engines import page_file, systems_from_detections
+
+    parts = tree.getroot().findall("part")
+    if len(parts) != 1 or not spans or missing_bars._staves(tree) != 1:
+        return None
+    lines = missing_bars.file_lines(parts[0], spans[0].first_measure, spans[0].measures)
+    found = page_file(Path(pages), spans[0].page, ".dets_*.json")
+    if len(lines) < 2 or found is None:
+        return None
+    first = lines[0]
+    if first[0] != 0 or any(d.measure is not None and d.measure < lines[1][0] and not d.resolved and d.kind in
+                            (rest_counts.UNREAD, rest_counts.DIFFERS, missing_bars.KIND) for d in doubts):
+        return None
+    dets = [d for d in json.loads(found.read_text(encoding="utf-8")) if isinstance(d, dict)]
+    seen = systems_from_detections(dets, 1)
+    if not seen or seen[0] != len(first):
+        return None
+    return [b - a for a, b in zip(first, [*first[1:], lines[1][0]])]
+
+
 def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, int], int],
                 opening: Sequence[int | None],
                 doubts: list, say: Callable[[str], None]) -> list[dict]:
@@ -207,9 +235,10 @@ def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, 
     as any other: a rest of 4 opens the part and the next line is numbered 4.
     Every bar of 19 parts had one number too many, and a doubt said that a bar of
     the first line was not printed (2027-01-01).  Two lines or more have to be
-    numbered so and none as if that bar counted; and the bars the page's own
-    drawing has on its first line (`opening`: how many each is, None for a rest
-    with no count known) have to be what the reading holds there, or it is the
+    numbered so and none as if that bar counted (a bar missing farther down makes
+    it look so: not where the first three numbers all leave it out); and the bars the page's own
+    drawing (on a scan: the first engine's barlines, `opening_seen`) has on its
+    first line (`opening`: how many each is, None for a rest with no count known) have to be what the reading holds there, or it is the
     reading that has a bar too many."""
     parts = tree.getroot().findall("part")
     measures = parts[0].findall("measure") if parts else []
@@ -219,7 +248,8 @@ def not_counted(tree: ET.ElementTree, spans: Sequence, numbers: dict[tuple[int, 
     starts = sorted(at for at in lines.values() if at)
     printed = [(lines[key], value) for key, value in numbers.items() if lines.get(key)]
     if not starts or None in opening or starts[0] != sum(opening) or sum(at == value for at, value in printed) < LINES \
-            or any(at + 1 == value for at, value in printed):
+            or any(at + 1 == value for at, value in printed) and not all(
+                at == value for at, value in sorted(printed)[:LINES + 1]):
         return []
     for part in parts:
         for k, measure in enumerate(part.findall("measure")):

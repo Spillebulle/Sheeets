@@ -23594,3 +23594,8 @@ rests on 88 other parts. Where the two ways differ its sure numbers (0.8) were r
 corner (the 6 of 16), so what it says alone must be read alike from half a space to either side; of 1,810 windows that refuses that one only. The same number
 from both is not asked about; one only the network gives, or gives differently, is written and asked. Without a thick line under it, it gives no number of its own:
 over one bar of rest a bar number may stand. Above a five-line staff only. Its "sure" never comes much over 0.97, for it was taught with softened answers.
+
+**A first bar the page does not count, on a scan** (`begins_again.opening_seen`). Bar 0 was known only where the PDF draws its music. Three parts of one scanned set print 4, 8 and 28
+over lines that begin with the fifth, ninth and twenty-ninth bar: every bar had one number too many, and a question asked for a bar to be taken out that is printed. On a scan
+the first engine's barlines now bear the first line out, if no rest's count on it is in question. A 3 read as 4 over a rest looks just the same; it did on a fourth part of the set,
+and it is the number reader above that tells them apart. A bar missing farther down no longer hides it where the first three numbers all leave the bar out.
