@@ -23678,3 +23678,14 @@ stands between the staff lines there.
 2,084 -> 2,043. 15 of them had been missing: no like bar of the piece had filled them. Four bars had been filled with two quarter rests
 where the page has a half note or a sign for the bar before; a quarter rest is now not copied from a like bar where the
 picture has none, and those bars are asked about as they are. Not reached: dotted rests (the dot is other ink), a bar whose place on the page is not known.
+
+### A gap in one of a bar's two voices (2027-01-02)
+
+`gap_fill` filled a bar from the first engine's second reading only where the bar had one voice. In a bar of two, one
+voice whole and the other with a stretch nothing was read in, the same rule now holds for the voice with the gap: the
+second reading must hold every note of the bar as the file has it, by pitch as well as by beat, and its further notes
+must fill the gap exactly. Only notes are filled there, no rests: a rest printed once between the staff lines counts
+for both voices, and the first try gave it to both. The second reading may divide the voices another way, so all its
+notes are looked at, not one voice's.
+
+56 finding scans: 12 bars filled, each looked at beside its page and as printed.
