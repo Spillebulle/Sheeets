@@ -1625,6 +1625,7 @@ actually writes one.
 | `test_line_numbers.py` | 19 | The numbers at the lines held against the finished reading: a stretch that agrees answers what was said of it, one that does not is one open doubt, a misread number is left out. The one unread count of a short line is offered what the numbers leave room for. |
 | `test_count_net.py` | 16 | The small network that reads the number over a long rest from the whole window, and how it is weighed: two readers alike are not asked about, one alone or against is, only over a thick line, never half a number in the window's corner. Its weights `count_net.npz` ship in the package. |
 | `test_empty_bars.py` | 10 | Bars the reading holds nothing in. |
+| `test_hole_rests.py` | 9 | The printed rest in a part of a bar nothing was read in, by the shape of the page's own rests: only where the rests fill the hole exactly and nothing else is printed there; no quarter rest copied from a like bar where the picture has none. |
 | `test_rest_aside.py` | 11 | A bar whose second voice only rests: the notes printed behind that rest put back from the reader's own, the rest beside them; nothing where the bar is not full, a dot, sign, tie or tuplet is left to guess. |
 | `test_end_lines.py` | 7 | A final barline inside a part held against its ink: double where its strokes are alike, said where they cannot be told apart. |
 | `test_grouped.py` | 7 | One doubt for one cause, however many bars it is in. |

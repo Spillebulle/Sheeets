@@ -3110,7 +3110,7 @@ def read_with_two_engines(
         main = empty_bars_as_printed(tree, holder, main, doubts, front_block, text_block, warnings, say)
         from . import empty_bars
         empty_bars.answer_counted(tree, doubts)
-        holes_said(tree, main.pages, doubts, warnings, say)
+        holes_said(tree, holder, main.pages, doubts, warnings, say)
         ties_possible(tree, main.pages, doubts, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         end_lines_as_printed(tree, holder, main.pages, doubts, warnings, say)
@@ -3971,16 +3971,23 @@ def ties_possible(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[
         say(f"{len(found)} tie(s) between two different drums written as the first ringing on")
 
 
-def holes_said(tree: ET.ElementTree, spans: Sequence[PageRead], doubts: list[Doubt],
+def holes_said(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], doubts: list[Doubt],
                warnings: list[str], say) -> None:
-    """Part of a bar nothing was read in, filled as the like bars of the piece
-    and always asked about (`holes`, which has the rule).  After every step
+    """Part of a bar nothing was read in: the printed rest written, or filled
+    as the like bars of the piece and asked about (`holes`, which has the rule).  After every step
     that fills a bar from the original.  On a copy: a failure leaves both."""
-    from . import holes
+    from . import hole_rests, holes, repeat_ink
 
     try:
         trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
-        found = holes.as_printed(trial, spans, told)
+        try:
+            pictures = hole_rests.Pictures(trial, spans, repeat_ink.load(
+                holder / "first" / "xml", holder / "first" / "pages", spans))
+            found = holes.as_printed(trial, spans, told, pictures)
+        except Exception as exc:
+            warnings.append(f"the gaps were not looked at on the original ({exc})")
+            trial, told = copy.deepcopy(tree), copy.deepcopy(doubts)
+            found = holes.as_printed(trial, spans, told)
     except Exception as exc:
         warnings.append(f"the bars partly read were not looked for ({exc})")
         return

@@ -23,6 +23,10 @@ And a hole `gap_fill` filled with nothing but a rest (right 32 times of 32 on
 those pictures, wrong twice in the bass drum part) is asked about where a like
 bar of the piece has a note in that place.
 
+Before either, the original is looked at: where a hole holds nothing but
+rests shaped as the page's own, they are written and nothing is asked
+(`hole_rests`).
+
 A hole is a stretch of a bar that no note and no drawn rest of *any* voice on
 the staff covers: a second voice that begins late is no hole.  A bar under a
 bar-repeat sign, one filled because a part is shorter than the others, and
@@ -175,10 +179,22 @@ def _rests_put_in(doubt) -> list[tuple[Fraction, Fraction]]:
             for m in each] if all(each) else []
 
 
-def as_printed(tree: ET.ElementTree, spans: Sequence, doubts: list) -> list[dict]:
-    """Fill what like bars fill in one way, in place; see that every bar with
-    a hole has an open doubt (`doubts` is changed where one is there already)
-    and return the fields of the new ones."""
+def _no_rest_there(pictures, part: ET.Element, staff: int, index: int, put: tuple,
+                   gaps: Sequence[tuple[Fraction, Fraction]]) -> bool:
+    """Whether a quarter rest like bars have would be put where the picture
+    has none: a half note, or a repeat sign, taken for two quarters' rest."""
+    return pictures is not None and any(
+        str(key[2]) == "rest" and key[1] == 1 and start <= key[0] < start + length
+        and pictures.absent(part, staff, index, start, length)
+        for key in put for start, length in gaps)
+
+
+def as_printed(tree: ET.ElementTree, spans: Sequence, doubts: list, pictures=None) -> list[dict]:
+    """Write the rests the original prints in a hole (`pictures`, a
+    `hole_rests.Pictures`); fill what like bars fill in one way, in place; see
+    that every bar with a hole left has an open doubt (`doubts` is changed
+    where one is there already) and return the fields of the new ones."""
+    from . import hole_rests
     from .transcribe import _describe
 
     parts = {p.get("id"): p for p in tree.getroot().findall("part")}
@@ -195,11 +211,31 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, doubts: list) -> list[dict
             continue
         measures = part.findall("measure")
         found = dict(of_part(part, staff.number))
+        seen: dict[int, list] = {}
+        if found and pictures is not None:
+            held = gap_fill._divisions_in_force(part)
+            for index, gaps in found.items():
+                for start, end in gaps:
+                    names = pictures.printed(part, staff.number, index, start, end - start)
+                    if names and hole_rests.write(measures[index], staff.number, held[index], start, names):
+                        seen.setdefault(index, []).append((start, end - start))
+            for index, gaps in seen.items():
+                drawn_bars._mend_beams(measures[index])
+                out.append({"kind": frame.KIND, "page": page_of(index), "part": staff.part,
+                            "staff": staff.number if staff.number > 1 else None, "measure": index,
+                            "number": measures[index].get("number"), "suggestions": [],
+                            "detail": f"nothing was read from {_beats(gaps)} of this bar; the original prints a "
+                                      "rest there, known by the shape of the other rests of its pages",
+                            "resolved": "the printed rest written in"})
+            found = {k: gaps for k, gaps in dict(of_part(part, staff.number)).items() if k in found}
+            bars = {bar.source: bar for bar in next(
+                s for s in notes_mod.staves(tree) if (s.part, s.number) == (staff.part, staff.number)).bars}
+        else:
+            bars = {bar.source: bar for bar in staff.bars}
         rests = {d.measure: (d, gaps) for d in doubts if d.part == staff.part and d.measure is not None
                  for gaps in [_rests_put_in(d)] if gaps}
         if not found and not rests:
             continue
-        bars = {bar.source: bar for bar in staff.bars}
         held = gap_fill._divisions_in_force(part)
         leave = {*found, *rests, *empty_bars.under_signs(part)}
         todo = []
@@ -214,7 +250,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, doubts: list) -> list[dict
             texts = [(_describe([e for e in bars[others[0]].events if gap_fill._key(e) in put
                                  and not e.grace]), _numbers(measures, others)) for put, others in like.items()]
             first = next(iter(like.values()))[0] if len(like) == 1 else None
-            filled = first is not None and _fill(measures[index], measures[first], staff.number,
+            filled = first is not None and not _no_rest_there(
+                pictures, part, staff.number, index, next(iter(like)), gaps) and _fill(measures[index], measures[first], staff.number,
                                                  held[index], held[first], gaps)
             if filled:
                 said += (f"; {texts[0][1]} of the piece hold the rest of it and {texts[0][0]} there, and "
@@ -234,7 +271,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, doubts: list) -> list[dict
             wrote = _wrote(bars[index], gaps)
             notes = {put: others for put, others in _like(bars, index, wrote, gaps, leave).items()
                      if any("rest" not in str(key[2]) for key in put)}
-            if not notes:
+            if not notes or pictures is not None and all(
+                    pictures.printed(part, staff.number, index, *gap) for gap in gaps):
                 continue
             put, others = max(notes.items(), key=lambda one: len(one[1]))
             text = _describe([e for e in bars[others[0]].events if gap_fill._key(e) in put and not e.grace])

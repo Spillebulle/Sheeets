@@ -23659,3 +23659,22 @@ after what it kept (named in these notes since December and never mended on a sc
 and the file's are the first of them; the rest goes to a second voice, as printed. 13 bars on four scans, 23 notes put
 back, each bar as printed; one more on the damaged pictures, none on the others. Left as they were: seven whose
 reader lost a dot or took a quarter for an eighth, and systems of two staves.
+
+### The printed rest in a hole (2027-01-02)
+
+The questions "nothing was read from beat 2 to 3 of this bar" were looked at one by one on the finding scans. Most of
+the holes hold a plain rest that the first engine's detector did not box, no fainter than the rests beside it. Filling
+from the like bars of the piece (`holes`) had put most of them in and went on asking; where the piece had no like bar
+the rest stayed out.
+
+`hole_rests.py` holds the page's own sure rests against the picture between the note before the hole and the note
+after it (normalised correlation). Likeness of the best quarter rest in holes of a quarter: 0.70 to 1.00 where one is
+printed, 0.56 or less where none is. Of an eighth: 0.79 to 0.96 against 0.75 or less. A half rest is a short thick line on a staff line and much
+of any staff is 0.7 to 0.88 like it, so it is taken from 0.95. Written only where the rests found come to exactly the hole and no other ink
+stands between the staff lines there.
+
+56 finding scans, from the same readings: 47 rests written, each looked at on the page and printed there; open questions
+2,084 -> 2,044. 14 of them were in no like bar and had been missing. Four bars had been filled with two quarter rests
+where the page has a half note or a sign for the bar before; a quarter rest is now not copied from a like bar where the
+picture has none, and those bars are asked about as they are. Not reached: one publisher's pen-drawn eighth rests (0.54 to 0.60 like
+each other), dotted rests (the dot is other ink), a bar whose place on the page is not known.
