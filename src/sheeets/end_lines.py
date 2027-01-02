@@ -25,15 +25,39 @@ THICK = 1.7                     # the second stroke of a final barline over the 
 ALONE = 0.45                    # staff spaces: a single stroke no thicker than this is a plain barline
 SHORT = 0.7                     # of the staff's height: a barline goes through all of it
 DARK = 140
+PALE = 25                       # greys a pale barline is darker than the paper beside it
+FAINT = 120                     # a barline with a column darker than this is not a pale one: handwriting was 37
 
 
 def strokes(gray: np.ndarray, box: Sequence[float], space: float) -> list[float]:
     """The widths of the upright strokes of a barline, left to right, in
-    pixels; [] where they cannot be told.  Row by row between the staff
-    lines, so that a line that leans is as good as one that does not."""
+    pixels; [] where they cannot be told.  A barline, or the thin stroke of a
+    final one, printed too pale for `DARK` is told by what is darker than the
+    paper beside it (2027-01-02: thin double barlines on four scans, asked
+    about; at half their darkness one in eleven lost a stroke, at a fifth
+    none did)."""
+    found = _strokes(gray, box, space, DARK)
+    if found and not (len(found) == 1 and found[0] > ALONE * space):
+        return found
+    x0, y0, x1, y1 = box
+    band = gray[int(y0 + 0.15 * space):int(y1 - 0.15 * space),
+                int(max(0, x0 - 0.3 * space)):int(x1 + 0.3 * space) + 1]
+    if band.size == 0:
+        return found
+    columns = np.median(band, axis=0)
+    paper, ink = float(np.percentile(columns, 90)), float(columns.min())
+    if paper - ink < PALE or not found and ink < FAINT:
+        return found
+    pale = _strokes(gray, box, space, paper - 0.2 * (paper - ink))
+    return pale if not found or len(pale) == 2 and pale[1] >= THICK * pale[0] else found
+
+
+def _strokes(gray: np.ndarray, box: Sequence[float], space: float, dark: float) -> list[float]:
+    """Row by row between the staff lines, so that a line that leans is as
+    good as one that does not."""
     x0, y0, x1, y1 = box
     left, right = int(max(0, x0 - 0.3 * space)), int(x1 + 0.3 * space) + 1
-    band = gray[int(y0 + 0.15 * space):int(y1 - 0.15 * space), left:right] < DARK
+    band = gray[int(y0 + 0.15 * space):int(y1 - 0.15 * space), left:right] < dark
     if band.size == 0 or band.shape[1] < 3:
         return []
     found: dict[int, list[list[int]]] = {}
@@ -95,6 +119,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
         reading, gray = pictures[span.page]
         on = witness.staves_on(staves, span)
         judged: dict[int, list[str | None]] = {}
+        used: list[Sequence[float]] = []
         for bar in staff_text.bars_of(tree, span, reading):
             if bar.measure is None or bar.row is None or bar.row >= len(on):
                 continue
@@ -107,11 +132,14 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
             if not boxes:
                 continue
             box = max(boxes, key=lambda b: b[2])
+            used.append(box)
             space = (box[3] - box[1]) / 4 or 1.0
             if box[3] - box[1] < SHORT * (bar.box[3] - bar.box[1]):      # no barline at all: an old rest's sign
                 judged.setdefault(bar.measure, []).append("")
                 continue
             judged.setdefault(bar.measure, []).append(style(strokes(gray, box, space), space))
+        for index, kind in _by_what_is_left(parts, here, judged, used, reading, gray).items():
+            judged[index] = [kind]
         for index, found in sorted(judged.items()):
             known = {one for one in found if one is not None}
             if len(known) != 1 or known == {FINAL}:
@@ -146,6 +174,32 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, pictures: Mapping[int, tup
              "number": part.findall("measure")[index].get("number"),
              "detail": f"a final barline was read where the original draws none: {each}, by the strokes of its ink",
              "suggestions": [], "resolved": "the barlines written as the original draws them"}]
+
+
+def _by_what_is_left(parts: Sequence[ET.Element], here: range, judged: Mapping[int, Any],
+                     used: Sequence[Sequence[float]], reading: Mapping, gray: np.ndarray) -> dict[int, str]:
+    """The final barlines of a page's reading whose bar has no known place on
+    it, by the final barlines the detector saw there and no placed bar has:
+    whichever is theirs, where all of them are drawn alike and none as a
+    final one, that is what these are.  The last bar of the music has the
+    lowest of them, where that is a final one."""
+    from . import staff_text
+
+    last = max(len(part.findall("measure")) for part in parts) - 1
+    asked = {index for part in parts for index, m in enumerate(part.findall("measure"))
+             if index in here and index not in judged and index != last and _final(m) is not None}
+    if not asked:
+        return {}
+    boxes = [box for token in (reading.get("tokens") or {}).values()
+             if isinstance(token, dict) and str(staff_text._value(token, "cls") or "") == "barLine_final"
+             for box in [staff_text._box(token)] if box is not None and list(box) not in [list(u) for u in used]]
+    kinds = [style(strokes(gray, box, (box[3] - box[1]) / 4 or 1.0), (box[3] - box[1]) / 4 or 1.0)
+             for box in sorted(boxes, key=lambda b: (b[1], b[0]))]
+    if last in here and last not in judged and kinds and kinds[-1] not in (DOUBLE, ""):
+        kinds.pop()
+    if len(kinds) < len(asked) or len(set(kinds)) != 1 or kinds[0] in (FINAL, None):
+        return {}
+    return {index: kinds[0] for index in asked}
 
 
 def _unsure(parts: Sequence[ET.Element], spans: Sequence, pictures: Mapping[int, Any],
