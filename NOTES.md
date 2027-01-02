@@ -23764,3 +23764,16 @@ printed bar numbers; six of the 56 scans had one, and three of the six were wron
 
 Not done: this publisher prints the bars a rest stands for under it, "(29-32)", a
 second witness for the count that nothing reads.
+
+### One note more than the second reading has (2027-01-02)
+
+"The second reading has nothing but less" settled a question where the bar fills its time (65 right of 65 on engraved
+parts). On real scans the musician found 4 of 27 such bars wrong, and in all four the surplus was ONE note nobody printed: a
+bar's rest or a count's digit as a whole note, rests as a quarter, a second head under a real one. Where the second reading
+missed several notes it had missed the bar, and all were right. Engraved parts could not show it: nothing on them is taken for a
+head so.
+
+`heads_seen`: the ink at the note's box against the page's own surest heads of the same value (normalised correlation, the best
+five of forty). 49 notes looked at: a p under the staff taken for a half note -0.01, 0.14 and 0.16, a count's digit 0.04, an eighth rest
+0.51; printed heads 0.49 to 0.98, 42 of them over 0.6. Under 0.6, or with no head boxed at that beat, the question stays. About
+15 questions come back on the 56 scans, some on right bars (crosses beside round heads, a hand-drawn whole note).

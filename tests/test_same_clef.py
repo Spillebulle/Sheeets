@@ -136,3 +136,21 @@ def test_strokes_of_a_roll_taken_for_heads_are_the_second_readings_own_fault():
     assert not strokes([note("D3")], [(0, 4, "E3"), (0, 4, "A2")])          # its own note gone
     assert not strokes([note("D3")], [d3, (0, 4, "C3")])                    # right beside the head
     assert not strokes([note("D3", duration=1)], [(0, 1, "D3"), (0, 1, "A2")])
+
+
+def test_one_note_the_second_reading_has_not_is_settled_only_where_its_head_is_seen():
+    """4 of 27 such bars of real scans held a note nobody printed: a bar's rest or a count's
+    digit as a whole note, a p as a half note (2027-01-02).  Where it missed several
+    it had missed the bar, and all were right."""
+    mine = _in_three([["F4", "A4", "F4"], ["F4", "A4", "F4"], ["F4", "A4", "F4"]])
+    again = _in_three([["F4", "A4"], ["F4", "A4"], []])
+    found = two_engines.reread_doubts(mine, again, [("P1", 1, k) for k in range(3)], [], asked=False)
+    asked = []
+
+    def printed(part, staff, measure, onset):
+        asked.append((part, staff, measure, onset))
+        return measure == 0
+
+    assert two_engines.reread_settled(mine, found, printed) == 2
+    assert [d.resolved for d in found] == [two_engines.ONLY_LESS, "", two_engines.ONLY_LESS]
+    assert asked == [("P1", 1, 0, 2), ("P1", 1, 1, 2)]

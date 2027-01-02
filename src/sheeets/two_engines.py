@@ -515,12 +515,38 @@ def _only_strokes(bar, theirs: Sequence) -> bool:
     return all(with_note) and len(extra) <= 3 * len({at[0] for at in with_note})
 
 
-def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
+def heads_of(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], warnings: list[str]):
+    """`heads_seen.Heads.vouch`, its pages read when first asked; a page that
+    cannot be looked at vouches for nothing."""
+    kept: list = []
+
+    def printed(part: str, staff: int, measure: int, onset) -> bool:
+        from . import heads_seen, repeat_ink
+
+        try:
+            if not kept:
+                kept.append(heads_seen.Heads(tree, spans, repeat_ink.load(
+                    holder / "first" / "xml", holder / "first" / "pages", spans)))
+            return kept[0].vouch(part, staff, measure, onset)
+        except Exception as exc:
+            said = f"a head was not looked for on the original ({exc})"
+            if said not in warnings:
+                warnings.append(said)
+            return False
+
+    return printed
+
+
+def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt], printed=None) -> int:
     """Answer, in place, the bars read two ways that no longer are: a later
     step wrote the notes the second reading had (a bar written out from its
     repeat sign, a head the drawing has), or the bar stands under a repeat sign
     and the second reading is empty there, which is no reading of it.  On a
-    staff of one line a note's place is not asked.  Returns how many."""
+    staff of one line a note's place is not asked.  Returns how many.
+
+    `printed(part, staff, measure, onset)`: whether a head of this page stands there
+    (`heads_seen`).  Asked where the bar has one note or chord the second reading has
+    not: that one is either missed there or invented here."""
     from . import signs
 
     staves = {(s.part, s.number): {bar.source: bar for bar in s.bars} for s in notes_mod.staves(tree)}
@@ -552,6 +578,10 @@ def reread_settled(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> int:
             doubt.resolved = BY_ITS_SIGN
         elif why := _only_less(bar, any(note.find("rest") is not None and int(note.findtext("staff") or 1) == number
                                         for note in measures[doubt.part][doubt.measure].findall("note")), keys, theirs):
+            if why == ONLY_LESS and printed is not None:
+                over = {key[0] for key in Counter(keys) - Counter(theirs)}
+                if len(over) == 1 and not printed(doubt.part, number, doubt.measure, over.pop()):
+                    continue
             doubt.resolved = why
         elif len(keys) == len(bar.notes) and number not in single.get((doubt.part, doubt.measure), ()) \
                 and _only_strokes(bar, theirs):
@@ -3182,7 +3212,7 @@ def read_with_two_engines(
                                                   warnings, say)
         # And the doubts of one cause on many bars made one (`grouped`).
         from . import accidental_ink, grouped
-        reread_settled(tree, doubts)
+        reread_settled(tree, doubts, heads_of(tree, holder, main.pages, warnings))
         accidental_ink.settled(tree, doubts)
         doubts = grouped.together(tree, doubts)
         doubts = grouped.headings(grouped.with_repeats(tree, doubts))
