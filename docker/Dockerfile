@@ -96,7 +96,7 @@ RUN git clone https://github.com/kobimusic/copisteria /opt/copisteria \
        | sha256sum -c - \
     && rm -rf /opt/copisteria/models/.cache
 COPY docker/copisteria-safe.py /opt/copisteria-safe.py
-COPY src/sheeets/recognize/one_staff.py /opt/one_staff.py
+COPY src/sheeets/recognize/one_staff.py src/sheeets/recognize/bar_ends.py /opt/
 COPY docker/copisteria /usr/local/bin/copisteria
 # The checkout may have Windows line endings, and a "#!/bin/sh" line ending
 # in CR fails with "no such file or directory" (measured 2026-11-11), so

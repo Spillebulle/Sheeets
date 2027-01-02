@@ -181,10 +181,12 @@ def put_tools(d: Docker) -> None:
     d.put(NAME, "/camp/bin", tar_of({"camp_server.py": HERE / "camp_server.py",
                                      "copisteria-logged": COPISTERIA_LOGGED.encode()}))
     d.exec(NAME, ["chmod", "755", "/camp/bin/copisteria-logged"])
-    # How Copisteria is started, as this branch has it: an image made before it finds one staff twice.
+    # How Copisteria is started, as this branch has it: an image made before it finds one staff
+    # twice and loses bars.
     root = HERE.parent.parent
     d.put(NAME, "/opt", tar_of({p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in (
-        root / "docker/copisteria-safe.py", root / "src/sheeets/recognize/one_staff.py")}))
+        root / "docker/copisteria-safe.py", *(root / "src/sheeets/recognize" / name
+                                              for name in ("one_staff.py", "bar_ends.py")))}))
 
 
 # ------------------------------------------------------------------ push

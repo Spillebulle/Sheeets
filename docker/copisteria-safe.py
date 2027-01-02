@@ -14,9 +14,9 @@ that changes what it reads (NOTES.md, "Copisteria on a GPU").  Every figure
 in this project was measured on float32, so a GPU is held to float32 here
 unless COPISTERIA_PRECISION=bfloat16 asks for its own.
 
-Its front end can find one staff twice; `one_staff.py`, which has to lie
-beside this file (`src/sheeets/recognize/one_staff.py` of this project), has
-it put the two together.
+Its front end can find one staff twice, and can lose a barline its detector
+saw, with the bar behind it.  `one_staff.py` and `bar_ends.py`, which have to
+lie beside this file (`src/sheeets/recognize/` of this project), see to those.
 """
 import os
 import runpy
@@ -61,11 +61,13 @@ elif precision == "float32":
     EvidenceNet.basis = staticmethod(lambda b, dtype: _basis(b, torch.float32))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bar_ends  # noqa: E402
 import one_staff  # noqa: E402
 
 from copisteria import front  # noqa: E402
 
 one_staff.patch(front)
+bar_ends.patch(front)
 sys.path.pop(0)
 
 argv = sys.argv[1:]
