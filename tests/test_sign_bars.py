@@ -256,3 +256,50 @@ def test_a_sign_with_one_dot_is_one_only_on_a_page_of_sure_signs(monkeypatch):
 
     assert put() == [] and put(850) == []
     assert put(850, 1150) == [1, 2, 3]
+
+
+def _called(x, name="multiRpt"):
+    return _token(name, [x - 24, MIDDLE - 24, x + 24, MIDDLE + 24])
+
+
+def test_a_one_bar_sign_called_a_two_bar_sign_is_put_in_before_the_bar_it_was_run_into():
+    page = _page()
+    first = _head(page, 200)
+    _sign(page, 550)
+    notes = _head(page, 850)
+    tree = _score(A, B)
+    doubts = [Doubt(repeat_ink.TWO, "a two-bar repeat sign", page=1, part="P1", measure=1, number="2")]
+    _spans, put, _single, longer = _put(tree, page, _reading((first, 1), ([_called(550), *notes], 2)), doubts)
+    assert put == [1] and longer == [] and _bars(tree) == ["C", "C", "E"]
+    assert doubts[0].resolved == repeat_ink.COUNTED and doubts[0].measure == 2
+
+
+def test_a_sign_behind_the_last_barline_the_engine_saw_is_put_in():
+    page = _page()
+    first = _head(page, 200)
+    _sign(page, 550)
+    tree = _score(A)
+    page[TOP:BOTTOM + 2, BARLINES[1] + 12:] = 255       # the staff ends at the second barline
+    _spans, put, _single, _longer = _put(tree, page, _reading((first, 1)))
+    assert put == [1] and _bars(tree) == ["C", "C"]
+
+
+def test_a_speck_of_dirt_beside_a_sign_over_two_bars_does_not_hide_it():
+    page = _page()
+    a, b = _head(page, 200), _head(page, 550)
+    _long_sign(page, BARLINES[2] + 1)
+    page[MIDDLE + 14:MIDDLE + 18, BARLINES[2] + 150:BARLINES[2] + 154] = 0
+    tree = _score(A, B, EMPTY, EMPTY)
+    _spans, _put_, _single, longer = _put(tree, page, _reading((a, 1), (b, 1), ([], 1), ([], 1)))
+    assert longer == [(2, 2)] and _bars(tree) == ["C", "E", "C", "E"]
+
+
+def test_the_end_of_a_repeat_and_the_start_of_the_next_have_no_bar_between_them():
+    page = _page()
+    first = _head(page, 200)
+    reading = _reading((first, 1), ([], 1))
+    start = _token("barLine_repeat_start", [BARLINES[0] + 8, TOP, BARLINES[0] + 14, BOTTOM + 2])
+    bars = {(0, 0): [t for t in list(reading["tokens"].values())[1:4]],
+            (0, 1): [start, _token("barLine_single", [BARLINES[1], TOP, BARLINES[1] + 3, BOTTOM + 2])]}
+    found = sign_bars.slots(reading, bars, 1)
+    assert [(slot.index, slot.after) for slot in found] == [(0, 0), (1, 0)]

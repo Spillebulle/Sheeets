@@ -42,8 +42,14 @@ KIND = "written-as-printed"
 PUT = "a bar-repeat sign the reading had no bar for: put in, the bar before it again"
 # Two barlines nearer than this many staff spaces are one double barline.
 DOUBLE = 1.5
+# The detector's confidence from which a box across a barline is its word for a
+# sign of several bars: the barline through the strokes says the rest.  By hand
+# they came at 0.47 and 0.51 (2027-01-02).
+BOXED = 0.3
 # So many sure signs on a page let one pass that has lost a dot to a staff line.
 SURE = 3
+# The bar of a sign is at most this many staff spaces long.
+LONGEST = 20
 # The barlines that end a repeat, by the detector's names for them.
 ENDS = ("barLine_repeat_end", "barLine_repeat_both")
 MUSIC = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt")
@@ -98,6 +104,12 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
                 closes[-1][1] = max(box[2], closes[-1][1])
             else:
                 closes.append([box[0], box[2]])
+        # The start of a repeat right behind the barline that ended the bar
+        # before closes nothing (an end and a start side by side, 2027-01-02).
+        if len(closes) > 1 and any(
+                abs(closes[0][0] - x) < DOUBLE * space and min(bottom, low) - max(top, high) > 0.7 * (bottom - top)
+                for x, high, low in before[-1:]):
+            del closes[0]
         follows = any(x <= closes[0][1] and min(bottom, low) - max(top, high) > 0.7 * (bottom - top)
                       for x, high, low in before)
         before.append((closes[-1][1], top, bottom))
@@ -126,6 +138,20 @@ def slots(reading: dict, bars: Mapping[tuple[int, int], list[dict]], page: int) 
         if begin < own:
             left = max(heads)
             opens = not any(b[2] < closes[0][0] - space for b in level if b not in clefs)
+        # A sign over two bars in a measure with a barline through the sign:
+        # the first of its bars is before that line (2027-01-02).
+        elif own and not set(held[own]) - {"multiRpt"} and any(
+                witness._detected(t) == "multiRpt" and "box" in t and witness._confidence(t) >= BOXED
+                and _box(t)[0] < closes[own - 1][0] and closes[own - 1][1] < _box(t)[2] for t in tokens):
+            opened = [b[2] for b in level if b[2] < closes[own - 1][0] - space]
+            if opened:
+                begin, left = own - 1, max(opened)
+                opens = not any(b[2] < closes[begin][0] - space for b in level if b not in clefs)
+        # A sign alone before the bar's own music, whatever the line began with.
+        elif own and follows and held[own - 1] == ["mRpt"] and not any(held[:own - 1]):
+            opened = [b[2] for b in level if b[2] < closes[own - 1][0] - space]
+            if opened:
+                begin, left, opens = own - 1, max(opened), False
         for k in range(begin, len(closes)):
             out.append(Slot(page, index, k - own, left, (closes[k][0], closes[k][1]), top, bottom,
                             tuple(held[k]), opens and k == begin,
@@ -142,7 +168,7 @@ def _same_line(a: Slot, b: Slot) -> bool:
 def _boxed(reading: dict, line: tuple[float, float], top: float, bottom: float) -> bool:
     """The detector called something across this barline a sign of several bars."""
     return any(witness._detected(t) == "multiRpt" and "box" in t
-               and witness._confidence(t) >= repeat_ink.OTHER
+               and witness._confidence(t) >= BOXED
                and t["box"][0] < line[0] and line[1] < t["box"][2]
                and not (t["box"][3] < top or t["box"][1] > bottom)
                for t in repeat_ink._tokens(reading))
@@ -150,6 +176,67 @@ def _boxed(reading: dict, line: tuple[float, float], top: float, bottom: float) 
 
 def _bare(slot: Slot) -> bool:
     return not set(slot.things) & {"note", "rest", "mRest", "multiRest"}
+
+
+def one_bar_signs(reading: dict, gray: np.ndarray, bars: Mapping[tuple[int, int], list[dict]]
+                  ) -> tuple[dict, dict[tuple[int, int], list[dict]]]:
+    """The reading and its bars with each one-bar sign the detector called a
+    two-bar sign (`repeat_ink.one_bar`) under its own name, and without the
+    barline it saw in the sign's stroke."""
+    from . import rest_counts
+
+    wrong = []
+    for token in repeat_ink._tokens(reading):
+        if witness._detected(token) != "multiRpt" or "box" not in token or witness._real(token) < witness.REAL:
+            continue
+        where = rest_counts.staff_of(reading, token["box"])
+        if where is not None and repeat_ink.one_bar(gray, token["box"], where[0], where[0] + 4 * where[1]):
+            wrong.append(token)
+    if not wrong:
+        return reading, dict(bars)
+
+    def named(token: dict) -> dict | None:
+        if any(token is one for one in wrong):
+            return {**token, "cls": {**(token.get("cls") or {}), "v": "mRpt", "det": "mRpt"}}
+        if "box" in token and witness._detected(token).startswith("barLine"):
+            x, y = (_box(token)[0] + _box(token)[2]) / 2, (_box(token)[1] + _box(token)[3]) / 2
+            if any(_box(one)[0] < x < _box(one)[2] and _box(one)[1] <= y <= _box(one)[3] for one in wrong):
+                return None
+        return token
+
+    kept = {id(token): named(token) for token in repeat_ink._tokens(reading)}
+    return ({**reading, "tokens": {k: kept.get(id(t), t) for k, t in (reading.get("tokens") or {}).items()
+                                   if kept.get(id(t), t) is not None}},
+            {at: [now for t in tokens for now in [kept[id(t)] if id(t) in kept else named(t)] if now is not None]
+             for at, tokens in bars.items()})
+
+
+def with_line_ends(gray: np.ndarray, found: Sequence[Slot]) -> list[Slot]:
+    """`found` with the bar behind the last barline of each line, where the
+    staff goes on to a line that ends it and holds the one-bar sign: the engine
+    saw neither the sign nor the barline at the page's edge (2027-01-02)."""
+    out: list[Slot] = []
+    for k, slot in enumerate(found):
+        out.append(slot)
+        if k + 1 < len(found) and _same_line(slot, found[k + 1]) and found[k + 1].left > slot.left:
+            continue
+        space = (slot.bottom - slot.top) / 4
+        begin = int(slot.right[1] + 2 * space)
+        staff = gray[int(slot.top):int(slot.bottom) + 1, begin:int(slot.right[1] + LONGEST * space)] < repeat_shape.DARK
+        if space < 4 or not staff.size:
+            continue
+        ends = np.nonzero(staff.mean(axis=0) >= 0.9)[0]
+        if not len(ends):
+            continue
+        x = begin + int(ends[0])
+        last = x + int(round(0.3 * space))
+        behind = gray[int(slot.top):int(slot.bottom) + 1, last + int(round(0.5 * space)):last + int(round(2 * space))]
+        if behind.size and (behind < repeat_shape.DARK).mean() > 0.02:      # the staff goes on: no end of a line
+            continue
+        if repeat_shape.find(gray, slot.right[1], x, slot.top, slot.bottom):
+            out.append(Slot(slot.page, slot.index, slot.after + 1, slot.right[1], (float(x), float(last)),
+                            slot.top, slot.bottom, (), False))
+    return out
 
 
 def signs(reading: dict, gray: np.ndarray, found: Sequence[Slot]
@@ -230,6 +317,7 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
     longer: list[tuple[ET.Element, int]] = []
     said: list[tuple[int, ET.Element, list[ET.Element], str]] = []   # page, host, bars, how
     answered: list[tuple[int, ET.Element, int, list[ET.Element]]] = []
+    counted: list[ET.Element] = []      # bars whose two-bar sign is a one-bar sign, and written
     of_page: dict[int, list[ET.Element]] = {}
 
     def new_after(measure: ET.Element, page: int) -> ET.Element:
@@ -250,11 +338,17 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
         if not bars:
             continue
         now = part.findall("measure")
-        found = slots(reading, bars, span.page)
+        was_two = {index for (_row, index), tokens in bars.items()
+                   if any(witness._detected(t) == "multiRpt" for t in tokens)}
+        reading, bars = one_bar_signs(reading, gray, bars)
+        found = with_line_ends(gray, slots(reading, bars, span.page))
         long_signs, short_signs = signs(reading, gray, found)
         start_of = dict(long_signs)
         place: dict[int, ET.Element] = {k: now[slot.index] for k, slot in enumerate(found)
                                         if not slot.after}
+        counted += [now[slot.index] for slot in found if not slot.after and slot.index in was_two
+                    and set(slot.things) == {"mRpt"} and repeat_signs._of_staff(now[slot.index], number)
+                    and _holds_a_copy(now, slot.index, number, 0)]
         first_here = now[_at(part, old, span.first_measure)]
         stopped: set[int] = set()           # measures one of whose bars was left out
         k = 0
@@ -277,6 +371,8 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
                 else:
                     made = place[k] = new_after(host, span.page)
                     repeat_signs._copy_bar(made, host)
+                    if slot.after < 0 and slot.index in was_two and "mRpt" in slot.things:
+                        counted.append(now[slot.index])
                     if slot.after < 0:
                         _at_the_head(made, now[slot.index], slot.ends)
                     single.append(made)
@@ -304,6 +400,11 @@ def put_in(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict
     for page, first, count, under in answered:
         _answer(doubts, part, page, now, at, first, count, under)
     _short_lines(doubts, now, at, of_page, spans_now)
+    for doubt in doubts:
+        if doubt.kind == repeat_ink.TWO and not doubt.resolved and doubt.measure in {at[id(m)] for m in counted}:
+            doubt.resolved = repeat_ink.COUNTED
+            doubt.detail += "; but the ink is the one-bar repeat sign, and its bar is the bar before it again"
+            doubt.suggestions = []
     for page, host, made, resolved in said:
         numbers = [m.get("number") for m in made]
         named = f"bar {numbers[0]}" if len(numbers) == 1 else f"bars {numbers[0]} to {numbers[-1]}"

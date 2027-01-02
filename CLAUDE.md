@@ -1604,15 +1604,15 @@ actually writes one.
 | `test_printed_parts.py` | 21 | Where one printed part ends and the next begins, from the heads of the pages: another name with a title, the title block again, another number; a movement's heading, an instrument over the first bar and "wooden mallets" are none of these. The first page's head standing again at its place. |
 | `test_several_parts.py` | 15 | A file of several printed parts read part by part and set under one another, a part printed twice in it once, a part that begins on a later page numbered from there, one part's failure not costing the others, and an ordinary file handed on untouched. |
 | `test_page_spans.py` | 5 | Which page a bar is on when each printed part counts its own bars. |
-| `test_rest_counts.py` | 30 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
+| `test_rest_counts.py` | 31 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
 | `test_rest_cells.py` | 21 | What stands between two barlines round a thick line is a rest of many bars, whatever was read there; one real note and nothing is said, also of a note the page has no place for. A leaning line is followed; a rest a copyist drew as two blocks is said. |
 | `test_rest_signs.py` | 10 | The old rest signs counted by what they are, on worn copies too. |
 | `test_rest_run_in.py` | 14 | A long rest the engine ran into the bar of music beside it put in as its own, the notes kept; not where the heads differ or the drawing was there first; words go with their bar, a boxed letter to the bar it stands over the start of; a leaning line. |
 | `test_rest_by_marks.py` | 5 | An unread rest's length from three or more boxed bar numbers after it, and every reason not to. |
 | `test_waved.py` | 8 | A roll or trill drawn as a wavy line written on the notes it stands over. |
 | `test_digits.py` | 26 | A music font's digits told by shape, the second witness for a count. |
-| `test_repeat_shape.py` | 13 | The one-bar repeat sign and the signs on a barline known by their ink. |
-| `test_sign_bars.py` | 14 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
+| `test_repeat_shape.py` | 16 | The one-bar repeat sign and the signs on a barline known by their ink. |
+| `test_sign_bars.py` | 18 | Bars of repeat signs the reading has none for put in, and nothing after a bar not known. |
 | `test_slashes.py` | 11 | Rhythm slashes as slashes, a beat each; a lone stroke among notes only in a part that prints them. |
 | `test_octave_ink.py` | 11 | Octave lines and clefs held against the figure printed: a pedal mark is no 8vb, and a sign between two lines of music is its own line's, and a damaged 15 over a clef is known by the 15 at another line. |
 | `test_one_staff.py` | 11 | A staff the engine found twice is one, also with a hole in its line, and two pages on one sheet keep their staves. |
@@ -1620,7 +1620,7 @@ actually writes one.
 | `test_beside.py` | 9 | Each printed part's second readings kept bar for bar, and a second print of it used as one. |
 | `test_begins_again.py` | 7 | Bar numbers beginning again at a headed movement, only behind the switch. |
 | `test_line_numbers.py` | 13 | The numbers at the lines held against the finished reading: a stretch that agrees answers what was said of it, one that does not is one open doubt, a misread number is left out. The one unread count of a short line is offered what the numbers leave room for. |
-| `test_empty_bars.py` | 6 | Bars the reading holds nothing in. |
+| `test_empty_bars.py` | 9 | Bars the reading holds nothing in. |
 | `test_end_lines.py` | 5 | A final barline inside a part held against its ink: double where its strokes are alike, said where they cannot be told apart. |
 | `test_grouped.py` | 7 | One doubt for one cause, however many bars it is in. |
 | `test_jumps.py` | 9 | Segno, coda and the words that send a player on: false signs out, missed ones found by shape and written with a second witness, an order that leads nowhere said. |

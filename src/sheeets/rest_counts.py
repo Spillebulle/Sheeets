@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import frame, rest_cells, witness
+from . import frame, repeat_shape, rest_cells, witness
 
 KIND = frame.KIND
 RESOLVED = "rest count written in"
@@ -81,6 +81,22 @@ def _is_block(token: dict) -> bool:
 def _music(tokens: Sequence[dict]) -> list[dict]:
     return [t for t in tokens if "box" in t and witness._real(t) >= witness.REAL
             and str(witness._value(t, "cls") or "").startswith(("note_", "rest_", *SIGNS))]
+
+
+def no_slash(tokens: Sequence[dict], reading: dict, gray) -> list[dict]:
+    """`tokens` without what the detector called a rest of several bars and
+    the picture shows as a bar-repeat sign (`repeat_shape.slashed`).
+
+    A copyist numbers the bars of a run of such signs, and "5" over a sign
+    taken for a rest was a rest of five bars, with every bar after it four too
+    high and the signs behind it copies of a rest (2027-01-02)."""
+    def slash(token: dict) -> bool:
+        if "box" not in token or not _is_line(token) or getattr(gray, "ndim", 0) != 2:
+            return False
+        where = staff_of(reading, token["box"])
+        return where is not None and repeat_shape.slashed(gray, token["box"], where[0], where[0] + 4 * where[1])
+
+    return [t for t in tokens if not slash(t)]
 
 
 def staff_of(reading: dict, box: Sequence[float]) -> tuple[float, float] | None:
@@ -531,7 +547,7 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
 
                 carried: list[dict] = []
                 for index in line:
-                    tokens = [*carried, *bars[(row, index)]]
+                    tokens = [*carried, *no_slash(bars[(row, index)], reading, gray)]
                     edges = rest_cells.barlines(tokens, space, top if lone is None else None)
                     if not edges and index != line[-1] and rest_cells.barlines(tokens, space):
                         carried = tokens                # it ends at a block, not at a barline
@@ -721,6 +737,7 @@ def _signs(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         page_lines = lines_of(reading)
         bars = witness.tokens_by_bar(reading, 1, printed, witness.staves_on(staves, span))
         for (row, index), tokens in sorted((bars or {}).items(), key=lambda kv: kv[0][1]):
+            tokens = no_slash(tokens, reading, gray)
             music = _music(tokens)
             if row != 0 or not music or not all(_is_block(t) for t in music) \
                     or index >= len(measures) or not _only_rest(measures[index]):
@@ -764,7 +781,7 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
         bars = witness.tokens_by_bar(reading, len(here), printed, here)
         by_index: dict[int, dict[int, list[dict]]] = {}
         for (row, index), tokens in (bars or {}).items():
-            by_index.setdefault(index, {})[row] = tokens
+            by_index.setdefault(index, {})[row] = no_slash(tokens, reading, gray)
         for index, rows in sorted(by_index.items()):
             if sorted(rows) != list(range(len(here))) \
                     or any(index >= len(bars_of) or not _only_rest(bars_of[index])

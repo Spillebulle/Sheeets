@@ -51,6 +51,10 @@ EDGE = 0.1
 SLOPES = np.arange(0.35, 1.75, 0.1)
 REACH = 0.7
 FULL = 0.93
+# A speck of dirt: at most this much ink (in square spaces), this far from the rest.
+DIRT, DIRT_OFF = 0.12, 1.2
+# A stroke that leans: its head this far right of its foot, in spaces.
+LEANS = 0.3
 BAND = 0.12
 # Ink this much further from the band's middle, across, than the stroke's own
 # side is not the stroke's; and the most that side is taken to be off.
@@ -93,6 +97,26 @@ def _off_the_lines(ink: np.ndarray, middle: float, space: float) -> np.ndarray:
                 or (piece.shape[0] <= FLAT * space and piece.shape[1] > 1.4 * piece.shape[0]):
             out[where][piece] = False
     return out
+
+
+def _without_dirt(ink: np.ndarray, space: float) -> np.ndarray:
+    """`ink` without a speck that stands well apart from all the rest of it.
+
+    One of 20 pixels, seven spaces from the barline, made a sign over two bars
+    no sign (2027-01-02)."""
+    columns = np.nonzero(ink.any(axis=0))[0]
+    if len(columns) < 2:
+        return ink
+    cuts = np.nonzero(np.diff(columns) > DIRT_OFF * space)[0]
+    groups = np.split(columns, cuts + 1)
+    sums = [int(ink[:, g[0]:g[-1] + 1].sum()) for g in groups]
+    if len(groups) < 2 or max(sums) < space * space:
+        return ink
+    clean = ink.copy()
+    for group, area in zip(groups, sums):
+        if area <= DIRT * space * space:
+            clean[:, group[0]:group[-1] + 1] = False
+    return clean
 
 
 def _stroke(ink: np.ndarray, middle: float, space: float) -> list[tuple[float, float]]:
@@ -165,7 +189,7 @@ def find(gray: np.ndarray, left: float, right: float, top: float, bottom: float,
     if not ink.size:
         return None
     middle = (top + bottom) / 2 - y0
-    ink = _off_the_lines(ink, middle, space)
+    ink = _without_dirt(_off_the_lines(ink, middle, space), space)
     ys, xs = np.nonzero(ink)
     if not len(ys):
         return None
@@ -202,6 +226,45 @@ def _dotted(ink: np.ndarray, middle_of: float, x: float, slope: float, space: fl
     return bool((beside & ~before & ~after).sum() <= ELSEWHERE * (before.sum() + after.sum()))
 
 
+def slashed(gray: np.ndarray, box: Sequence[float], top: float, bottom: float) -> bool:
+    """Is the ink in `box`, on the staff from `top` to `bottom`, of a repeat
+    sign's size with a slanting stroke through its middle?
+
+    For a box the detector called a rest of several bars: a rest's thick line
+    lies level and its old signs stand upright, and neither has such a
+    stroke.  The dots are not asked for: in a pen's bold sign they run into
+    the stroke."""
+    space = (bottom - top) / 4
+    if space < 4:
+        return False
+    y0, x0 = max(int(round(top - 0.1 * space)), 0), max(int(round(box[0] - 0.4 * space)), 0)
+    ink = gray[y0:int(round(bottom + 0.1 * space)) + 1, x0:int(round(box[2] + 0.4 * space))] < DARK
+    if min(ink.shape, default=0) < space:
+        return False
+    ink = _off_the_lines(ink, (top + bottom) / 2 - y0, space)
+    ys, xs = np.nonzero(ink)
+    if not len(ys) or not (HIGH[0] * space <= np.ptp(ys) + 1 <= HIGH[1] * space
+                           and WIDE[0] * space <= np.ptp(xs) + 1 <= WIDE[1] * space):
+        return False
+    middle = (ys.min() + ys.max()) / 2
+    if abs(middle + y0 - (top + bottom) / 2) > MIDDLE * space:
+        return False
+    # The block of an old rest for six bars is wide enough for a slant as
+    # well, but it stands as far right at its foot as at its head.
+    for x, slope in _stroke(ink, middle, space):
+        ends = []
+        for up in (REACH, -REACH):
+            row, at = int(round(middle - up * space)), int(round(x + up * space * slope))
+            if not (0 <= row < ink.shape[0] and 0 <= at < ink.shape[1]):
+                break
+            white = np.nonzero(~ink[row])[0]
+            left, right = white[white < at], white[white > at]
+            ends.append(((left.max() if len(left) else -1) + (right.min() if len(right) else ink.shape[1])) / 2)
+        if len(ends) == 2 and ends[0] - ends[1] >= LEANS * space:
+            return True
+    return False
+
+
 # The sign over two or more bars, across the barline between them.  Rows this
 # far either side of the staff's middle are added up along the strokes' slope;
 # a stroke is then at least this dark (the barline takes a slice out of it),
@@ -217,7 +280,8 @@ OFF_BARLINE = 0.9
 MOST = 8
 # A sign the detector called one, whose strokes have run together (a pen's, a
 # photocopy's), is the sign over two bars where it is no wider than this: a
-# sign over four is 4.4 and more.
+# sign over four is 4.4 and more.  Two strokes seen apart are two bars' at any
+# width, whatever a pen made of the dots.
 TWO_WIDE = 3.6
 
 
@@ -282,7 +346,7 @@ def across(gray: np.ndarray, barline: tuple[float, float], left: float, right: f
     a, b = max(int(barline[0] - x0 - 0.2 * space), 0), int(barline[1] - x0 + 0.2 * space) + 1
     ink[:max(int(middle - OUTER * space), 0), a:b] = False
     ink[int(middle + OUTER * space) + 1:, a:b] = False
-    ink = _off_the_lines(ink, middle, space)
+    ink = _without_dirt(_off_the_lines(ink, middle, space), space)
     ys, xs = np.nonzero(ink)
     if not len(ys) or not HIGH[0] * space <= np.ptp(ys) + 1 <= HIGH[1] * space:
         return None
@@ -296,6 +360,8 @@ def across(gray: np.ndarray, barline: tuple[float, float], left: float, right: f
     strokes, slope = _strokes(ink, middle_of, space)
     if not 2 <= len(strokes) <= MOST:
         return None
+    if boxed and len(strokes) == 2 and np.ptp(xs) + 1 <= WIDE[1] * 1.15 * space:
+        return 2
     middles = [(a + b) / 2 for a, b in strokes]
     if not all(APART[0] * space <= b - a <= APART[1] * space for a, b in zip(middles, middles[1:])):
         return None

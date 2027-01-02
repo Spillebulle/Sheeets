@@ -3259,17 +3259,21 @@ def signs_in_ink(tree: ET.ElementTree, spans: Sequence[PageRead], scanned: dict,
     ink is the sign as the page prints it elsewhere, or is the sign by its
     shape; and then each bar a `two-bar-repeat` doubt names whose sign is a
     one-bar sign with a counting number over it (`repeat_ink.counted`), after
-    those so that it repeats the bar just before it as it now stands.
+    those so that it repeats the bar just before it as it now stands.  First of
+    all the signs that were read as a rest (`repeat_ink.called_rests`).
     Returns them, (staff from 0, measure index)."""
     from . import repeat_ink
 
-    if not scanned or not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved
-                              for d in doubts):
+    if not scanned:
         return []
     here = [span for span in spans if span.page in scanned]
+    called, said = repeat_ink.called_rests(tree, here, scanned)
+    doubts.extend(Doubt(**fields) for fields in said)
+    if not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved for d in doubts):
+        return called
     filled, _looked = repeat_ink.fill(tree, here, scanned, doubts)
     counted, _looked = repeat_ink.counted(tree, here, scanned, doubts)
-    return sorted({*counted, *filled}, key=lambda bar: (bar[1], bar[0]))
+    return sorted({*counted, *filled, *called}, key=lambda bar: (bar[1], bar[0]))
 
 
 def seen_boxes(pages: str | Path, spans: Sequence[PageRead]

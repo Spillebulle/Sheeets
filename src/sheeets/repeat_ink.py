@@ -34,10 +34,12 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from . import repeat_shape, repeat_signs, witness
+from . import repeat_shape, repeat_signs, rest_counts, witness
 
 KIND = repeat_signs.UNREAD
 TWO = repeat_signs.TWO_BAR
+SIGN_NOT_REST = "a bar-repeat sign that was read as a rest: written out as the bar before"
+COUNTED = "a one-bar repeat sign with a number over it: the bar holds the bar before it again"
 # A box the detector was this sure of, kept by the reading and alone in its
 # bar, is the page's own sign.
 TEMPLATE_CONF = 0.9
@@ -256,6 +258,22 @@ def _dark(a: np.ndarray) -> np.ndarray:
     return a < 160
 
 
+def one_bar(gray: np.ndarray, box: Sequence[float], top: float, bottom: float) -> bool:
+    """Is what the detector boxed as a two-bar sign a one-bar sign by its ink:
+    a slanting stroke of a repeat sign's size (`repeat_shape.slashed`) with no
+    upright line through it?
+
+    A two-bar sign stands on the barline between its bars.  Through a pen's
+    bold one-bar signs, whose dots run into the stroke, the most upright line
+    covers 0.46 to 0.56 of the staff's height, through signs across a barline
+    0.82 to 1.0 (2027-01-02)."""
+    if not repeat_shape.slashed(gray, box, top, bottom):
+        return False
+    quarter = (box[2] - box[0]) / 4
+    ink = gray[int(top):int(bottom) + 1, int(box[0] + quarter):int(box[2] - quarter) + 1] < repeat_shape.DARK
+    return bool(ink.size) and repeat_shape._crossed(ink) < UPRIGHT
+
+
 def _extra(gray: np.ndarray, left: float, right: float, top: float, bottom: float,
            at: int, template: np.ndarray) -> float:
     """Ink on the staff in the bar beside the match at x `at`, staff lines
@@ -290,11 +308,13 @@ def place(reading: dict, tokens: Sequence[dict]) -> tuple[float, float, float, f
     return (max(opens), right, top, bottom) if opens else None
 
 
-def by_shape(reading: dict, gray: np.ndarray, tokens: Sequence[dict]) -> bool:
+def by_shape(reading: dict, gray: np.ndarray, tokens: Sequence[dict], sure: bool = False) -> bool:
     """The bar holds the one-bar sign and nothing else, by the sign's own
-    shape, and the detector saw no note or rest in it surely."""
+    shape, and the detector saw no note or rest in it surely.  `sure`: the
+    page has signs the detector was sure of, and one dot may be lost to a
+    staff line (`repeat_shape.find`)."""
     at = place(reading, tokens)
-    return at is not None and repeat_shape.find(gray, *at) is not None and not any(
+    return at is not None and repeat_shape.find(gray, *at, one_dot=sure) is not None and not any(
         _family(t) in _OTHER and _family(t) != "multiRpt" and witness._confidence(t) >= OTHER
         for t in tokens)
 
@@ -419,6 +439,69 @@ def is_counted(tokens: Sequence[dict], sign: dict, match: dict | None) -> bool:
                    for t in tokens)
 
 
+def called_rests(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]]
+                 ) -> tuple[list[tuple[int, int]], list[dict]]:
+    """Each bar written as a rest because the detector called its bar-repeat
+    sign a rest of several bars, written out as the bar before it, and the bars
+    of signs behind it, which are copies of that rest, with it.
+
+    The sign is told from a rest by its slanting stroke
+    (`repeat_shape.slashed`).  One-staff parts, where the bar before holds
+    notes and nothing but the sign was seen in the bar.  Returns the bars
+    written, (staff from 0, measure index), and the fields of the doubts that
+    say so."""
+    staves = witness._staves(tree)
+    if not staves or len(staves) != len(tree.getroot().findall("part")):
+        return [], []
+    done: list[tuple[int, int]] = []
+    said: list[dict] = []
+    for span in spans:
+        if span.page not in pages:
+            continue
+        reading, gray = pages[span.page]
+        printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
+        bars = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
+        for (row, index), tokens in sorted((bars or {}).items()):
+            part, number = staves[row]
+            measures = part.findall("measure")
+            kept = [t for t in tokens if "box" in t and witness._real(t) >= witness.REAL
+                    and _family(t) in (*_OTHER, "mRpt")]
+            if (row, index) in done or index <= span.first_measure or not _rests_only(measures[index], number) \
+                    or not kept or any(_family(t) != "multiRest" for t in kept) \
+                    or rest_counts.no_slash(kept, reading, gray):
+                continue
+            source = repeat_signs._of_staff(measures[index - 1], number)
+            if not any(n.find("rest") is None for n in source):
+                continue
+            run = [index]
+            while (row, run[-1] + 1) in bars and _rests_only(measures[run[-1] + 1], number):
+                seen = [t for t in bars[row, run[-1] + 1] if "box" in t and witness._real(t) >= witness.REAL
+                        and _family(t) in (*_OTHER, "mRpt")]
+                if not seen or any(_family(t) not in ("mRpt", "multiRpt") for t in seen):
+                    break
+                run.append(run[-1] + 1)
+            if _rest_after(measures, run[-1], number):
+                continue
+            for k in run:
+                repeat_signs._copy_bar(measures[k], measures[index - 1])
+                done.append((row, k))
+            named = [measures[k].get("number") for k in run]
+            said.append({
+                "kind": "written-as-printed", "page": span.page, "part": part.get("id"), "measure": index,
+                "number": named[0], "resolved": SIGN_NOT_REST,
+                "detail": f"the sign in bar {named[0]} was read as a rest; it is the bar-repeat sign by its slanting "
+                          f"stroke, so the bar is the bar before it (bar {measures[index - 1].get('number')}) again"
+                          + (f", and so are the bars of signs behind it, up to bar {named[-1]}" if run[1:] else ""),
+                "suggestions": []})
+    return done, said
+
+
+def _rests_only(measure: ET.Element, number: int) -> bool:
+    notes = repeat_signs._of_staff(measure, number)
+    return bool(notes) and all(n.find("rest") is not None for n in notes) \
+        and measure.find("attributes/measure-style/multiple-rest") is None
+
+
 def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
             doubts: list) -> tuple[list[tuple[int, int]], list[dict]]:
     """Each bar an open `two-bar-repeat` doubt names whose sign is the page's
@@ -479,7 +562,9 @@ def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dic
                 continue
             match = at_box(reading, gray, signs[0]["box"], shapes.get(span.page, ()))
             learnt = is_counted(tokens, signs[0], match)
-            sign = learnt or by_shape(reading, gray, tokens)
+            where = rest_counts.staff_of(reading, signs[0]["box"])
+            sign = learnt or by_shape(reading, gray, tokens) or where is not None and one_bar(
+                gray, signs[0]["box"], where[0], where[0] + 4 * where[1])
             closes = _rest_after(measures, doubt.measure, number)
             looked.append({"page": span.page, "measure": doubt.measure,
                            "number": measure.get("number"), "sign": sign and not closes,
@@ -500,8 +585,7 @@ def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dic
                 f"(bar {measures[source].get('number')}) again"
                 + ("" if here else ", written out"))
             doubt.suggestions = []
-            doubt.resolved = ("a one-bar repeat sign with a number over it: the bar holds the "
-                              "bar before it again")
+            doubt.resolved = COUNTED
     return done, looked
 
 
@@ -548,7 +632,7 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
             tokens = bars[(row, doubt.measure)]
             match = seen(reading, gray, tokens, shapes.get(span.page, ()))
             learnt = is_sign(tokens, match)
-            sign = learnt or by_shape(reading, gray, tokens)
+            sign = learnt or by_shape(reading, gray, tokens, bool(shapes.get(span.page)))
             closes = _rest_after(measures, doubt.measure, number)
             looked.append({"page": span.page, "measure": doubt.measure,
                            "number": measure.get("number"), "sign": sign and not closes,

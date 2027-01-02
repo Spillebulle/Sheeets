@@ -23543,3 +23543,21 @@ change between an octave clef and a plain one are as before.
 **What teaching the first engine could still win.** Against the bars the drawing confirms, clean pictures have 4,155 of 4,238 bars right and mildly damaged
 ones 4,052 of 4,184: two or three bars in a hundred on printed parts. Real scans and handwriting have no key. The next thing to want
 is therefore corrected real pages, not a training run (see "An evidence model taught on percussion" for what the last one did on real paper).
+
+**Bars nothing was read in** (`empty_bars`). Looked at once more by shape: a one-bar repeat sign also on a page where the engine saw none, a short rest
+of several bars with its number (two empty bars with a false barline in the rest are one), and a clef before a repeat that opens the line, which is
+no bar and is taken out. On four scans 13 signs, rests of 15 and 14 bars (a page of 24 bars is the 50 printed) and two false bars.
+
+**A repeat sign with a number over it, by hand** (`repeat_shape.slashed`, `repeat_ink.one_bar`, `called_rests`). A copyist numbers the bars of a run of
+signs. The detector calls such a sign a two-bar sign, or a rest of that many bars: "5" over the fifth bar was written as five bars of rest, and the signs behind it
+were copies of the rest. What tells them apart is the ink. A repeat sign has a stroke that leans (its head 0.3 of a space or more right of its foot); a rest's
+line is level and the block of an old rest upright. A sign over two bars has an upright line through it (0.82 to 1.0 of the staff's height; through a
+pen's one-bar sign 0.46 to 0.56). All 117 boxes called two-bar signs on the finding scans were looked at and every one without such a line is a one-bar sign; of 1,386 boxes
+called a rest of several bars six hold a repeat sign, all six printed.
+
+**Signs over two bars, by hand** (`repeat_shape.across`, `sign_bars.slots`). 11 were found on the finding scans, 17 now, all printed: strokes run together, and the
+sign's barline taken for the end of a bar. A speck of dirt beside the sign, and the end of one repeat with the start of the next behind it (an empty bar
+between the two), hid three more on one part.
+
+**One dot lost to a staff line** (`repeat_ink.by_shape`, `sure`). On a page with sure signs a stroke with one dot is the sign: 626 to 653 signs over all finding pieces, the 27
+new ones all printed. **A sign behind the last barline the engine saw** (`sign_bars.with_line_ends`): two, both printed.

@@ -165,3 +165,35 @@ def test_a_barline_with_notes_either_side_has_no_sign_across_it():
         _disc(page, x, MIDDLE, 9)
         page[MIDDLE - 60:MIDDLE, x + 8:x + 10] = 0
     assert _across(page) is None and _across(page, boxed=True) is None
+
+
+def _box(x=150, reach=32):
+    return (x - reach, TOP + 10, x + reach, TOP + 70)
+
+
+def _slashed(page):
+    return repeat_shape.slashed(page, _box(), TOP, TOP + 4 * SPACE)
+
+
+@pytest.mark.parametrize("half, dot, off", [(6, 5, 16), (9, 7, 13)])     # engraved; a pen's, the dots run in
+def test_a_box_with_a_slanting_stroke_is_a_repeat_sign_whatever_it_was_called(half, dot, off):
+    page = _staff()
+    _sign(page, half=half, dot=dot, off=off)
+    assert _slashed(page)
+
+
+def test_a_rest_of_many_bars_has_no_slanting_stroke():
+    thick, old = _staff(), _staff()
+    thick[MIDDLE - 7:MIDDLE + 8, 110:190] = 0
+    old[TOP + SPACE:TOP + 3 * SPACE, 125:140] = 0       # six bars: a block for four and one for two,
+    old[TOP + SPACE:TOP + 2 * SPACE, 155:170] = 0       # which was taken for a slant until it was asked to lean
+    assert not _slashed(thick) and not _slashed(old)
+
+
+def test_a_two_bar_sign_whose_strokes_ran_together_needs_the_detectors_word():
+    page = _staff()
+    page[TOP:TOP + 4 * SPACE, 149:152] = 0
+    for x in (139, 161):
+        _stroke(page, x, 4)
+    at = ((149, 152), LEFT, RIGHT, TOP, TOP + 4 * SPACE)
+    assert repeat_shape.across(page, *at, boxed=True) == 2

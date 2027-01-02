@@ -534,3 +534,19 @@ def test_a_rest_the_file_holds_beside_empty_bars_is_one_rest_of_the_printed_coun
     part = tree.getroot().find("part")      # the reading has the two empty bars still
     assert witness.printed_bars(part, 0, 6) == [0, 1, 5]
     assert witness.read_bars(part, 0, 6) == [0, 1, 1, 1, 5]
+
+
+def test_a_repeat_sign_called_a_rest_is_not_given_the_number_over_it():
+    """A copyist's "5" over the fifth bar of a run of repeat signs was five
+    bars of rest (2027-01-02)."""
+    from test_repeat_ink import BOTTOM, TOP, _page as page_of, _sign as sign_on, _token as token
+
+    gray = page_of()
+    sign_on(gray, 550)
+    measure = token("measure", [400, TOP, 700, BOTTOM])
+    rest = token("multiRest", [520, TOP + 15, 580, BOTTOM - 15])
+    reading = {"tokens": {"0": measure, "1": rest}, "staves": 1}
+    assert rest_counts.no_slash([rest], reading, gray) == []
+    gray = page_of()
+    gray[(TOP + BOTTOM) // 2 - 6:(TOP + BOTTOM) // 2 + 7, 470:630] = 0
+    assert rest_counts.no_slash([rest], reading, gray) == [rest]

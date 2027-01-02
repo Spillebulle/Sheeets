@@ -441,3 +441,20 @@ def test_a_page_with_no_sure_sign_has_its_signs_known_by_their_shape():
     assert len(_notes(tree, 1)) == 4 and not _notes(tree, 2)
     assert "by its shape" in doubts[0].resolved and not doubts[1].resolved
 
+
+
+def test_a_sign_read_as_a_rest_is_written_out_and_the_signs_behind_it_with_it():
+    """The first engine copies the bar before into a bar of a sign: behind a
+    sign it called a rest of five bars every sign was a rest (2027-01-02)."""
+    page = _page()
+    head = _note(page, 200)
+    for x in (550, 850):
+        _sign(page, x)
+    last = _note(page, 1150)
+    bars = [[_token("note_quarter", head)], [_token("multiRest", [525, TOP + 20, 575, BOTTOM - 20])],
+            [_token("mRpt", [825, TOP + 20, 875, BOTTOM - 20])], [_token("note_quarter", last)]]
+    tree = _score(_n("C") * 4, REST, REST, _n("E") * 4)
+    done, said = repeat_ink.called_rests(tree, _spans(4), {1: (_reading(*bars), page)})
+    assert done == [(0, 1), (0, 2)] and len(said) == 1 and said[0]["resolved"]
+    steps = [[n.findtext("unpitched/display-step") for n in _notes(tree, k)] for k in range(4)]
+    assert steps == [["C"] * 4] * 3 + [["E"] * 4]
