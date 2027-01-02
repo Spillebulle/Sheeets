@@ -512,7 +512,8 @@ read differently, while all 90 bars they agreed on were right. So:
   (Read on seventeen real parts on 2027-01-01, `NOTES.md`, "What the kept
   pictures hid". The picture is drawn anew each time; a long rest's end
   strokes are not barlines; `recognize/one_staff.py` keeps a letter's frame
-  from joining two lines and has to be copied beside `copisteria-safe.py`.)
+  from joining two lines and `recognize/bar_ends.py` keeps the barlines its
+  front end dropped; both have to be copied beside `copisteria-safe.py`.)
 - **One-line stretches on a page that has five-line staves too** (2026-12-01;
   `NOTES.md`, "One-line staves on a real part"). A real part changes between
   five lines and one between systems and inside one, and `single.find` takes
