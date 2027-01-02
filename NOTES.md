@@ -23561,3 +23561,8 @@ between the two), hid three more on one part.
 
 **One dot lost to a staff line** (`repeat_ink.by_shape`, `sure`). On a page with sure signs a stroke with one dot is the sign: 626 to 653 signs over all finding pieces, the 27
 new ones all printed. **A sign behind the last barline the engine saw** (`sign_bars.with_line_ends`): two, both printed.
+
+**A time signature beside a rest nobody saw** (`frame._at_the_head`, `rest_counts._timed`). Alone in its bar, a signature said nothing of the bar: the thick rest
+behind it was not detected. It is the bar's own where it stands at least the staff's height before the bar's end. Where two rests were run into one bar (five bars in 2/4,
+one in 3/4) the second now keeps the signature printed before it, if the bar after says what it goes on in. On the 105 finding pieces the first changes one
+part, seven bars of rest, all as printed.

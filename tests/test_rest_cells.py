@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from sheeets import rest_cells, rest_counts, witness
+from sheeets import frame, rest_cells, rest_counts, witness
 from sheeets.transcribe import PageRead
 
 TOP, SPACE = 100, 10                    # a staff from 100 to 140
@@ -111,6 +111,29 @@ def test_two_rests_run_into_one_bar_are_two_rests():
     assert witness.printed_bars(tree.getroot().find("part"), 0, 12) == [0, 1, 11]
     # the double bar the page prints after them stays after them
     assert now[10].find("barline") is not None and now[1].find("barline") is None
+
+
+def _two_times(then):
+    tree = score(NOTE, REST, NOTE)
+    bars = [(10, 200, [head(100)]),
+            (200, 800, [token("multiRest", 240, 460, 115, 125), barline(500), token("meterSig_3_4", 508, 522),
+                        token("mRest_measure", 640, 655, 110, 116)]),
+            (800, 990, [*then, head(900)])]
+    return written(tree, bars, picture((240, 460)), {3: 5, 4: 5})
+
+
+def test_the_second_rest_keeps_the_time_signature_printed_before_it():
+    """Five bars in 2/4 and one in 3/4 came out as six alike (2027-01-02)."""
+    now, doubts, _put = _two_times([token("meterSig_4_4", 808, 822)])
+    assert len(now) == 8 and [m.findtext("attributes/time/beats") for m in now[5:]] == [None, "3", "4"]
+    assert [m.findtext("note/duration") for m in now[5:]] == ["4", "3", "4"]
+    assert [d["resolved"] for d in doubts if d["kind"] == "printed-signature"] == [frame.SET_TIME]
+
+
+def test_the_time_is_not_written_where_what_comes_after_is_not_known():
+    now, doubts, _put = _two_times([])
+    assert all(m.find("attributes/time") is None for m in now[1:])
+    assert not [d for d in doubts if d["kind"] == "printed-signature"]
 
 
 def test_a_real_note_in_the_bar_leaves_it_alone():

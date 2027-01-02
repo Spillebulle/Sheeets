@@ -607,9 +607,55 @@ def _by_cells(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                         "numbers": [next((c.number for c in column if c.number), None)
                                     for column in zip(*cells)],
                         "boxes": [cell.box for one in cells for cell in one if cell.many],
+                        "metres": [said.pop() if len(said) == 1 else None
+                                   for column in zip(*cells) for said in [{c.metre for c in column}]],
+                        "then": _opens_in([bars.get((row, index + 1), ()) for row in range(len(here))]),
                         "notes": any(n.find("rest") is None for ms in measures
                                      for n in ms[index].findall("note"))})
     return out
+
+
+def _opens_in(staves: Sequence[Sequence[dict]]) -> tuple[int, int] | None:
+    """The time signature every staff of a bar opens with, None for none."""
+    said = set()
+    for tokens in staves:
+        music = [t["box"][0] for t in _music(tokens)]
+        ends = [t["box"][0] for t in tokens if "box" in t and str(witness._value(t, "cls") or "").startswith("barLine")]
+        said.add(rest_cells.metre_before(tokens, float("-inf"), min(music or ends, default=0.0)))
+    return said.pop() if len(said) == 1 else None
+
+
+def _timed(part: ET.Element, one: dict, heads: Sequence[ET.Element]) -> bool:
+    """Write the time signatures printed before the second and later rests of
+    a bar that was cut (`heads`, the first bar of each), and what the bar after
+    them goes on in.  Only where that is known: the next bar prints a signature
+    or the reading has one there.  Whether any was written.
+
+    Before 2027-01-02 a rest of five bars in 2/4 and a bar's rest in 3/4 run
+    into one came out as six bars of 2/4, with a question about the 3/4."""
+    metres = one["metres"]
+    if not any(metres[1:]) or len(heads) != len(metres):
+        return False
+    measures = part.findall("measure")
+    last = measures.index(heads[-1]) + (one["cells"][-1] or 1)
+    follows = measures[last] if last < len(measures) else None
+    if follows is not None and frame._stated(follows)[1] is None:
+        if one["then"] is None:
+            return False
+        frame._write_time(follows, one["then"], True)
+    divisions = frame._divisions([part])[0][measures.index(heads[0])]
+    held = None
+    for head, metre, count in zip(heads[1:], metres[1:], one["cells"][1:]):
+        if metre is not None:
+            frame._write_time(head, metre, True)
+            held = metre
+        if held is None:
+            continue
+        at = measures.index(head)
+        for measure in measures[at:at + (count or 1)]:
+            for node in measure.iter("duration"):
+                node.text = str(round(divisions * 4 * held[0] / held[1]))
+    return True
 
 
 def _agreed_on(cells: list, bars: Sequence[ET.Element]) -> list:
@@ -1003,6 +1049,11 @@ def _said_of_cells(base: dict, one: dict, now: Sequence[ET.Element]) -> list[dic
     out, at = [], base["measure"]
     for k, count in enumerate(counts):
         here = {**base, "measure": at, "number": now[at].get("number")}
+        if k and one.get("timed") and one["metres"][k]:
+            metre = frame._text(one["metres"][k])
+            out.append({**here, "kind": frame.PRINTED, "resolved": frame.SET_TIME, "suggestions": [],
+                        "detail": f"the original prints a {metre} time signature here, before a rest the first "
+                                  "engine ran into the bar before it: written in"})
         if signs[k] and count is None:
             both = f"the old rest signs here count {signs[k]} bars and the number by them "\
                    f"reads {numbers[k]}"
@@ -1059,6 +1110,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     if not parts:
         return [], []
     cells = {one["measure"]: one["cells"] for one in seen if "cells" in one}
+    by_index = {one["measure"]: one for one in seen if "cells" in one}
     put = [(one["measure"], sum(c or 1 for c in one["cells"]) - 1 if "cells" in one
             else one["count"] - 1) for one in seen
            if "cells" in one or one["held"] is None and (one["count"] or 0) >= 2]
@@ -1071,8 +1123,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         fresh: list[ET.Element] = []
         for index, added in reversed(put):
             if index in cells:
-                fresh.extend(_made_rests(each, measures[index], cells[index], durations[index],
-                                         sum(1 for part, _n in staves if part is each)))
+                made = _made_rests(each, measures[index], cells[index], durations[index],
+                                   sum(1 for part, _n in staves if part is each))
+                fresh.extend(made)
+                one = by_index[index]
+                row = [measures[index], *made]
+                heads = [row[sum(c or 1 for c in cells[index][:k])] for k in range(len(cells[index]))]
+                one["timed"] = _timed(each, one, heads)
             else:
                 fresh.extend(_make(each, measures[index], added + 1))
         now = each.findall("measure")

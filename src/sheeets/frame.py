@@ -119,6 +119,21 @@ def _off_staff(token: dict, bars: Mapping[tuple[int, int], list[dict]], row: int
     return bool(lines) and not any(_level(box, line) for line in lines)
 
 
+def _at_the_head(token: dict, tokens: Sequence[dict]) -> bool | None:
+    """Whether a signature in a bar nothing else was read in stands at the
+    bar's head, by its place: four staff spaces and more before the barline
+    that ends it.  None where the places are not known.
+
+    A thick rest the detector did not see left a 2/4 and a 4/4 alone in their
+    bars, and the time was "not known" from there on (2027-01-02)."""
+    ends = [t["box"] for t in tokens if "box" in t and witness._detected(t).startswith("barLine")
+            and witness._real(t) >= witness.REAL]
+    if "box" not in token or not ends:
+        return None
+    last = max(ends, key=lambda box: box[2])
+    return last[0] - token["box"][2] >= last[3] - last[1] or None
+
+
 def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
                    printed: Sequence[int] | None = None, end: int | None = None
                    ) -> dict[int, Metre | None]:
@@ -164,6 +179,11 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
     bare = []
     for (row, index), tokens in bars.items():
         sounding = [k for k, token in enumerate(tokens) if _holds(token)]
+        # A barline before all that sounds: two printed bars were read as one,
+        # and nothing was seen in the first.
+        inner = next((k for k, token in enumerate(tokens[:sounding[0]] if sounding else ())
+                      if witness._detected(token).startswith("barLine") and witness._real(token) >= witness.REAL
+                      and any(_TIME.match(witness._detected(t)) for t in tokens[:k])), None)
         for at, token in enumerate(tokens):
             match = _TIME.match(witness._detected(token))
             if not match or witness._real(token) < witness.REAL or _off_staff(token, bars, row, index):
@@ -173,16 +193,20 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
             # surely seen says it for the same bar.
             metre = (int(match[1]), int(match[2])) \
                 if witness._confidence(token) >= witness.SEEN else _FAINT
-            if not sounding:
-                bare.append((row, index, metre))
+            if inner is not None and inner < at < sounding[0]:
+                bare.append((row, next_of(index), metre, False))    # the second one's: unknown from there
+            elif not sounding:
+                bare.append((row, index, metre, _at_the_head(token, tokens)))
             elif at < sounding[0]:
                 said.setdefault(index, []).append((row, metre))
             elif at > sounding[-1]:
                 said.setdefault(next_of(index), []).append((row, metre))
             else:
                 said.setdefault(index, []).append((row, None))
-    for row, index, metre in bare:
-        if (row, metre) not in said.get(next_of(index), []):
+    for row, index, metre, own in bare:
+        if own:
+            said.setdefault(index, []).append((row, metre))
+        elif (row, metre) not in said.get(next_of(index), []) and not (own is False and said.get(index)):
             said.setdefault(index, []).append((row, _FAINT if metre is _FAINT else None))
     out: dict[int, Metre | None] = {}
     for index, sightings in said.items():

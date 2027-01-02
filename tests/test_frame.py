@@ -1056,3 +1056,17 @@ def test_two_staves_of_one_part_under_keys_of_their_own_are_set_together():
     assert tree.getroot().find("part/measure/attributes/key").get("number") is None
     assert _pitches(tree, 0) == ["Bb4", "Bb4", "Bb2", "Ab2"]
     assert len(found) == 1 and found[0]["staff"] is None
+
+
+def test_a_signature_alone_in_a_bar_is_the_bars_where_it_stands_at_its_head():
+    """The thick rest behind a 2/4 was not seen, and the time was "not known"
+    from there on; a signature close before the bar's end warns of the next
+    line and says nothing of its own bar (2027-01-02)."""
+    line = _boxed(_mark("barLine_single"), (900, 1000, 904, 1080))
+    for x, taken in ((420, True), (860, False)):
+        tree = _score([(_time(4, 4), EIGHT), _bar_rest(8), EIGHT], time=None)
+        reading = _reading([[_mark("meterSig_4_4")] + [_seen()] * 8,
+                            [_boxed(_mark("meterSig_2_4"), (x, 1000, x + 30, 1080)), line],
+                            [_mark("meterSig_4_4")] + [_seen()] * 8])
+        frame.as_printed(tree, _one_page(3), {1: reading})
+        assert ((1, 2, 4, True) in _times(tree)) is taken

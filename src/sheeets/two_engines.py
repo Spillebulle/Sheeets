@@ -3757,6 +3757,14 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         main = replace(main, pages=pages, measures=main.measures + before)
         say(f"{len(put)} multi-bar rest(s) given the count the page prints over them: "
             f"{before} bar(s) added")
+    for fields in found:        # a time signature written with its rest answers the question about it
+        if fields["kind"] == SIGNATURE and fields["resolved"]:
+            metre = fields["detail"].split(" time signature", 1)[0]
+            asked = [d for d in doubts if d.kind == SIGNATURE and not d.resolved and d.page == fields["page"]
+                     and d.detail.startswith(f"{metre} time signature on page")
+                     and d.measure is not None and d.measure <= fields["measure"]]
+            if asked:
+                doubts.remove(max(asked, key=lambda d: d.measure))
     doubts.extend(Doubt(**fields) for fields in found)
     unread = sum(1 for fields in found if fields["kind"] == rest_counts.UNREAD)
     if unread:

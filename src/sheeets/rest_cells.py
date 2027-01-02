@@ -20,7 +20,7 @@ Pure over tokens, a picture and a reader for the number.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Sequence
 
 from . import rest_signs, witness
@@ -44,6 +44,7 @@ class Cell:
     thick: bool = True
     signs: int | None = None        # what the old signs count, where they are drawn (`rest_signs`)
     number: int | None = None       # and the number read by them
+    metre: tuple[int, int] | None = None    # the time signature printed before the rest, in its own bar
 
     @property
     def many(self) -> bool:
@@ -191,6 +192,18 @@ def _whole(lines: Sequence[tuple], signs: Sequence[tuple], space: float) -> list
     return out
 
 
+def metre_before(tokens: Sequence[dict], a: float, x: float) -> tuple[int, int] | None:
+    """The one time signature surely seen between a barline at `a` and `x`."""
+    seen = set()
+    for token in tokens:
+        name = witness._detected(token).split("_")
+        if "box" in token and len(name) == 3 and name[0] == "meterSig" and name[1].isdigit() and name[2].isdigit() \
+                and witness._real(token) >= REAL and witness._confidence(token) >= witness.SEEN \
+                and a - 1 <= token["box"][0] and _middle(token)[0] < x:
+            seen.add((int(name[1]), int(name[2])))
+    return seen.pop() if len(seen) == 1 else None
+
+
 def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
            thick: Sequence[tuple[float, float]],
            read: Callable[[tuple[float, float, float, float]], int | None],
@@ -251,6 +264,10 @@ def of_bar(tokens: Sequence[dict], left: float, top: float, space: float,
         if any(not _of_a_rest(t, here, top, space) for t in music):
             return None
         out += [Cell(read(l), l) for l in here]
+    for k, cell in enumerate(out):
+        before = [x for x in (left, *edges) if x < cell.box[0]]
+        if before:
+            out[k] = replace(cell, metre=metre_before(tokens, max(before), cell.box[0] + 0.5 * space))
     return out or None
 
 
